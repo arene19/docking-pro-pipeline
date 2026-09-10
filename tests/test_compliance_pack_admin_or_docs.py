@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from docking_pro.licensing.tier_manager import Feature
@@ -40,6 +41,8 @@ def test_enterprise_env_template_has_retention_placeholders() -> None:
     assert "DOCKING_PRO_ESIGN_REAUTH_SECRET" in text
     assert "DOCKING_PRO_RETENTION_DAYS" in text
     assert "DOCKING_PRO_AUDIT_EVENT_RETENTION_DAYS" in text
+    assert re.search(r"^DOCKING_PRO_AUDIT_STRICT=1\s*$", text, re.M)
+    assert re.search(r"^DOCKING_PRO_API_REDACT_JOBS=1\s*$", text, re.M)
 
 
 def test_admin_tab_wires_compliance_pack_section() -> None:

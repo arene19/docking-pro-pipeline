@@ -45,11 +45,17 @@ PY
   pass ".env not world-readable (prefer chmod 600)"
 fi
 
-if [[ -f "${PACK}/.env.customer.template" ]]; then
-  ! grep -qE '^DOCKING_PRO_LICENSE_SECRET=[^=]*[A-Fa-f0-9]{16,}' "${PACK}/.env.customer.template" \
-    || fail "template still has a live-looking LICENSE_SECRET"
-  pass "template scrubbed"
+[[ -f "${PACK}/.env.customer.template" ]] \
+  || fail "pack must include .env.customer.template from tracked .env.customer.${tier}.example"
+! grep -qE '^DOCKING_PRO_LICENSE_SECRET=[^=]*[A-Fa-f0-9]{16,}' "${PACK}/.env.customer.template" \
+  || fail "template still has a live-looking LICENSE_SECRET"
+if [[ "${tier}" == "enterprise" ]]; then
+  grep -qE '^DOCKING_PRO_AUDIT_STRICT=1' "${PACK}/.env.customer.template" \
+    || fail "Enterprise template must include DOCKING_PRO_AUDIT_STRICT=1"
+  grep -qE '^DOCKING_PRO_API_REDACT_JOBS=1' "${PACK}/.env.customer.template" \
+    || fail "Enterprise template must include DOCKING_PRO_API_REDACT_JOBS=1"
 fi
+pass "template present and scrubbed"
 
 if [[ "${tier}" == "academic" ]]; then
   [[ ! -f "${PACK}/docking-pro-gpu-image.tar" ]] \
