@@ -96,14 +96,16 @@ jobs:
           DOCKING_PRO_TIER: academic
           MPLBACKEND: Agg
         run: |
+          mkdir -p workspaces runs results
           docker compose run --rm --no-deps \
             --user "$(id -u):$(id -g)" \
             -v "$PWD:/workspace" -w /workspace \
             -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
             -e MPLBACKEND="${MPLBACKEND}" \
+            -e DOCKING_PRO_ROOT=/workspace \
             -e PYTHONPATH="/workspace/src:/workspace/sdk/python/src" \
             docking-pro-api \
-            python /app/scripts/verify_pipeline_e2e.py
+            python /workspace/scripts/verify_pipeline_e2e.py
 
   sdk-tests:
     runs-on: ubuntu-latest
