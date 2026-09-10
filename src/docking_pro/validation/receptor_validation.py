@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -54,6 +55,14 @@ REDOCKING_RMSD_MARGINAL_ANGSTROM = 3.0
 MIN_NATIVE_LIGAND_HEAVY_ATOMS = 5
 
 _REDOCKING_SIDECAR = ("results", "redocking_validation.json")
+REDOCKING_FINGERPRINT_SCHEMA = 1
+
+_METAL_ELEMENTS = {
+    "CA", "CD", "CO", "CU", "FE", "HG", "K", "MG", "MN", "NA", "NI", "PB", "SR", "ZN"
+}
+_LIPID_RESNAMES = {
+    "CLR", "CHL", "DOP", "DPG", "LDA", "LFA", "OLC", "OLA", "PGE", "PLM", "STE"
+}
 
 
 @dataclass
@@ -311,6 +320,175 @@ def key_contacts_from_config(receptor_info: dict) -> list[dict]:
     return contacts
 
 
+def _effective_redocking_config(
+    dock_cfg: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Merge defaults, station settings, then explicit redocking overrides."""
+    from docking_pro.pipeline.run_defaults import DEFAULT_DOCKING_PARAMS
+
+    try:
+        station_cfg = load_config()
+    except Exception:
+        station_cfg = {}
+    station_dock = station_cfg.get("docking_params") or {}
+    station_workflow = station_cfg.get("workflow") or {}
+    explicit = dict(dock_cfg or {})
+    explicit_workflow = explicit.pop("workflow", {}) if isinstance(explicit.get("workflow"), dict) else {}
+    cfg = {**DEFAULT_DOCKING_PARAMS, **station_dock, **explicit}
+    workflow = {**station_workflow, **explicit_workflow}
+    return cfg, workflow
+
+
+def _raw_receptor_path(target_name: str, receptor_info: dict) -> Path:
+    custom = resolve_custom_receptor_pdb(target_name, receptor_info)
+    if custom is not None:
+        return Path(custom)
+    pdb_id = str(receptor_info.get("pdb_id", "")).strip().upper()
+    return rel("proteins", "raw", f"{pdb_id}.pdb")
+
+
+def _heterogen_inventory(
+    pdb_path: Path,
+    native: dict[str, Any] | None,
+) -> dict[str, list[str]]:
+    """Classify non-protein residues without conflating the redock ligand."""
+    inventory: dict[str, list[str]] = {
+        "competing_ligand": [],
+        "cofactors": [],
+        "metals": [],
+        "lipids": [],
+        "solvent_or_buffer": [],
+    }
+    if not pdb_path.is_file():
+        return inventory
+    parser = PDBParser(QUIET=True)
+    structure = parser.get_structure("heterogen_inventory", str(pdb_path))
+    seen: set[str] = set()
+    for model in structure:
+        for chain in model:
+            for residue in chain:
+                if residue.id[0] == " ":
+                    continue
+                resname = residue.get_resname().strip().upper()
+                token = f"{resname}:{chain.id}:{residue.id[1]}"
+                if token in seen:
+                    continue
+                seen.add(token)
+                atoms = [atom for atom in residue.get_atoms() if atom.element not in {"H", "D"}]
+                is_native = bool(
+                    native
+                    and resname == native.get("resname")
+                    and chain.id == native.get("chain")
+                    and residue.id[1] == native.get("resnum")
+                )
+                if is_native:
+                    category = "competing_ligand"
+                elif resname in SOLVENT_RESNAMES:
+                    category = "solvent_or_buffer"
+                elif resname in _LIPID_RESNAMES:
+                    category = "lipids"
+                elif len(atoms) == 1 and str(atoms[0].element).upper() in _METAL_ELEMENTS:
+                    category = "metals"
+                else:
+                    category = "cofactors"
+                inventory[category].append(token)
+    return {key: sorted(values) for key, values in inventory.items()}
+
+
+def build_redocking_setup_fingerprint(
+    target_name: str,
+    receptor_info: dict,
+    *,
+    dock_cfg: dict[str, Any] | None = None,
+    raw_pdb: Path | None = None,
+    native: dict[str, Any] | None = None,
+    box_params: dict[str, Any] | None = None,
+) -> tuple[str | None, dict[str, Any]]:
+    """Return a versioned hash and auditable input summary for redocking."""
+    from docking_pro.workflow.cache_fingerprint import file_content_fingerprint
+
+    cfg, workflow = _effective_redocking_config(dock_cfg)
+    raw_pdb = raw_pdb or _raw_receptor_path(target_name, receptor_info)
+    chain_mode, chains = normalize_chain_selection(receptor_info)
+    strip_disulfides, relax_sterics = receptor_prep_flags(target_name, receptor_info)
+    if native is None and raw_pdb.is_file():
+        native = find_native_ligand_for_redocking(raw_pdb, receptor_info)
+    if box_params is None and raw_pdb.is_file():
+        try:
+            box_params = dict(
+                resolve_docking_box(
+                    str(raw_pdb),
+                    receptor_info,
+                    padding=receptor_info.get("padding", DEFAULT_GRID_PADDING),
+                )
+            )
+        except Exception:
+            box_params = None
+
+    inventory = _heterogen_inventory(raw_pdb, native)
+    retain_heterogens = bool(receptor_info.get("retain_heterogens", False))
+    inputs: dict[str, Any] = {
+        "schema": REDOCKING_FINGERPRINT_SCHEMA,
+        "target_name": target_name,
+        "receptor": {
+            "content_sha256": file_content_fingerprint(raw_pdb) if raw_pdb.is_file() else None,
+            "chain_mode": chain_mode,
+            "chains": list(chains),
+        },
+        "grid": {
+            "resolved": box_params,
+            "padding": receptor_info.get("padding", DEFAULT_GRID_PADDING),
+            "force_center": receptor_info.get("force_center"),
+            "force_size": receptor_info.get("force_size"),
+            "selected_pocket": receptor_info.get("selected_pocket"),
+            "pocket_method": receptor_info.get("pocket_method"),
+        },
+        "preparation": {
+            "strip_disulfides": strip_disulfides,
+            "relax_sterics": relax_sterics,
+            "retain_heterogens": retain_heterogens,
+            "require_cofactors": bool(receptor_info.get("require_cofactors", False)),
+        },
+        "heterogens": {
+            "inventory": inventory,
+            "competing_ligand_excluded": True,
+            "retained_classes": ["cofactors", "metals", "lipids"] if retain_heterogens else [],
+        },
+        "native_ligand": native
+        or {
+            "resname": str(receptor_info.get("native_ligand_resname", "")).strip().upper() or None,
+            "chain": receptor_info.get("native_ligand_chain"),
+            "resnum": None,
+        },
+        "flexible_residues": sorted(str(item).strip() for item in receptor_info.get("flexible_residues") or []),
+        "scoring_engine": str(cfg.get("scoring_engine", "vina")).lower().strip(),
+        "docking": {
+            key: cfg.get(key)
+            for key in (
+                "random_seed",
+                "num_conformers",
+                "exhaustiveness",
+                "num_modes",
+                "min_rmsd",
+                "energy_range",
+                "dock_timeout_s",
+                "n_cpu",
+                "cnn_scoring",
+                "cnn_model",
+            )
+        },
+        "workflow": {
+            "allow_flexible_rigid_fallback": bool(
+                workflow.get("allow_flexible_rigid_fallback", False)
+            )
+        },
+    }
+    if inputs["receptor"]["content_sha256"] is None:
+        return None, inputs
+    canonical = json.dumps(inputs, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest(), inputs
+
+
 @dataclass
 class RedockingResult:
     """Outcome of redocking a target's native co-crystal ligand into its own pocket.
@@ -331,10 +509,15 @@ class RedockingResult:
     detail: str = ""
     checked_at: str = ""
     ligand_chemistry_source: str = ""
+    setup_fingerprint: str | None = None
+    fingerprint_inputs: dict[str, Any] = field(default_factory=dict, compare=False)
+    stale: bool = False
+    stale_reason: str = ""
+    docking_mode_used: str | None = None
 
     @property
     def passed(self) -> bool:
-        return self.status == "pass"
+        return self.status == "pass" and not self.stale
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -393,6 +576,60 @@ def load_redocking_result(target_name: str) -> RedockingResult | None:
     if not isinstance(entry, dict):
         return None
     return RedockingResult.from_dict(entry)
+
+
+def redocking_semantic_status(result: RedockingResult) -> str:
+    """Map scientific redocking outcomes to UI/checklist semantics."""
+    if result.stale:
+        return "warning"
+    return {
+        "pass": "pass",
+        "marginal": "warning",
+        "fail": "failure",
+        "error": "failure",
+        "no_native_ligand": "unavailable",
+    }.get(result.status, "failure")
+
+
+def redocking_result_with_freshness(
+    target_name: str,
+    receptor_info: dict,
+    dock_cfg: dict[str, Any] | None = None,
+) -> RedockingResult | None:
+    """Load a result and mark it stale when any fingerprinted input changed."""
+    result = load_redocking_result(target_name)
+    if result is None:
+        return None
+    current, _inputs = build_redocking_setup_fingerprint(
+        target_name,
+        receptor_info,
+        dock_cfg=dock_cfg,
+    )
+    if not result.setup_fingerprint:
+        result.stale = True
+        result.stale_reason = "Stored result predates configuration fingerprints; re-run validation."
+    elif current is None:
+        result.stale = True
+        result.stale_reason = (
+            "Current receptor contents are unavailable; re-run validation after restoring them."
+        )
+    elif current != result.setup_fingerprint:
+        result.stale = True
+        result.stale_reason = "Receptor, grid, preparation, flex, engine, or docking settings changed."
+    else:
+        result.stale = False
+        result.stale_reason = ""
+    return result
+
+
+def mark_redocking_result_stale(target_name: str, reason: str) -> None:
+    """Persist an immediate stale marker after a setup mutation."""
+    result = load_redocking_result(target_name)
+    if result is None:
+        return
+    result.stale = True
+    result.stale_reason = reason
+    save_redocking_result(result)
 
 
 def find_native_ligand_for_redocking(
@@ -873,6 +1110,13 @@ def validate_target_redocking(
         f"(pass < {REDOCKING_RMSD_PASS_ANGSTROM:.1f} \u00c5, "
         f"marginal \u2264 {REDOCKING_RMSD_MARGINAL_ANGSTROM:.1f} \u00c5)"
     )
+    setup_fingerprint, fingerprint_inputs = build_redocking_setup_fingerprint(
+        target_name,
+        receptor_info,
+        dock_cfg=dock_cfg,
+        raw_pdb=Path(raw_pdb),
+        native=native,
+    )
     return RedockingResult(
         target_name=target_name,
         status=status,
@@ -883,6 +1127,8 @@ def validate_target_redocking(
         detail=detail,
         checked_at=now,
         ligand_chemistry_source=chemistry_source,
+        setup_fingerprint=setup_fingerprint,
+        fingerprint_inputs=fingerprint_inputs,
     )
 
 
@@ -1109,22 +1355,30 @@ def validate_receptor(
             )
         )
 
-    redock = load_redocking_result(target_name)
+    redock = redocking_result_with_freshness(target_name, receptor_info)
     if redock is not None:
         source = redock.ligand_chemistry_source or "unknown"
         rmsd_txt = (
             f"{redock.rmsd_angstrom:.2f} Å" if redock.rmsd_angstrom is not None else "n/a"
         )
+        semantic = redocking_semantic_status(redock)
+        detail = f"status={redock.status} RMSD={rmsd_txt} chemistry={source}"
+        if redock.stale:
+            detail = f"STALE — {redock.stale_reason} ({detail})"
         report.checks.append(
             CheckResult(
                 "optional_redock",
                 "Setup native-ligand redock",
-                redock.status in {"pass", "marginal", "fail", "no_native_ligand"},
-                f"status={redock.status} RMSD={rmsd_txt} chemistry={source}",
+                semantic == "pass",
+                detail,
                 redock.to_dict(),
             )
         )
-        if redock.status == "pass":
+        if redock.stale:
+            report.warnings.append(
+                f"Setup redock is stale and must be re-run: {redock.stale_reason}"
+            )
+        elif redock.status == "pass":
             report.warnings.append(
                 f"Setup redock passed ({rmsd_txt} vs crystal {redock.native_ligand_resname}, "
                 f"ligand chemistry from {source})."

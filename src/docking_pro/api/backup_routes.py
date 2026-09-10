@@ -181,7 +181,71 @@ def create_projects_backup(station_ids: Iterable[str] | None = None) -> Path:
     return dest
 
 
+HELP_PAYLOAD: dict[str, Any] = {
+    "title": "Help & limitations",
+    "intro": (
+        "Arene Docking ranks poses inside one project. Scores are useful for "
+        "triage, not measured binding affinities."
+    ),
+    "score_guide": [
+        {
+            "title": "What the number means",
+            "text": (
+                "Vina and GNINA scores are approximate ranking values in kcal/mol "
+                "(more negative is stronger in the model). They are not Kd or IC50."
+            ),
+        },
+        {
+            "title": "Compare only like with like",
+            "text": (
+                "Use Comparable setup so rankings share the same engine, protein, "
+                "grid, and preparation. Do not compare Vina with GNINA, or two proteins, "
+                "as if the numbers were on one scale."
+            ),
+        },
+        {
+            "title": "Confirm the pocket before trusting ranks",
+            "text": (
+                "On Setup, run Validate this target (redock the native ligand). "
+                "Pass is under 2.0 Å, marginal is 2.0–3.0 Å, fail is over 3.0 Å. "
+                "A fail or stale result means review the box and protein prep first."
+            ),
+        },
+        {
+            "title": "What the structure preview shows",
+            "text": (
+                "The 2D picture is the SMILES that will be prepared for docking. "
+                "Later protonation or tautomer enumeration may add extra states "
+                "that are also docked."
+            ),
+        },
+    ],
+    "limitations": [
+        "Strong / Medium / Weak bands are heuristic, not assay classes.",
+        "PLIP contacts are predicted from the docked pose.",
+        "ADMET flags are early filters, not clinical risk scores.",
+        "Flexible-residue failure can record RIGID FALLBACK — that ranking is not a true flexible run.",
+    ],
+    "where_to_click": [
+        {"label": "New docking", "text": "Guided first project: protein → site → compounds → run."},
+        {"label": "Projects", "text": "Switch or create a project workspace."},
+        {"label": "Run", "text": "Start docking or a dry-run with production settings."},
+        {"label": "Results", "text": "Ranked poses, figures, and validation status."},
+        {"label": "Download & reports", "text": "CSV, Excel, PDF, methods text, and project ZIP."},
+        {"label": "Ligands", "text": "Add SMILES, import CSV/SDF, and preview the 2D structure."},
+    ],
+    "support": (
+        "For a broken window, use Download diagnostics and email "
+        "beta-support@arenedocking.com. Do not send .env values."
+    ),
+}
+
+
 def register_backup_routes(router: APIRouter, *, auth_fn) -> None:
+    @router.get("/ui/help")
+    def ui_help() -> dict[str, Any]:
+        return dict(HELP_PAYLOAD)
+
     @router.get("/ui/backup-status")
     def ui_backup_status(
         x_api_key: str | None = Header(default=None, alias="X-API-Key"),

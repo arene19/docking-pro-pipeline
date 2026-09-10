@@ -84,7 +84,7 @@ def test_submit_job_requires_auth_when_api_key_set(api_client_with_key) -> None:
     response = api_client_with_key.post(
         "/jobs",
         json={
-            "ligands": {"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+            "ligands": {"aspirin": "CC(=O)Oc1ccccc1C(=O)O"},
             "receptor_name": "VKORC1",
             "receptor_info": {"pdb_id": "6WV3", "chain": "A", "active": True},
         },
@@ -98,7 +98,7 @@ def test_submit_job_with_valid_api_key(mock_run, api_client_with_key) -> None:
         "/jobs",
         headers={"X-API-Key": "secret-key"},
         json={
-            "ligands": {"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+            "ligands": {"aspirin": "CC(=O)Oc1ccccc1C(=O)O"},
             "receptor_name": "VKORC1",
             "receptor_info": {"pdb_id": "6WV3", "chain": "A", "active": True},
         },
@@ -129,7 +129,7 @@ def test_submit_job_persists_api_key_hash_only(mock_run, api_client_with_key, tm
     response = client.post(
         "/jobs",
         json={
-            "ligands": {"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+            "ligands": {"aspirin": "CC(=O)Oc1ccccc1C(=O)O"},
             "receptor_name": "VKORC1",
             "receptor_info": {"pdb_id": "6WV3", "chain": "A", "active": True},
         },
@@ -167,7 +167,7 @@ def test_submit_job_academic_tier_forbidden(monkeypatch) -> None:
     response = client.post(
         "/jobs",
         json={
-            "ligands": {"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+            "ligands": {"aspirin": "CC(=O)Oc1ccccc1C(=O)O"},
             "receptor_name": "VKORC1",
             "receptor_info": {"pdb_id": "6WV3", "chain": "A", "active": True},
         },
@@ -180,7 +180,7 @@ def test_submit_job_returns_queued(mock_run, api_client) -> None:
     response = api_client.post(
         "/jobs",
         json={
-            "ligands": {"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+            "ligands": {"aspirin": "CC(=O)Oc1ccccc1C(=O)O"},
             "receptor_name": "VKORC1",
             "receptor_info": {"pdb_id": "6WV3", "chain": "A", "active": True},
         },

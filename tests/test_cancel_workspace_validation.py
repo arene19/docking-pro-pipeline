@@ -119,7 +119,7 @@ def test_find_duplicate_smiles_groups_active_ligands() -> None:
     ligands = {
         "ethanol_a": {"smiles": "CCO", "active": True},
         "ethanol_b": {"smiles": "CCO", "active": True},
-        "aspirin": {"smiles": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O", "active": True},
+        "aspirin": {"smiles": "CC(=O)Oc1ccccc1C(=O)O", "active": True},
     }
     dups = find_duplicate_smiles(ligands)
     assert len(dups) == 1

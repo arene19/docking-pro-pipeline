@@ -217,6 +217,72 @@ def _flex_cache_key(receptor_pdb: str, flex_res_list: list[str]) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()[:12]
 
 
+def _prepared_flex_residues(flex_pdbqt: str | Path) -> set[str]:
+    """Read Meeko BEGIN_RES records as normalized chain:resnum tokens."""
+    prepared: set[str] = set()
+    path = Path(flex_pdbqt)
+    if not path.is_file():
+        return prepared
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            if not line.startswith("BEGIN_RES "):
+                continue
+            fields = line.split()
+            if len(fields) >= 4:
+                prepared.add(f"{fields[-2]}:{fields[-1]}")
+    return prepared
+
+
+def _requested_flex_tokens(flex_res_list: list[str]) -> list[str]:
+    requested: list[str] = []
+    for item in flex_res_list:
+        token = str(item).strip()
+        if not token:
+            continue
+        parts = token.replace("/", ":").split(":")
+        if len(parts) >= 2:
+            requested.append(f"{parts[-2]}:{parts[-1]}")
+        else:
+            requested.append(token)
+    return requested
+
+
+def _validated_flex_outputs(
+    *,
+    receptor_pdbqt: str,
+    rigid_output: Path,
+    flex_output: Path,
+    requested: list[str],
+    target_name: str,
+    allow_flexible_rigid_fallback: bool,
+    reason: str = "",
+) -> tuple[str, str | None, str]:
+    prepared = _prepared_flex_residues(flex_output)
+    omitted = sorted(set(requested) - prepared) if prepared else []
+    usable = rigid_output.is_file() and flex_output.is_file() and flex_output.stat().st_size > 0
+    if usable and not omitted:
+        return str(rigid_output), str(flex_output), "FLEX"
+
+    detail = reason.strip()
+    if omitted:
+        omission = "no movable side-chain atoms: " + ", ".join(omitted)
+        detail = f"{omission}; {detail}" if detail else omission
+    if not detail:
+        detail = "flexible receptor output was incomplete"
+    if not allow_flexible_rigid_fallback:
+        raise ValueError(
+            f"Flexible receptor prep failed for {target_name} ({detail}). "
+            "Fix the configured residues or explicitly set "
+            "workflow.allow_flexible_rigid_fallback: true."
+        )
+    add_run_warning(
+        f"RIGID FALLBACK for {target_name}: flexible receptor preparation was not usable "
+        f"({detail})."
+    )
+    logger.warning("RIGID FALLBACK for %s: %s", target_name, detail)
+    return receptor_pdbqt, None, "RIGID FALLBACK"
+
+
 def _results_to_dataframe(results: list[dict]) -> pd.DataFrame:
     if not results:
         return empty_screening_dataframe()
@@ -383,8 +449,20 @@ def prepare_flexible_receptor(
     allow_flexible_rigid_fallback: bool = False,
 ) -> tuple[str, str | None]:
     """Split receptor into rigid and flexible PDBQT layers when needed."""
-    if not flex_res_list or not receptor_pdb.endswith(".pdb"):
+    if not flex_res_list:
         return receptor_pdbqt, None
+    requested = _requested_flex_tokens(list(flex_res_list))
+    if not receptor_pdb.endswith(".pdb"):
+        rigid, flex, _mode = _validated_flex_outputs(
+            receptor_pdbqt=receptor_pdbqt,
+            rigid_output=Path("__missing_rigid__"),
+            flex_output=Path("__missing_flex__"),
+            requested=requested,
+            target_name=target_name,
+            allow_flexible_rigid_fallback=allow_flexible_rigid_fallback,
+            reason="flexible docking requires a prepared .pdb receptor",
+        )
+        return rigid, flex
 
     base_dir = rel("results", "pdbqt_receptors")
     base_dir.mkdir(parents=True, exist_ok=True)
@@ -395,7 +473,15 @@ def prepare_flexible_receptor(
     flex_output = base_dir / f"{pdb_name}_{flex_key}_flex.pdbqt"
 
     if rigid_output.exists() and flex_output.exists():
-        return str(rigid_output), str(flex_output)
+        rigid, flex, _mode = _validated_flex_outputs(
+            receptor_pdbqt=receptor_pdbqt,
+            rigid_output=rigid_output,
+            flex_output=flex_output,
+            requested=requested,
+            target_name=target_name,
+            allow_flexible_rigid_fallback=allow_flexible_rigid_fallback,
+        )
+        return rigid, flex
 
     logger.info("Building flexible side-chains for %s", target_name)
     output_basename = base_dir / pdb_name
@@ -408,32 +494,17 @@ def prepare_flexible_receptor(
     # The engine caches under hashed names so residue-list changes miss stale files.
     _promote_meeko_flex_outputs(base_dir / pdb_name, rigid_output, flex_output)
 
-    if rigid_output.exists() and flex_output.exists():
-        return str(rigid_output), str(flex_output)
-
-    reason = result.stderr.strip() or result.stdout.strip() or "unknown error"
-    omitted_all = rigid_output.exists() and not flex_output.exists()
-    if omitted_all:
-        reason = (
-            reason
-            or "every requested flexible residue was omitted (no movable side-chain atoms)"
-        )
-
-    if not allow_flexible_rigid_fallback:
-        raise ValueError(
-            f"Flexible receptor prep failed for {target_name} ({reason}). "
-            "Set workflow.allow_flexible_rigid_fallback: true to fall back to rigid docking."
-        )
-    logger.warning(
-        "Flexible receptor prep failed (%s); falling back to rigid docking",
-        reason,
+    combined_log = f"{result.stderr or ''}\n{result.stdout or ''}"
+    rigid, flex, _mode = _validated_flex_outputs(
+        receptor_pdbqt=receptor_pdbqt,
+        rigid_output=rigid_output,
+        flex_output=flex_output,
+        requested=requested,
+        target_name=target_name,
+        allow_flexible_rigid_fallback=allow_flexible_rigid_fallback,
+        reason=combined_log,
     )
-    add_run_warning(
-        f"Flexible side-chains were configured for {target_name} but prep failed "
-        f"({reason}). Docking used a rigid receptor — scores may be weaker than "
-        "flexible validation runs."
-    )
-    return receptor_pdbqt, None
+    return rigid, flex
 
 
 def _promote_meeko_flex_outputs(

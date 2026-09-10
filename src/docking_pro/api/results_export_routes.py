@@ -426,7 +426,7 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                         for r in chart.itertuples(index=False)
                     ]
 
-            from docking_pro.workflow.results_view import latest_run_id, ranking_gate_reasons
+            from docking_pro.workflow.results_view import latest_run_id, used_features_payload
 
             run_id = selected_run_id or latest_run_id()
             manifest: dict[str, Any] = {}
@@ -437,24 +437,21 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                     except (OSError, json.JSONDecodeError):
                         manifest = {}
-            inputs = manifest.get("inputs") if isinstance(manifest.get("inputs"), dict) else {}
-            dock_params = inputs.get("docking_params") if isinstance(inputs.get("docking_params"), dict) else {}
-            workflow = inputs.get("workflow") if isinstance(inputs.get("workflow"), dict) else {}
             prep_rows = _receptor_prep_rows(
                 load_receptor_prep_sidecar(),
                 receptors if isinstance(receptors, dict) else {},
             )
-            modes = []
-            if any(str(row.get("docking_mode_used") or "").upper() == "FLEX" for row in (long_table.to_dict("records") if hasattr(long_table, "to_dict") else [])):
-                modes.append("FLEX")
-            used_features = {
-                "run_id": run_id,
-                "scoring_engine": dock_params.get("scoring_engine") or manifest.get("scoring_engine") or "vina",
-                "plip_enabled": bool(workflow.get("run_enable_plip", False)),
-                "receptor_prep_tools": [row.get("tool") for row in prep_rows if isinstance(row, dict)],
-                "docking_modes": modes or ["RIGID"],
-                "ranking_gate_reasons": ranking_gate_reasons(manifest=manifest, config={"receptors": receptors}),
-            }
+            used_features = used_features_payload(
+                long_table if hasattr(long_table, "empty") else None,
+                scope=scope,
+                selected_run_id=selected_run_id,
+                manifest=manifest,
+                config={"receptors": receptors},
+            )
+            if not used_features.get("receptor_prep_tools"):
+                used_features["receptor_prep_tools"] = [
+                    row.get("tool") for row in prep_rows if isinstance(row, dict)
+                ]
             return {
                 "station_id": station_id,
                 "view_scope": scope,

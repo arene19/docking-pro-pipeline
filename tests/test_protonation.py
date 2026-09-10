@@ -19,7 +19,7 @@ from docking_pro.pipeline.docking_engine import clear_run_warnings, consume_run_
 
 WARFARIN_NEUTRAL_OH = "CC(=O)C[C@@H](C1=CC=CC=C1)C2=C(O)C3=CC=CC=C3OC2=O"
 WARFARIN_ENOLATE = "CC(=O)C[C@@H](C1=CC=CC=C1)C2=C([O-])C3=CC=CC=C3OC2=O"
-ASPIRIN = "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"
+ASPIRIN = "CC(=O)Oc1ccccc1C(=O)O"
 
 
 def test_apply_dimorphite_returns_smiles_for_aspirin() -> None:
