@@ -62,7 +62,10 @@ if ($owner) {
     $cmd = [string]$owner.CommandLine
     $staleCursor = ($owner.Name -eq "Cursor.exe" -and $cmd -match "node.mojom.NodeService")
     $staleRelay = ($owner.Name -match "wslrelay|wslhost")
-    if ($staleCursor -or $staleRelay) {
+    if ($staleCursor) {
+        Write-Host "[ensure-windows-loopback] Cursor NodeService owns :8001 — not killing it (crashes Cursor and it rebinds)."
+        Write-Host "[ensure-windows-loopback] Unforward 8000/8001 in Cursor Ports so WSL can own :8001."
+    } elseif ($staleRelay) {
         Write-Host "[ensure-windows-loopback] freeing stale Windows :8001 listener"
         Stop-Process -Id $owner.ProcessId -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
@@ -113,9 +116,19 @@ if ($ClearWebView) {
     }
 }
 
+$stampUrl = "http://127.0.0.1:8001/app"
+if ($ok -lt 200) {
+    $ok8002 = Test-Health "http://127.0.0.1:8002/health" 3
+    Write-Host ("[ensure-windows-loopback] windows :8002 health=" + $ok8002)
+    if ($ok8002 -ge 200) {
+        $stampUrl = "http://127.0.0.1:8002/app"
+        $ok = $ok8002
+    }
+}
+
 $stamp = Join-Path $env:LOCALAPPDATA "DockingProBuild\active-ui.txt"
-Set-Content -Path $stamp -Value "http://127.0.0.1:8001/app`n" -NoNewline
-Set-Content -Path (Join-Path $env:LOCALAPPDATA "DockingProBuild\dev-url.txt") -Value "http://127.0.0.1:8001/app`n" -NoNewline
+Set-Content -Path $stamp -Value "$stampUrl`n" -NoNewline
+Set-Content -Path (Join-Path $env:LOCALAPPDATA "DockingProBuild\dev-url.txt") -Value "$stampUrl`n" -NoNewline
 
 if ($ok -lt 200) { exit 1 }
 exit 0

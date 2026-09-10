@@ -20,6 +20,12 @@ write_tier_shell_launcher() {
 # Launch Arene Docking desktop - ${tier} tier (auto-generated; do not edit).
 set -euo pipefail
 cd "\$(dirname "\$0")"
+# Windows Desktop is the supported WSL vendor path. Linux WebKitGTK often
+# dies on WSLg (libEGL/libsoup) and looks like a dead icon.
+if [[ -f /proc/version ]] && grep -qi microsoft /proc/version \\
+    && command -v cmd.exe >/dev/null 2>&1; then
+  exec cmd.exe /c 'start "" wscript.exe //nologo "%LOCALAPPDATA%\\DockingProBuild\\repo\\start-desktop-${tier}-dev.vbs"'
+fi
 ./scripts/switch-tier.sh ${tier} --no-restart
 export DOCKING_PRO_DEV=1
 export DOCKING_PRO_DESKTOP=1
@@ -75,20 +81,48 @@ call start-desktop-${tier}.bat
 EOF
 }
 
-write_tier_vbs_launcher() {
+write_linux_desktop_entry() {
   local tier="$1"
-  local title
+  local title icon dest
   title="$(echo "${tier}" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
-  cat > "${ROOT}/start-desktop-${tier}-dev.vbs" <<EOF
-' Arene Docking - ${title} tier (auto-generated)
+  icon="${ROOT}/desktop/src-tauri/icons/128x128.png"
+  if [[ ! -f "${icon}" ]]; then
+    icon="${ROOT}/desktop/src-tauri/icons/icon.png"
+  fi
+  cat > "${DESKTOP_DIR}/arene-docking-${tier}.desktop" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Arene Docking (${title})
+Comment=Arene Docking ${title} — native desktop app (React UI)
+Exec=${ROOT}/start-desktop-${tier}.sh
+Path=${ROOT}
+Icon=${icon}
+Terminal=false
+Categories=Science;Education;
+StartupWMClass=arene-docking
+EOF
+  if [[ -d "${HOME}/Desktop" ]]; then
+    dest="${HOME}/Desktop/Arene Docking (${title}).desktop"
+    cp -f "${DESKTOP_DIR}/arene-docking-${tier}.desktop" "${dest}"
+    chmod +x "${dest}" 2>/dev/null || true
+  fi
+}
+
+write_vbs_launcher() {
+  local dest_name="$1"
+  local title="$2"
+  local switch_cmd="$3"
+  cat > "${ROOT}/${dest_name}" <<EOF
+' Arene Docking - ${title} (auto-generated)
 ' Windows Desktop shortcut target: live WSL code + React Vite HMR
+' Must be launched as wscript.exe //nologo "this.vbs" (never leftover silent host switches).
 Option Explicit
 
 Dim sh, env, fso, devRootFile, devRootLinuxFile, devRootDistroFile
 Dim devRoot, devRootLinux, wslDistro
-Dim wslCmd, tier, attachUrl, desktopExe
+Dim wslCmd, attachUrl, desktopExe
 
-tier = "${tier}"
 devRoot = ""
 devRootLinux = ""
 wslDistro = "Ubuntu"
@@ -126,8 +160,8 @@ If devRootLinux = "" And devRoot = "" Then
 End If
 
 If devRootLinux <> "" And Not NewestUiIsReady() Then
-  ' Start/refresh the current WSL API when the stamped newest URL is down.
-  wslCmd = "./scripts/switch-tier.sh " & tier & " --no-restart && ./scripts/ensure-live-ui.sh && ./scripts/ensure-react-dev.sh"
+  ' /health alone is not "UI ready". Rebuild React when /app is missing.
+  wslCmd = "${switch_cmd}./scripts/ensure-live-ui.sh && ./scripts/ensure-react-dev.sh"
   sh.Run "wsl.exe -d " & wslDistro & " --cd " & Quote(devRootLinux) & " -e bash -lc " & Quote(wslCmd), 0, True
 End If
 ' WSL curl can succeed on :8001 while Windows still hits a stale Cursor forward.
@@ -135,7 +169,13 @@ If Not HealthOk("http://127.0.0.1:8001/health") Then
   RepairWindowsLoopback
 End If
 attachUrl = NewestUiUrl()
-If attachUrl = "" Then attachUrl = "http://127.0.0.1:8001/app"
+If attachUrl = "" Then
+  MsgBox "Cannot reach the live API from Windows." & vbCrLf & vbCrLf & _
+    "If Cursor shows a port-forward warning, open the Ports panel and unforward 8000 and 8001." & vbCrLf & _
+    "Then click this shortcut again. Do not launch Arene from inside Cursor.", _
+    vbCritical, "Arene Docking (${title})"
+  WScript.Quit 1
+End If
 env("DOCKING_PRO_DESKTOP_SERVER_URL") = attachUrl
 env("DOCKING_PRO_REACT_URL") = attachUrl
 ' The native shell receives the newest healthy URL through the process environment.
@@ -175,7 +215,11 @@ Function NewestUiUrl()
     NewestUiUrl = "http://127.0.0.1:8001/app"
     Exit Function
   End If
-  If HealthOk("http://127.0.0.1:5173/app/") Then
+  If AppServesCurrent("http://127.0.0.1:8002/app") Then
+    NewestUiUrl = "http://127.0.0.1:8002/app"
+    Exit Function
+  End If
+  If HttpLooksLikeSpa("http://127.0.0.1:5173/app/") Then
     NewestUiUrl = "http://127.0.0.1:5173/app/"
     Exit Function
   End If
@@ -292,10 +336,28 @@ Function HttpGet(url)
   http.Open "GET", url, False
   http.setRequestHeader "Cache-Control", "no-cache"
   http.Send
-  If Err.Number = 0 And http.Status >= 200 And http.Status < 500 Then
+  If Err.Number = 0 And http.Status = 200 Then
     HttpGet = CStr(http.responseText)
   End If
   On Error GoTo 0
+End Function
+
+Function HttpLooksLikeSpa(url)
+  Dim body
+  HttpLooksLikeSpa = False
+  body = HttpGet(url)
+  If body = "" Then Exit Function
+  If InStr(1, body, "<html", vbTextCompare) > 0 Then
+    HttpLooksLikeSpa = True
+    Exit Function
+  End If
+  If InStr(1, body, "<!doctype", vbTextCompare) > 0 Then
+    HttpLooksLikeSpa = True
+    Exit Function
+  End If
+  If InStr(1, body, "index-", vbTextCompare) > 0 And InStr(1, body, ".js", vbTextCompare) > 0 Then
+    HttpLooksLikeSpa = True
+  End If
 End Function
 
 Function AppServesCurrent(appUrl)
@@ -303,7 +365,7 @@ Function AppServesCurrent(appUrl)
   current = CurrentBundleId()
   url = Trim(appUrl)
   If Right(url, 1) = "/" Then url = Left(url, Len(url) - 1)
-  If Not HealthOk(HealthUrlFor(url)) Then
+  If Not HttpLooksLikeSpa(url & "/") Then
     AppServesCurrent = False
     Exit Function
   End If
@@ -323,11 +385,13 @@ Sub LaunchDesktopApp(exePath)
     WScript.Quit 1
   End If
   sh.CurrentDirectory = fso.GetParentFolderName(fso.GetParentFolderName(exePath))
-  sh.Run Quote(exePath), 0, False
+  sh.Run Quote(exePath), 1, False
 End Sub
 EOF
 
-  cp -f "${ROOT}/start-desktop-${tier}-dev.vbs" "${DESKTOP_DIR}/start-desktop-${tier}-dev.vbs"
+  if [[ "${dest_name}" == start-desktop-*-dev.vbs ]]; then
+    cp -f "${ROOT}/${dest_name}" "${DESKTOP_DIR}/${dest_name}"
+  fi
 }
 
 write_desktop_redirects() {
@@ -383,11 +447,15 @@ mkdir -p "${BIN_DIR}"
 
 info "Generating tier launchers (v${VERSION})..."
 for tier in academic pro enterprise; do
+  title="$(echo "${tier}" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
   write_tier_shell_launcher "${tier}"
   write_tier_browser_shell_launcher "${tier}"
   write_tier_bat_launcher "${tier}"
-  write_tier_vbs_launcher "${tier}"
+  write_vbs_launcher "start-desktop-${tier}-dev.vbs" "${title}" \
+    "./scripts/switch-tier.sh ${tier} --no-restart && "
+  write_linux_desktop_entry "${tier}"
 done
+write_vbs_launcher "start-desktop-dev.vbs" "current .env tier" ""
 write_desktop_redirects
 
 # Legacy single shortcut still works — points to whatever tier is in .env

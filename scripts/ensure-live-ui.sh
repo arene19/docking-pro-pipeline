@@ -26,11 +26,17 @@ load_env() {
   if [[ ! -f .env ]]; then
     return 0
   fi
-  set -a
-  # Windows-saved .env files include CR and break `source` (`: command not found`).
-  # shellcheck disable=SC1090
-  source <(sed 's/\r$//' .env)
-  set +a
+  # Do not `source` .env: unquoted values like <placeholder> are bash redirections.
+  local line key val
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "${line}" || "${line}" == \#* ]] && continue
+    [[ "${line}" == *=* ]] || continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    export "${key}=${val}"
+  done < .env
 }
 
 port_in_use() {
@@ -39,6 +45,17 @@ port_in_use() {
 
 http_up() {
   curl -sf --max-time 2 -o /dev/null "$1" 2>/dev/null
+}
+
+app_html_up() {
+  local body
+  body="$(curl -sS --max-time 2 "http://127.0.0.1:8001/app/" 2>/dev/null || true)"
+  [[ -n "${body}" ]] || return 1
+  grep -qiE '<!doctype|<html|index-[A-Za-z0-9_-]+\.js' <<<"${body}"
+}
+
+dist_ready() {
+  [[ -f "${PWD}/web/dist/index.html" ]]
 }
 
 wait_health() {
@@ -57,6 +74,50 @@ stamp_8001() {
     PYTHONPATH="${PWD}/src" .venv/bin/python -m docking_pro.desktop_launch write \
       'http://127.0.0.1:8001/app' >/dev/null 2>&1 || true
   fi
+}
+
+wait_app() {
+  local n
+  for n in $(seq 1 40); do
+    if app_html_up; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+stamp_if_app_ready() {
+  if app_html_up; then
+    stamp_8001
+    info "Live UI ready at http://127.0.0.1:8001/app"
+    return 0
+  fi
+  return 1
+}
+
+maybe_remount_app() {
+  if app_html_up; then
+    return 0
+  fi
+  if ! dist_ready; then
+    info "API is up but web/dist is empty — not stamping /app as ready"
+    return 0
+  fi
+  if [[ "${REBIND}" -eq 1 ]]; then
+    info "web/dist exists but /app is not HTML after rebind"
+    return 1
+  fi
+  info "health OK but /app is missing — remounting API so FastAPI serves web/dist"
+  REBIND=1
+  stop_local_api || true
+  start_local_api
+  if wait_health && wait_app; then
+    stamp_8001
+    info "Live UI ready at http://127.0.0.1:8001/app"
+    return 0
+  fi
+  return 1
 }
 
 stop_leftover_8000() {
@@ -120,8 +181,13 @@ if [[ "${REBIND}" -eq 1 ]]; then
 fi
 
 if http_up "http://127.0.0.1:8001/health"; then
-  stamp_8001
-  info "Live UI ready at http://127.0.0.1:8001/app"
+  if stamp_if_app_ready; then
+    exit 0
+  fi
+  if maybe_remount_app; then
+    exit 0
+  fi
+  # API is up; missing SPA is recovered by ensure-react-dev.sh next.
   exit 0
 fi
 
@@ -132,8 +198,19 @@ fi
 
 start_local_api
 if wait_health; then
-  stamp_8001
-  info "Live UI ready at http://127.0.0.1:8001/app"
+  if stamp_if_app_ready; then
+    exit 0
+  fi
+  if dist_ready && wait_app; then
+    stamp_8001
+    info "Live UI ready at http://127.0.0.1:8001/app"
+    exit 0
+  fi
+  if dist_ready; then
+    info "API is up but /app is not HTML yet. See ${LOG_FILE}"
+  else
+    info "API is up but web/dist is empty — not stamping /app as ready"
+  fi
   exit 0
 fi
 info "Local API failed. See ${LOG_FILE}"

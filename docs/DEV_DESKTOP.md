@@ -22,7 +22,7 @@ flowchart LR
   Desktop --> UI
 ```
 
-The Desktop shortcut runs [`bin/Arene Docking.exe`](../bin/Arene Docking.exe) directly (no Command Prompt window). If the exe is missing, it falls back to [`start-desktop-dev.vbs`](../start-desktop-dev.vbs), which also launches silently.
+The Desktop shortcut runs `wscript.exe //nologo start-desktop-<tier>-dev.vbs`, which attaches [`bin/Arene Docking.exe`](../bin/Arene Docking.exe) to the live `:8001/app` UI. Do not point the shortcut at the `.exe` directly (that skips UI repair and can start leftover Docker).
 
 Dev mode is detected via `%LOCALAPPDATA%\DockingProBuild\dev-root.txt` — no env wrapper required when launching the exe directly.
 

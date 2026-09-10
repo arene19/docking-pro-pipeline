@@ -169,6 +169,35 @@ function Copy-TierLaunchers {
     }
 }
 
+function New-WscriptDesktopShortcut {
+    param(
+        [string]$ShortcutPath,
+        [string]$VbsPath,
+        [string]$WorkDir,
+        [string]$IconFile,
+        [string]$Description
+    )
+    # Always target wscript.exe and replace Arguments entirely.
+    # If TargetPath is the .vbs, leftover customer-pack arguments stay on the
+    # .lnk and Explorer appends them after the script.
+    $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
+    if (-not (Test-Path -LiteralPath $wscript)) {
+        $wscript = 'wscript.exe'
+    }
+    $Wsh = New-Object -ComObject WScript.Shell
+    $Sc = $Wsh.CreateShortcut($ShortcutPath)
+    $Sc.TargetPath = $wscript
+    $Sc.Arguments = "//nologo `"$VbsPath`""
+    $Sc.WorkingDirectory = $WorkDir
+    $Sc.WindowStyle = 1
+    if ($IconFile) {
+        $Sc.IconLocation = "$IconFile,0"
+    }
+    $Sc.Description = $Description
+    $Sc.Save()
+    return $ShortcutPath
+}
+
 function New-TierDesktopShortcut {
     param(
         [string]$TierLabel,
@@ -178,16 +207,8 @@ function New-TierDesktopShortcut {
         [string]$Description
     )
     $ShortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) "Arene Docking ($TierLabel).lnk"
-    $Wsh = New-Object -ComObject WScript.Shell
-    $Sc = $Wsh.CreateShortcut($ShortcutPath)
-    $Sc.TargetPath = $LauncherPath
-    $Sc.WorkingDirectory = $WorkDir
-    if ($IconFile) {
-        $Sc.IconLocation = "$IconFile,0"
-    }
-    $Sc.Description = $Description
-    $Sc.Save()
-    return $ShortcutPath
+    return New-WscriptDesktopShortcut -ShortcutPath $ShortcutPath -VbsPath $LauncherPath `
+        -WorkDir $WorkDir -IconFile $IconFile -Description $Description
 }
 
 function Get-LocalLaunchExe {
@@ -318,17 +339,20 @@ foreach ($tier in @(
     }
 }
 
-# Legacy generic shortcut (uses current .env tier without switching).
+# Legacy generic shortcut (current .env tier, same attach path as the tier icons).
 $ShortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) "Arene Docking.lnk"
-$Wsh = New-Object -ComObject WScript.Shell
-$Sc = $Wsh.CreateShortcut($ShortcutPath)
-$Sc.TargetPath = $LaunchExe
-$Sc.WorkingDirectory = $ShortcutWorkDir
-if ($IconFile) {
-    $Sc.IconLocation = "$IconFile,0"
+$genericVbs = Join-Path $AppDataRepo "start-desktop-dev.vbs"
+if (-not (Test-Path -LiteralPath $genericVbs)) {
+    $genericVbs = Join-Path $WslRoot "start-desktop-dev.vbs"
 }
-$Sc.Description = "Arene Docking (current .env tier - WSL dev)"
-$Sc.Save()
+if (Test-Path -LiteralPath $genericVbs) {
+    Clear-WindowsFileBlock -Path $genericVbs
+    New-WscriptDesktopShortcut -ShortcutPath $ShortcutPath -VbsPath $genericVbs `
+        -WorkDir $ShortcutWorkDir -IconFile $IconFile `
+        -Description "Arene Docking (current .env tier - WSL dev)" | Out-Null
+} else {
+    Write-Host "Warning: start-desktop-dev.vbs missing - generic Desktop shortcut not updated." -ForegroundColor Yellow
+}
 
 $LegacyShortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) "Docking Pro.lnk"
 if (Test-Path -LiteralPath $LegacyShortcut) {
@@ -341,7 +365,7 @@ Write-Host "WSL project (dev-root): $WslRoot" -ForegroundColor Green
 if ($WslLinuxRoot) {
     Write-Host "WSL Linux path:       $WslLinuxRoot" -ForegroundColor Green
 }
-Write-Host "Desktop shortcut -> $LaunchExe" -ForegroundColor Green
+Write-Host "Desktop shortcuts -> wscript.exe //nologo <tier VBS> (WindowStyle normal)" -ForegroundColor Green
 foreach ($ts in $tierShortcuts) {
     Write-Host "Tier shortcut    -> $ts" -ForegroundColor Green
 }
@@ -353,4 +377,4 @@ Write-Host ""
 Write-Host "Use Arene Docking (Academic|Pro|Enterprise) shortcuts on your Windows Desktop." -ForegroundColor Cyan
 Write-Host "Live sync: edit web/src or src/ in Cursor - React hot-reloads; Python API auto-reloads." -ForegroundColor Cyan
 Write-Host "First time / after Rust CSP changes: double-click build-desktop-windows.bat" -ForegroundColor Gray
-Write-Host "Shortcuts start Vite (:5173) + Docker from your WSL repo automatically." -ForegroundColor Gray
+Write-Host "Shortcuts start Vite (:5173) + the live :8001 API from your WSL repo automatically." -ForegroundColor Gray

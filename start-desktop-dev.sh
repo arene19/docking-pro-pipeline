@@ -7,6 +7,11 @@ export DOCKING_PRO_ROOT="$(pwd)"
 export DOCKING_PRO_DEV=1
 export DOCKING_PRO_DESKTOP=1
 
+# Linux/WSLg shortcuts used to exec the shell with no API. Start :8001 first.
+if [[ -x ./scripts/ensure-live-ui.sh ]]; then
+  ./scripts/ensure-live-ui.sh
+fi
+
 # WSLg / WebKitGTK (also set in Rust before WebKit init; export here for subprocesses).
 export WEBKIT_DISABLE_DMABUF_RENDERER="${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
 export WEBKIT_DISABLE_COMPOSITING_MODE="${WEBKIT_DISABLE_COMPOSITING_MODE:-1}"

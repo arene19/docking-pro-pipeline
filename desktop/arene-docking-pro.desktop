@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Arene Docking (Pro)
+Comment=Arene Docking Pro — native desktop app (React UI)
+Exec=/home/amar/docking_pro_pipeline/start-desktop-pro.sh
+Path=/home/amar/docking_pro_pipeline
+Icon=/home/amar/docking_pro_pipeline/desktop/src-tauri/icons/128x128.png
+Terminal=false
+Categories=Science;Education;
+StartupWMClass=arene-docking

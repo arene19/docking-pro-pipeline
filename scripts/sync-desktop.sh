@@ -129,14 +129,30 @@ fi
 
 # ── Write dev-root hint for Windows (if WSL path detectable) ─────────────────
 if grep -qi microsoft /proc/version 2>/dev/null; then
-  WSL_DISTRO="${WSL_DISTRO_NAME:-Ubuntu}"
-  WSL_USER="${USER:-amar}"
-  UNC="\\\\wsl.localhost\\${WSL_DISTRO}\\home\\${WSL_USER}\\docking_pro_pipeline"
+  WIN_ROOT=""
+  if command -v wslpath >/dev/null 2>&1; then
+    WIN_ROOT="$(wslpath -w "${ROOT}" 2>/dev/null || true)"
+  fi
+  if [[ -z "${WIN_ROOT}" ]]; then
+    WSL_DISTRO="${WSL_DISTRO_NAME:-Ubuntu}"
+    WSL_USER="${USER:-amar}"
+    WIN_ROOT="\\\\wsl.localhost\\${WSL_DISTRO}\\home\\${WSL_USER}\\docking_pro_pipeline"
+  fi
   info "WSL dev-root UNC (for link-desktop-to-wsl.ps1):"
-  echo "  ${UNC}"
+  echo "  ${WIN_ROOT}"
   echo ""
-  info "On Windows PowerShell, run:"
-  echo "  powershell -ExecutionPolicy Bypass -File \"${UNC}\\scripts\\link-desktop-to-wsl.ps1\""
+  if command -v powershell.exe >/dev/null 2>&1; then
+    info "Refreshing Windows Desktop shortcuts..."
+    if powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${WIN_ROOT}\\scripts\\link-desktop-to-wsl.ps1"; then
+      info "Windows Desktop shortcuts refreshed."
+    else
+      warn "Could not refresh Windows shortcuts automatically. From PowerShell run:"
+      echo "  powershell -ExecutionPolicy Bypass -File \"${WIN_ROOT}\\scripts\\link-desktop-to-wsl.ps1\""
+    fi
+  else
+    info "On Windows PowerShell, run:"
+    echo "  powershell -ExecutionPolicy Bypass -File \"${WIN_ROOT}\\scripts\\link-desktop-to-wsl.ps1\""
+  fi
   echo "  .\\build-desktop-windows.bat"
 fi
 

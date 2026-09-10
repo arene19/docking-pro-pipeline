@@ -258,7 +258,12 @@ def test_open_bat_attaches_after_health_never_double_composes_blindly() -> None:
 
 
 @pytest.mark.skipif(not HAS_REPO_ROOT_FILES, reason="repo root files not mounted in container")
-def test_open_bat_attaches_when_api_already_healthy() -> None:
+def test_ensure_live_ui_loads_env_without_bash_source() -> None:
+    text = (ROOT / "scripts" / "ensure-live-ui.sh").read_text(encoding="utf-8")
+    assert 'export "${key}=${val}"' in text
+    assert "source <(sed" not in text
+    launcher = (ROOT / "start-desktop-dev.sh").read_text(encoding="utf-8")
+    assert "ensure-live-ui.sh" in launcher
     text = (ROOT / "open.bat").read_text(encoding="utf-8")
     pick_idx = text.find("call :pick_ui")
     docker_idx = text.find("DOCKER_MISSING")
@@ -279,6 +284,8 @@ def test_ensure_react_dev_finds_nvm_and_does_not_pin_vite() -> None:
     assert "desktop_launch pick" in text
     assert "http://127.0.0.1:8001/health" in text
     assert "ensure-live-ui.sh" in text
+    assert "web/dist/index.html" in text
+    assert "--rebind" in text
     assert "DOCKING_PRO_REACT_URL=http://127.0.0.1:5173/app" not in text
 
 
@@ -297,8 +304,17 @@ def test_tier_vbs_skips_wsl_wait_when_ui_already_up() -> None:
     assert "LaunchDesktopApp desktopExe" in text
     assert "Arene Docking.exe" in text
     assert "AppServesCurrent" in text
+    assert "HttpLooksLikeSpa" in text
+    assert "8002/app" in text
+    assert "Do not launch Arene from inside Cursor" in text
+    assert 'If attachUrl = "" Then attachUrl = "http://127.0.0.1:8001/app"' not in text
     assert "OpenUiInBrowser" not in text
     assert "FileProtocolHandler" not in text
+    assert "sh.Run Quote(exePath), 1, False" in text
+    assert "sh.Run Quote(exePath), 0, False" not in text
+    assert "//B" not in text
+    assert "cmd.exe" in text
+    assert "wscript.exe" in text
 
 
 @pytest.mark.skipif(not HAS_REPO_ROOT_FILES, reason="repo root files not mounted in container")
@@ -313,6 +329,14 @@ def test_windows_compatibility_alias_and_shortcut_target_open() -> None:
     assert "'Arene Docking.lnk'" in shortcut
     assert "launch-silent.vbs" in shortcut
     assert r"C:\Users" not in shortcut
+
+    linker = (ROOT / "scripts" / "link-desktop-to-wsl.ps1").read_text(encoding="utf-8")
+    assert "System32\\wscript.exe" in linker
+    assert '$Sc.WindowStyle = 1' in linker
+    assert '//nologo' in linker
+    assert '//B' not in linker
+    assert "launch-silent.vbs" not in linker
+    assert "New-WscriptDesktopShortcut" in linker
 
 
 @pytest.mark.skipif(not HAS_REPO_ROOT_FILES, reason="repo root files not mounted in container")

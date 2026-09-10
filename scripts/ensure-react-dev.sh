@@ -53,6 +53,18 @@ http_up() {
   curl -fsS --max-time 2 -o /dev/null "$url" 2>/dev/null
 }
 
+app_html_up() {
+  local url="$1"
+  local body
+  body="$(curl -sS --max-time 2 "$url" 2>/dev/null || true)"
+  [[ -n "${body}" ]] || return 1
+  grep -qiE '<!doctype|<html|index-[A-Za-z0-9_-]+\.js' <<<"${body}"
+}
+
+dist_ready() {
+  [[ -f "${WEB}/dist/index.html" ]]
+}
+
 # Keep the live API on :8001. Leftover :8000 Docker is an older SPA with no
 # ligand drawings — do not attach the desktop there after a UI rebuild.
 if [[ -x "${ROOT}/scripts/ensure-live-ui.sh" ]]; then
@@ -72,10 +84,12 @@ if [[ -f .env ]]; then
     REACT_URL="$(tr -d ' \n\r' </tmp/arene-newest-ui.txt)"
   fi
   if [[ -z "${REACT_URL}" ]]; then
-    if http_up "http://127.0.0.1:8001/health"; then
+    if app_html_up "http://127.0.0.1:8001/app/"; then
       REACT_URL="http://127.0.0.1:8001/app"
-    elif http_up "http://127.0.0.1:8000/health"; then
-      REACT_URL="http://127.0.0.1:8000/app"
+    elif app_html_up "http://127.0.0.1:5173/app/"; then
+      REACT_URL="http://127.0.0.1:5173/app/"
+    elif http_up "http://127.0.0.1:8001/health"; then
+      REACT_URL="http://127.0.0.1:8001/app"
     else
       REACT_URL="http://127.0.0.1:8001/app"
     fi
@@ -171,15 +185,42 @@ start_vite_hmr() {
   return 1
 }
 
-start_dist_watch() {
-  ensure_node_modules || return 0
-  if [[ -f "${WATCH_PID_FILE}" ]] && kill -0 "$(cat "${WATCH_PID_FILE}")" 2>/dev/null; then
-    info "vite build --watch already running (live web/dist)"
-    return 0
+kill_dist_watch() {
+  if [[ -f "${WATCH_PID_FILE}" ]]; then
+    local pid
+    pid="$(cat "${WATCH_PID_FILE}" 2>/dev/null || true)"
+    if [[ -n "${pid}" ]]; then
+      kill "${pid}" 2>/dev/null || true
+    fi
+    rm -f "${WATCH_PID_FILE}"
   fi
-  if [[ ! -f "${WEB}/dist/index.html" ]]; then
-    info "Building initial web/dist..."
-    (cd "${WEB}" && "${NODE_BIN}" "${VITE_JS}" build >>"${WATCH_LOG}" 2>&1) || true
+}
+
+build_dist_once() {
+  ensure_node_modules || return 1
+  info "Building web/dist..."
+  if ! (cd "${WEB}" && "${NODE_BIN}" "${VITE_JS}" build >>"${WATCH_LOG}" 2>&1); then
+    info "ERROR: vite build failed. See ${WATCH_LOG}"
+    return 1
+  fi
+  if ! dist_ready; then
+    info "ERROR: vite build finished without web/dist/index.html"
+    return 1
+  fi
+}
+
+start_dist_watch() {
+  ensure_node_modules || return 1
+  if [[ -f "${WATCH_PID_FILE}" ]] && kill -0 "$(cat "${WATCH_PID_FILE}")" 2>/dev/null; then
+    if dist_ready; then
+      info "vite build --watch already running (live web/dist)"
+      return 0
+    fi
+    info "vite watch is running but web/dist is empty — rebuilding"
+    kill_dist_watch
+  fi
+  if ! dist_ready; then
+    build_dist_once || return 1
   fi
   info "Starting vite build --watch → web/dist (edit web/src, then Ctrl+R in the app)..."
   (
@@ -190,6 +231,14 @@ start_dist_watch() {
 }
 
 # Keep web/dist fresh, and run Vite :5173 so the desktop .exe can attach (CSP allowlist).
-start_dist_watch || true
+start_dist_watch || exit 1
+if ! dist_ready; then
+  build_dist_once || exit 1
+fi
+if http_up "http://127.0.0.1:8001/health" && ! app_html_up "http://127.0.0.1:8001/app/" \
+    && [[ -x "${ROOT}/scripts/ensure-live-ui.sh" ]]; then
+  info "/health is up but /app is missing — remounting API after dist build"
+  "${ROOT}/scripts/ensure-live-ui.sh" --rebind >/tmp/ensure-live-ui-rebind.log 2>&1 || true
+fi
 start_vite_hmr || true
 exit 0

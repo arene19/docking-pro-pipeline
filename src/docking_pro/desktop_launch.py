@@ -12,7 +12,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 _BUNDLE_RE = re.compile(r"index-[A-Za-z0-9_-]+\.js")
@@ -115,23 +115,50 @@ def read_active_ui_url() -> str | None:
 
 def _http_text(url: str, timeout: float = 1.5) -> tuple[int, str]:
     req = Request(url, headers={"Cache-Control": "no-cache"})
-    with urlopen(req, timeout=timeout) as resp:
-        body = resp.read().decode("utf-8", errors="replace")
-        return int(getattr(resp, "status", 200) or 200), body
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+            return int(getattr(resp, "status", 200) or 200), body
+    except HTTPError as exc:
+        try:
+            body = exc.read().decode("utf-8", errors="replace")
+        except OSError:
+            body = ""
+        return int(getattr(exc, "code", 0) or 0), body
+
+
+def _looks_like_spa(body: str) -> bool:
+    text = body or ""
+    lowered = text.lower()
+    if "<html" in lowered or "<!doctype" in lowered:
+        return True
+    return bool(_BUNDLE_RE.search(text))
+
+
+def url_serves_spa(app_url: str) -> bool:
+    """True only when ``/app`` returns the React shell, not JSON 404 or /health."""
+    url = (app_url or "").strip().rstrip("/")
+    if not url:
+        return False
+    if url.endswith("/app"):
+        probes = (f"{url}/", url)
+    elif url.endswith(":5173"):
+        probes = (f"{url}/app/", f"{url}/app")
+    else:
+        probes = (url, f"{url}/", f"{url}/app/", f"{url}/app")
+    for probe in probes:
+        try:
+            status, body = _http_text(probe)
+        except (URLError, TimeoutError, OSError, ValueError):
+            continue
+        if status == 200 and _looks_like_spa(body):
+            return True
+    return False
 
 
 def url_is_healthy(app_url: str) -> bool:
-    url = (app_url or "").strip()
-    if not url:
-        return False
-    for probe in (health_url_for(url), url if url.rstrip("/").endswith("app") else f"{url.rstrip('/')}/app"):
-        try:
-            status, _ = _http_text(probe)
-            if 200 <= status < 500:
-                return True
-        except (URLError, TimeoutError, OSError, ValueError):
-            continue
-    return False
+    """True when the URL serves the React UI. ``/health`` alone is not enough."""
+    return url_serves_spa(app_url)
 
 
 def spa_bundle_for_url(app_url: str) -> str | None:
@@ -145,7 +172,7 @@ def spa_bundle_for_url(app_url: str) -> str | None:
             status, body = _http_text(url)
         except (URLError, TimeoutError, OSError, ValueError):
             return None
-    if status >= 500:
+    if status != 200:
         return None
     match = _BUNDLE_RE.search(body)
     return match.group(0) if match else None

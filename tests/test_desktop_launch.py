@@ -7,6 +7,7 @@ from docking_pro.desktop_launch import (
     health_url_for,
     pick_newest_ui_url,
     read_active_ui_url,
+    url_is_healthy,
     write_active_ui_url,
 )
 
@@ -84,5 +85,43 @@ def test_pick_newest_refuses_stale_leftover_when_current_bundle_is_down(monkeypa
     monkeypatch.setattr(
         "docking_pro.desktop_launch.spa_bundle_for_url",
         lambda url: "index-OldLeftover.js",
+    )
+    assert pick_newest_ui_url() is None
+
+
+def test_url_is_healthy_rejects_health_only_app_404(monkeypatch) -> None:
+    def fake_http(url: str, timeout: float = 1.5):
+        if url.rstrip("/").endswith("/health"):
+            return 200, '{"status":"ok"}'
+        if "/app" in url:
+            return 404, '{"detail":"Not Found"}'
+        return 500, ""
+
+    monkeypatch.setattr("docking_pro.desktop_launch._http_text", fake_http)
+    assert url_is_healthy("http://127.0.0.1:8001/app") is False
+
+
+def test_url_is_healthy_accepts_spa_html(monkeypatch) -> None:
+    def fake_http(url: str, timeout: float = 1.5):
+        if "/app" in url:
+            return 200, '<!doctype html><script src="/app/assets/index-Abcdef.js"></script>'
+        return 200, '{"status":"ok"}'
+
+    monkeypatch.setattr("docking_pro.desktop_launch._http_text", fake_http)
+    assert url_is_healthy("http://127.0.0.1:8001/app") is True
+
+
+def test_pick_newest_refuses_health_only_when_dist_missing(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "docking_pro.desktop_launch.read_active_ui_url",
+        lambda: "http://127.0.0.1:8001/app",
+    )
+    monkeypatch.setattr(
+        "docking_pro.desktop_launch.current_spa_bundle_id",
+        lambda dist=None: None,
+    )
+    monkeypatch.setattr(
+        "docking_pro.desktop_launch.url_is_healthy",
+        lambda url: False,
     )
     assert pick_newest_ui_url() is None
