@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, type MasterConfig, type PubChemLookupResult, type StructurePreview } from "../api";
 import { LigandThumb, StructurePreviewCard } from "../components/StructurePreviewCard";
 import { useAppState } from "../state";
@@ -296,6 +296,13 @@ export function LigandsPage() {
 
   async function previewTableLigand(name: string, smiles: string) {
     if (!stationId) return;
+    if (tablePreviewName === name) {
+      setTablePreviewName("");
+      setTablePreview(null);
+      setTablePreviewError(null);
+      setTablePreviewLoading(false);
+      return;
+    }
     setTablePreviewName(name);
     setTablePreview(null);
     setTablePreviewError(null);
@@ -587,7 +594,7 @@ export function LigandsPage() {
   }
 
   return (
-    <>
+    <div data-arene-page="ligands">
       <div className="hero">
         <h2>2. Ligands</h2>
         <p>
@@ -956,31 +963,6 @@ export function LigandsPage() {
           {rows.length === 1 ? "" : "s"}
           {rows.length > DISPLAY_CAP ? ` (capped at ${DISPLAY_CAP} for responsiveness)` : ""}.
         </p>
-        {tablePreviewName && (
-          <div className="arene-table-preview">
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <strong>Structure preview: {tablePreviewName}</strong>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setTablePreviewName("");
-                  setTablePreview(null);
-                  setTablePreviewError(null);
-                }}
-              >
-                Close preview
-              </button>
-            </div>
-            <StructurePreviewCard
-              compact
-              previews={tablePreview ? [tablePreview] : []}
-              loading={tablePreviewLoading}
-              error={tablePreviewError}
-              empty="Drawing this ligand…"
-            />
-          </div>
-        )}
         <table>
           <thead>
             <tr>
@@ -995,62 +977,96 @@ export function LigandsPage() {
           <tbody>
             {displayedRows.map(([id, info]) => {
               const row = ligandInfo(info as LigandRow | string);
+              const previewOpen = tablePreviewName === id;
               return (
-                <tr key={id}>
-                  <td className="col-active">
-                    <input
-                      type="checkbox"
-                      checked={row.active !== false}
-                      onChange={(e) => void setActive(id, e.target.checked)}
-                    />
-                  </td>
-                  <td className="arene-structure-cell">
-                    {stationId ? <LigandThumb stationId={stationId} name={id} smiles={row.smiles} /> : "—"}
-                  </td>
-                  <td>{id}</td>
-                  <td>
-                    <input
-                      className="inline-edit"
-                      defaultValue={row.smiles}
-                      key={`${id}-smi-${row.smiles}`}
-                      onBlur={(e) => {
-                        const next = e.target.value.trim();
-                        if (next === row.smiles) return;
-                        void updateLigandSmiles(id, next);
-                      }}
-                      aria-label={`SMILES for ${id}`}
-                      style={{ minWidth: "14rem", fontFamily: "ui-monospace, monospace" }}
-                    />
-                  </td>
-                  {showWarhead && (
-                    <td>
-                      <select
-                        value={row.warhead || ""}
-                        onChange={(e) => void setWarhead(id, e.target.value)}
-                      >
-                        {warheadChoices.map((w) => (
-                          <option key={w || "none"} value={w}>
-                            {w || "(none)"}
-                          </option>
-                        ))}
-                      </select>
+                <Fragment key={id}>
+                  <tr className={previewOpen ? "arene-preview-selected" : undefined}>
+                    <td className="col-active">
+                      <input
+                        type="checkbox"
+                        checked={row.active !== false}
+                        onChange={(e) => void setActive(id, e.target.checked)}
+                      />
                     </td>
+                    <td className="arene-structure-cell">
+                      {stationId ? <LigandThumb stationId={stationId} name={id} smiles={row.smiles} /> : "—"}
+                    </td>
+                    <td>{id}</td>
+                    <td>
+                      <input
+                        className="inline-edit"
+                        defaultValue={row.smiles}
+                        key={`${id}-smi-${row.smiles}`}
+                        onBlur={(e) => {
+                          const next = e.target.value.trim();
+                          if (next === row.smiles) return;
+                          void updateLigandSmiles(id, next);
+                        }}
+                        aria-label={`SMILES for ${id}`}
+                        style={{ minWidth: "14rem", fontFamily: "ui-monospace, monospace" }}
+                      />
+                    </td>
+                    {showWarhead && (
+                      <td>
+                        <select
+                          value={row.warhead || ""}
+                          onChange={(e) => void setWarhead(id, e.target.value)}
+                        >
+                          {warheadChoices.map((w) => (
+                            <option key={w || "none"} value={w}>
+                              {w || "(none)"}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    )}
+                    <td>
+                      <div className="row" style={{ flexWrap: "nowrap" }}>
+                        <button
+                          type="button"
+                          className="secondary arene-row-preview"
+                          title="Show the 2D structure under this ligand"
+                          aria-expanded={previewOpen}
+                          onClick={() => void previewTableLigand(id, row.smiles || "")}
+                        >
+                          Preview
+                        </button>
+                        <button type="button" className="secondary" onClick={() => void removeLigand(id)}>
+                          Remove
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                  {previewOpen && (
+                    <tr className="arene-row-preview-detail">
+                      <td colSpan={showWarhead ? 6 : 5}>
+                        <div className="arene-row-preview-mount">
+                          <div className="row" style={{ justifyContent: "space-between" }}>
+                            <strong>Structure preview: {tablePreviewName}</strong>
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={() => {
+                                setTablePreviewName("");
+                                setTablePreview(null);
+                                setTablePreviewError(null);
+                              }}
+                            >
+                              Close preview
+                            </button>
+                          </div>
+                          <StructurePreviewCard
+                            compact
+                            previews={tablePreview ? [tablePreview] : []}
+                            loading={tablePreviewLoading}
+                            error={tablePreviewError}
+                            empty="Drawing this ligand…"
+                          />
+                        </div>
+                      </td>
+                    </tr>
                   )}
-                  <td>
-                    <div className="row" style={{ flexWrap: "nowrap" }}>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => void previewTableLigand(id, row.smiles || "")}
-                      >
-                        Preview
-                      </button>
-                      <button type="button" className="secondary" onClick={() => void removeLigand(id)}>
-                        Remove
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+                </Fragment>
               );
             })}
             {!rows.length && (
@@ -1144,6 +1160,6 @@ export function LigandsPage() {
           </p>
         )}
       </div>
-    </>
+    </div>
   );
 }
