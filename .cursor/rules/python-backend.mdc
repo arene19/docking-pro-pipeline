@@ -1,0 +1,17 @@
+---
+description: Python API, workflow, docking, and test conventions
+globs: "src/**/*.py,tests/**/*.py,sdk/python/**/*.py,config/**/*.yaml"
+alwaysApply: false
+---
+
+# Python backend
+
+- Keep API validation, orchestration, docking engines, workflow state, and export responsibilities separated.
+- Reject invalid or unavailable scientific modes explicitly; do not silently substitute engines, scores, receptors, or poses.
+- When changing gated behavior, test all affected tiers and verify the gate in `tier_manager.py`.
+- Keep filesystem access station-scoped and use helpers in `src/docking_pro/paths.py` where applicable.
+- Preserve sanitization, redaction, authentication, audit, and production-deploy checks.
+- Add or update focused pytest coverage for behavior changes and regressions.
+- Start with `PYTHONPATH=src python -m pytest <focused tests> -q --tb=short`.
+- Use Docker tests when behavior depends on RDKit, Vina, GNINA, container paths, or customer deployment.
+- Do not weaken a failing assertion merely to make a test pass; verify the scientific or security invariant first.
