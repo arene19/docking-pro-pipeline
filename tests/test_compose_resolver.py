@@ -127,3 +127,4 @@ def test_pipeline_e2e_admet_assertion_is_tier_gated() -> None:
     assert "Feature.ADMET_DASHBOARD" in text
     assert "_active_export_columns" in text
     assert "Gated tier must not archive admet_profile.csv" in text
+    assert 'pd.read_csv(csv_path, comment="#")' in text

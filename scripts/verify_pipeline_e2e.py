@@ -236,7 +236,7 @@ def _assert_export(run_dir: Path) -> None:
     assert pdf_path.is_file(), f"Missing export PDF: {pdf_path}"
     pdf_header = pdf_path.read_bytes()[:5]
     assert pdf_header.startswith(b"%PDF"), "Export PDF does not look like a valid PDF"
-    export_df = pd.read_csv(csv_path)
+    export_df = pd.read_csv(csv_path, comment="#")
     assert not export_df.empty, "Export CSV is empty"
     for column in ("Ligand_ID", "Docking_Score_kcal_mol", "SMILES"):
         assert column in export_df.columns, f"Export CSV missing column {column}"
