@@ -38,7 +38,7 @@ def test_identity_metering_doc_has_admin_paths_and_env_vars() -> None:
 
 
 def test_enterprise_env_template_has_identity_metering_placeholders() -> None:
-    text = (ROOT / ".env.customer.enterprise").read_text(encoding="utf-8")
+    text = (ROOT / ".env.customer.enterprise.example").read_text(encoding="utf-8")
     assert "DOCKING_PRO_SCIM_TOKEN" in text
     assert "DOCKING_PRO_LICENSE_SEATS" in text
     assert "DOCKING_PRO_LICENSE_JOBS_PER_MONTH" in text

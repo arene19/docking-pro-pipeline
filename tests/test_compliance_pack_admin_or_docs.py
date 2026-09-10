@@ -35,7 +35,7 @@ def test_compliance_pack_doc_has_admin_paths_and_env_vars() -> None:
 
 
 def test_enterprise_env_template_has_retention_placeholders() -> None:
-    text = (ROOT / ".env.customer.enterprise").read_text(encoding="utf-8")
+    text = (ROOT / ".env.customer.enterprise.example").read_text(encoding="utf-8")
     assert "DOCKING_PRO_AUDIT_HMAC_KEY" in text
     assert "DOCKING_PRO_ESIGN_REAUTH_SECRET" in text
     assert "DOCKING_PRO_RETENTION_DAYS" in text

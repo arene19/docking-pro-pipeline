@@ -10,6 +10,7 @@ venv/
 .env.backup*
 .env.pre-upgrade*
 .env.customer.*
+!.env.customer.*.example
 vendor.env
 vendor.env.*
 !vendor.env.example

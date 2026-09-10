@@ -26,8 +26,11 @@ jobs:
           DOCKING_PRO_TIER: ${{ matrix.tier }}
         run: |
           docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/workspace" -w /workspace \
             -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
-            docking-pro \
+            -e PYTHONPATH="/workspace/src:/workspace/sdk/python/src" \
+            docking-pro-api \
             python -m pytest tests/ -q --tb=line -p no:cacheprovider
 
       # P12-011: academic previously re-ran a pytest subset already covered by the
@@ -46,7 +49,11 @@ jobs:
 
       - name: Customer prebuilt deploy boot tests
         run: |
-          docker compose run --rm --no-deps docking-pro \
+          docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/workspace" -w /workspace \
+            -e PYTHONPATH="/workspace/src:/workspace/sdk/python/src" \
+            docking-pro-api \
             python -m pytest tests/test_customer_deploy_boot.py -q --tb=line -p no:cacheprovider
 
   api-smoke:
@@ -65,8 +72,11 @@ jobs:
           DOCKING_PRO_TIER: pro
         run: |
           docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/workspace" -w /workspace \
             -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
-            docking-pro \
+            -e PYTHONPATH="/workspace/src:/workspace/sdk/python/src" \
+            docking-pro-api \
             python -m pytest tests/test_api_server.py -q --tb=line -p no:cacheprovider
 
   e2e:
@@ -87,9 +97,12 @@ jobs:
           MPLBACKEND: Agg
         run: |
           docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/workspace" -w /workspace \
             -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
             -e MPLBACKEND="${MPLBACKEND}" \
-            docking-pro \
+            -e PYTHONPATH="/workspace/src:/workspace/sdk/python/src" \
+            docking-pro-api \
             python /app/scripts/verify_pipeline_e2e.py
 
   sdk-tests:

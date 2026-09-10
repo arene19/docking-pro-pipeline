@@ -71,4 +71,5 @@ there is no auto-queue from the preset loader.
 
 No new secrets or env vars. The pack is license-gated via Pro+
 `Feature.LIBRARY_PRESETS` (same image; tier from license / `DOCKING_PRO_TIER`).
-See `CUSTOMER_INSTALL.md` and `.env.customer.pro` / `.env.customer.enterprise`.
+See `CUSTOMER_INSTALL.md` and `.env.customer.pro.example` /
+`.env.customer.enterprise.example`.

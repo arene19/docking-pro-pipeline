@@ -53,7 +53,7 @@ def test_customer_install_points_at_benchmark_docs() -> None:
 
 
 def test_env_templates_note_benchmark_pack() -> None:
-    for name in (".env.customer.pro", ".env.customer.enterprise"):
+    for name in (".env.customer.pro.example", ".env.customer.enterprise.example"):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert "Feature.BENCHMARK_PACK" in text
         assert "docs/BENCHMARK_PACK.md" in text
