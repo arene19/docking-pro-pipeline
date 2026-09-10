@@ -1,6 +1,15 @@
 # syntax=docker/dockerfile:1
 
-# ── Stage 1: compile fpocket (needs build toolchain) ─────────────────────────
+# ── Stage 1: build the React SPA from source ─────────────────────────────────
+FROM node:20-bookworm-slim AS web-builder
+
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
+# ── Stage 2: compile fpocket (needs build toolchain) ─────────────────────────
 FROM python:3.11-slim-bookworm AS fpocket-builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -12,7 +21,7 @@ RUN git clone --depth 1 https://github.com/Discngine/fpocket.git /tmp/fpocket &&
     make -C /tmp/fpocket && \
     make -C /tmp/fpocket install
 
-# ── Stage 2: Python dependencies in an isolated venv ───────────────────────────
+# ── Stage 3: Python dependencies in an isolated venv ─────────────────────────
 FROM python:3.11-slim-bookworm AS python-deps
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -40,7 +49,7 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
 COPY src ./src
 RUN pip install --no-cache-dir -e . --no-deps
 
-# ── Stage 3: production runtime ────────────────────────────────────────────────
+# ── Stage 4: production runtime ───────────────────────────────────────────────
 FROM python:3.11-slim-bookworm AS runtime
 
 # DOCKING_PRO_BUILD_MODE is a *build-time* value baked into the image layer,
@@ -102,8 +111,7 @@ COPY config ./config
 COPY data ./data
 COPY .streamlit ./.streamlit
 COPY pyproject.toml README.md VERSION ./
-# Optional React SPA (build with `cd web && npm run build` before docker build)
-COPY web/dist ./web/dist
+COPY --from=web-builder /web/dist ./web/dist
 
 # Re-link editable install to /app/src (python-deps stage used /build).
 RUN pip install --no-cache-dir -e . --no-deps

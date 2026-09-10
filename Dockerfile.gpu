@@ -1,3 +1,11 @@
+FROM node:20-bookworm-slim AS web-builder
+
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
 FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04
 
 # DOCKING_PRO_BUILD_MODE is a *build-time* value baked into the image layer,
@@ -73,9 +81,7 @@ COPY config ./config
 COPY data ./data
 COPY .streamlit ./.streamlit
 COPY pyproject.toml README.md VERSION ./
-# React SPA (build with `cd web && npm run build` before docker build) — required for
-# DOCKING_PRO_UI=react customer packs; must stay in parity with Dockerfile.
-COPY web/dist ./web/dist
+COPY --from=web-builder /web/dist ./web/dist
 
 RUN python -m pip install --no-cache-dir -e . --no-deps
 

@@ -25,7 +25,6 @@ backups/
 
 desktop/node_modules/
 desktop/src-tauri/target/
-desktop/dist/
 desktop/src-tauri/*.lnk
 
 web/node_modules/
