@@ -1,0 +1,505 @@
+#!/usr/bin/env bash
+# Vendor release helper: bump VERSION, publish image, assemble customer bundle folder(s).
+#
+# One Docker image contains fixes for all tiers — tier is selected via .env
+# (DOCKING_PRO_TIER + license key). Use --all-tiers to ship academic, pro, and
+# enterprise folders from the same image build.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSION=""
+CUSTOMER_TIER="academic"
+BROWSER_ONLY=0
+ALL_TIERS=0
+SKIP_IMAGE_BUILD=0
+WITH_GPU=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --tier=*) CUSTOMER_TIER="${arg#--tier=}" ;;
+    --browser-only) BROWSER_ONLY=1 ;;
+    --all-tiers) ALL_TIERS=1 ;;
+    --skip-image) SKIP_IMAGE_BUILD=1 ;;
+    --with-gpu) WITH_GPU=1 ;;
+    --help|-h)
+      echo "Usage: $0 [VERSION] [--tier=academic|pro|enterprise] [--all-tiers] [--browser-only] [--skip-image] [--with-gpu]"
+      echo ""
+      echo "  --all-tiers   Build release/docking-pro-{academic,pro,enterprise}-vVERSION/"
+      echo "  --skip-image  Assemble bundles only (image tar must already exist)"
+      echo "  --with-gpu    Also build/ship docking-pro-gpu-image.tar + customer GPU compose"
+      echo ""
+      echo "  SKIP_IMAGE_FORCE=1  Allow --skip-image when license_manager.py is newer than the tar"
+      exit 0
+      ;;
+    *)
+      if [[ -z "${VERSION}" ]]; then
+        VERSION="${arg}"
+      fi
+      ;;
+  esac
+done
+
+if [[ -z "${VERSION}" ]]; then
+  VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.0")"
+fi
+
+IMAGE="${DOCKING_PRO_IMAGE:-docking-pro:${VERSION}}"
+export DOCKING_PRO_IMAGE="${IMAGE}"
+
+info() { echo "[update-customer] $*"; }
+
+echo "${VERSION}" > VERSION
+
+# Keep dev + release launcher names in sync with VERSION.
+./scripts/generate-tier-launchers.sh
+
+if [[ "${SKIP_IMAGE_BUILD}" -eq 0 ]]; then
+  info "Publishing Docker image ${IMAGE}..."
+  DOCKING_PRO_IMAGE="${IMAGE}" ./scripts/publish-image.sh
+  if [[ "${WITH_GPU}" -eq 1 ]]; then
+    info "Publishing GPU Docker image docking-pro-gpu:${VERSION}..."
+    DOCKING_PRO_IMAGE="docking-pro-gpu:${VERSION}" ./scripts/publish-image.sh --gpu
+  fi
+elif [[ ! -f "docking-pro-image.tar" ]]; then
+  echo "[update-customer] ERROR: --skip-image set but docking-pro-image.tar is missing" >&2
+  exit 1
+else
+  # Refuse stale image when license code is newer (BETA-SHIP-002).
+  # Override only with SKIP_IMAGE_FORCE=1 (loud warn).
+  _lm="src/docking_pro/licensing/license_manager.py"
+  if [[ -f "${_lm}" && "${_lm}" -nt "docking-pro-image.tar" ]]; then
+    if [[ "${SKIP_IMAGE_FORCE:-}" == "1" ]]; then
+      echo "[update-customer] WARN: ${_lm} is newer than docking-pro-image.tar — shipping stale image (SKIP_IMAGE_FORCE=1)" >&2
+    else
+      echo "[update-customer] ERROR: ${_lm} is newer than docking-pro-image.tar" >&2
+      echo "  Rebuild the image (omit --skip-image) so packs embed Ed25519 licensing." >&2
+      echo "  To override (not recommended): SKIP_IMAGE_FORCE=1 $0 $*" >&2
+      exit 1
+    fi
+  fi
+fi
+if [[ "${WITH_GPU}" -eq 1 && ! -f "docking-pro-gpu-image.tar" ]]; then
+  echo "[update-customer] ERROR: --with-gpu set but docking-pro-gpu-image.tar is missing" >&2
+  echo "  Build it with: DOCKING_PRO_IMAGE=docking-pro-gpu:${VERSION} ./scripts/publish-image.sh --gpu" >&2
+  exit 1
+fi
+if [[ "${WITH_GPU}" -eq 1 && ! -f "docker-compose.customer.gpu.yml" ]]; then
+  echo "[update-customer] ERROR: --with-gpu set but docker-compose.customer.gpu.yml is missing" >&2
+  exit 1
+fi
+
+_write_scrubbed_env_template() {
+  local tier="$1"
+  local dest="$2"
+  local src=".env.customer.${tier}"
+  if [[ ! -f "${src}" ]]; then
+    return 0
+  fi
+  # Keep comments/structure; replace secret values with placeholders.
+  # Never leave live LICENSE_SECRET in customer templates (KEY-only).
+  sed -E \
+    -e 's/^(DOCKING_PRO_LICENSE_KEY)=.*/\1=REPLACE_WITH_VENDOR_LICENSE_KEY/' \
+    -e 's/^(DOCKING_PRO_API_KEY)=.*/\1=REPLACE_WITH_CUSTOMER_API_KEY/' \
+    -e 's/^(DOCKING_PRO_AUDIT_HMAC_KEY)=.*/\1=REPLACE_WITH_AUDIT_HMAC_KEY/' \
+    -e 's/^(DOCKING_PRO_SSO_COOKIE_SECRET)=.*/\1=REPLACE_WITH_SSO_COOKIE_SECRET/' \
+    -e 's/^(DOCKING_PRO_WEBHOOK_SECRET)=.*/\1=REPLACE_WITH_WEBHOOK_SECRET/' \
+    -e 's/^(.*_(SECRET|TOKEN|PASSWORD|PRIVATE_KEY))=.*/\1=REPLACE_WITH_VENDOR_SCRUBBED/' \
+    "${src}" | grep -v '^DOCKING_PRO_LICENSE_SECRET=' > "${dest}" || true
+}
+
+assemble_release() {
+  local tier="$1"
+
+  case "${tier}" in
+    academic|pro|enterprise) ;;
+    *)
+      echo "Invalid tier=${tier} (use academic, pro, or enterprise)" >&2
+      return 1
+      ;;
+  esac
+
+  echo ""
+  echo "=== Assembling ${tier} bundle ==="
+
+  local release_dir="release/docking-pro-${tier}-v${VERSION}"
+  rm -rf "${release_dir}"
+  mkdir -p "${release_dir}/bin" "${release_dir}/docs" "${release_dir}/scripts"
+
+  cp docking-pro-image.tar "${release_dir}/"
+  cp docker-compose.customer.yml "${release_dir}/"
+  cp VERSION "${release_dir}/VERSION"
+  # GPU compose YAML from root: Pro/Enterprise only — Academic is CPU/Vina (BETA-OPS-002).
+  # Always ship the compose file for paid tiers when present; required when --with-gpu.
+  if [[ "${tier}" != "academic" ]]; then
+    if [[ "${WITH_GPU}" -eq 1 || -f docker-compose.customer.gpu.yml ]]; then
+      [[ -f docker-compose.customer.gpu.yml ]] \
+        || { echo "[update-customer] ERROR: docker-compose.customer.gpu.yml missing" >&2; return 1; }
+      cp docker-compose.customer.gpu.yml "${release_dir}/"
+    fi
+  fi
+  # GPU tar: Pro/Enterprise only — Academic is Vina CPU-only (BETA-OPS-002).
+  if [[ "${WITH_GPU}" -eq 1 && "${tier}" != "academic" && -f docking-pro-gpu-image.tar ]]; then
+    cp docking-pro-gpu-image.tar "${release_dir}/"
+  fi
+  # Sanitized template with placeholders — never copy live .env.customer.${tier} secrets.
+  _write_scrubbed_env_template "${tier}" "${release_dir}/.env.customer.template"
+
+  local api_key audit_hmac license_key_line="" audit_line=""
+  api_key="$(python3 -c 'import secrets; print(secrets.token_hex(24))' 2>/dev/null || openssl rand -hex 24)"
+  audit_hmac="$(python3 -c 'import secrets; print(secrets.token_hex(32))' 2>/dev/null || openssl rand -hex 32)"
+
+  # Load vendor private key for Ed25519 signing (never write it into the pack).
+  if [[ -f vendor.env ]]; then
+    # shellcheck disable=SC1091
+    set -a
+    # shellcheck source=/dev/null
+    source vendor.env
+    set +a
+  fi
+
+  if [[ "${tier}" == "academic" ]]; then
+    # Academic: no license key, but React UI mounts jobs/workspace APIs — ship a
+    # generated API key so packs are safe-by-default (BETA-API-002).
+    cat > "${release_dir}/.env" <<EOF
+DOCKING_PRO_USE_PREBUILT=true
+DOCKING_PRO_IMAGE=${IMAGE}
+DOCKING_PRO_DEPLOY=customer
+DOCKING_PRO_TIER=academic
+DOCKING_PRO_UI=react
+DOCKING_PRO_REACT_URL=http://127.0.0.1:8000/app
+DOCKING_PRO_API_REQUIRE_KEY=1
+DOCKING_PRO_API_KEY=${api_key}
+EOF
+    chmod 600 "${release_dir}/.env"
+  else
+    local license_key
+    if [[ -z "${DOCKING_PRO_LICENSE_PRIVATE_KEY:-}" && -z "${DOCKING_PRO_LICENSE_SECRET:-}" ]]; then
+      echo "[update-customer] ERROR: set DOCKING_PRO_LICENSE_PRIVATE_KEY in vendor.env to sign ${tier} keys" >&2
+      return 1
+    fi
+    license_key="$(
+      DOCKING_PRO_LICENSE_PRIVATE_KEY="${DOCKING_PRO_LICENSE_PRIVATE_KEY:-}" \
+      DOCKING_PRO_LICENSE_SECRET="${DOCKING_PRO_LICENSE_SECRET:-}" \
+      PYTHONPATH=src python3 -c "
+from docking_pro.licensing.license_manager import generate_license_key
+from docking_pro.licensing.tier_manager import ProductTier
+print(generate_license_key(ProductTier('${tier}')))
+"
+    )"
+    license_key_line="DOCKING_PRO_LICENSE_KEY=${license_key}"
+    if [[ "${tier}" == "enterprise" ]]; then
+      audit_line="DOCKING_PRO_AUDIT_HMAC_KEY=${audit_hmac}
+DOCKING_PRO_AUDIT_STRICT=1
+DOCKING_PRO_API_REDACT_JOBS=1"
+    elif [[ "${tier}" == "pro" ]]; then
+      # Strip SMILES from REST job payloads by default for Pro beta packs.
+      audit_line="DOCKING_PRO_API_REDACT_JOBS=1"
+    fi
+    # Customer .env: LICENSE_KEY only — no signing secret / private key (BETA-SEC-001).
+    cat > "${release_dir}/.env" <<EOF
+DOCKING_PRO_USE_PREBUILT=true
+DOCKING_PRO_IMAGE=${IMAGE}
+DOCKING_PRO_DEPLOY=customer
+DOCKING_PRO_TIER=${tier}
+DOCKING_PRO_UI=react
+DOCKING_PRO_REACT_URL=http://127.0.0.1:8000/app
+DOCKING_PRO_API_REQUIRE_KEY=1
+DOCKING_PRO_API_KEY=${api_key}
+${license_key_line}
+${audit_line}
+EOF
+    chmod 600 "${release_dir}/.env"
+  fi
+
+  cp .env.example "${release_dir}/.env.example"
+  cp CUSTOMER_INSTALL.md "${release_dir}/"
+  # Pro pack entry point (customer-facing). Academic/Enterprise can add later.
+  if [[ "${tier}" == "pro" && -f docs/START_HERE_PRO.md ]]; then
+    cp docs/START_HERE_PRO.md "${release_dir}/START_HERE.md"
+  fi
+  # Linux launchers (start.sh includes fail-closed "DOCKING PRO FAILED TO START").
+  cp start-desktop.sh start.sh stop-desktop.sh "${release_dir}/"
+  # Windows has one customer-facing path: open.bat. Keep start-windows.bat only
+  # as a thin compatibility alias for old shortcuts; do not copy the Python-
+  # resolver start.bat/start-desktop.bat developer flow into new customer packs.
+  [[ -f open.bat ]] || { echo "[update-customer] ERROR: open.bat missing" >&2; return 1; }
+  cp open.bat "${release_dir}/"
+  if [[ -f start-windows.bat ]]; then
+    cp start-windows.bat "${release_dir}/"
+  fi
+  if [[ -f launch-silent.vbs ]]; then
+    cp launch-silent.vbs "${release_dir}/"
+  fi
+  if [[ -f update-from-pack.bat ]]; then
+    cp update-from-pack.bat "${release_dir}/"
+  fi
+  if [[ -f backup-projects.bat ]]; then
+    cp backup-projects.bat "${release_dir}/"
+  fi
+  if [[ -f backup-projects.sh ]]; then
+    cp backup-projects.sh "${release_dir}/"
+    chmod +x "${release_dir}/backup-projects.sh"
+  fi
+  if [[ -f scripts/create-desktop-shortcuts.ps1 ]]; then
+    mkdir -p "${release_dir}/scripts"
+    cp scripts/create-desktop-shortcuts.ps1 "${release_dir}/scripts/"
+  fi
+  chmod +x "${release_dir}/start-desktop.sh" "${release_dir}/start.sh" "${release_dir}/stop-desktop.sh"
+
+  # Customer compose bind-mounts ./config and ./data over the image. Ship the
+  # demo template + sample pack so cold install "Load demo" does not 500.
+  mkdir -p "${release_dir}/config" "${release_dir}/data/examples"
+  if [[ -f config/default.yaml ]]; then
+    cp config/default.yaml "${release_dir}/config/"
+  fi
+  if [[ -d data/examples/sample_report_pack ]]; then
+    cp -a data/examples/sample_report_pack "${release_dir}/data/examples/"
+  fi
+  if [[ -d data/ccd_cache ]]; then
+    mkdir -p "${release_dir}/data/ccd_cache"
+    cp -a data/ccd_cache/. "${release_dir}/data/ccd_cache/"
+  fi
+
+  mkdir -p "${release_dir}/scripts/lib"
+  # Vendor-only: do NOT ship generate-customer-license.sh (BETA-SEC-001).
+  cp scripts/resolve-compose-file.py "${release_dir}/scripts/"
+  cp scripts/install-docker-wsl.sh "${release_dir}/scripts/"
+  cp scripts/link-desktop-to-wsl.ps1 "${release_dir}/scripts/"
+  cp scripts/lib/compose-file.sh "${release_dir}/scripts/lib/"
+  cp scripts/verify-release.sh scripts/unblock-desktop-exe.ps1 "${release_dir}/scripts/"
+  if [[ -f scripts/docking-pro-run.sh ]]; then
+    cp scripts/docking-pro-run.sh "${release_dir}/scripts/"
+    chmod +x "${release_dir}/scripts/docking-pro-run.sh"
+  fi
+  if [[ -f scripts/assert-customer-pack.sh ]]; then
+    cp scripts/assert-customer-pack.sh "${release_dir}/scripts/"
+    chmod +x "${release_dir}/scripts/assert-customer-pack.sh"
+  fi
+  chmod +x "${release_dir}/scripts/resolve-compose-file.py" "${release_dir}/scripts/verify-release.sh" \
+    "${release_dir}/scripts/lib/compose-file.sh" \
+    "${release_dir}/scripts/install-docker-wsl.sh" \
+    "${release_dir}/scripts/verify-release-offline.sh" 2>/dev/null || true
+  cp scripts/verify-release-offline.sh "${release_dir}/scripts/" 2>/dev/null || true
+
+  # Tier-scoped docs: Academic stays teaching/install-focused; Pro adds API /
+  # science packs; Enterprise adds IT/compliance. Avoid shipping SSO/ELN/IQOQ
+  # into Academic/Pro bundles where those features are locked.
+  local docs=(
+    BETA_SUPPORT.md
+    DUAL_TRACK.md
+    CLI_QUICKSTART.md
+    UPDATES.md
+    SCIENTIFIC_LIMITATIONS.md
+    VALIDATION_CHECKLIST.md
+    TIER_COMPARISON.md
+  )
+  if [[ "${tier}" == "academic" ]]; then
+    # Academic gets the short first-hour guide; omit Enterprise SSO test matrix.
+    docs+=(FIRST_PAID_HOUR.md)
+  fi
+  if [[ "${tier}" == "pro" || "${tier}" == "enterprise" ]]; then
+    docs+=(
+      DESKTOP_TEST_MATRIX.md
+      API_QUICKSTART.md
+      SDK_QUICKSTART.md
+      BENCHMARK_PACK.md
+      MEDCHEM_PACK.md
+      LIBRARY_PRESETS.md
+      FIRST_PAID_HOUR.md
+    )
+  fi
+  if [[ "${tier}" == "enterprise" ]]; then
+    docs+=(
+      ELN_CONNECTORS.md
+      BENCHLING_LIVE_DEMO.md
+      COMPLIANCE_PACK.md
+      IQOQ_RUNBOOK.md
+      IDENTITY_METERING.md
+      SCIM_SETUP.md
+      SAML_SSO_OPTIONS.md
+      SAML_BRIDGES.md
+      SSO_SETUP.md
+      DEV_DESKTOP.md
+    )
+  fi
+  for doc in "${docs[@]}"; do
+    if [[ -f "docs/${doc}" ]]; then
+      cp "docs/${doc}" "${release_dir}/docs/"
+    fi
+  done
+
+  # Ship the Python SDK sources with Pro/Enterprise so SDK_QUICKSTART install works.
+  if [[ "${tier}" == "pro" || "${tier}" == "enterprise" ]]; then
+    if [[ -d sdk/python ]]; then
+      mkdir -p "${release_dir}/sdk"
+      if command -v rsync >/dev/null 2>&1; then
+        rsync -a --delete \
+          --exclude '__pycache__' \
+          --exclude '*.pyc' \
+          --exclude '.pytest_cache' \
+          --exclude '.venv' \
+          --exclude 'dist' \
+          --exclude '*.egg-info' \
+          sdk/python/ "${release_dir}/sdk/python/"
+      else
+        rm -rf "${release_dir}/sdk/python"
+        cp -a sdk/python "${release_dir}/sdk/python"
+        find "${release_dir}/sdk/python" \( -name '__pycache__' -o -name '*.pyc' -o -name '.pytest_cache' \) -exec rm -rf {} + 2>/dev/null || true
+      fi
+    fi
+  fi
+
+  local desktop_copied=0
+  mkdir -p "${release_dir}/bin"
+  # Drop stale versioned desktop artifacts so packs don't ship both 1.0.1 and 1.0.2.
+  rm -f "${release_dir}/bin/"*.deb "${release_dir}/bin/"*.AppImage \
+    "${release_dir}/bin/"*.rpm "${release_dir}/bin/docking-pro-desktop" \
+    "${release_dir}/bin/docking-pro-desktop.exe" 2>/dev/null || true
+  if [[ -f "desktop/src-tauri/target/release/docking-pro-desktop" ]]; then
+    cp "desktop/src-tauri/target/release/docking-pro-desktop" "${release_dir}/bin/"
+    desktop_copied=1
+  fi
+  if [[ -f "desktop/src-tauri/target/release/docking-pro-desktop.exe" ]]; then
+    cp "desktop/src-tauri/target/release/docking-pro-desktop.exe" "${release_dir}/bin/"
+    cp "desktop/src-tauri/target/release/docking-pro-desktop.exe" "${release_dir}/bin/Arene Docking.exe"
+    desktop_copied=1
+  fi
+  if [[ -f "bin/Arene Docking.exe" ]]; then
+    cp "bin/Arene Docking.exe" "${release_dir}/bin/"
+    desktop_copied=1
+  fi
+  if compgen -G "desktop/src-tauri/target/release/bundle/deb/*_${VERSION}_*.deb" >/dev/null 2>&1; then
+    cp desktop/src-tauri/target/release/bundle/deb/*_"${VERSION}"_*.deb "${release_dir}/bin/" 2>/dev/null || true
+    desktop_copied=1
+  elif compgen -G "desktop/src-tauri/target/release/bundle/deb/*.deb" >/dev/null 2>&1; then
+    # Fallback: newest .deb only (avoid shipping stale versioned copies).
+    newest_deb="$(ls -t desktop/src-tauri/target/release/bundle/deb/*.deb | head -1)"
+    cp "${newest_deb}" "${release_dir}/bin/"
+    desktop_copied=1
+  fi
+  if compgen -G "desktop/src-tauri/target/release/bundle/appimage/*_${VERSION}_*.AppImage" >/dev/null 2>&1; then
+    cp desktop/src-tauri/target/release/bundle/appimage/*_"${VERSION}"_*.AppImage "${release_dir}/bin/" 2>/dev/null || true
+    desktop_copied=1
+  elif compgen -G "desktop/src-tauri/target/release/bundle/appimage/*.AppImage" >/dev/null 2>&1; then
+    newest_app="$(ls -t desktop/src-tauri/target/release/bundle/appimage/*.AppImage | head -1)"
+    cp "${newest_app}" "${release_dir}/bin/"
+    desktop_copied=1
+  fi
+
+  if [[ "${BROWSER_ONLY}" -eq 0 && "${desktop_copied}" -eq 0 ]]; then
+    echo "[update-customer] ERROR: No desktop binary found for ${tier} bundle. Build Tauri first or pass --browser-only." >&2
+    return 1
+  fi
+
+  local license_note=""
+  if [[ -n "${license_key_line}" ]]; then
+    license_note="
+Pro/Enterprise license key is pre-filled in .env (DOCKING_PRO_LICENSE_KEY).
+Request a replacement key from your vendor — do not attempt to mint keys locally."
+  fi
+
+  local gpu_note=""
+  if [[ "${WITH_GPU}" -eq 1 && -f "${release_dir}/docking-pro-gpu-image.tar" ]]; then
+    gpu_note="
+GPU offline tar: docking-pro-gpu-image.tar is included (built with --with-gpu).
+Load it and use docker-compose.customer.gpu.yml / start.sh --gpu — see CUSTOMER_INSTALL.md."
+  fi
+
+  local start_here_note=""
+  if [[ "${tier}" == "pro" ]]; then
+    start_here_note="
+Start here: open START_HERE.md in this folder.
+Windows: install Docker Desktop, then double-click open.bat. It loads the
+bundled CPU image on first use, starts the customer stack, and opens the app.
+Prefer CPU for beta unless NVIDIA toolkit was confirmed. Do not overwrite .env on upgrade."
+  fi
+
+  cat > "${release_dir}/RELEASE_NOTES.txt" <<EOF
+Arene Docking ${VERSION} (${tier})
+==================================
+
+Image: ${IMAGE}
+Tier bundle: ${tier}
+${license_note}
+${gpu_note}
+${start_here_note}
+
+This image is shared across Academic, Pro, and Enterprise — tier features are
+unlocked by DOCKING_PRO_TIER and (for paid tiers) DOCKING_PRO_LICENSE_KEY.
+
+Mac DMG is deferred for this release — on Mac use Docker Desktop + ./start.sh
+then open http://127.0.0.1:8000/app. Do not use start-desktop.sh on Mac
+(shipped desktop binaries are Windows/Linux only).
+
+Linux desktop packages in bin/ are version ${VERSION} (.deb / AppImage /
+docking-pro-desktop). Windows ships bin/Arene Docking.exe (and
+docking-pro-desktop.exe) at the same ${VERSION}. The Docker image tag remains
+the source of truth for pipeline/API fixes.
+
+GPU: ./start.sh --gpu forces docking-pro-gpu:${VERSION} even if .env still
+lists the CPU image. The professor-facing Windows open.bat path stays CPU-first.
+
+Customer upgrade:
+  0. BEFORE upgrading — snapshot your working install:
+     cp .env .env.pre-upgrade.\$(date +%Y%m%d)
+     grep DOCKING_PRO_IMAGE .env   # note current image tag for rollback
+
+  1. docker compose -f docker-compose.customer.yml down
+
+  2. docker load -i docking-pro-image.tar
+
+  3. Edit your EXISTING .env — change ONLY DOCKING_PRO_IMAGE:
+     DOCKING_PRO_IMAGE=${IMAGE}
+     DO NOT copy this bundle's .env over yours — that replaces your
+     DOCKING_PRO_API_KEY and DOCKING_PRO_LICENSE_KEY with new
+     random values and breaks Pro tier / REST API access.
+
+  4. Windows: double-click open.bat
+     Linux: ./start-desktop.sh
+
+  5. Verify health before considering the upgrade complete:
+     curl -sf http://localhost:8000/health
+     (must return {"status":"ok"}; if not, roll back below)
+     If DOCKING_PRO_UI=streamlit, also check:
+     curl -sf http://localhost:8501/_stcore/health
+
+Rollback (if the new version fails):
+  1. docker compose -f docker-compose.customer.yml down
+  2. cp .env.pre-upgrade.YYYYMMDD .env
+  3. docker load -i <previous docking-pro-image.tar>  (if image was removed)
+  4. Windows: double-click open.bat
+     Linux: ./start-desktop.sh
+  5. curl -sf http://localhost:8000/health
+     (Streamlit rollback: also curl -sf http://localhost:8501/_stcore/health)
+
+See docs/UPDATES.md for additional rollback notes.
+EOF
+
+  info "Release folder: ${release_dir}/"
+  if [[ "${tier}" != "academic" ]]; then
+    info "License key written to ${release_dir}/.env"
+  fi
+
+  if [[ -f scripts/assert-customer-pack.sh ]]; then
+    info "Asserting ${release_dir} ..."
+    bash scripts/assert-customer-pack.sh "${release_dir}"
+  fi
+}
+
+if [[ "${ALL_TIERS}" -eq 1 ]]; then
+  for tier in academic pro enterprise; do
+    assemble_release "${tier}"
+  done
+else
+  case "${CUSTOMER_TIER}" in
+    academic|pro|enterprise) ;;
+    *)
+      echo "Invalid --tier=${CUSTOMER_TIER} (use academic, pro, or enterprise)" >&2
+      exit 1
+      ;;
+  esac
+  assemble_release "${CUSTOMER_TIER}"
+fi
+
+echo ""
+info "Done. Windows customers use open.bat; Linux customers use start-desktop.sh."

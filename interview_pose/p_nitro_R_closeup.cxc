@@ -1,0 +1,58 @@
+open /home/amar/docking_pro_pipeline/interview_pose/receptor.pdb
+open /home/amar/docking_pro_pipeline/interview_pose/p_nitro_R_ligand.pdb
+
+set bgColor white
+lighting simple
+graphics silhouettes true width 1.2
+clip off
+
+hide atoms
+hide cartoons
+
+select zone #2 4.5 #1 residues true
+show sel atoms
+style sel stick
+size sel stickRadius 0.12
+color sel #5dade2
+color sel byhetero
+
+show #2 atoms
+show #2 bonds
+style #2 ball
+size #2 stickRadius 0.24
+size #2 atomRadius 0.42
+color #2 #f4d03f
+color #2 byhetero
+hide HC
+
+hbonds #2 restrict #1 color #e67e22 radius 0.09 dashes 6 reveal true
+
+label #1:217@CA text Asn217 height 0.55 color black
+label #1:276@CA text Tyr276 height 0.55 color black
+label #1:272@CA text Cys272 height 0.55 color black
+label #1:200@CA text Phe200 height 0.55 color black
+
+select clear
+view #2 pad 0.85
+turn y 30
+turn x -12
+cofr #2
+clip off
+
+save /home/amar/docking_pro_pipeline/interview_pose/p_nitro_R_pocket_closeup_sticks.png width 2400 height 1800 supersample 3
+
+select zone #2 8 #1 residues true
+surface sel
+color #1 #d5d8dc
+transparency #1 60 surfaces
+view #2 pad 0.7
+turn y 15
+clip off
+save /home/amar/docking_pro_pipeline/interview_pose/p_nitro_R_pocket_closeup.png width 2400 height 1800 supersample 3
+
+turn y 70
+view #2 pad 0.75
+clip off
+save /home/amar/docking_pro_pipeline/interview_pose/p_nitro_R_pocket_closeup_b.png width 2400 height 1800 supersample 3
+
+exit

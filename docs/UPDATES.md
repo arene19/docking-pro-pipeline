@@ -1,0 +1,185 @@
+# Updating Arene Docking
+
+Most updates are a **new Docker image only**. The desktop launcher (`.exe` / `.app`) changes rarely.
+
+**One image, three tiers:** Academic, Pro, and Enterprise share the same `docking-pro` Docker image. Tier is controlled by `.env` (`DOCKING_PRO_TIER` + license key). Bug fixes in the Python pipeline apply to **all tiers** once the image is rebuilt — no separate codebases.
+
+---
+
+## v1.0.2 (beta readiness)
+
+| Fix | Academic | Pro | Enterprise |
+|-----|----------|-----|------------|
+| `--gpu` forces `docking-pro-gpu:<VERSION>` even when `.env` has CPU tag | N/A | Yes | Yes |
+| Launcher/compose defaults read `VERSION` (no stale 1.0.1 fallbacks) | Yes | Yes | Yes |
+| Production reject of `DOCKING_PRO_LICENSE_PRIVATE_KEY` | Yes | Yes | Yes |
+| PLIP Feature gate on API / CLI / H-bond auto-enable | Yes | Yes | Yes |
+| ELN base-URL SSRF controls + webhook empty-DNS fail-closed | N/A | N/A | Yes |
+| Enterprise pack `.env` includes `AUDIT_STRICT` + `API_REDACT_JOBS` | N/A | N/A | Yes |
+| Desktop Linux (.deb/AppImage) + Windows `.exe` rebuilt to 1.0.2 | Yes | Yes | Yes |
+
+Customer upgrade (same as below): load new image tar, edit **only** `DOCKING_PRO_IMAGE=docking-pro:1.0.2` in existing `.env`, restart. Do **not** overwrite `.env`.
+
+GPU: `docker load -i docking-pro-gpu-image.tar` then `./start.sh --gpu` (auto-switches image tag).
+
+---
+
+## v1.0.1 (critical/high audit fixes)
+
+| Fix | Academic | Pro | Enterprise |
+|-----|----------|-----|------------|
+| Screening CSV merge safety (Vina/GNINA/covalent) | Vina only | All engines | All engines |
+| Shell-injection hardening (prep/docking commands) | Yes | Yes | Yes |
+| Prep fallback warnings surfaced in UI | Yes | Yes | Yes |
+| P2Rank pocket box sizing | N/A | Yes | Yes |
+| REST API job ownership enforcement | N/A | Yes | Yes |
+| Results preview scoped to run/view | Yes | Yes | Yes |
+| PDF figures scoped to export target/run | Basic PDF | Embedded figures | Embedded figures |
+| Receptor prep quality badge (Meeko/ADFR/OpenBabel) on Run + Results tabs | Yes | Yes | Yes |
+| PDB structure quality gate (resolution/R-free/experimental method) on Setup tab | Yes | Yes | Yes |
+| Redocking (self-docking RMSD) validation button on Setup tab | Yes | Yes | Yes |
+| Benchmark / enrichment pack (AUC, EF, optional redock report) | Teaser only | Yes | Yes |
+| Library screening presets (demo mini-libraries on Ligands) | Teaser only | Yes | Yes |
+| Guided first docking / first paid hour (Stations → guided path) | Academic quick start | Yes | Yes |
+| Medchem / investor pack (Results → one ZIP for slide decks) | Teaser only | Yes | Yes |
+| Clearer ADMET caveats (dashboard, Results table, exports) | N/A | Yes | Yes |
+| Benchling live dry-run wizard (Admin → ELN) | No | No | Yes |
+| GPU offline image tar (`docking-pro-gpu-image.tar`) when assembled with `--with-gpu` | No (CPU pack only) | Yes | Yes |
+
+The Benchmark / enrichment pack (Pro+) adds a Results wizard for ROC-AUC /
+enrichment-factor reports from labeled actives/decoys or a built-in demo set,
+with optional redock summary and Markdown/PDF export — see
+[BENCHMARK_PACK.md](BENCHMARK_PACK.md). Academic shows an upgrade teaser only.
+
+The **Medchem / investor pack** (Pro+) is a separate Results download: one ZIP
+with a landscape PDF + PNGs (top poses, methods line, interaction maps when
+present) for PowerPoint / Google Slides — see
+[MEDCHEM_PACK.md](MEDCHEM_PACK.md). Not Benchmark AUC/EF and not ELN push.
+Academic shows a teaser only.
+
+Library screening presets (Pro+) add **Ligands → Load screening preset** for
+tiny demo mini-libraries (fragment-like, drug-like, diversity POC) — see
+[LIBRARY_PRESETS.md](LIBRARY_PRESETS.md). Academic shows an upgrade teaser only.
+
+Pro **guided first docking** (first paid hour) walks structure → binding site →
+test compounds → Review (Pro: GNINA CNN + PLIP so ranking plots and contact
+figures generate automatically) → download figures — see
+[FIRST_PAID_HOUR.md](FIRST_PAID_HOUR.md). Academic uses the same `/app/first-run`
+route as **Academic quick start** (Vina + CSV export path), not the Pro wizard.
+
+ADMET UI/export copy now stresses early triage only (not experimental DMPK);
+“Triage OK / concern” are filter flags, not clinical risk classes — see
+[SCIENTIFIC_LIMITATIONS.md](SCIENTIFIC_LIMITATIONS.md).
+
+Enterprise Admins can prove Benchling wiring via **Admin → ELN → Benchling
+dry-run wizard** (ping + optional confirmed live sample push) — see
+[ELN_CONNECTORS.md](ELN_CONNECTORS.md).
+
+The receptor prep badge (🟢 Meeko / 🟡 ADFR / 🟠 OpenBabel) shows which toolchain
+actually produced each receptor's PDBQT, with heterogen-stripped warnings inline —
+see [VALIDATION_CHECKLIST.md](VALIDATION_CHECKLIST.md) for what to do when it shows
+a non-Meeko fallback.
+
+The Setup tab now also surfaces two target-level trust signals: a **structure
+quality check** (parsed from the downloaded PDB's own header — resolution, R-free,
+X-ray/NMR/cryo-EM) that warns when resolution is coarser than 2.5 Å, and an optional
+**"Validate this target"** button that redocks the native co-crystal ligand into its
+own pocket and reports RMSD to the crystal pose (the standard PDBbind/CASF
+self-docking check — <2.0 Å pass, 2.0–3.0 Å marginal, >3.0 Å fail). Both are
+informational only and never block a docking run. See
+[VALIDATION_CHECKLIST.md](VALIDATION_CHECKLIST.md) for how to interpret the results.
+
+Vendor rebuild (all tiers from one image):
+
+```bash
+./scripts/rebuild-all-tiers.sh
+# Current product version (see VERSION): e.g. release/docking-pro-*-v1.0.2/
+# Historical v1.0.1 packs remain under release/docking-pro-*-v1.0.1/ if kept.
+```
+
+Dev installs with `./start.sh` (bind-mounted `src/`) already include these fixes for every tier — restart the container after pulling code.
+
+---
+
+## For vendors (release checklist)
+
+1. Run full tests: `docker compose up -d docking-pro && docker exec docking-pro python -m pytest tests/ -q`
+2. Run desktop smoke: `bash scripts/verify_desktop_launch.sh`
+3. Build all tier bundles: `./scripts/rebuild-all-tiers.sh`
+4. Verify Windows desktop binary exists in each `release/docking-pro-*-v<VERSION>/bin/`
+5. Verify `.env.example` documents `DOCKING_PRO_API_KEY`, `DOCKING_PRO_LICENSE_SECRET`, `DOCKING_PRO_LICENSE_KEY`, and tier notes
+6. Run `./scripts/generate-customer-license.sh pro` when assembling Pro bundles (`./scripts/update-customer.sh VERSION --tier=pro`)
+7. Customer smoke (optional): `docker compose -f docker-compose.customer.yml up -d` then `curl -s http://localhost:8000/health`
+8. Bump [`VERSION`](../VERSION), publish image, zip each `release/docking-pro-{tier}-v{VERSION}/`, ship to customer
+
+`update-customer.sh` / `rebuild-all-tiers.sh` assemble per tier:
+
+- `docking-pro-image.tar` (same image for all tiers)
+- `docker-compose.customer.yml`, `.env`, `.env.example`, `CUSTOMER_INSTALL.md`
+- `start-desktop.*`, `docs/`
+- Optional `bin/` desktop artifacts if built locally
+
+---
+
+## For customers (upgrade)
+
+```bash
+docker compose down
+docker load -i docking-pro-image.tar
+```
+
+Edit `.env` (keep your existing secrets — do **not** overwrite `.env`):
+
+```bash
+DOCKING_PRO_IMAGE=docking-pro:1.0.2
+DOCKING_PRO_USE_PREBUILT=true
+```
+
+Restart:
+
+```bash
+./start-desktop.sh    # Windows: double-click open.bat
+# Mac: use ./start.sh then open http://127.0.0.1:8000/app (no native .dmg yet)
+```
+
+**No new desktop binary needed** if only the Python/Docker stack changed.
+
+---
+
+## Rollback
+
+Keep the previous image tar. To roll back:
+
+```bash
+docker compose down
+docker load -i docking-pro-image.tar   # previous vendor tar
+# Revert DOCKING_PRO_IMAGE in .env to the previous tag (e.g. docking-pro:1.0.1)
+./start-desktop.sh
+```
+
+Data in `workspaces/`, `runs/`, and `results/` is on host volumes — upgrades do not wipe projects.
+
+---
+
+## Online registry option (Enterprise)
+
+If your vendor provides a private registry:
+
+```bash
+docker compose down
+docker pull yourregistry/docking-pro:1.0.2
+# Update DOCKING_PRO_IMAGE in .env
+docker compose -f docker-compose.customer.yml up -d
+```
+
+---
+
+## Support
+
+Use **Download diagnostics** in the sidebar and include:
+
+- Tier from `.env`
+- `DOCKING_PRO_IMAGE` tag
+- Contents of `docking_pro_diagnostics.txt`
+
+See [DUAL_TRACK.md](DUAL_TRACK.md) for interface-specific notes.

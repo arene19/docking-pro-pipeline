@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-desktop-settings"
+description = "Enables the Settings window's IPC commands for reading/writing the thin-client server URL and listing configured SSO providers."
+commands.allow = [
+    "get_desktop_server_url",
+    "set_desktop_server_url",
+    "get_configured_sso_providers",
+    "exit_app",
+]

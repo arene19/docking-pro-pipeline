@@ -1,0 +1,46 @@
+"""Tier upgrade constants (Streamlit-free).
+
+Sales/licensing contact and comparison rows stay in sync with
+``docs/TIER_COMPARISON.md``. Streamlit render helpers remain in
+``docking_pro.ui.components.upgrade_panel``.
+"""
+
+from __future__ import annotations
+
+from docking_pro.licensing.tier_manager import Feature
+
+# Sales/licensing contact — kept in sync with docs/TIER_COMPARISON.md "Upgrade path".
+UPGRADE_CONTACT_URL = "mailto:sales@arenedocking.com?subject=Arene%20Docking%20Pro%20upgrade"
+
+# Customer-facing comparison rows aligned with Feature enum / docs/TIER_COMPARISON.md.
+# Each row: (label, academic, pro, enterprise, optional Feature for tests).
+TIER_COMPARISON_ROWS: list[tuple[str, str, str, str, Feature | None]] = [
+    ("Vina docking", "✓", "✓", "✓", None),
+    ("GNINA rescoring", "—", "✓", "✓", Feature.GNINA),
+    ("P2Rank pockets", "—", "✓", "✓", Feature.P2RANK),
+    ("Covalent docking", "—", "✓", "✓", Feature.COVALENT_DOCKING),
+    ("Ensemble docking", "—", "✓", "✓", Feature.ENSEMBLE_DOCKING),
+    ("Tautomer enumeration", "—", "✓", "✓", Feature.TAUTOMER_ENUM),
+    ("Stereoisomer enumeration", "—", "✓", "✓", Feature.STEREOISOMER_ENUM),
+    ("ADMET dashboard", "—", "✓", "✓", Feature.ADMET_DASHBOARD),
+    ("PLIP interaction analysis", "—", "✓", "✓", Feature.PLIP),
+    ("PDB structure quality gate", "✓", "✓", "✓", None),
+    ("Redocking validation (self-dock RMSD)", "✓", "✓", "✓", None),
+    ("Batch CSV import / queue", "—", "✓", "✓", Feature.LOCAL_BATCH),
+    ("Run history", "—", "✓", "✓", Feature.RUN_HISTORY),
+    ("Run comparison", "—", "✓", "✓", Feature.RUN_COMPARISON),
+    ("Publication figures", "—", "✓", "✓", Feature.PUBLICATION_FIGURES),
+    ("PDF embedded figures", "—", "✓", "✓", Feature.PDF_EMBEDDED_FIGURES),
+    ("REST API", "—", "✓", "✓", Feature.REST_API),
+    ("Benchmark / enrichment pack", "Teaser", "✓", "✓", Feature.BENCHMARK_PACK),
+    ("Medchem / investor pack", "Teaser", "✓", "✓", Feature.MEDCHEM_PACK),
+    ("Library screening presets", "Teaser", "✓", "✓", Feature.LIBRARY_PRESETS),
+    ("Guided first docking (first paid hour)", "Teaser", "✓", "✓", None),
+    ("Cloud batch", "—", "—", "✓", Feature.CLOUD_BATCH),
+    ("Audit trail", "—", "—", "✓", Feature.AUDIT_TRAIL),
+    ("Team workspace", "—", "—", "✓", Feature.TEAM_WORKSPACE),
+    ("Job webhooks", "—", "—", "✓", Feature.WEBHOOK_NOTIFICATIONS),
+    ("ELN / LIMS connectors", "—", "—", "✓", Feature.ELN_CONNECTORS),
+    ("Compliance & validation pack", "—", "—", "✓", Feature.COMPLIANCE_PACK),
+    ("Identity & metering", "—", "—", "✓", Feature.IDENTITY_METERING),
+]

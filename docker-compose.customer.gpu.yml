@@ -1,0 +1,159 @@
+# Customer GPU deployment: pre-built GPU image only (no source mounts).
+# Vendor: ./scripts/publish-image.sh --gpu && ship docking-pro-gpu-image.tar
+# Customer: docker load -i docking-pro-gpu-image.tar && ./start.sh --gpu
+#
+# Requires NVIDIA drivers + NVIDIA Container Toolkit on the host.
+#
+# Security — TLS and API bind:
+#   DOCKING_PRO_API_BIND=0.0.0.0 is the *in-container* listen address so Docker
+#   port publishing works. Host mappings below bind 127.0.0.1 only. For production
+#   exposure beyond localhost, put a TLS-terminating reverse proxy in front (HTTPS
+#   on 443) — the API serves plain HTTP only. See optional `tls` profile below.
+#
+# Shared storage:
+#   Do not mount ./workspaces (especially workspaces/_team.db) on SMB/NFS from
+#   multiple write clients. Use one server + thin clients (CUSTOMER_INSTALL.md).
+services:
+  docking-pro-api:
+    image: ${DOCKING_PRO_IMAGE:-docking-pro-gpu:1.0.2}
+    user: "${DOCKING_PRO_UID:-1000}:${DOCKING_PRO_GID:-1000}"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./workspaces:/app/workspaces
+      - ./runs:/app/runs
+      - ./results:/app/results
+      - ./config:/app/config
+      - ./data:/app/data
+    environment:
+      - DOCKING_PRO_ROOT=/app
+      - MPLCONFIGDIR=/tmp/matplotlib
+      - DOCKING_PRO_DEPLOY=customer
+      - DOCKING_PRO_TIER=${DOCKING_PRO_TIER:-academic}
+      - DOCKING_PRO_UI=${DOCKING_PRO_UI:-react}
+      - DOCKING_PRO_LICENSE_KEY=${DOCKING_PRO_LICENSE_KEY:-}
+      - DOCKING_PRO_AUDIT_HMAC_KEY=${DOCKING_PRO_AUDIT_HMAC_KEY:-}
+      - DOCKING_PRO_API_PORT=8000
+      - DOCKING_PRO_API_BIND=0.0.0.0
+      - DOCKING_PRO_API_KEY=${DOCKING_PRO_API_KEY:-}
+      - DOCKING_PRO_API_REQUIRE_KEY=${DOCKING_PRO_API_REQUIRE_KEY:-1}
+      - DOCKING_PRO_HEALTH_SHOW_TIER=${DOCKING_PRO_HEALTH_SHOW_TIER:-}
+      - DOCKING_PRO_SSO_ENABLED=${DOCKING_PRO_SSO_ENABLED:-}
+      - DOCKING_PRO_SSO_REDIRECT_URI=${DOCKING_PRO_SSO_REDIRECT_URI:-}
+      - DOCKING_PRO_SSO_BROWSER_REDIRECT_URI=${DOCKING_PRO_SSO_BROWSER_REDIRECT_URI:-}
+      - DOCKING_PRO_SSO_COOKIE_SECRET=${DOCKING_PRO_SSO_COOKIE_SECRET:-}
+      - DOCKING_PRO_SSO_PROVIDER=${DOCKING_PRO_SSO_PROVIDER:-}
+      - DOCKING_PRO_SSO_PROVIDERS=${DOCKING_PRO_SSO_PROVIDERS:-}
+      - DOCKING_PRO_SSO_BOOTSTRAP_ADMINS=${DOCKING_PRO_SSO_BOOTSTRAP_ADMINS:-}
+      - DOCKING_PRO_SSO_OKTA_CLIENT_ID=${DOCKING_PRO_SSO_OKTA_CLIENT_ID:-}
+      - DOCKING_PRO_SSO_OKTA_CLIENT_SECRET=${DOCKING_PRO_SSO_OKTA_CLIENT_SECRET:-}
+      - DOCKING_PRO_SSO_OKTA_SERVER_METADATA_URL=${DOCKING_PRO_SSO_OKTA_SERVER_METADATA_URL:-}
+      - DOCKING_PRO_SSO_GOOGLE_CLIENT_ID=${DOCKING_PRO_SSO_GOOGLE_CLIENT_ID:-}
+      - DOCKING_PRO_SSO_GOOGLE_CLIENT_SECRET=${DOCKING_PRO_SSO_GOOGLE_CLIENT_SECRET:-}
+      - DOCKING_PRO_SSO_GOOGLE_SERVER_METADATA_URL=${DOCKING_PRO_SSO_GOOGLE_SERVER_METADATA_URL:-}
+      - DOCKING_PRO_SSO_AZUREAD_CLIENT_ID=${DOCKING_PRO_SSO_AZUREAD_CLIENT_ID:-}
+      - DOCKING_PRO_SSO_AZUREAD_CLIENT_SECRET=${DOCKING_PRO_SSO_AZUREAD_CLIENT_SECRET:-}
+      - DOCKING_PRO_SSO_AZUREAD_SERVER_METADATA_URL=${DOCKING_PRO_SSO_AZUREAD_SERVER_METADATA_URL:-}
+      - GNINA_GPU=${GNINA_GPU:-1}
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  docking-pro:
+    profiles: ["streamlit"]
+    image: ${DOCKING_PRO_IMAGE:-docking-pro-gpu:1.0.2}
+    user: "${DOCKING_PRO_UID:-1000}:${DOCKING_PRO_GID:-1000}"
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - ./workspaces:/app/workspaces
+      - ./runs:/app/runs
+      - ./results:/app/results
+      - ./data:/app/data
+      - ./config:/app/config
+    environment:
+      - DOCKING_PRO_ROOT=/app
+      - MPLCONFIGDIR=/tmp/matplotlib
+      - DOCKING_PRO_DEPLOY=customer
+      - DOCKING_PRO_TIER=${DOCKING_PRO_TIER:-academic}
+      - DOCKING_PRO_UI=${DOCKING_PRO_UI:-streamlit}
+      - DOCKING_PRO_LICENSE_KEY=${DOCKING_PRO_LICENSE_KEY:-}
+      - DOCKING_PRO_AUDIT_HMAC_KEY=${DOCKING_PRO_AUDIT_HMAC_KEY:-}
+      - DOCKING_PRO_SSO_ENABLED=${DOCKING_PRO_SSO_ENABLED:-}
+      - DOCKING_PRO_SSO_REDIRECT_URI=${DOCKING_PRO_SSO_REDIRECT_URI:-}
+      - DOCKING_PRO_SSO_BROWSER_REDIRECT_URI=${DOCKING_PRO_SSO_BROWSER_REDIRECT_URI:-}
+      - DOCKING_PRO_SSO_COOKIE_SECRET=${DOCKING_PRO_SSO_COOKIE_SECRET:-}
+      - DOCKING_PRO_SSO_PROVIDER=${DOCKING_PRO_SSO_PROVIDER:-}
+      - DOCKING_PRO_SSO_PROVIDERS=${DOCKING_PRO_SSO_PROVIDERS:-}
+      - DOCKING_PRO_SSO_BOOTSTRAP_ADMINS=${DOCKING_PRO_SSO_BOOTSTRAP_ADMINS:-}
+      - DOCKING_PRO_SSO_OKTA_CLIENT_ID=${DOCKING_PRO_SSO_OKTA_CLIENT_ID:-}
+      - DOCKING_PRO_SSO_OKTA_CLIENT_SECRET=${DOCKING_PRO_SSO_OKTA_CLIENT_SECRET:-}
+      - DOCKING_PRO_SSO_OKTA_SERVER_METADATA_URL=${DOCKING_PRO_SSO_OKTA_SERVER_METADATA_URL:-}
+      - DOCKING_PRO_SSO_GOOGLE_CLIENT_ID=${DOCKING_PRO_SSO_GOOGLE_CLIENT_ID:-}
+      - DOCKING_PRO_SSO_GOOGLE_CLIENT_SECRET=${DOCKING_PRO_SSO_GOOGLE_CLIENT_SECRET:-}
+      - DOCKING_PRO_SSO_GOOGLE_SERVER_METADATA_URL=${DOCKING_PRO_SSO_GOOGLE_SERVER_METADATA_URL:-}
+      - DOCKING_PRO_SSO_AZUREAD_CLIENT_ID=${DOCKING_PRO_SSO_AZUREAD_CLIENT_ID:-}
+      - DOCKING_PRO_SSO_AZUREAD_CLIENT_SECRET=${DOCKING_PRO_SSO_AZUREAD_CLIENT_SECRET:-}
+      - DOCKING_PRO_SSO_AZUREAD_SERVER_METADATA_URL=${DOCKING_PRO_SSO_AZUREAD_SERVER_METADATA_URL:-}
+      - GNINA_GPU=${GNINA_GPU:-1}
+    command:
+      [
+        "streamlit",
+        "run",
+        "src/docking_pro/ui/app.py",
+        "--server.port=8501",
+        "--server.address=0.0.0.0",
+      ]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+        limits:
+          memory: 8G
+
+# --- Optional TLS reverse proxy (Caddy) — enable with: docker compose --profile tls up
+# Uncomment and set DOCKING_PRO_PUBLIC_HOST to your DNS name. Parity with
+# docker-compose.customer.yml (CPU). For air-gapped labs, terminate TLS on your ingress.
+#
+#  docking-pro-caddy:
+#    profiles: ["tls"]
+#    image: caddy:2-alpine
+#    depends_on:
+#      - docking-pro-api
+#    ports:
+#      - "443:443"
+#      - "80:80"
+#    environment:
+#      - DOCKING_PRO_PUBLIC_HOST=${DOCKING_PRO_PUBLIC_HOST:-docking.example.com}
+#    volumes:
+#      - ./config/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+#      - caddy_data:/data
+#      - caddy_config:/config
+#    restart: unless-stopped
+#
+#  volumes:
+#    caddy_data:
+#    caddy_config:

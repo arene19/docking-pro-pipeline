@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Server Settings — Arene Docking</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        background: #0f172a;
+        color: #e2e8f0;
+        margin: 0;
+        padding: 2rem;
+        box-sizing: border-box;
+      }
+      h1 {
+        font-size: 1.25rem;
+        margin: 0 0 0.5rem;
+      }
+      p.help {
+        color: #94a3b8;
+        line-height: 1.5;
+        font-size: 0.9rem;
+        margin: 0 0 1.25rem;
+      }
+      label {
+        display: block;
+        font-size: 0.85rem;
+        color: #cbd5e1;
+        margin-bottom: 0.35rem;
+      }
+      input[type="text"] {
+        width: 100%;
+        box-sizing: border-box;
+        background: #1e293b;
+        border: 1px solid #334155;
+        color: #e2e8f0;
+        border-radius: 6px;
+        padding: 0.55rem 0.7rem;
+        font-size: 0.95rem;
+      }
+      input[type="text"]:focus {
+        outline: none;
+        border-color: #38bdf8;
+      }
+      .hint {
+        color: #64748b;
+        font-size: 0.8rem;
+        margin-top: 0.4rem;
+      }
+      .row {
+        margin-bottom: 1.1rem;
+      }
+      .actions {
+        display: flex;
+        gap: 0.6rem;
+        margin-top: 1.4rem;
+      }
+      button {
+        font-family: inherit;
+        font-size: 0.9rem;
+        border-radius: 6px;
+        padding: 0.55rem 1rem;
+        border: 1px solid transparent;
+        cursor: pointer;
+      }
+      button.primary {
+        background: #38bdf8;
+        color: #0f172a;
+        font-weight: 600;
+      }
+      button.primary:hover {
+        background: #0ea5e9;
+      }
+      button.secondary {
+        background: transparent;
+        border-color: #334155;
+        color: #e2e8f0;
+      }
+      button.secondary:hover {
+        border-color: #64748b;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      #status {
+        margin-top: 1.1rem;
+        padding: 0.7rem 0.85rem;
+        border-radius: 6px;
+        font-size: 0.88rem;
+        line-height: 1.4;
+        display: none;
+      }
+      #status.success {
+        display: block;
+        background: rgba(56, 189, 248, 0.12);
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        color: #bae6fd;
+      }
+      #status.error {
+        display: block;
+        background: rgba(248, 113, 113, 0.12);
+        border: 1px solid rgba(248, 113, 113, 0.35);
+        color: #fecaca;
+      }
+      #status .actions {
+        margin-top: 0.6rem;
+      }
+      #providers {
+        color: #94a3b8;
+        font-size: 0.82rem;
+        margin-top: 1.4rem;
+        padding-top: 1rem;
+        border-top: 1px solid #1e293b;
+      }
+      #providers strong {
+        color: #cbd5e1;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Central server connection</h1>
+    <p class="help">
+      Leave this blank to run Arene Docking with its own local Docker
+      containers (the default). Set a URL to connect this install to a
+      central lab / enterprise server instead — no local Docker required.
+    </p>
+
+    <div class="row">
+      <label for="server-url">Central server URL</label>
+      <input
+        id="server-url"
+        type="text"
+        placeholder="https://arene.lab.yourcompany.com:8000/app"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <div class="hint">
+        Prefer HTTPS <code>…:8000/app</code> for remote thin-client (React default).
+        Optional Streamlit rollback uses port <code>8501</code> only when the
+        central server runs with <code>DOCKING_PRO_UI=streamlit</code>.
+        Requires http:// or https://. Leave blank to use local Docker.
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="save-btn" class="primary">Save</button>
+      <button id="clear-btn" class="secondary">Use local Docker</button>
+    </div>
+
+    <div id="status"></div>
+
+    <div id="providers"></div>
+
+    <script>
+      (function () {
+        const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+
+        const input = document.getElementById("server-url");
+        const saveBtn = document.getElementById("save-btn");
+        const clearBtn = document.getElementById("clear-btn");
+        const statusEl = document.getElementById("status");
+        const providersEl = document.getElementById("providers");
+
+        function showStatus(kind, html) {
+          statusEl.className = kind;
+          statusEl.innerHTML = html;
+        }
+
+        function clearStatus() {
+          statusEl.className = "";
+          statusEl.innerHTML = "";
+        }
+
+        async function loadCurrentValue() {
+          try {
+            const current = await invoke("get_desktop_server_url");
+            if (current) {
+              input.value = current;
+            }
+          } catch (err) {
+            // Non-fatal: leave the field blank.
+          }
+        }
+
+        async function loadProviders() {
+          try {
+            const providers = await invoke("get_configured_sso_providers");
+            if (providers && providers.length > 0) {
+              providersEl.innerHTML =
+                "<strong>Configured SSO providers:</strong> " +
+                providers.join(", ");
+            } else {
+              providersEl.textContent = "No SSO providers configured.";
+            }
+          } catch (err) {
+            providersEl.textContent = "";
+          }
+        }
+
+        async function save(url) {
+          saveBtn.disabled = true;
+          clearBtn.disabled = true;
+          clearStatus();
+          try {
+            await invoke("set_desktop_server_url", { url });
+            const message = url
+              ? "Saved. Restart Arene Docking to connect to the new server."
+              : "Saved. Restart Arene Docking to use local Docker again.";
+            showStatus(
+              "success",
+              message +
+                '<div class="actions"><button id="quit-btn" class="primary">Quit now</button>' +
+                '<button id="dismiss-btn" class="secondary">Later</button></div>'
+            );
+            document.getElementById("quit-btn").addEventListener("click", () => {
+              invoke("exit_app");
+            });
+            document.getElementById("dismiss-btn").addEventListener("click", clearStatus);
+          } catch (err) {
+            showStatus("error", typeof err === "string" ? err : "Could not save the server URL.");
+          } finally {
+            saveBtn.disabled = false;
+            clearBtn.disabled = false;
+          }
+        }
+
+        saveBtn.addEventListener("click", () => save(input.value.trim()));
+        clearBtn.addEventListener("click", () => {
+          input.value = "";
+          save("");
+        });
+
+        loadCurrentValue();
+        loadProviders();
+      })();
+    </script>
+  </body>
+</html>

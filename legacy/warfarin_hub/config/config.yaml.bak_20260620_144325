@@ -1,0 +1,23 @@
+docking_params:
+  energy_range: 3.0
+  exhaustiveness: 64
+  num_modes: 9
+ligands:
+  RL_Gen_29_isoA: O=C(O)/C=C(\C[C@](O)(Cn1cncn1)C(F)(F)F)c1ccc2ccccc2c1
+  RL_Gen_29_isoB: O=C(O)/C=C(\C[C@@](O)(Cn1cncn1)C(F)(F)F)c1ccc2ccccc2c1
+  RL_Gen_29_isoC: O=C(O)/C=C(/C[C@](O)(Cn1cncn1)C(F)(F)F)c1ccc2ccccc2c1
+  RL_Gen_29_isoD: O=C(O)/C=C(/C[C@@](O)(Cn1cncn1)C(F)(F)F)c1ccc2ccccc2c1
+  RL_Gen_37_isoA: O=C1N(CC2CC2)CCC12CCN([C@H](c1ccccc1)c1ccc(F)cc1)CC2
+  RL_Gen_37_isoB: O=C1N(CC2CC2)CCC12CCN([C@@H](c1ccccc1)c1ccc(F)cc1)CC2
+project_name: Coumarin_Derivatives_Anticoagulant_Study
+receptors:
+  VKORC1_Human:
+    chain: A
+    flexible_residues:
+    - A:217
+    - A:276
+    - A:269
+    - A:272
+    native_ligand_resname: SWF
+    padding: 6.0
+    pdb_id: 6WV3

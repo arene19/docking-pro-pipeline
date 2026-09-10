@@ -1,0 +1,495 @@
+MODEL 1
+REMARK VINA RESULT:   -11.138      0.000      0.000
+REMARK INTER + INTRA:         -14.158
+REMARK INTER:                 -14.069
+REMARK INTRA:                  -0.089
+REMARK UNBOUND:                -0.089
+REMARK  Name = native_warfarin_AnswerKey.pdb
+REMARK  6 active torsions:
+REMARK  status: ('A' for Active; 'I' for Inactive)
+REMARK    1  A    between atoms: C1_1  and  C2_2
+REMARK    2  A    between atoms: C2_2  and  C4_4
+REMARK    3  A    between atoms: C4_4  and  C5_5
+REMARK    4  A    between atoms: C5_5  and  C6_6
+REMARK    5  A    between atoms: C5_5  and  C12_12
+REMARK    6  A    between atoms: C13_13  and  O14_14
+REMARK                            x       y       z     vdW  Elec       q    Type
+REMARK                         _______ _______ _______ _____ _____    ______ ____
+ROOT
+ATOM      1  C12 SWF A 404     -10.248  26.740  56.337  0.00  0.00    +0.000 C 
+ATOM      2  C13 SWF A 404     -10.302  27.728  55.391  0.00  0.00    +0.000 C 
+ATOM      3  C15 SWF A 404     -11.335  27.754  54.458  0.00  0.00    +0.000 A 
+ATOM      4  C16 SWF A 404     -11.294  28.620  53.351  0.00  0.00    +0.000 A 
+ATOM      5  C17 SWF A 404     -12.341  28.629  52.438  0.00  0.00    +0.000 A 
+ATOM      6  C18 SWF A 404     -13.433  27.785  52.617  0.00  0.00    +0.000 A 
+ATOM      7  C19 SWF A 404     -13.476  26.929  53.708  0.00  0.00    +0.000 A 
+ATOM      8  C20 SWF A 404     -12.415  26.923  54.631  0.00  0.00    +0.000 A 
+ATOM      9  O21 SWF A 404     -12.442  26.078  55.726  0.00  0.00    +0.000 OA
+ATOM     10  C22 SWF A 404     -11.263  25.777  56.341  0.00  0.00    +0.000 C 
+ATOM     11  O23 SWF A 404     -11.135  24.705  56.832  0.00  0.00    +0.000 OA
+ENDROOT
+BRANCH   2  12
+ATOM     12  O14 SWF A 404      -9.188  28.334  54.794  0.00  0.00    +0.000 OA
+ATOM     13  H   SWF A 404      -8.409  27.769  54.916  0.00  0.00    +0.000 HD
+ENDBRANCH   2  12
+BRANCH   1  14
+ATOM     14  C5  SWF A 404      -9.015  26.673  57.245  0.00  0.00    +0.000 C 
+BRANCH  14  15
+ATOM     15  C6  SWF A 404      -7.964  25.770  56.584  0.00  0.00    +0.000 A 
+ATOM     16  C7  SWF A 404      -7.961  24.400  56.806  0.00  0.00    +0.000 A 
+ATOM     17  C8  SWF A 404      -7.014  23.594  56.195  0.00  0.00    +0.000 A 
+ATOM     18  C9  SWF A 404      -6.063  24.154  55.356  0.00  0.00    +0.000 A 
+ATOM     19  C10 SWF A 404      -6.066  25.521  55.128  0.00  0.00    +0.000 A 
+ATOM     20  C11 SWF A 404      -7.014  26.327  55.739  0.00  0.00    +0.000 A 
+ENDBRANCH  14  15
+BRANCH  14  21
+ATOM     21  C4  SWF A 404      -9.395  26.197  58.652  0.00  0.00    +0.000 C 
+BRANCH  21  23
+ATOM     22  C1  SWF A 404      -8.236  26.041  61.019  0.00  0.00    +0.000 C 
+ATOM     23  C2  SWF A 404      -8.487  26.790  59.724  0.00  0.00    +0.000 C 
+ATOM     24  O3  SWF A 404      -7.977  27.846  59.552  0.00  0.00    +0.000 OA
+ENDBRANCH  21  23
+ENDBRANCH  14  21
+ENDBRANCH   1  14
+TORSDOF 5
+ENDMDL
+MODEL 2
+REMARK VINA RESULT:   -10.239      2.095      3.650
+REMARK INTER + INTRA:         -13.022
+REMARK INTER:                 -12.702
+REMARK INTRA:                  -0.320
+REMARK UNBOUND:                -0.089
+REMARK  Name = native_warfarin_AnswerKey.pdb
+REMARK  6 active torsions:
+REMARK  status: ('A' for Active; 'I' for Inactive)
+REMARK    1  A    between atoms: C1_1  and  C2_2
+REMARK    2  A    between atoms: C2_2  and  C4_4
+REMARK    3  A    between atoms: C4_4  and  C5_5
+REMARK    4  A    between atoms: C5_5  and  C6_6
+REMARK    5  A    between atoms: C5_5  and  C12_12
+REMARK    6  A    between atoms: C13_13  and  O14_14
+REMARK                            x       y       z     vdW  Elec       q    Type
+REMARK                         _______ _______ _______ _____ _____    ______ ____
+ROOT
+ATOM      1  C12 SWF A 404      -8.212  25.532  57.714  0.00  0.00    +0.000 C 
+ATOM      2  C13 SWF A 404      -9.361  24.789  57.725  0.00  0.00    +0.000 C 
+ATOM      3  C15 SWF A 404     -10.546  25.317  57.220  0.00  0.00    +0.000 A 
+ATOM      4  C16 SWF A 404     -11.776  24.666  57.417  0.00  0.00    +0.000 A 
+ATOM      5  C17 SWF A 404     -12.943  25.213  56.898  0.00  0.00    +0.000 A 
+ATOM      6  C18 SWF A 404     -12.898  26.403  56.179  0.00  0.00    +0.000 A 
+ATOM      7  C19 SWF A 404     -11.686  27.049  55.983  0.00  0.00    +0.000 A 
+ATOM      8  C20 SWF A 404     -10.506  26.492  56.509  0.00  0.00    +0.000 A 
+ATOM      9  O21 SWF A 404      -9.289  27.121  56.322  0.00  0.00    +0.000 OA
+ATOM     10  C22 SWF A 404      -8.267  26.820  57.172  0.00  0.00    +0.000 C 
+ATOM     11  O23 SWF A 404      -7.480  27.668  57.439  0.00  0.00    +0.000 OA
+ENDROOT
+BRANCH   2  12
+ATOM     12  O14 SWF A 404      -9.710  23.857  58.713  0.00  0.00    +0.000 OA
+ATOM     13  H   SWF A 404      -9.292  24.105  59.553  0.00  0.00    +0.000 HD
+ENDBRANCH   2  12
+BRANCH   1  14
+ATOM     14  C5  SWF A 404      -6.973  24.960  58.414  0.00  0.00    +0.000 C 
+BRANCH  14  15
+ATOM     15  C6  SWF A 404      -6.286  23.966  57.468  0.00  0.00    +0.000 A 
+ATOM     16  C7  SWF A 404      -5.968  24.325  56.165  0.00  0.00    +0.000 A 
+ATOM     17  C8  SWF A 404      -5.338  23.421  55.324  0.00  0.00    +0.000 A 
+ATOM     18  C9  SWF A 404      -5.019  22.153  55.782  0.00  0.00    +0.000 A 
+ATOM     19  C10 SWF A 404      -5.330  21.793  57.084  0.00  0.00    +0.000 A 
+ATOM     20  C11 SWF A 404      -5.960  22.697  57.925  0.00  0.00    +0.000 A 
+ENDBRANCH  14  15
+BRANCH  14  21
+ATOM     21  C4  SWF A 404      -7.348  24.326  59.758  0.00  0.00    +0.000 C 
+BRANCH  21  23
+ATOM     22  C1  SWF A 404      -8.224  26.233  61.361  0.00  0.00    +0.000 C 
+ATOM     23  C2  SWF A 404      -7.126  25.281  60.926  0.00  0.00    +0.000 C 
+ATOM     24  O3  SWF A 404      -6.086  25.290  61.496  0.00  0.00    +0.000 OA
+ENDBRANCH  21  23
+ENDBRANCH  14  21
+ENDBRANCH   1  14
+TORSDOF 5
+ENDMDL
+MODEL 3
+REMARK VINA RESULT:   -10.107      1.348      2.692
+REMARK INTER + INTRA:         -12.855
+REMARK INTER:                 -12.726
+REMARK INTRA:                  -0.129
+REMARK UNBOUND:                -0.089
+REMARK  Name = native_warfarin_AnswerKey.pdb
+REMARK  6 active torsions:
+REMARK  status: ('A' for Active; 'I' for Inactive)
+REMARK    1  A    between atoms: C1_1  and  C2_2
+REMARK    2  A    between atoms: C2_2  and  C4_4
+REMARK    3  A    between atoms: C4_4  and  C5_5
+REMARK    4  A    between atoms: C5_5  and  C6_6
+REMARK    5  A    between atoms: C5_5  and  C12_12
+REMARK    6  A    between atoms: C13_13  and  O14_14
+REMARK                            x       y       z     vdW  Elec       q    Type
+REMARK                         _______ _______ _______ _____ _____    ______ ____
+ROOT
+ATOM      1  C12 SWF A 404      -8.856  26.344  56.581  0.00  0.00    +0.000 C 
+ATOM      2  C13 SWF A 404     -10.031  25.807  56.128  0.00  0.00    +0.000 C 
+ATOM      3  C15 SWF A 404     -10.843  26.528  55.255  0.00  0.00    +0.000 A 
+ATOM      4  C16 SWF A 404     -12.147  26.096  54.951  0.00  0.00    +0.000 A 
+ATOM      5  C17 SWF A 404     -12.934  26.831  54.074  0.00  0.00    +0.000 A 
+ATOM      6  C18 SWF A 404     -12.436  27.993  53.491  0.00  0.00    +0.000 A 
+ATOM      7  C19 SWF A 404     -11.150  28.421  53.790  0.00  0.00    +0.000 A 
+ATOM      8  C20 SWF A 404     -10.355  27.674  54.678  0.00  0.00    +0.000 A 
+ATOM      9  O21 SWF A 404      -9.072  28.085  54.986  0.00  0.00    +0.000 OA
+ATOM     10  C22 SWF A 404      -8.499  27.620  56.132  0.00  0.00    +0.000 C 
+ATOM     11  O23 SWF A 404      -7.742  28.323  56.717  0.00  0.00    +0.000 OA
+ENDROOT
+BRANCH   2  12
+ATOM     12  O14 SWF A 404     -10.865  24.955  56.863  0.00  0.00    +0.000 OA
+ATOM     13  H   SWF A 404     -10.439  24.734  57.707  0.00  0.00    +0.000 HD
+ENDBRANCH   2  12
+BRANCH   1  14
+ATOM     14  C5  SWF A 404      -8.074  25.573  57.651  0.00  0.00    +0.000 C 
+BRANCH  14  15
+ATOM     15  C6  SWF A 404      -7.174  24.541  56.957  0.00  0.00    +0.000 A 
+ATOM     16  C7  SWF A 404      -6.393  24.895  55.866  0.00  0.00    +0.000 A 
+ATOM     17  C8  SWF A 404      -5.577  23.957  55.255  0.00  0.00    +0.000 A 
+ATOM     18  C9  SWF A 404      -5.534  22.657  55.734  0.00  0.00    +0.000 A 
+ATOM     19  C10 SWF A 404      -6.309  22.301  56.827  0.00  0.00    +0.000 A 
+ATOM     20  C11 SWF A 404      -7.125  23.240  57.438  0.00  0.00    +0.000 A 
+ENDBRANCH  14  15
+BRANCH  14  21
+ATOM     21  C4  SWF A 404      -9.025  24.932  58.668  0.00  0.00    +0.000 C 
+BRANCH  21  23
+ATOM     22  C1  SWF A 404      -8.877  26.815  60.513  0.00  0.00    +0.000 C 
+ATOM     23  C2  SWF A 404      -8.715  25.366  60.097  0.00  0.00    +0.000 C 
+ATOM     24  O3  SWF A 404      -8.335  24.569  60.889  0.00  0.00    +0.000 OA
+ENDBRANCH  21  23
+ENDBRANCH  14  21
+ENDBRANCH   1  14
+TORSDOF 5
+ENDMDL
+MODEL 4
+REMARK VINA RESULT:    -9.826      1.569      2.720
+REMARK INTER + INTRA:         -12.500
+REMARK INTER:                 -12.734
+REMARK INTRA:                   0.234
+REMARK UNBOUND:                -0.089
+REMARK  Name = native_warfarin_AnswerKey.pdb
+REMARK  6 active torsions:
+REMARK  status: ('A' for Active; 'I' for Inactive)
+REMARK    1  A    between atoms: C1_1  and  C2_2
+REMARK    2  A    between atoms: C2_2  and  C4_4
+REMARK    3  A    between atoms: C4_4  and  C5_5
+REMARK    4  A    between atoms: C5_5  and  C6_6
+REMARK    5  A    between atoms: C5_5  and  C12_12
+REMARK    6  A    between atoms: C13_13  and  O14_14
+REMARK                            x       y       z     vdW  Elec       q    Type
+REMARK                         _______ _______ _______ _____ _____    ______ ____
+ROOT
+ATOM      1  C12 SWF A 404     -10.298  26.465  56.120  0.00  0.00    +0.000 C 
+ATOM      2  C13 SWF A 404     -11.459  26.220  55.438  0.00  0.00    +0.000 C 
+ATOM      3  C15 SWF A 404     -11.869  27.073  54.417  0.00  0.00    +0.000 A 
+ATOM      4  C16 SWF A 404     -13.154  26.970  53.854  0.00  0.00    +0.000 A 
+ATOM      5  C17 SWF A 404     -13.535  27.831  52.833  0.00  0.00    +0.000 A 
+ATOM      6  C18 SWF A 404     -12.648  28.795  52.362  0.00  0.00    +0.000 A 
+ATOM      7  C19 SWF A 404     -11.380  28.899  52.915  0.00  0.00    +0.000 A 
+ATOM      8  C20 SWF A 404     -10.997  28.025  53.948  0.00  0.00    +0.000 A 
+ATOM      9  O21 SWF A 404      -9.736  28.114  54.510  0.00  0.00    +0.000 OA
+ATOM     10  C22 SWF A 404      -9.541  27.582  55.750  0.00  0.00    +0.000 C 
+ATOM     11  O23 SWF A 404      -8.758  28.101  56.475  0.00  0.00    +0.000 OA
+ENDROOT
+BRANCH   2  12
+ATOM     12  O14 SWF A 404     -12.613  25.648  55.990  0.00  0.00    +0.000 OA
+ATOM     13  H   SWF A 404     -12.648  25.843  56.940  0.00  0.00    +0.000 HD
+ENDBRANCH   2  12
+BRANCH   1  14
+ATOM     14  C5  SWF A 404      -9.968  25.581  57.329  0.00  0.00    +0.000 C 
+BRANCH  14  15
+ATOM     15  C6  SWF A 404      -8.637  24.862  57.066  0.00  0.00    +0.000 A 
+ATOM     16  C7  SWF A 404      -7.656  24.798  58.046  0.00  0.00    +0.000 A 
+ATOM     17  C8  SWF A 404      -6.464  24.137  57.801  0.00  0.00    +0.000 A 
+ATOM     18  C9  SWF A 404      -6.245  23.533  56.572  0.00  0.00    +0.000 A 
+ATOM     19  C10 SWF A 404      -7.225  23.590  55.593  0.00  0.00    +0.000 A 
+ATOM     20  C11 SWF A 404      -8.418  24.251  55.839  0.00  0.00    +0.000 A 
+ENDBRANCH  14  15
+BRANCH  14  21
+ATOM     21  C4  SWF A 404     -11.113  24.605  57.622  0.00  0.00    +0.000 C 
+BRANCH  21  23
+ATOM     22  C1  SWF A 404     -12.779  23.956  59.565  0.00  0.00    +0.000 C 
+ATOM     23  C2  SWF A 404     -11.469  24.567  59.104  0.00  0.00    +0.000 C 
+ATOM     24  O3  SWF A 404     -10.724  25.024  59.905  0.00  0.00    +0.000 OA
+ENDBRANCH  21  23
+ENDBRANCH  14  21
+ENDBRANCH   1  14
+TORSDOF 5
+ENDMDL
+MODEL 5
+REMARK VINA RESULT:    -9.816      1.751      2.832
+REMARK INTER + INTRA:         -12.488
+REMARK INTER:                 -12.678
+REMARK INTRA:                   0.190
+REMARK UNBOUND:                -0.089
+REMARK  Name = native_warfarin_AnswerKey.pdb
+REMARK  6 active torsions:
+REMARK  status: ('A' for Active; 'I' for Inactive)
+REMARK    1  A    between atoms: C1_1  and  C2_2
+REMARK    2  A    between atoms: C2_2  and  C4_4
+REMARK    3  A    between atoms: C4_4  and  C5_5
+REMARK    4  A    between atoms: C5_5  and  C6_6
+REMARK    5  A    between atoms: C5_5  and  C12_12
+REMARK    6  A    between atoms: C13_13  and  O14_14
+REMARK                            x       y       z     vdW  Elec       q    Type
+REMARK                         _______ _______ _______ _____ _____    ______ ____
+ROOT
+ATOM      1  C12 SWF A 404      -8.508  25.301  57.909  0.00  0.00    +0.000 C 
+ATOM      2  C13 SWF A 404      -8.531  26.355  57.036  0.00  0.00    +0.000 C 
+ATOM      3  C15 SWF A 404      -9.698  26.671  56.345  0.00  0.00    +0.000 A 
+ATOM      4  C16 SWF A 404      -9.689  27.601  55.290  0.00  0.00    +0.000 A 
+ATOM      5  C17 SWF A 404     -10.868  27.901  54.619  0.00  0.00    +0.000 A 
+ATOM      6  C18 SWF A 404     -12.060  27.287  54.991  0.00  0.00    +0.000 A 
+ATOM      7  C19 SWF A 404     -12.072  26.369  56.031  0.00  0.00    +0.000 A 
+ATOM      8  C20 SWF A 404     -10.877  26.067  56.708  0.00  0.00    +0.000 A 
+ATOM      9  O21 SWF A 404     -10.870  25.156  57.748  0.00  0.00    +0.000 OA
+ATOM     10  C22 SWF A 404      -9.688  24.569  58.088  0.00  0.00    +0.000 C 
+ATOM     11  O23 SWF A 404      -9.702  23.456  58.497  0.00  0.00    +0.000 OA
+ENDROOT
+BRANCH   2  12
+ATOM     12  O14 SWF A 404      -7.453  26.769  56.242  0.00  0.00    +0.000 OA
+ATOM     13  H   SWF A 404      -6.644  26.319  56.536  0.00  0.00    +0.000 HD
+ENDBRANCH   2  12
+BRANCH   1  14
+ATOM     14  C5  SWF A 404      -7.164  24.906  58.532  0.00  0.00    +0.000 C 
+BRANCH  14  15
+ATOM     15  C6  SWF A 404      -6.461  23.910  57.599  0.00  0.00    +0.000 A 
+ATOM     16  C7  SWF A 404      -6.115  24.268  56.304  0.00  0.00    +0.000 A 
+ATOM     17  C8  SWF A 404      -5.471  23.363  55.475  0.00  0.00    +0.000 A 
+ATOM     18  C9  SWF A 404      -5.166  22.093  55.939  0.00  0.00    +0.000 A 
+ATOM     19  C10 SWF A 404      -5.506  21.733  57.234  0.00  0.00    +0.000 A 
+ATOM     20  C11 SWF A 404      -6.150  22.639  58.062  0.00  0.00    +0.000 A 
+ENDBRANCH  14  15
+BRANCH  14  21
+ATOM     21  C4  SWF A 404      -7.360  24.346  59.946  0.00  0.00    +0.000 C 
+BRANCH  21  23
+ATOM     22  C1  SWF A 404      -8.008  26.461  61.389  0.00  0.00    +0.000 C 
+ATOM     23  C2  SWF A 404      -7.018  25.372  61.021  0.00  0.00    +0.000 C 
+ATOM     24  O3  SWF A 404      -5.968  25.328  61.571  0.00  0.00    +0.000 OA
+ENDBRANCH  21  23
+ENDBRANCH  14  21
+ENDBRANCH   1  14
+TORSDOF 5
+ENDMDL
+MODEL 6
+REMARK VINA RESULT:    -9.636      2.400      6.771
+REMARK INTER + INTRA:         -12.260
+REMARK INTER:                 -12.582
+REMARK INTRA:                   0.322
+REMARK UNBOUND:                -0.089
+REMARK  Name = native_warfarin_AnswerKey.pdb
+REMARK  6 active torsions:
+REMARK  status: ('A' for Active; 'I' for Inactive)
+REMARK    1  A    between atoms: C1_1  and  C2_2
+REMARK    2  A    between atoms: C2_2  and  C4_4
+REMARK    3  A    between atoms: C4_4  and  C5_5
+REMARK    4  A    between atoms: C5_5  and  C6_6
+REMARK    5  A    between atoms: C5_5  and  C12_12
+REMARK    6  A    between atoms: C13_13  and  O14_14
+REMARK                            x       y       z     vdW  Elec       q    Type
+REMARK                         _______ _______ _______ _____ _____    ______ ____
+ROOT
+ATOM      1  C12 SWF A 404      -6.924  24.791  56.508  0.00  0.00    +0.000 C 
+ATOM      2  C13 SWF A 404      -6.737  23.523  56.990  0.00  0.00    +0.000 C 
+ATOM      3  C15 SWF A 404      -5.766  22.696  56.432  0.00  0.00    +0.000 A 
+ATOM      4  C16 SWF A 404      -5.702  21.329  56.757  0.00  0.00    +0.000 A 
+ATOM      5  C17 SWF A 404      -4.720  20.526  56.190  0.00  0.00    +0.000 A 
+ATOM      6  C18 SWF A 404      -3.796  21.071  55.304  0.00  0.00    +0.000 A 
+ATOM      7  C19 SWF A 404      -3.856  22.419  54.982  0.00  0.00    +0.000 A 
+ATOM      8  C20 SWF A 404      -4.851  23.229  55.558  0.00  0.00    +0.000 A 
+ATOM      9  O21 SWF A 404      -4.926  24.575  55.250  0.00  0.00    +0.000 OA
+ATOM     10  C22 SWF A 404      -6.106  25.223  55.458  0.00  0.00    +0.000 C 
+ATOM     11  O23 SWF A 404      -6.406  26.110  54.728  0.00  0.00    +0.000 OA
+ENDROOT
+BRANCH   2  12
+ATOM     12  O14 SWF A 404      -7.748  22.696  57.496  0.00  0.00    +0.000 OA
+ATOM     13  H   SWF A 404      -7.485  22.359  58.367  0.00  0.00    +0.000 HD
+ENDBRANCH   2  12
+BRANCH   1  14
+ATOM     14  C5  SWF A 404      -8.100  25.607  57.056  0.00  0.00    +0.000 C 
+BRANCH  14  15
+ATOM     15  C6  SWF A 404      -7.975  25.690  58.584  0.00  0.00    +0.000 A 
+ATOM     16  C7  SWF A 404      -6.900  25.111  59.244  0.00  0.00    +0.000 A 
+ATOM     17  C8  SWF A 404      -6.793  25.202  60.622  0.00  0.00    +0.000 A 
+ATOM     18  C9  SWF A 404      -7.760  25.877  61.350  0.00  0.00    +0.000 A 
+ATOM     19  C10 SWF A 404      -8.832  26.462  60.694  0.00  0.00    +0.000 A 
+ATOM     20  C11 SWF A 404      -8.939  26.370  59.315  0.00  0.00    +0.000 A 
+ENDBRANCH  14  15
+BRANCH  14  21
+ATOM     21  C4  SWF A 404      -9.438  25.006  56.610  0.00  0.00    +0.000 C 
+BRANCH  21  23
+ATOM     22  C1  SWF A 404      -9.808  27.434  55.639  0.00  0.00    +0.000 C 
+ATOM     23  C2  SWF A 404     -10.301  26.017  55.861  0.00  0.00    +0.000 C 
+ATOM     24  O3  SWF A 404     -11.369  25.700  55.455  0.00  0.00    +0.000 OA
+ENDBRANCH  21  23
+ENDBRANCH  14  21
+ENDBRANCH   1  14
+TORSDOF 5
+ENDMDL
+MODEL 7
+REMARK VINA RESULT:    -9.361      1.493      4.200
+REMARK INTER + INTRA:         -11.913
+REMARK INTER:                 -11.568
+REMARK INTRA:                  -0.345
+REMARK UNBOUND:                -0.089
+REMARK  Name = native_warfarin_AnswerKey.pdb
+REMARK  6 active torsions:
+REMARK  status: ('A' for Active; 'I' for Inactive)
+REMARK    1  A    between atoms: C1_1  and  C2_2
+REMARK    2  A    between atoms: C2_2  and  C4_4
+REMARK    3  A    between atoms: C4_4  and  C5_5
+REMARK    4  A    between atoms: C5_5  and  C6_6
+REMARK    5  A    between atoms: C5_5  and  C12_12
+REMARK    6  A    between atoms: C13_13  and  O14_14
+REMARK                            x       y       z     vdW  Elec       q    Type
+REMARK                         _______ _______ _______ _____ _____    ______ ____
+ROOT
+ATOM      1  C12 SWF A 404      -8.767  25.888  56.577  0.00  0.00    +0.000 C 
+ATOM      2  C13 SWF A 404     -10.009  25.552  56.109  0.00  0.00    +0.000 C 
+ATOM      3  C15 SWF A 404     -10.756  26.468  55.374  0.00  0.00    +0.000 A 
+ATOM      4  C16 SWF A 404     -12.109  26.229  55.074  0.00  0.00    +0.000 A 
+ATOM      5  C17 SWF A 404     -12.830  27.158  54.334  0.00  0.00    +0.000 A 
+ATOM      6  C18 SWF A 404     -12.217  28.324  53.886  0.00  0.00    +0.000 A 
+ATOM      7  C19 SWF A 404     -10.882  28.563  54.180  0.00  0.00    +0.000 A 
+ATOM      8  C20 SWF A 404     -10.155  27.620  54.929  0.00  0.00    +0.000 A 
+ATOM      9  O21 SWF A 404      -8.824  27.840  55.231  0.00  0.00    +0.000 OA
+ATOM     10  C22 SWF A 404      -8.277  27.165  56.281  0.00  0.00    +0.000 C 
+ATOM     11  O23 SWF A 404      -7.427  27.694  56.918  0.00  0.00    +0.000 OA
+ENDROOT
+BRANCH   2  12
+ATOM     12  O14 SWF A 404     -10.915  24.707  56.765  0.00  0.00    +0.000 OA
+ATOM     13  H   SWF A 404     -10.831  23.807  56.413  0.00  0.00    +0.000 HD
+ENDBRANCH   2  12
+BRANCH   1  14
+ATOM     14  C5  SWF A 404      -8.050  24.899  57.503  0.00  0.00    +0.000 C 
+BRANCH  14  15
+ATOM     15  C6  SWF A 404      -8.133  25.422  58.944  0.00  0.00    +0.000 A 
+ATOM     16  C7  SWF A 404      -7.117  25.167  59.854  0.00  0.00    +0.000 A 
+ATOM     17  C8  SWF A 404      -7.200  25.654  61.149  0.00  0.00    +0.000 A 
+ATOM     18  C9  SWF A 404      -8.299  26.402  61.541  0.00  0.00    +0.000 A 
+ATOM     19  C10 SWF A 404      -9.313  26.663  60.632  0.00  0.00    +0.000 A 
+ATOM     20  C11 SWF A 404      -9.230  26.177  59.337  0.00  0.00    +0.000 A 
+ENDBRANCH  14  15
+BRANCH  14  21
+ATOM     21  C4  SWF A 404      -6.604  24.671  57.045  0.00  0.00    +0.000 C 
+BRANCH  21  23
+ATOM     22  C1  SWF A 404      -5.788  24.173  54.584  0.00  0.00    +0.000 C 
+ATOM     23  C2  SWF A 404      -6.524  23.743  55.838  0.00  0.00    +0.000 C 
+ATOM     24  O3  SWF A 404      -7.047  22.679  55.872  0.00  0.00    +0.000 OA
+ENDBRANCH  21  23
+ENDBRANCH  14  21
+ENDBRANCH   1  14
+TORSDOF 5
+ENDMDL
+MODEL 8
+REMARK VINA RESULT:    -9.127      1.334      3.395
+REMARK INTER + INTRA:         -11.618
+REMARK INTER:                 -11.755
+REMARK INTRA:                   0.137
+REMARK UNBOUND:                -0.089
+REMARK  Name = native_warfarin_AnswerKey.pdb
+REMARK  6 active torsions:
+REMARK  status: ('A' for Active; 'I' for Inactive)
+REMARK    1  A    between atoms: C1_1  and  C2_2
+REMARK    2  A    between atoms: C2_2  and  C4_4
+REMARK    3  A    between atoms: C4_4  and  C5_5
+REMARK    4  A    between atoms: C5_5  and  C6_6
+REMARK    5  A    between atoms: C5_5  and  C12_12
+REMARK    6  A    between atoms: C13_13  and  O14_14
+REMARK                            x       y       z     vdW  Elec       q    Type
+REMARK                         _______ _______ _______ _____ _____    ______ ____
+ROOT
+ATOM      1  C12 SWF A 404      -9.602  26.200  56.274  0.00  0.00    +0.000 C 
+ATOM      2  C13 SWF A 404      -9.751  27.225  55.379  0.00  0.00    +0.000 C 
+ATOM      3  C15 SWF A 404     -10.950  27.387  54.689  0.00  0.00    +0.000 A 
+ATOM      4  C16 SWF A 404     -11.054  28.288  53.614  0.00  0.00    +0.000 A 
+ATOM      5  C17 SWF A 404     -12.263  28.434  52.946  0.00  0.00    +0.000 A 
+ATOM      6  C18 SWF A 404     -13.374  27.694  53.340  0.00  0.00    +0.000 A 
+ATOM      7  C19 SWF A 404     -13.275  26.805  54.400  0.00  0.00    +0.000 A 
+ATOM      8  C20 SWF A 404     -12.049  26.659  55.074  0.00  0.00    +0.000 A 
+ATOM      9  O21 SWF A 404     -11.932  25.779  56.134  0.00  0.00    +0.000 OA
+ATOM     10  C22 SWF A 404     -10.687  25.341  56.478  0.00  0.00    +0.000 C 
+ATOM     11  O23 SWF A 404     -10.570  24.242  56.911  0.00  0.00    +0.000 OA
+ENDROOT
+BRANCH   2  12
+ATOM     12  O14 SWF A 404      -8.732  27.742  54.569  0.00  0.00    +0.000 OA
+ATOM     13  H   SWF A 404      -9.050  27.816  53.655  0.00  0.00    +0.000 HD
+ENDBRANCH   2  12
+BRANCH   1  14
+ATOM     14  C5  SWF A 404      -8.218  25.978  56.896  0.00  0.00    +0.000 C 
+BRANCH  14  15
+ATOM     15  C6  SWF A 404      -8.284  26.332  58.388  0.00  0.00    +0.000 A 
+ATOM     16  C7  SWF A 404      -8.597  27.620  58.802  0.00  0.00    +0.000 A 
+ATOM     17  C8  SWF A 404      -8.664  27.924  60.152  0.00  0.00    +0.000 A 
+ATOM     18  C9  SWF A 404      -8.421  26.941  61.098  0.00  0.00    +0.000 A 
+ATOM     19  C10 SWF A 404      -8.113  25.653  60.689  0.00  0.00    +0.000 A 
+ATOM     20  C11 SWF A 404      -8.047  25.349  59.338  0.00  0.00    +0.000 A 
+ENDBRANCH  14  15
+BRANCH  14  21
+ATOM     21  C4  SWF A 404      -7.147  26.782  56.150  0.00  0.00    +0.000 C 
+BRANCH  21  23
+ATOM     22  C1  SWF A 404      -6.407  24.393  55.303  0.00  0.00    +0.000 C 
+ATOM     23  C2  SWF A 404      -6.143  25.880  55.439  0.00  0.00    +0.000 C 
+ATOM     24  O3  SWF A 404      -5.144  26.339  54.996  0.00  0.00    +0.000 OA
+ENDBRANCH  21  23
+ENDBRANCH  14  21
+ENDBRANCH   1  14
+TORSDOF 5
+ENDMDL
+MODEL 9
+REMARK VINA RESULT:    -8.385      2.154      5.992
+REMARK INTER + INTRA:         -10.681
+REMARK INTER:                 -11.053
+REMARK INTRA:                   0.372
+REMARK UNBOUND:                -0.089
+REMARK  Name = native_warfarin_AnswerKey.pdb
+REMARK  6 active torsions:
+REMARK  status: ('A' for Active; 'I' for Inactive)
+REMARK    1  A    between atoms: C1_1  and  C2_2
+REMARK    2  A    between atoms: C2_2  and  C4_4
+REMARK    3  A    between atoms: C4_4  and  C5_5
+REMARK    4  A    between atoms: C5_5  and  C6_6
+REMARK    5  A    between atoms: C5_5  and  C12_12
+REMARK    6  A    between atoms: C13_13  and  O14_14
+REMARK                            x       y       z     vdW  Elec       q    Type
+REMARK                         _______ _______ _______ _____ _____    ______ ____
+ROOT
+ATOM      1  C12 SWF A 404      -7.969  25.214  57.509  0.00  0.00    +0.000 C 
+ATOM      2  C13 SWF A 404      -7.422  23.994  57.802  0.00  0.00    +0.000 C 
+ATOM      3  C15 SWF A 404      -6.495  23.414  56.941  0.00  0.00    +0.000 A 
+ATOM      4  C16 SWF A 404      -6.087  22.077  57.104  0.00  0.00    +0.000 A 
+ATOM      5  C17 SWF A 404      -5.157  21.524  56.234  0.00  0.00    +0.000 A 
+ATOM      6  C18 SWF A 404      -4.622  22.290  55.202  0.00  0.00    +0.000 A 
+ATOM      7  C19 SWF A 404      -5.022  23.609  55.038  0.00  0.00    +0.000 A 
+ATOM      8  C20 SWF A 404      -5.964  24.166  55.921  0.00  0.00    +0.000 A 
+ATOM      9  O21 SWF A 404      -6.372  25.478  55.775  0.00  0.00    +0.000 OA
+ATOM     10  C22 SWF A 404      -7.557  25.855  56.335  0.00  0.00    +0.000 C 
+ATOM     11  O23 SWF A 404      -8.202  26.690  55.794  0.00  0.00    +0.000 OA
+ENDROOT
+BRANCH   2  12
+ATOM     12  O14 SWF A 404      -8.086  22.951  58.462  0.00  0.00    +0.000 OA
+ATOM     13  H   SWF A 404      -8.399  23.262  59.326  0.00  0.00    +0.000 HD
+ENDBRANCH   2  12
+BRANCH   1  14
+ATOM     14  C5  SWF A 404      -9.091  25.740  58.411  0.00  0.00    +0.000 C 
+BRANCH  14  15
+ATOM     15  C6  SWF A 404     -10.347  25.965  57.557  0.00  0.00    +0.000 A 
+ATOM     16  C7  SWF A 404     -10.561  27.172  56.907  0.00  0.00    +0.000 A 
+ATOM     17  C8  SWF A 404     -11.693  27.359  56.131  0.00  0.00    +0.000 A 
+ATOM     18  C9  SWF A 404     -12.619  26.336  55.998  0.00  0.00    +0.000 A 
+ATOM     19  C10 SWF A 404     -12.406  25.127  56.641  0.00  0.00    +0.000 A 
+ATOM     20  C11 SWF A 404     -11.273  24.941  57.417  0.00  0.00    +0.000 A 
+ENDBRANCH  14  15
+BRANCH  14  21
+ATOM     21  C4  SWF A 404      -8.650  27.010  59.149  0.00  0.00    +0.000 C 
+BRANCH  21  23
+ATOM     22  C1  SWF A 404      -9.331  26.847  61.695  0.00  0.00    +0.000 C 
+ATOM     23  C2  SWF A 404      -8.285  26.730  60.604  0.00  0.00    +0.000 C 
+ATOM     24  O3  SWF A 404      -7.174  26.428  60.889  0.00  0.00    +0.000 OA
+ENDBRANCH  21  23
+ENDBRANCH  14  21
+ENDBRANCH   1  14
+TORSDOF 5
+ENDMDL

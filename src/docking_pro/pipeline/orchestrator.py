@@ -1,0 +1,1307 @@
+"""Main docking pipeline orchestrator."""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import shutil
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+import pandas as pd
+import yaml
+
+from docking_pro.licensing.tier_manager import (
+    Feature,
+    freeze_tier_manager,
+    get_limits,
+    get_tier_manager,
+    sanitize_tier_artifacts,
+)
+from docking_pro.logging_config import configure_logging, get_logger, set_run_context
+from docking_pro.paths import get_active_station, rel, setup_runtime_directories
+from docking_pro.chemistry.protonation import collapse_protonation_screening_results, expand_ligands_with_protonation
+from docking_pro.chemistry.tautomer_tools import collapse_tautomer_screening_results, expand_ligands_with_tautomers
+from docking_pro.chemistry.ensemble_tools import collapse_ensemble_screening_results
+from docking_pro.compliance.audit_events import record_audit_event
+from docking_pro.integrations.eln.dispatch import maybe_push_eln_hits
+from docking_pro.integrations.webhooks import maybe_notify_run_webhook
+from docking_pro.compliance.audit_trail import write_audit_trail
+from docking_pro.db.workspace_db import upsert_run_record
+from docking_pro.identity import authenticated_user_from_env, resolve_run_user
+from docking_pro.pipeline.analysis import (
+    calculate_docking_rmsd,
+    compute_admet_profile,
+    generate_interaction_heatmap,
+    generate_summary_report,
+    plot_binding_affinities,
+    run_plip_analysis,
+)
+from docking_pro.pipeline.config_utils import (
+    active_ligand_names,
+    ligands_to_smiles_dict,
+    load_config,
+    receptor_prep_flags,
+)
+from docking_pro.pipeline.cancel import clear_cancel, PipelineCancelledError
+from docking_pro.pipeline.covalent_prep import prepare_covalent_ligand_for_target
+from docking_pro.pipeline.ligand_prep import desalt_ligand_smiles_dict
+from docking_pro.pipeline.dry_run import validate_pipeline_config
+from docking_pro.pipeline.docking_engine import (
+    add_run_warning,
+    clear_run_warnings,
+    consume_run_warnings,
+    virtual_screening,
+)
+from docking_pro.pipeline.grid_box import resolve_docking_box
+from docking_pro.pipeline.ligand_prep import (
+    batch_convert_ligands,
+    generate_3d_conformers,
+    preferred_ligand_prep_tool,
+    prepare_ligand_library,
+)
+from docking_pro.pipeline.receptor_paths import resolve_custom_receptor_pdb
+from docking_pro.pipeline.run_lock import (
+    PipelineLockError,
+    acquire_lock,
+    is_lock_active,
+    read_lock,
+    release_lock,
+    update_lock_run_id,
+)
+from docking_pro.export.ligand_provenance import resolve_parent_ligand_id, rewrite_admet_names_for_winners
+from docking_pro.workflow.pharmacophore_filter import (
+    filter_screening_by_required_hbonds,
+    parse_required_residues,
+)
+from docking_pro.workflow.duplicate_ligands import dedupe_ligands_by_canonical_smiles
+from docking_pro.workflow.ensemble_io import (
+    list_configured_ensemble_members,
+    member_frame_label,
+)
+from docking_pro.workflow.pre_dock_filter import filter_ligands_pre_dock
+from docking_pro.workflow.results_policy import (
+    apply_results_policy_before_run,
+    get_results_policy,
+    merge_mode_for_policy,
+)
+from docking_pro.workflow.cache_fingerprint import docking_param_fingerprint, file_content_fingerprint
+from docking_pro.workflow.run_manager import (
+    archive_run_outputs,
+    begin_run_tracking,
+    create_run_folder,
+    finalize_run_manifest,
+    sweep_stale_in_progress_runs,
+    update_receptor_prep_sidecar,
+    write_run_manifest,
+)
+from docking_pro.pipeline.protein_prep import (
+    ReceptorPrepResult,
+    add_hydrogens_pdbfixer,
+    chain_suffix,
+    clean_protein,
+    download_pdb,
+    minimize_sterics,
+    normalize_chain_selection,
+    preferred_receptor_prep_tool,
+    protein_to_pdbqt,
+    receptor_basename,
+    receptor_prep_tool_rank,
+    strip_disulfide_bonds,
+)
+
+logger = get_logger(__name__)
+
+
+_PREP_TOOL_RANK = {"meeko": 0, "adfr": 1, "openbabel": 2, "unknown": 3}
+
+
+def _summarize_receptor_prep(results: list[ReceptorPrepResult]) -> dict[str, Any]:
+    """Collapse per-conformer prep results for one target into a manifest entry.
+
+    Reports the worst (lowest-fidelity) tool used across ensemble members —
+    since that is the fidelity a user should trust for the target overall —
+    and the union of all heterogens stripped across members.
+    """
+    worst = max(results, key=lambda r: _PREP_TOOL_RANK.get(r.tool, 3))
+    heterogens: set[str] = set()
+    for result in results:
+        heterogens.update(result.heterogens_stripped)
+    return {"tool": worst.tool, "heterogens_stripped": sorted(heterogens)}
+
+
+def _manifest_status(
+    screening_results: dict[str, pd.DataFrame],
+    pipeline_error: str | None,
+    flat_ligands: dict[str, str],
+) -> str:
+    if pipeline_error and not screening_results:
+        return "failed"
+    if pipeline_error and screening_results:
+        return "completed_with_errors"
+
+    any_rows = any(
+        df is not None and not df.empty for df in screening_results.values()
+    )
+    if not any_rows and flat_ligands:
+        return "failed"
+    if pipeline_error:
+        return "completed_with_errors"
+    return "completed"
+
+
+def _write_prep_result_cache(path: Path, prep_result: ReceptorPrepResult) -> None:
+    """Persist prep-tool metadata alongside the cached PDBQT (see ``.prep.meta``)."""
+    payload = {"tool": prep_result.tool, "heterogens_stripped": prep_result.heterogens_stripped}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _read_prep_result_cache(path: Path, pdbqt_path: str) -> ReceptorPrepResult:
+    """Reconstruct prep-tool metadata for a cache hit.
+
+    Falls back to ``tool="unknown"`` when the sidecar is missing (e.g. a
+    receptor PDBQT cached by a version of the pipeline that predates this
+    feature) so cache hits never crash on old workspaces.
+    """
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return ReceptorPrepResult(
+                pdbqt_path=pdbqt_path,
+                tool=str(data.get("tool", "unknown")),
+                heterogens_stripped=list(data.get("heterogens_stripped") or []),
+            )
+        except (json.JSONDecodeError, OSError):
+            pass
+    return ReceptorPrepResult(pdbqt_path=pdbqt_path, tool="unknown", heterogens_stripped=[])
+
+
+def _prepare_receptor_conformer(
+    source_pdb: Path,
+    target_name: str,
+    chain_mode: str,
+    chains: list[str],
+    *,
+    member_suffix: str = "",
+    strip_disulfides: bool = False,
+    relax_sterics: bool = False,
+    cache_identity: str = "",
+    retain_heterogens: bool = False,
+) -> tuple[str, Path, Path, ReceptorPrepResult]:
+    """Prepare receptor PDBQT artifacts for one conformer source PDB."""
+    receptor_base = receptor_basename(
+        target_name,
+        chain_mode,
+        chains,
+        member_suffix=member_suffix,
+        reduced=strip_disulfides,
+    )
+    expected_pdbqt = rel("pdbqt_receptors", f"{receptor_base}.pdbqt")
+    protonated_pdb = rel("proteins", "protonated", f"{receptor_base}.pdb")
+    raw_pdb = source_pdb
+    meta_path = expected_pdbqt.with_suffix(".prep.meta")
+    prep_info_path = expected_pdbqt.with_suffix(".prep_tool.json")
+    source_fp = file_content_fingerprint(source_pdb)
+    preferred_tool = preferred_receptor_prep_tool()
+    input_meta = (
+        f"sd={strip_disulfides}|rs={relax_sterics}|rh={retain_heterogens}|"
+        f"src={source_fp}|cache={cache_identity}"
+    )
+
+    if expected_pdbqt.exists() and meta_path.is_file():
+        stored = meta_path.read_text(encoding="utf-8").strip()
+        cached_tool = "unknown"
+        if "|tool=" in stored:
+            cached_tool = stored.rsplit("|tool=", 1)[-1].strip() or "unknown"
+            stored_inputs = stored.rsplit("|tool=", 1)[0]
+        else:
+            stored_inputs = stored
+        if stored_inputs == input_meta and receptor_prep_tool_rank(cached_tool) >= receptor_prep_tool_rank(
+            preferred_tool
+        ):
+            cached_result = _read_prep_result_cache(prep_info_path, str(expected_pdbqt))
+            return str(expected_pdbqt), protonated_pdb, raw_pdb, cached_result
+
+    chain_ids = None if chain_mode == "all" else chains
+    clean_suffix = chain_suffix(chain_mode, chains)
+    if member_suffix:
+        clean_suffix = f"{clean_suffix}_{member_suffix}"
+    clean_pdb = clean_protein(
+        raw_pdb,
+        chain_ids=chain_ids,
+        output_suffix=clean_suffix,
+    )
+    if strip_disulfides:
+        strip_disulfide_bonds(clean_pdb)
+    if relax_sterics:
+        minimize_sterics(clean_pdb)
+    _, heterogens_stripped = add_hydrogens_pdbfixer(
+        clean_pdb,
+        protonated_pdb,
+        retain_heterogens=retain_heterogens,
+    )
+    prep_result = protein_to_pdbqt(protonated_pdb)
+    prep_result.heterogens_stripped = heterogens_stripped
+    meta_value = f"{input_meta}|tool={prep_result.tool}"
+    meta_path.write_text(meta_value, encoding="utf-8")
+    _write_prep_result_cache(prep_info_path, prep_result)
+    return prep_result.pdbqt_path, protonated_pdb, raw_pdb, prep_result
+
+
+def auto_configure_openbabel_paths() -> None:
+    """Set OpenBabel plugin paths when running on Linux/WSL."""
+    possible_libdirs = [
+        "/usr/lib/x86_64-linux-gnu/openbabel/3.1.1",
+        "/usr/lib/x86_64-linux-gnu/openbabel/3.1.0",
+        "/usr/lib/openbabel/3.1.1",
+        "/usr/lib/openbabel/3.1.0",
+        "/usr/local/lib/openbabel/3.1.1",
+        "/usr/local/lib/openbabel/3.1.0",
+    ]
+    for libdir in possible_libdirs:
+        if os.path.exists(libdir):
+            os.environ["BABEL_LIBDIR"] = libdir
+            datadir = libdir.replace("lib/x86_64-linux-gnu", "share").replace("lib", "share")
+            if os.path.exists(datadir):
+                os.environ["BABEL_DATADIR"] = datadir
+            else:
+                parent = os.path.dirname(datadir)
+                if os.path.exists(parent):
+                    os.environ["BABEL_DATADIR"] = parent
+            break
+
+
+def parse_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Arene Docking Pipeline")
+    parser.add_argument("--config", type=str, default=str(rel("config", "default.yaml")))
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--plip", action="store_true")
+    parser.add_argument("--force-reprotonation", action="store_true")
+    parser.add_argument("--flexible", action="store_true", default=True)
+    parser.add_argument("--no-flexible", dest="flexible", action="store_false")
+    parser.add_argument("--report-all", action="store_true")
+    return parser.parse_args()
+
+
+def _write_pipeline_outcome(
+    outcome: dict[str, Any] | None,
+    *,
+    run_id: str | None,
+    status: str,
+    error: str | None = None,
+) -> None:
+    if outcome is None:
+        return
+    outcome.update({"run_id": run_id, "status": status, "error": error})
+
+
+def _append_manifest_warning(manifest_path: str, warning: str) -> None:
+    path = Path(manifest_path)
+    if not path.is_file():
+        return
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        logger.warning("Could not read manifest %s for warning append: %s", manifest_path, exc)
+        return
+    warnings = list(manifest.get("warnings") or [])
+    if warning not in warnings:
+        warnings.append(warning)
+        manifest["warnings"] = warnings
+        try:
+            write_run_manifest(path.parent, manifest)
+        except OSError as exc:
+            logger.warning("Could not write manifest warning to %s: %s", manifest_path, exc)
+
+
+def _upsert_run_status(
+    *,
+    run_id: str,
+    project_name: str,
+    status: str,
+    manifest_path: str,
+) -> None:
+    station_id = get_active_station()
+    upsert_error: Exception | None = None
+    for attempt in range(2):
+        try:
+            upsert_run_record(
+                run_id=run_id,
+                station_id=station_id,
+                user_id=resolve_run_user(),
+                project_name=project_name,
+                status=status,
+                manifest_path=manifest_path,
+            )
+            upsert_error = None
+            break
+        except Exception as exc:
+            upsert_error = exc
+            if attempt == 0:
+                logger.warning(
+                    "Retrying run record upsert for %s (%s) after failure: %s",
+                    run_id,
+                    status,
+                    exc,
+                )
+    if upsert_error is not None:
+        warning = f"Could not persist team run record ({status}): {upsert_error}"
+        logger.warning("Could not upsert run record for %s (%s): %s", run_id, status, upsert_error)
+        _append_manifest_warning(manifest_path, warning)
+
+    # Single choke point for run start/completion/failure across local, API,
+    # batch (per-ligand), and cloud (Slurm/AWS) paths — all of them funnel
+    # through run_pipeline() -> _run_pipeline_locked() -> here. Enterprise-only,
+    # matching the existing per-run write_audit_trail() gate below.
+    if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
+        event_type = "run_started" if status == "in_progress" else f"run_{status}"
+        try:
+            record_audit_event(
+                event_type,
+                resolve_run_user(),
+                {
+                    "run_id": run_id,
+                    "station_id": station_id,
+                    "project_name": project_name,
+                    "status": status,
+                },
+            )
+        except Exception as exc:
+            logger.warning("Could not record audit event for run %s (%s): %s", run_id, status, exc)
+
+    if status != "in_progress":
+        try:
+            maybe_notify_run_webhook(
+                run_id=run_id,
+                station_id=station_id,
+                project_name=project_name,
+                status=status,
+                manifest_path=manifest_path,
+            )
+        except Exception as exc:
+            logger.warning("Could not notify webhook for run %s (%s): %s", run_id, status, exc)
+        try:
+            maybe_push_eln_hits(
+                run_id=run_id,
+                station_id=station_id,
+                project_name=project_name,
+                status=status,
+                manifest_path=manifest_path,
+            )
+        except Exception as exc:
+            logger.warning("Could not push ELN hits for run %s (%s): %s", run_id, status, exc)
+
+
+def _sweep_startup_stale_runs(*, stale_after_seconds: int = 900) -> list[str]:
+    """Mark stale in-progress manifests as failed before starting a new run."""
+    lock = read_lock()
+    dead_pid: int | None = None
+    dead_run_id: str | None = None
+    if lock and not is_lock_active():
+        pid_value = lock.get("pid")
+        try:
+            dead_pid = int(pid_value)
+        except (TypeError, ValueError):
+            dead_pid = None
+        run_id_value = str(lock.get("run_id") or "").strip()
+        dead_run_id = run_id_value or None
+    return sweep_stale_in_progress_runs(
+        stale_after_seconds=stale_after_seconds,
+        dead_lock_pid=dead_pid,
+        dead_lock_run_id=dead_run_id,
+    )
+
+
+def run_pipeline(
+    config_path: str | Path | None = None,
+    enable_plip: bool = False,
+    dry_run: bool = False,
+    report_all: bool = False,
+    force_reprotonation: bool = False,
+    enable_flexible: bool = True,
+    progress_callback: Callable[[int, int, str, str], None] | None = None,
+    outcome: dict[str, Any] | None = None,
+    skip_pre_dock_filter: bool = False,
+    lock_user: str | None = None,
+) -> dict[str, pd.DataFrame]:
+    """Execute the full docking workflow and return screening result DataFrames.
+
+    Acquires the exclusive pipeline run lock at entry (P3-001) and releases it
+    on every exit path (success, error, or lock refusal). This is the single
+    shared guard used by the CLI/UI subprocess, the REST API worker, and the
+    batch queue runner — none of them may bypass it. Raises
+    :class:`docking_pro.pipeline.run_lock.PipelineLockError` immediately (no
+    blocking/retry) if another run is already active for the current station.
+    """
+    configure_logging()
+    sanitize_tier_artifacts()
+    auto_configure_openbabel_paths()
+    setup_runtime_directories()
+    clear_run_warnings()
+    _sweep_startup_stale_runs()
+
+    # Seat/job metering: refuse before lock + work (never mid-run). Dry-run
+    # validation does not consume a monthly job quota.
+    if not dry_run:
+        from docking_pro.identity_gov.metering import assert_can_start_job
+
+        assert_can_start_job()
+
+    station_id = get_active_station()
+    acquire_lock(os.getpid(), station_id, user=lock_user)
+    try:
+        # Reset any leftover cancel flag from a prior Cancel / shutdown so this
+        # run is not aborted immediately (BETA-S-010).
+        clear_cancel()
+        # N-016: snapshot tier at job start so mid-run env/license changes
+        # cannot flip feature gates partway through a multi-ligand job.
+        with freeze_tier_manager():
+            return _run_pipeline_locked(
+                config_path=config_path,
+                enable_plip=enable_plip,
+                dry_run=dry_run,
+                report_all=report_all,
+                force_reprotonation=force_reprotonation,
+                enable_flexible=enable_flexible,
+                progress_callback=progress_callback,
+                outcome=outcome,
+                skip_pre_dock_filter=skip_pre_dock_filter,
+            )
+    finally:
+        release_lock(os.getpid())
+
+
+def _run_pipeline_locked(
+    config_path: str | Path | None,
+    enable_plip: bool,
+    dry_run: bool,
+    report_all: bool,
+    force_reprotonation: bool,
+    enable_flexible: bool,
+    progress_callback: Callable[[int, int, str, str], None] | None,
+    outcome: dict[str, Any] | None,
+    skip_pre_dock_filter: bool,
+) -> dict[str, pd.DataFrame]:
+    """Body of :func:`run_pipeline`, executed while the exclusive lock is held."""
+    from docking_pro.licensing.license_manager import enforce_production_deploy
+
+    enforce_production_deploy()
+
+    config_file = Path(config_path) if config_path else rel("config", "default.yaml")
+    if not config_file.exists():
+        raise FileNotFoundError(f"Configuration file not found: {config_file}")
+
+    with open(config_file, encoding="utf-8") as handle:
+        config = yaml.safe_load(handle)
+
+    project_name = config.get("project_name", "Arene Docking Run")
+    logger.info("Starting pipeline: %s", project_name)
+
+    ligand_dict = config.get("ligands", {})
+    active_names = set(active_ligand_names(ligand_dict))
+    flat_ligands = ligands_to_smiles_dict(ligand_dict, active_only=True)
+    workflow_cfg = config.get("workflow") or {}
+    tautomer_base_map: dict[str, str] = {}
+    required_hbond_residues = parse_required_residues(workflow_cfg.get("required_hbond_residues"))
+    post_dock_enforce_hbond = bool(workflow_cfg.get("post_dock_enforce_hbond", False))
+    post_dock_hbond_skips: list[str] = []
+
+    allow_flexible_rigid_fallback = bool(workflow_cfg.get("allow_flexible_rigid_fallback", False))
+
+    if post_dock_enforce_hbond and required_hbond_residues and not enable_plip:
+        from docking_pro.pipeline.run_defaults import effective_enable_plip
+
+        enable_plip = effective_enable_plip(
+            False,
+            True,
+            required_hbond_residues,
+        )
+        if enable_plip:
+            logger.warning(
+                "Post-dock H-bond pharmacophore enforcement requires PLIP — enabling PLIP for this run"
+            )
+        else:
+            logger.warning(
+                "Post-dock H-bond pharmacophore enforcement requested PLIP, but PLIP is not "
+                "enabled for this tier — continuing without PLIP / H-bond enforcement"
+            )
+            post_dock_enforce_hbond = False
+
+    allow_desalt = bool(workflow_cfg.get("allow_desalt", True))
+    if allow_desalt:
+        flat_ligands = desalt_ligand_smiles_dict(flat_ligands)
+
+    # Pre-dock PAINS/SA on parent SMILES before protonation/tautomer expansion so
+    # each scaffold is scored once (P3-012). Variants inherit the parent decision.
+    pre_dock_skips: list[str] = []
+    if not skip_pre_dock_filter:
+        flat_ligands, pre_dock_skips = filter_ligands_pre_dock(
+            flat_ligands,
+            skip_pains=bool(workflow_cfg.get("pre_dock_filter_pains", True)),
+            max_sa_score=float(workflow_cfg.get("pre_dock_max_sa", 6.0)),
+            skip_sa=not bool(workflow_cfg.get("pre_dock_filter_sa", True)),
+        )
+        for message in pre_dock_skips:
+            logger.warning("Pre-dock filter skipped ligand: %s", message)
+
+    if workflow_cfg.get("physiological_protonation", True):
+        flat_ligands = expand_ligands_with_protonation(
+            flat_ligands,
+            pH=float(workflow_cfg.get("physiological_ph", 7.4)),
+            max_states=int(workflow_cfg.get("max_protonation_states", 2)),
+            dominant_only=bool(workflow_cfg.get("protonation_dominant_only", False)),
+        )
+
+    tier_manager = get_tier_manager()
+    if tier_manager.is_feature_enabled(Feature.TAUTOMER_ENUM) and workflow_cfg.get("tautomer_enum", False):
+        flat_ligands, tautomer_base_map = expand_ligands_with_tautomers(
+            flat_ligands,
+            max_tautomers=int(workflow_cfg.get("max_tautomers", 3)),
+        )
+
+    flat_ligands, duplicate_skips = dedupe_ligands_by_canonical_smiles(flat_ligands)
+    for message in duplicate_skips:
+        logger.warning("Duplicate SMILES deduped: %s", message)
+
+    receptors_dict = {
+        name: info
+        for name, info in config.get("receptors", {}).items()
+        if info.get("active", True)
+    }
+
+    if dry_run:
+        logger.info("Dry-run mode: validating configuration only")
+        result = validate_pipeline_config(config)
+        for msg in result.messages:
+            logger.info("  [OK] %s", msg)
+        for err in result.errors:
+            logger.error("  [ERROR] %s", err)
+        if not result.ok:
+            raise ValueError(f"Dry-run failed with {len(result.errors)} error(s)")
+        logger.info("Dry-run completed successfully")
+        _write_pipeline_outcome(outcome, run_id=None, status="completed")
+        return {}
+
+    if not flat_ligands:
+        raise ValueError("No active ligands found in configuration (all filtered or inactive)")
+    if not receptors_dict:
+        raise ValueError("No active receptors found in configuration")
+
+    run_dir = create_run_folder(project_name, config)
+    run_id = run_dir.name
+    update_lock_run_id(os.getpid(), run_id)
+    latest_marker = rel("runs", "_latest_run_id")
+    latest_marker.parent.mkdir(parents=True, exist_ok=True)
+    latest_marker.write_text(run_id, encoding="utf-8")
+    set_run_context(run_id=run_id)
+    run_timestamp = datetime.now(timezone.utc).isoformat()
+    pipeline_error: str | None = None
+    screening_results: dict[str, pd.DataFrame] = {}
+    receptor_prep_summary: dict[str, dict[str, Any]] = {}
+    run_started_at = begin_run_tracking(run_dir, config)
+    manifest_path = str(run_dir / "manifest.json")
+    _upsert_run_status(
+        run_id=run_id,
+        project_name=project_name,
+        status="in_progress",
+        manifest_path=manifest_path,
+    )
+    try:
+        from docking_pro.identity_gov.metering import record_job_start
+
+        record_job_start(run_id, resolve_run_user())
+    except Exception:  # noqa: BLE001 — never break a started run
+        pass
+    manifest_finalized = False
+    try:
+        results_policy = get_results_policy(config)
+        merge_mode = merge_mode_for_policy(results_policy)
+        plip_weights = (config.get("workflow") or {}).get("plip_weights")
+        plip_max_poses = get_limits().plip_max_poses
+
+        if force_reprotonation:
+            for folder in (rel("pdbqt_receptors"), rel("proteins", "protonated")):
+                if folder.exists():
+                    shutil.rmtree(folder)
+                folder.mkdir(parents=True, exist_ok=True)
+            flex_cache = rel("results", "pdbqt_receptors")
+            if flex_cache.exists():
+                for pattern in ("*_rigid.pdbqt", "*_flex.pdbqt"):
+                    for path in flex_cache.glob(pattern):
+                        try:
+                            path.unlink()
+                        except OSError:
+                            pass
+            vina_maps = rel("results", "vina_maps")
+            if vina_maps.exists():
+                shutil.rmtree(vina_maps)
+                vina_maps.mkdir(parents=True, exist_ok=True)
+
+        logger.info("Phase 1: ligand preparation")
+        prep_dict = dict(ligand_dict)
+        for name, smiles in flat_ligands.items():
+            prep_dict[name] = {"smiles": smiles, "active": True}
+        df_ligands = prepare_ligand_library(prep_dict)
+        df_ligands = df_ligands[df_ligands["Name"].isin(flat_ligands.keys())].reset_index(drop=True)
+        if df_ligands.empty:
+            raise ValueError("No valid ligands after preparation — check SMILES in the Ligands tab")
+        needed_ligands = list(flat_ligands.keys())
+        apply_results_policy_before_run(results_policy, needed_ligands, list(receptors_dict.keys()))
+        num_confs = int(config.get("docking_params", {}).get("num_conformers", 20))
+        dock_cfg = config.get("docking_params", {})
+        random_seed = int(dock_cfg.get("random_seed", 42))
+        scoring_engine = str(dock_cfg.get("scoring_engine", "vina")).strip().lower()
+        tier_name = tier_manager.tier.value
+
+        ligand_sdf_dir = rel("results", "ligands")
+        ligand_pdbqt_dir = rel("pdbqt_ligands")
+        ligand_cache_dir = rel("results", "ligands", ".cache")
+        ligand_cache_dir.mkdir(parents=True, exist_ok=True)
+
+        admet_csv = rel("results", "admet_profile.csv")
+        cached_smiles: dict[str, str] = {}
+        admet_old = None
+        admet_df = pd.DataFrame()
+        admet_enabled = tier_manager.is_feature_enabled(Feature.ADMET_DASHBOARD)
+        if admet_enabled:
+            if admet_csv.exists():
+                try:
+                    admet_old = pd.read_csv(admet_csv)
+                    cached_smiles = dict(zip(admet_old["Name"].astype(str), admet_old["SMILES"].astype(str)))
+                except Exception:
+                    admet_old = None
+        elif admet_csv.is_file():
+            try:
+                admet_csv.unlink(missing_ok=True)
+                logger.info("Removed stale ADMET profile — requires Pro tier (ADMET dashboard)")
+            except OSError as exc:
+                logger.warning("Could not remove stale ADMET profile %s: %s", admet_csv, exc)
+
+        ligand_cache_keys: dict[str, str] = {}
+        preferred_lig_tool = preferred_ligand_prep_tool()
+        for name, smi in flat_ligands.items():
+            ligand_identity = docking_param_fingerprint(
+                num_conformers=num_confs,
+                seed=random_seed,
+                box_params=None,
+                exhaustiveness=int(dock_cfg.get("exhaustiveness", 16)),
+                engine=scoring_engine,
+                tier=tier_name,
+                extra={
+                    "ligand_name": name,
+                    "smiles": smi,
+                    "target_scope": "global",
+                    "prep_tool": preferred_lig_tool,
+                },
+            )
+            ligand_cache_keys[name] = ligand_identity
+            cache_meta = ligand_cache_dir / f"{name}.meta"
+            if cache_meta.is_file() and cache_meta.read_text(encoding="utf-8").strip() == ligand_identity:
+                continue
+            for path in (ligand_sdf_dir / f"{name}.sdf", ligand_pdbqt_dir / f"{name}.pdbqt"):
+                if path.exists():
+                    path.unlink()
+                    logger.info("Invalidated stale ligand cache for %s (identity changed)", name)
+            tool_sidecar = ligand_pdbqt_dir / f"{name}.prep_tool"
+            if tool_sidecar.exists():
+                tool_sidecar.unlink(missing_ok=True)
+
+        for _, row in df_ligands.iterrows():
+            name = row["Name"]
+            sdf_path = ligand_sdf_dir / f"{name}.sdf"
+            pdbqt_path = ligand_pdbqt_dir / f"{name}.pdbqt"
+            if pdbqt_path.exists():
+                logger.info("Using cached PDBQT for %s", name)
+                continue
+            if sdf_path.exists():
+                continue
+            try:
+                generate_3d_conformers(
+                    row["Mol"],
+                    name,
+                    output_dir=ligand_sdf_dir,
+                    num_confs=num_confs,
+                    random_seed=random_seed,
+                )
+                # Free RDKit Mol after SDF write to bound memory on large libraries.
+                df_ligands.at[row.name, "Mol"] = None
+            except Exception as exc:
+                logger.error("Conformer generation failed for %s: %s", name, exc)
+
+        if "Mol" in df_ligands.columns:
+            df_ligands = df_ligands.drop(columns=["Mol"])
+
+        batch_convert_ligands(sdf_dir=ligand_sdf_dir, pdbqt_dir=ligand_pdbqt_dir)
+        for name, cache_key in ligand_cache_keys.items():
+            pdbqt_path = ligand_pdbqt_dir / f"{name}.pdbqt"
+            if not pdbqt_path.exists():
+                continue
+            tool_sidecar = pdbqt_path.with_suffix(".prep_tool")
+            actual_tool = preferred_lig_tool
+            if tool_sidecar.is_file():
+                actual_tool = tool_sidecar.read_text(encoding="utf-8").strip() or preferred_lig_tool
+            # Persist the actual prep tool so a lower-fidelity fallback does not
+            # masquerade as the preferred toolchain on the next run.
+            if actual_tool != preferred_lig_tool:
+                smi = flat_ligands.get(name, "")
+                cache_key = docking_param_fingerprint(
+                    num_conformers=num_confs,
+                    seed=random_seed,
+                    box_params=None,
+                    exhaustiveness=int(dock_cfg.get("exhaustiveness", 16)),
+                    engine=scoring_engine,
+                    tier=tier_name,
+                    extra={
+                        "ligand_name": name,
+                        "smiles": smi,
+                        "target_scope": "global",
+                        "prep_tool": actual_tool,
+                    },
+                )
+            (ligand_cache_dir / f"{name}.meta").write_text(cache_key, encoding="utf-8")
+
+        missing_pdbqt = [
+            name for name in needed_ligands if not (ligand_pdbqt_dir / f"{name}.pdbqt").exists()
+        ]
+        if missing_pdbqt:
+            add_run_warning(
+                "Missing PDBQT for ligand(s): "
+                + ", ".join(sorted(missing_pdbqt))
+                + " — these compounds were skipped during docking."
+            )
+
+        to_compute = {}
+        if admet_enabled:
+            to_compute = {name: smi for name, smi in flat_ligands.items() if cached_smiles.get(name) != smi}
+        if admet_enabled:
+            admet_new = (
+                compute_admet_profile(
+                    to_compute,
+                    max_sa_score=float(workflow_cfg.get("pre_dock_max_sa", 6.0)),
+                )
+                if to_compute
+                else pd.DataFrame()
+            )
+            if admet_old is not None and not admet_old.empty:
+                if not admet_new.empty:
+                    admet_old = admet_old[~admet_old["Name"].isin(admet_new["Name"])]
+                    admet_df = pd.concat([admet_old, admet_new], ignore_index=True)
+                else:
+                    admet_df = admet_old
+            else:
+                admet_df = admet_new
+            admet_df.to_csv(admet_csv, index=False)
+        elif to_compute:
+            logger.info(
+                "Skipping ADMET profile for %s ligand(s) — requires Pro tier (ADMET dashboard)",
+                len(to_compute),
+            )
+
+        docking_mode = str(dock_cfg.get("docking_mode", "standard")).lower().strip()
+        if docking_mode == "covalent":
+            tier_manager.require_pro("Covalent docking")
+        if docking_mode == "covalent" and dock_cfg.get("scoring_engine", "vina") == "gnina":
+            raise ValueError("GNINA rescoring is not supported for covalent docking")
+
+        for target_name, target_info in receptors_dict.items():
+            logger.info("Phase 2/3: receptor prep and docking for %s", target_name)
+            chain_mode, chains = normalize_chain_selection(target_info)
+            pdb_code = target_info["pdb_id"]
+            custom_pdb = resolve_custom_receptor_pdb(target_name, target_info)
+            ensemble_enabled = bool(target_info.get("ensemble_enabled"))
+            target_output = rel("results", "docked_poses", target_name)
+            target_output.mkdir(parents=True, exist_ok=True)
+            flex_res_list = target_info.get("flexible_residues", []) if enable_flexible else []
+            energy_range = float(dock_cfg.get("energy_range", 3.0))
+            covalent_residue = str(target_info.get("covalent_residue", "")).strip()
+
+            try:
+                if ensemble_enabled:
+                    tier_manager.require_pro("Ensemble docking")
+                if ensemble_enabled and docking_mode == "covalent":
+                    raise ValueError(
+                        f"Target {target_name}: ensemble and covalent docking cannot be combined in v1"
+                    )
+
+                member_sources: list[tuple[str, Path]] = []
+                if ensemble_enabled:
+                    for member_path in list_configured_ensemble_members(target_info):
+                        member_sources.append((member_frame_label(member_path), member_path))
+                    if len(member_sources) < 2:
+                        raise ValueError(
+                            f"Target {target_name}: ensemble_enabled requires at least 2 ensemble_members"
+                        )
+                    max_frames = int(tier_manager.limits.max_ensemble_frames)
+                    if max_frames > 0 and len(member_sources) > max_frames:
+                        raise ValueError(
+                            f"Target {target_name}: ensemble has {len(member_sources)} frames but tier limit is "
+                            f"{max_frames}"
+                        )
+                else:
+                    raw_pdb = rel("proteins", "raw", f"{pdb_code}.pdb")
+                    if custom_pdb:
+                        member_sources.append(("primary", custom_pdb))
+                    else:
+                        if not raw_pdb.exists():
+                            download_pdb(pdb_code, rel("proteins", "raw"))
+                        member_sources.append(("primary", raw_pdb))
+
+                member_frames: list[pd.DataFrame] = []
+                target_prep_results: list[ReceptorPrepResult] = []
+                strip_disulfides, relax_sterics = receptor_prep_flags(
+                    target_name,
+                    target_info,
+                    warn_callback=add_run_warning,
+                )
+                for frame_label, source_pdb in member_sources:
+                    member_suffix = "" if frame_label == "primary" else frame_label
+                    box_params = resolve_docking_box(str(source_pdb), target_info)
+                    box_params["exhaustiveness"] = dock_cfg.get("exhaustiveness", 16)
+                    box_params["num_modes"] = dock_cfg.get("num_modes", 9)
+                    cache_identity = docking_param_fingerprint(
+                        num_conformers=num_confs,
+                        seed=random_seed,
+                        box_params=box_params,
+                        exhaustiveness=int(box_params["exhaustiveness"]),
+                        engine=scoring_engine,
+                        tier=tier_name,
+                        extra={
+                            "target_name": target_name,
+                            "frame_label": frame_label,
+                            "source_fp": file_content_fingerprint(source_pdb),
+                        },
+                    )
+                    receptor_pdbqt, protonated_pdb, raw_pdb, prep_result = _prepare_receptor_conformer(
+                        source_pdb,
+                        target_name,
+                        chain_mode,
+                        chains,
+                        member_suffix=member_suffix,
+                        strip_disulfides=strip_disulfides,
+                        relax_sterics=relax_sterics,
+                        cache_identity=cache_identity,
+                        retain_heterogens=bool(target_info.get("retain_heterogens")),
+                    )
+                    target_prep_results.append(prep_result)
+
+                    conjugate_paths: dict[str, Path] | None = None
+                    ligand_meta: dict[str, dict] | None = None
+                    if docking_mode == "covalent":
+                        if not covalent_residue:
+                            raise ValueError(
+                                f"Covalent docking requires covalent_residue for target {target_name}"
+                            )
+                        receptor_pdb_path = protonated_pdb if protonated_pdb.exists() else raw_pdb
+                        conjugate_paths = {}
+                        ligand_meta = {}
+                        for ligand_name, smiles in flat_ligands.items():
+                            # Expanded tautomer/protomer names are not keys in
+                            # ligand_dict — recursively peel to parent (BETA-SCI-012).
+                            parent = resolve_parent_ligand_id(ligand_name)
+                            ligand_info = ligand_dict.get(ligand_name) or ligand_dict.get(parent) or {}
+                            if isinstance(ligand_info, str):
+                                ligand_info = {"smiles": ligand_info}
+                            conjugate_paths[ligand_name] = prepare_covalent_ligand_for_target(
+                                ligand_name,
+                                smiles,
+                                ligand_info if isinstance(ligand_info, dict) else {},
+                                receptor_pdb=receptor_pdb_path,
+                                covalent_residue=covalent_residue,
+                                covalent_residue_type=target_info.get("covalent_residue_type"),
+                                random_seed=random_seed,
+                            )
+                            ligand_meta[ligand_name] = {
+                                "warhead": (ligand_info or {}).get("warhead", "acrylamide"),
+                            }
+
+                    member_output = (
+                        target_output / "members" / frame_label if ensemble_enabled else target_output
+                    )
+                    df_member = virtual_screening(
+                        ligand_pdbqt_dir=ligand_pdbqt_dir,
+                        receptor_pdbqt=receptor_pdbqt,
+                        target_name=target_name,
+                        box_params=box_params,
+                        output_dir=member_output,
+                        exhaustiveness=box_params["exhaustiveness"],
+                        receptor_pdb=str(protonated_pdb if protonated_pdb.exists() else raw_pdb),
+                        flex_res_list=flex_res_list if docking_mode != "covalent" else [],
+                        allow_flexible_rigid_fallback=allow_flexible_rigid_fallback,
+                        needed_ligands=list(flat_ligands.keys()),
+                        num_modes=box_params["num_modes"],
+                        min_rmsd=dock_cfg.get("min_rmsd", 1.0),
+                        energy_range=energy_range,
+                        n_cpu=dock_cfg.get("n_cpu"),
+                        dock_timeout=dock_cfg.get("dock_timeout_s", 900),
+                        seed=random_seed,
+                        merge_mode="replace" if ensemble_enabled else merge_mode,
+                        run_id=run_id,
+                        run_timestamp=run_timestamp,
+                        progress_callback=progress_callback,
+                        scoring_engine=dock_cfg.get("scoring_engine", "vina"),
+                        cnn_scoring=dock_cfg.get("cnn_scoring", "rescore"),
+                        cnn_model=dock_cfg.get("cnn_model"),
+                        docking_mode=docking_mode,
+                        conjugate_paths=conjugate_paths,
+                        ligand_meta=ligand_meta,
+                        covalent_residue=covalent_residue,
+                        param_fingerprint=cache_identity,
+                    )
+                    if ensemble_enabled and df_member is not None and not df_member.empty:
+                        df_member = df_member.copy()
+                        df_member["ensemble_member"] = frame_label
+                        df_member["receptor_pdb"] = str(
+                            protonated_pdb if protonated_pdb.exists() else raw_pdb
+                        )
+                    member_frames.append(df_member)
+
+                if target_prep_results:
+                    receptor_prep_summary[target_name] = _summarize_receptor_prep(target_prep_results)
+
+                combined = pd.DataFrame()
+                if ensemble_enabled:
+                    combined = (
+                        pd.concat(member_frames, ignore_index=True)
+                        if member_frames
+                        else pd.DataFrame()
+                    )
+                    df_target = collapse_ensemble_screening_results(
+                        combined,
+                        scoring_engine=str(dock_cfg.get("scoring_engine", "vina")),
+                    )
+                    if df_target is not None and not df_target.empty:
+                        csv_path = target_output / f"{target_name}_screening_results.csv"
+                        df_target.to_csv(csv_path, index=False)
+                else:
+                    df_target = member_frames[0] if member_frames else pd.DataFrame()
+
+                if enable_plip:
+                    run_rows = df_target[df_target["ligand_name"].isin(flat_ligands.keys())]
+                    for _, row in run_rows.iterrows():
+                        docked_file = row.get("docked_pdbqt", "")
+                        if docked_file and Path(docked_file).exists():
+                            receptor_pdb_path = str(row.get("receptor_pdb", ""))
+                            if not receptor_pdb_path:
+                                receptor_pdb_path = str(
+                                    protonated_pdb if protonated_pdb.exists() else raw_pdb
+                                )
+                            run_plip_analysis(
+                                receptor_pdb_path,
+                                docked_file,
+                                run_id=run_id,
+                                run_timestamp=run_timestamp,
+                                merge_mode=merge_mode,
+                                target_display_name=target_name,
+                                ligand_display_name=str(row["ligand_name"]),
+                                max_poses=plip_max_poses,
+                                plip_weights=plip_weights,
+                            )
+                if post_dock_enforce_hbond and required_hbond_residues:
+                    plip_csv = rel("results", "interaction_profile.csv")
+                    plip_df = pd.read_csv(plip_csv) if plip_csv.exists() else pd.DataFrame()
+                    df_target, skipped = filter_screening_by_required_hbonds(
+                        df_target,
+                        target_name=target_name,
+                        required_residues=required_hbond_residues,
+                        plip_df=plip_df,
+                    )
+                    for ligand_name in skipped:
+                        message = (
+                            f"{ligand_name} on {target_name}: missing required H-bond to "
+                            f"{', '.join(required_hbond_residues)}"
+                        )
+                        post_dock_hbond_skips.append(message)
+                        logger.warning("Post-dock pharmacophore skipped ligand: %s", message)
+                        add_run_warning(f"Post-dock pharmacophore filter skipped ligand: {message}")
+                    # Drop rejected enumerant PLIP so parent joins cannot pick them (BETA-SCI-011).
+                    if skipped and plip_csv.exists():
+                        try:
+                            plip_alive = pd.read_csv(plip_csv)
+                            if not plip_alive.empty and "Ligand" in plip_alive.columns:
+                                skip_set = {str(name) for name in skipped}
+                                drop_mask = plip_alive["Ligand"].astype(str).isin(skip_set)
+                                if "Receptor" in plip_alive.columns:
+                                    drop_mask &= plip_alive["Receptor"].astype(str) == str(target_name)
+                                plip_alive = plip_alive[~drop_mask]
+                                if plip_alive.empty:
+                                    plip_csv.unlink(missing_ok=True)
+                                else:
+                                    plip_alive.to_csv(plip_csv, index=False)
+                        except Exception as exc:
+                            logger.warning("Could not prune rejected PLIP rows: %s", exc)
+                if tautomer_base_map:
+                    enumerant_path = run_dir / f"{target_name}_pre_collapse_screening.csv"
+                    df_target.to_csv(enumerant_path, index=False)
+                    df_target = collapse_tautomer_screening_results(df_target, tautomer_base_map)
+                else:
+                    enumerant_path = run_dir / f"{target_name}_pre_collapse_screening.csv"
+                    if not df_target.empty:
+                        df_target.to_csv(enumerant_path, index=False)
+                df_target = collapse_protonation_screening_results(df_target)
+                # Rewrite campaign CSV after H-bond filter + tautomer/protonation
+                # collapse so on-disk matches in-memory winners (BETA-S-001).
+                if df_target is not None:
+                    csv_path = target_output / f"{target_name}_screening_results.csv"
+                    df_target.to_csv(csv_path, index=False)
+                # Align ADMET Name with collapsed parents so UI/CSV agree (BETA-SCI-010).
+                if (
+                    admet_enabled
+                    and admet_df is not None
+                    and not admet_df.empty
+                    and df_target is not None
+                    and not df_target.empty
+                ):
+                    admet_df = rewrite_admet_names_for_winners(
+                        admet_df, df_target, target_name=target_name
+                    )
+                    admet_df.to_csv(admet_csv, index=False)
+                screening_results[target_name] = df_target
+
+            except Exception as exc:
+                logger.error("Target %s failed: %s", target_name, exc)
+                pipeline_error = str(exc)
+                add_run_warning(f"Target {target_name} failed and was skipped: {exc}")
+                continue
+
+        rmsd_results: dict[str, float] = {}
+        for target_name, target_info in receptors_dict.items():
+            native_res = target_info.get("native_ligand_resname")
+            raw_pdb = rel("proteins", "raw", f"{target_info['pdb_id']}.pdb")
+            if not native_res or not raw_pdb.exists():
+                continue
+            df_target = screening_results.get(target_name)
+            if df_target is None or df_target.empty:
+                continue
+            for _, row in df_target.iterrows():
+                ligand_name = str(row.get("ligand_name", ""))
+                ligand_info = ligand_dict.get(ligand_name, {})
+                if isinstance(ligand_info, str):
+                    ligand_info = {"smiles": ligand_info}
+                is_reference = bool(
+                    ligand_name.endswith("_ref")
+                    or (isinstance(ligand_info, dict) and ligand_info.get("is_reference"))
+                )
+                if not is_reference:
+                    continue
+                docked_file = row.get("docked_pdbqt", "")
+                if docked_file and Path(docked_file).exists():
+                    try:
+                        rmsd = calculate_docking_rmsd(str(docked_file), str(raw_pdb), native_res, native_chain=receptor_info.get("native_ligand_chain"), native_resnum=receptor_info.get("native_ligand_resnum"))
+                        if rmsd is not None:
+                            rmsd_results[f"{target_name}_{ligand_name}"] = rmsd
+                    except Exception as exc:
+                        logger.warning("RMSD failed for %s: %s", ligand_name, exc)
+
+        include_ligands = None if report_all else needed_ligands
+        run_summary_path = run_dir / "docking_summary_report.txt"
+        generate_summary_report(
+            screening_results,
+            admet_df,
+            rmsd_results=rmsd_results,
+            output_path=run_summary_path,
+            include_ligands=include_ligands,
+            project_name=project_name,
+            pre_dock_skips=pre_dock_skips,
+            scoring_engine=str(dock_cfg.get("scoring_engine", "vina")),
+        )
+        shutil.copy2(run_summary_path, rel("results", "docking_summary_report.txt"))
+
+        figures_dir = rel("figures")
+        figures_dir.mkdir(parents=True, exist_ok=True)
+        for target_name, df in screening_results.items():
+            if df is not None and not df.empty:
+                try:
+                    plot_binding_affinities(
+                        df,
+                        target_name,
+                        output_path=figures_dir / f"{target_name}_affinities.png",
+                        scoring_engine=str(dock_cfg.get("scoring_engine", "vina")),
+                    )
+                except Exception as exc:
+                    logger.warning("Affinity plot failed for %s: %s", target_name, exc)
+
+        if enable_plip:
+            plip_csv = rel("results", "interaction_profile.csv")
+            if plip_csv.exists():
+                generate_interaction_heatmap(plip_csv, include_ligands=include_ligands)
+
+        archived = archive_run_outputs(run_dir)
+        run_warnings = consume_run_warnings()
+        manifest_status = _manifest_status(screening_results, pipeline_error, flat_ligands)
+        update_receptor_prep_sidecar(receptor_prep_summary)
+        finalize_run_manifest(
+            run_dir,
+            config,
+            screening_results,
+            status=manifest_status,
+            started_at=run_started_at,
+            error=pipeline_error,
+            warnings=run_warnings or None,
+            workflow_meta={
+                "results_policy": results_policy,
+                "merge_mode": merge_mode,
+                "report_all": report_all,
+                "post_dock_hbond_skips": post_dock_hbond_skips,
+                "flex_rigid_fallback_warnings": [
+                    w for w in (run_warnings or []) if "rigid receptor" in w.lower()
+                ],
+            },
+            archived_files=archived,
+            receptor_prep=receptor_prep_summary or None,
+            active_ligands=list(flat_ligands.keys()),
+        )
+        manifest_finalized = True
+
+        receptor_paths = []
+        for target_name, target_info in receptors_dict.items():
+            custom = resolve_custom_receptor_pdb(target_name, target_info)
+            if custom:
+                receptor_paths.append(custom)
+            raw = rel("proteins", "raw", f"{target_info.get('pdb_id', '')}.pdb")
+            if raw.is_file():
+                receptor_paths.append(raw)
+        if tier_manager.is_feature_enabled(Feature.AUDIT_TRAIL):
+            write_audit_trail(
+                run_dir,
+                config,
+                receptor_paths=receptor_paths,
+                authenticated_user=authenticated_user_from_env(),
+            )
+        _upsert_run_status(
+            run_id=run_id,
+            project_name=project_name,
+            status=manifest_status,
+            manifest_path=manifest_path,
+        )
+
+        logger.info("Pipeline completed — run archived to %s", run_dir)
+        _write_pipeline_outcome(outcome, run_id=run_id, status=manifest_status, error=pipeline_error)
+        return screening_results
+    except PipelineCancelledError as exc:
+        if not manifest_finalized:
+            update_receptor_prep_sidecar(receptor_prep_summary)
+            finalize_run_manifest(
+                run_dir,
+                config,
+                screening_results,
+                status="cancelled",
+                started_at=run_started_at,
+                error=str(exc),
+                warnings=consume_run_warnings() or None,
+                receptor_prep=receptor_prep_summary or None,
+            )
+            manifest_finalized = True
+        _upsert_run_status(
+            run_id=run_id,
+            project_name=project_name,
+            status="cancelled",
+            manifest_path=manifest_path,
+        )
+        _write_pipeline_outcome(outcome, run_id=run_id, status="cancelled", error=str(exc))
+        try:
+            from docking_pro.workflow.run_manager import cleanup_temp_vina_maps
+
+            cleanup_temp_vina_maps()
+        except Exception:
+            pass
+        raise
+    except BaseException as exc:
+        if not manifest_finalized:
+            update_receptor_prep_sidecar(receptor_prep_summary)
+            finalize_run_manifest(
+                run_dir,
+                config,
+                screening_results,
+                status="failed",
+                started_at=run_started_at,
+                error=str(exc),
+                warnings=consume_run_warnings() or None,
+                receptor_prep=receptor_prep_summary or None,
+            )
+            manifest_finalized = True
+        _upsert_run_status(
+            run_id=run_id,
+            project_name=project_name,
+            status="failed",
+            manifest_path=manifest_path,
+        )
+        _write_pipeline_outcome(outcome, run_id=run_id, status="failed", error=str(exc))
+        try:
+            from docking_pro.workflow.run_manager import cleanup_temp_vina_maps
+
+            cleanup_temp_vina_maps()
+        except Exception:
+            pass
+        raise
+    finally:
+        if not manifest_finalized:
+            manifest_path = run_dir / "manifest.json"
+            if manifest_path.is_file():
+                try:
+                    current = json.loads(manifest_path.read_text(encoding="utf-8"))
+                except json.JSONDecodeError:
+                    current = {}
+                if current.get("status") == "in_progress":
+                    update_receptor_prep_sidecar(receptor_prep_summary)
+                    finalize_run_manifest(
+                        run_dir,
+                        config,
+                        screening_results,
+                        status="failed",
+                        started_at=run_started_at,
+                        error=pipeline_error or "Run interrupted before completion",
+                        warnings=consume_run_warnings() or None,
+                        receptor_prep=receptor_prep_summary or None,
+                    )
+                    _write_pipeline_outcome(
+                        outcome,
+                        run_id=run_id,
+                        status="failed",
+                        error=pipeline_error or "Run interrupted before completion",
+                    )
+                    _upsert_run_status(
+                        run_id=run_id,
+                        project_name=project_name,
+                        status="failed",
+                        manifest_path=manifest_path,
+                    )
+
+
+def main() -> None:
+    args = parse_arguments()
+    start = time.time()
+    try:
+        if not args.dry_run:
+            # CLI full runs previously skipped validate_pipeline_config (OPEN-P4-012).
+            # UI/API already validate before invoke; mirror that here.
+            from docking_pro.pipeline.dry_run import validate_pipeline_config_file
+
+            preflight = validate_pipeline_config_file(args.config)
+            for msg in preflight.messages:
+                logger.info("  [OK] %s", msg)
+            for err in preflight.errors:
+                logger.error("  [ERROR] %s", err)
+            if not preflight.ok:
+                raise SystemExit(f"Preflight validation failed with {len(preflight.errors)} error(s)")
+        from docking_pro.pipeline.run_defaults import effective_enable_plip
+
+        run_pipeline(
+            config_path=args.config,
+            enable_plip=effective_enable_plip(args.plip, False, None),
+            dry_run=args.dry_run,
+            force_reprotonation=args.force_reprotonation,
+            enable_flexible=args.flexible,
+            report_all=args.report_all,
+        )
+    except PipelineLockError as exc:
+        logger.error(str(exc))
+        raise SystemExit(1) from exc
+    logger.info("Total runtime: %.1f minutes", (time.time() - start) / 60)
+
+
+if __name__ == "__main__":
+    main()

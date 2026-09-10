@@ -1,0 +1,45 @@
+# Core scientific stack
+biopython==1.87
+gemmi==0.7.5
+matplotlib==3.10.9
+meeko==0.7.1
+numpy==2.4.4
+openbabel-wheel==3.1.1.23
+pandas==3.0.2
+prody>=2.4.0
+PyYAML>=6.0
+rdkit>=2024.3.1,<2026
+requests==2.33.1
+scikit-learn>=1.4.0
+scipy==1.17.1
+seaborn==0.13.2
+vina==1.2.7
+
+# Protonation
+pdbfixer
+openmm
+dimorphite-dl>=2.0.2
+
+# Profiling & export
+# PLIP is NOT listed here: it must be installed after openbabel-wheel with
+# `pip install plip --no-build-isolation` (see Dockerfile and requirements-docker.txt).
+# Local/dev: pip install openbabel-wheel==3.1.1.23 && pip install plip --no-build-isolation
+openpyxl
+fpdf2>=2.8.0
+
+# UI & 3D viewer
+# >=1.42 for native OIDC (st.login()/st.user/st.logout()); >=1.58 for the
+# public Secrets.merge_programmatic_secrets() API used to bridge
+# DOCKING_PRO_SSO_* env vars into st.secrets (see docking_pro/ui/auth.py).
+streamlit>=1.58,<1.60
+py3Dmol
+stmol
+
+# Enterprise SSO (OIDC) — only exercised when DOCKING_PRO_SSO_ENABLED=1 on an
+# Enterprise install, but installed unconditionally since the same image
+# ships for every tier (see docs/TIER_COMPARISON.md).
+Authlib>=1.3.2
+cryptography>=42.0.0
+
+# Optional plotting helpers
+adjustText

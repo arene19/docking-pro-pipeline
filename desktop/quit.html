@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quit Arene Docking</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: #0f172a;
+        color: #e2e8f0;
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1.25rem;
+      }
+      .panel {
+        width: 100%;
+        max-width: 360px;
+      }
+      h1 {
+        font-size: 1.15rem;
+        font-weight: 650;
+        margin: 0 0 0.45rem;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0 0 1.35rem;
+        color: #94a3b8;
+        font-size: 0.9rem;
+        line-height: 1.45;
+      }
+      .actions {
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
+      }
+      button {
+        font-family: inherit;
+        font-size: 0.9rem;
+        border-radius: 8px;
+        padding: 0.7rem 1rem;
+        border: 1px solid transparent;
+        cursor: pointer;
+        width: 100%;
+        text-align: center;
+      }
+      button.primary {
+        background: #38bdf8;
+        color: #0f172a;
+        font-weight: 650;
+      }
+      button.primary:hover {
+        background: #0ea5e9;
+      }
+      button.secondary {
+        background: #1e293b;
+        border-color: #334155;
+        color: #e2e8f0;
+      }
+      button.secondary:hover {
+        border-color: #64748b;
+        background: #243247;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      button:focus-visible {
+        outline: 2px solid #38bdf8;
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="panel">
+      <h1>Quit Arene Docking?</h1>
+      <p>
+        Stop the local Docker services, or leave them running for a faster next launch.
+        Closing this window cancels and keeps Arene Docking open.
+      </p>
+      <div class="actions">
+        <button id="stop-btn" class="primary" type="button">Stop services &amp; quit</button>
+        <button id="leave-btn" class="secondary" type="button">Leave running &amp; quit</button>
+      </div>
+    </div>
+    <script>
+      (function () {
+        const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+        const stopBtn = document.getElementById("stop-btn");
+        const leaveBtn = document.getElementById("leave-btn");
+
+        function choose(stopServices) {
+          stopBtn.disabled = true;
+          leaveBtn.disabled = true;
+          invoke("quit_dialog_choice", { stopServices: stopServices }).catch(function () {
+            stopBtn.disabled = false;
+            leaveBtn.disabled = false;
+          });
+        }
+
+        stopBtn.addEventListener("click", function () {
+          choose(true);
+        });
+        leaveBtn.addEventListener("click", function () {
+          choose(false);
+        });
+
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape") {
+            // Cancel quit — close dialog only (X does the same via Destroyed → null).
+            choose(null);
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,288 @@
+"""Customer pack safety asserts (BETA-SEC-001 / BETA-OPS-002 / BETA-SHIP-002).
+
+Scans ``release/docking-pro-*-v*/`` when present. Fixture-based tests cover
+new staleness gates without requiring a full image rebuild. Skips cleanly when
+no packs exist so CI without release artifacts stays green.
+"""
+
+from __future__ import annotations
+
+import gzip
+import io
+import os
+import re
+import stat
+import subprocess
+import tarfile
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+RELEASE_DIR = REPO_ROOT / "release"
+ASSERT_SCRIPT = REPO_ROOT / "scripts" / "assert-customer-pack.sh"
+
+
+def _release_packs() -> list[Path]:
+    if not RELEASE_DIR.is_dir():
+        return []
+    return sorted(p for p in RELEASE_DIR.glob("docking-pro-*-v*") if p.is_dir())
+
+
+def _tier_for_pack(pack: Path) -> str:
+    name = pack.name
+    if name.startswith("docking-pro-academic-"):
+        return "academic"
+    if name.startswith("docking-pro-enterprise-"):
+        return "enterprise"
+    if name.startswith("docking-pro-pro-"):
+        return "pro"
+    return "unknown"
+
+
+def _image_tar_has_ed25519(tar_path: Path) -> bool:
+    """Mirror assert-customer-pack.sh layer scan for Ed25519 licensing markers.
+
+    Bare ``Ed25519`` false-positives from gpg/libgcrypt; use unique markers.
+    """
+    needles = (b"_LICENSE_PUBLIC_KEY_B64", b"Ed25519PublicKey")
+    with tarfile.open(tar_path, "r") as tf:
+        for mem in tf:
+            if not mem.isfile() or mem.size > 600_000_000:
+                continue
+            raw = tf.extractfile(mem).read()
+            try:
+                data = gzip.decompress(raw)
+            except Exception:
+                data = raw
+            if any(n in data for n in needles):
+                return True
+            try:
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as inner:
+                    for im in inner:
+                        if not im.isfile() or im.size > 200_000_000:
+                            continue
+                        chunk = inner.extractfile(im).read()
+                        if any(n in chunk for n in needles):
+                            return True
+            except tarfile.TarError:
+                pass
+    return False
+
+
+def _write_fake_image_tar(path: Path, *, with_ed25519: bool) -> None:
+    """Minimal docker-save-like tar: one gzip layer blob containing a marker."""
+    payload = (
+        b'_LICENSE_PUBLIC_KEY_B64 = "test"\nfrom cryptography... Ed25519PublicKey\n'
+        if with_ed25519
+        else b"HMAC only license\n"
+    )
+    layer_buf = io.BytesIO()
+    with tarfile.open(fileobj=layer_buf, mode="w") as layer:
+        info = tarfile.TarInfo(name="app/docking_pro/licensing/license_manager.py")
+        info.size = len(payload)
+        layer.addfile(info, io.BytesIO(payload))
+    compressed = gzip.compress(layer_buf.getvalue())
+    with tarfile.open(path, mode="w") as outer:
+        info = tarfile.TarInfo(name="abcd1234/layer.tar")
+        # Store compressed bytes as the layer member (matches docker blob scan path).
+        info.size = len(compressed)
+        outer.addfile(info, io.BytesIO(compressed))
+
+
+def _minimal_start_sh(*, with_banner: bool) -> str:
+    body = "#!/usr/bin/env bash\necho starting\n"
+    if with_banner:
+        body += 'echo "  DOCKING PRO FAILED TO START"\n'
+    return body
+
+
+def _make_pack(
+    tmp_path: Path,
+    *,
+    tier: str = "pro",
+    with_banner: bool = True,
+    with_ed25519: bool = True,
+    env_mode: int = 0o600,
+    env_extra: str = "DOCKING_PRO_LICENSE_KEY=testkey\n",
+) -> Path:
+    pack = tmp_path / f"docking-pro-{tier}-v9.9.9"
+    pack.mkdir()
+    (pack / "scripts").mkdir()
+    (pack / "start.sh").write_text(_minimal_start_sh(with_banner=with_banner), encoding="utf-8")
+    env_path = pack / ".env"
+    env_text = f"DOCKING_PRO_TIER={tier}\n{env_extra}"
+    if tier == "enterprise" and "AUDIT_HMAC" not in env_extra:
+        env_text += "DOCKING_PRO_AUDIT_HMAC_KEY=deadbeef\n"
+    env_path.write_text(env_text, encoding="utf-8")
+    os.chmod(env_path, env_mode)
+    _write_fake_image_tar(pack / "docking-pro-image.tar", with_ed25519=with_ed25519)
+    (pack / "open.bat").write_text(
+        (REPO_ROOT / "open.bat").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (pack / "start-windows.bat").write_text(
+        (REPO_ROOT / "start-windows.bat").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (pack / "update-from-pack.bat").write_text(
+        (REPO_ROOT / "update-from-pack.bat").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (pack / "backup-projects.bat").write_text(
+        (REPO_ROOT / "backup-projects.bat").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    return pack
+
+
+def _run_assert(pack: Path) -> subprocess.CompletedProcess[str]:
+    assert ASSERT_SCRIPT.is_file()
+    return subprocess.run(
+        ["bash", str(ASSERT_SCRIPT), str(pack)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+# ── Live release packs (when present) ─────────────────────────────────────────
+
+
+@pytest.mark.skipif(not _release_packs(), reason="no release/docking-pro-*-v* packs present")
+@pytest.mark.parametrize("pack", _release_packs(), ids=lambda p: p.name)
+def test_customer_pack_no_license_mint_script(pack: Path) -> None:
+    assert not (pack / "scripts" / "generate-customer-license.sh").is_file()
+
+
+@pytest.mark.skipif(not _release_packs(), reason="no release/docking-pro-*-v* packs present")
+@pytest.mark.parametrize("pack", _release_packs(), ids=lambda p: p.name)
+def test_customer_pack_env_has_no_signing_secrets(pack: Path) -> None:
+    env_path = pack / ".env"
+    if not env_path.is_file():
+        pytest.skip(".env missing")
+    text = env_path.read_text(encoding="utf-8", errors="replace")
+    assert not re.search(r"^DOCKING_PRO_LICENSE_SECRET=.+", text, re.M)
+    assert not re.search(r"^DOCKING_PRO_LICENSE_PRIVATE_KEY=.+", text, re.M)
+
+
+@pytest.mark.skipif(not _release_packs(), reason="no release/docking-pro-*-v* packs present")
+@pytest.mark.parametrize("pack", _release_packs(), ids=lambda p: p.name)
+def test_academic_pack_has_no_gpu_artifacts(pack: Path) -> None:
+    if _tier_for_pack(pack) != "academic":
+        pytest.skip("not academic")
+    assert not (pack / "docking-pro-gpu-image.tar").is_file(), (
+        "Academic pack must not include docking-pro-gpu-image.tar — "
+        f"remove with: rm {pack / 'docking-pro-gpu-image.tar'}"
+    )
+    assert not (pack / "docker-compose.customer.gpu.yml").is_file()
+
+
+@pytest.mark.skipif(not _release_packs(), reason="no release/docking-pro-*-v* packs present")
+@pytest.mark.parametrize("pack", _release_packs(), ids=lambda p: p.name)
+def test_live_pack_assert_fails_without_ed25519_image(pack: Path) -> None:
+    """Jul 13 CPU tars lack Ed25519 — assert-customer-pack must fail (BETA-SHIP-002).
+
+    Packs may also fail earlier on stale start.sh banner or world-readable .env;
+    any non-zero exit is correct until a rebuilt image is assembled.
+    """
+    tar = pack / "docking-pro-image.tar"
+    if not tar.is_file():
+        pytest.skip("no docking-pro-image.tar")
+    if _image_tar_has_ed25519(tar):
+        pytest.skip("image already has Ed25519 — full assert may pass after rebuild")
+    assert not _image_tar_has_ed25519(tar)
+    result = _run_assert(pack)
+    assert result.returncode != 0, "stale Jul 13 image must not PASS assert-customer-pack"
+
+
+# ── Fixture-based assert gates ─────────────────────────────────────────────────
+
+
+def test_assert_passes_minimal_good_pack(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path)
+    result = _run_assert(pack)
+    assert result.returncode == 0, result.stderr
+    assert "PASS" in result.stdout
+
+
+def test_assert_fails_without_fail_closed_banner(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path, with_banner=False)
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert "FAILED TO START" in result.stderr
+
+
+def test_assert_fails_without_ed25519_in_cpu_image(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path, with_ed25519=False)
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert "Ed25519" in result.stderr
+
+
+def test_assert_fails_missing_cpu_image(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path)
+    (pack / "docking-pro-image.tar").unlink()
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert "docking-pro-image.tar" in result.stderr
+
+
+def test_assert_fails_world_readable_env(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path, env_mode=0o644)
+    assert (pack / ".env").stat().st_mode & stat.S_IROTH
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert "world-readable" in result.stderr
+
+
+def test_assert_accepts_env_mode_600(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path, env_mode=0o600)
+    result = _run_assert(pack)
+    assert result.returncode == 0, result.stderr
+
+
+def test_assert_fails_on_license_mint_script(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path)
+    (pack / "scripts" / "generate-customer-license.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert "generate-customer-license" in result.stderr
+
+
+def test_fake_image_tar_scan_helpers(tmp_path: Path) -> None:
+    good = tmp_path / "good.tar"
+    bad = tmp_path / "bad.tar"
+    _write_fake_image_tar(good, with_ed25519=True)
+    _write_fake_image_tar(bad, with_ed25519=False)
+    assert _image_tar_has_ed25519(good)
+    assert not _image_tar_has_ed25519(bad)
+
+
+def test_start_desktop_bat_supports_gpu_flag() -> None:
+    text = (REPO_ROOT / "start-desktop.bat").read_text(encoding="utf-8")
+    assert "--gpu" in text
+    assert "DOCKING_PRO_GPU=1" in text
+
+
+def test_update_customer_chmod_env_and_skip_image_gate() -> None:
+    text = (REPO_ROOT / "scripts" / "update-customer.sh").read_text(encoding="utf-8")
+    assert "chmod 600" in text
+    assert "SKIP_IMAGE_FORCE" in text
+    assert "license_manager.py" in text
+    assert "BETA_SUPPORT.md" in text
+    assert "docker-compose.customer.gpu.yml" in text
+    assert 'cp .env.example' in text
+    assert "start.sh" in text
+    assert 'cp open.bat "${release_dir}/"' in text
+    assert "cp start-windows.bat" in text
+    assert "cp start.bat" not in text
+    assert "cp start-desktop.bat" not in text
+
+
+def test_pack_assert_checks_hardened_windows_launcher() -> None:
+    text = ASSERT_SCRIPT.read_text(encoding="utf-8")
+    assert "docker rm -f" in text
+    assert "must never force-remove" in text
+    assert "PORT_8000_PROCESS_CONFLICT" in text
+    assert "must not require Python" in text
+    assert "set /p APP_VERSION" in text

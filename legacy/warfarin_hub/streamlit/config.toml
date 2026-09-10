@@ -1,0 +1,11 @@
+[theme]
+# Forces Streamlit to pass a light theme object to ALL components,
+# including the Glide Data Grid canvas renderer inside st.data_editor
+# and st.dataframe. This is the correct fix for dark table backgrounds
+# — CSS overrides on GDG's internal DOM nodes break the canvas layout.
+base = "light"
+primaryColor = "#13B5AA"
+backgroundColor = "#F0F4F9"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0A2540"
+font = "sans serif"

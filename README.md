@@ -1,0 +1,263 @@
+# Arene Docking Pipeline
+
+Commercial-grade molecular docking for wet-lab researchers — **no Python required for customers.**
+
+Everything (RDKit, AutoDock Vina, optional GNINA AI rescoring, PLIP, Open Babel, Meeko, Streamlit) runs inside Docker.
+
+---
+
+## Product tiers
+
+Controlled by **`DOCKING_PRO_TIER`** (set in `.env` or shell before `./start.sh`). Gate logic: [`src/docking_pro/licensing/tier_manager.py`](src/docking_pro/licensing/tier_manager.py).
+
+| Value | Tier | Unlocks |
+|-------|------|---------|
+| unset / `academic` | Academic | Core Vina docking, basic UI |
+| `pro`, `biotech`, `premium` | Pro | GNINA AI rescoring, P2Rank pockets, tautomers, ADMET dashboard, stereoisomer enum, run comparison, REST API |
+| `enterprise` | Enterprise | Slurm/AWS Batch cloud, audit trail PDF, compliance sidebar |
+
+**Customer/production installs:** Pro and Enterprise also require `DOCKING_PRO_LICENSE_KEY` (vendor-signed). Generate with `./scripts/generate-customer-license.sh pro`.
+
+The sidebar shows an **Academic / Pro / Enterprise** badge. If Pro features appear locked, restart with the tier set — changing env vars after start has no effect.
+
+Persist Pro tier in `.env`:
+
+```bash
+echo "DOCKING_PRO_TIER=pro" >> .env
+./start.sh
+```
+
+---
+
+## Quick start (admin / developer)
+
+```bash
+cd ~/docking_pro_pipeline
+
+# Standard CPU stack (Vina + GNINA on CPU)
+DOCKING_PRO_TIER=pro ./start.sh
+
+# Force rebuild (slow first time — GNINA binary ~1.4 GB)
+DOCKING_PRO_TIER=pro ./start.sh --build
+
+# NVIDIA GPU edition (faster GNINA) — requires NVIDIA Container Toolkit
+docker compose down
+DOCKING_PRO_TIER=pro ./start.sh --gpu
+
+# Stop
+docker compose down
+```
+
+Open **http://localhost:8000/app** (React UI; API health at **http://localhost:8000/health**).
+
+For optional Streamlit rollback: `DOCKING_PRO_UI=streamlit ./start.sh` then open **http://localhost:8501**.
+
+**WSL Docker permission issues:** `sg docker -c './start.sh'` or open Docker Desktop first.
+
+Without Docker (local dev only):
+
+```bash
+./run_local.sh          # FastAPI + React on :8000/app
+# DOCKING_PRO_UI=streamlit ./run_local.sh   # Streamlit rollback on :8501
+```
+
+After code updates with a running container (source is volume-mounted):
+
+```bash
+./refresh.sh
+```
+
+---
+
+## Quick start (customers)
+
+See **[`CUSTOMER_INSTALL.md`](CUSTOMER_INSTALL.md)**.
+
+| Mode | Launch |
+|------|--------|
+| **Desktop (recommended)** | Windows customer pack: `open.bat` · Linux/WSL: `./start-desktop.sh` |
+| **Browser** | Windows: run `open.bat`, then open **http://127.0.0.1:8000/app** · Mac/Linux/WSL: `./start.sh` |
+
+The desktop app starts Docker, waits for the REST API on **:8000**, then opens a native window at `/app`.
+
+Optional: install [ChimeraX](https://www.cgl.ucsf.edu/chimerax/) on the host for ray-traced structure renders from the Results tab.
+
+---
+
+## Feature highlights
+
+- **Docking Stations** — isolated workspaces per project (`workspaces/{name}/`)
+- **Receptor & ligand libraries** — editable tables, R/S enantiomer pairs, validation wizard
+- **AutoDock Vina** — full parameter control, flex residues, batch CSV docking
+- **GNINA AI rescoring (Pro)** — Classic Vina vs GNINA; CNN affinity rescoring; CPU or GPU
+- **Pocket detection (Pro)** — fpocket + P2Rank binding site suggestions
+- **Scientific filters** — Dimorphite protonation (pH 7.4), tautomer enumeration (Pro), PAINS + Ertl SA pre-dock filter, pharmacophore H-bond filter (Results + optional post-dock enforcement)
+- **PLIP + ADMET** — interaction profiling, physicochemical flags, ADMET dashboard (Pro)
+- **Post-dock suite** — publication figures, ChimeraX export, affinity plots, 3D viewer (py3Dmol)
+- **Export** — CSV, Excel, PDF; run comparison (Pro)
+- **Enterprise cloud** — Slurm `sbatch`, AWS Batch via S3, audit certificate PDF
+
+---
+
+## GPU edition
+
+```bash
+DOCKING_PRO_TIER=pro ./start.sh --gpu
+```
+
+Uses [`Dockerfile.gpu`](Dockerfile.gpu) and [`docker-compose.gpu.yml`](docker-compose.gpu.yml) with `GNINA_GPU=1`. Requires NVIDIA drivers and [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html). On WSL, GPU support depends on host driver + toolkit configuration.
+
+---
+
+## Verify pipeline (developer)
+
+```bash
+# All tests inside running container (~1,400 tests)
+docker exec docking-pro python -m pytest tests/ -q
+
+# Dry-run validation
+docker exec docking-pro python -m docking_pro.pipeline.orchestrator \
+  --config config/default.yaml --dry-run
+
+# Docker smoke test (integration dry-run + full suite)
+bash scripts/smoke_test.sh
+
+# Check active tier
+docker exec docking-pro printenv DOCKING_PRO_TIER
+
+# Health check
+curl http://127.0.0.1:8000/health
+# Optional Streamlit rollback: curl http://127.0.0.1:8501/_stcore/health
+```
+
+Local pytest (without Docker):
+
+```bash
+PYTHONPATH=src python -m pytest tests/ -q
+```
+
+---
+
+## Architecture
+
+```
+docking_pro_pipeline/
+├── start.sh                    # Launcher (--build, --gpu, --foreground)
+├── Dockerfile / Dockerfile.gpu
+├── docker-compose.yml / .gpu.yml / .customer.yml
+├── config/default.yaml         # Master config template
+├── workspaces/                 # Per-station data (Docker volume)
+├── scripts/
+│   ├── smoke_test.sh
+│   └── publish-image.sh        # Vendor: build + save .tar for customers
+└── src/docking_pro/
+    ├── ui/app.py               # Main Streamlit app
+    ├── ui/components/          # batch_run, results_filters, export, etc.
+    ├── pipeline/
+    │   ├── orchestrator.py     # End-to-end pipeline
+    │   ├── docking_engine.py   # Vina + GNINA routing
+    │   ├── gnina_engine.py     # GNINA CLI (Pro)
+    │   └── pocket_detection.py # fpocket + P2Rank (Pro)
+    ├── chemistry/              # protonation, tautomers, SA score
+    ├── workflow/               # pre_dock_filter, pharmacophore, run_manager
+    ├── cloud/                  # Slurm, AWS Batch (Enterprise)
+    ├── licensing/tier_manager.py # Tier gates (single source of truth)
+    ├── licensing/tier.py         # Backward-compat shim
+    ├── export/                 # report, methods, PDF export
+    └── api/server.py           # REST API (Pro)
+```
+
+**UI tabs:** Setup · Ligands · Run · Results · Export
+
+**Config flow:** Sidebar → `_apply_sidebar_params()` → `save_master_config()` → orchestrator reads station config from `workspaces/.../master.yaml`.
+
+---
+
+## Known limitations
+
+Full detail: **[docs/SCIENTIFIC_LIMITATIONS.md](docs/SCIENTIFIC_LIMITATIONS.md)** (ADMET heuristics, salt SMILES, score interpretation, reproducibility).
+
+| Item | Notes |
+|------|-------|
+| GNINA binary | ~1.4 GB; first `--build` is slow |
+| GPU on WSL | Needs NVIDIA drivers + Container Toolkit |
+| Slurm / AWS | Require real infrastructure; `sbatch` may be absent in container |
+| Pre-built customer image | No source mount — use `docker load` + new image for updates, not `./refresh.sh` |
+| Pharmacophore H-bond filter | Requires PLIP data; optional post-dock enforcement in orchestrator |
+| Covalent (TCI) docking | Pro tier; Meeko tethered prep — GNINA not supported in covalent mode |
+
+---
+
+## Python SDK (Pro)
+
+For notebook/pipeline automation, use the official `arene-docking` SDK instead of hand-writing
+HTTP requests against the [REST API](docs/API_QUICKSTART.md):
+
+```bash
+pip install -e sdk/python
+```
+
+```python
+import arene
+
+client = arene.Client("http://localhost:8000", api_key="...")
+job = client.dock(ligands={"aspirin": "CC(=O)Oc1ccccc1C(=O)O"}, receptor_name="EGFR", receptor_info={...})
+job.wait()
+df = job.screening_results()  # pandas.DataFrame
+```
+
+Full walkthrough: **[docs/SDK_QUICKSTART.md](docs/SDK_QUICKSTART.md)**. Source + tests:
+[`sdk/python/`](sdk/python/).
+
+---
+
+## Covalent docking (Pro)
+
+For targeted covalent inhibitors (TCIs), set **Docking mode → Covalent (TCI)** in the Run sidebar, then:
+
+1. **Setup tab:** set **Reactive residue** on each target (e.g. `A:797` for EGFR Cys797).
+2. **Ligands tab:** choose **Warhead** per compound (acrylamide, chloroacetamide, or custom).
+3. Run with **Classic Vina** — GNINA rescoring is disabled for covalent runs.
+
+Example acrylamide inhibitor SMILES ending in `C=CC(=O)N…` against a cysteine nucleophile.
+
+---
+
+## Ensemble docking (Pro)
+
+Proteins move — docking against one crystal structure can miss binders when the pocket is closed in that snapshot. Ensemble mode docks every ligand against **multiple receptor conformers** and reports the **best score** per ligand.
+
+1. **Setup tab:** enable **Ensemble docking** on a target and upload a **ZIP of 2–20 PDB frames** (typically 5–10 MD snapshots).
+2. Click **Extract ensemble frames** — paths are saved to `ensemble_members` in config.
+3. Run docking as usual (batch CSV inherits ensemble settings automatically).
+
+Run time scales roughly linearly with the number of frames. Ensemble cannot be combined with covalent mode on the same target in v1.
+
+---
+
+## Contributing
+
+CI runs on pull requests: Docker build, full pytest suite (academic/pro/enterprise), customer-deploy boot tests, API smoke, `scripts/verify_pipeline_e2e.py`, SDK tests, React build, desktop launch smoke, and GPU image build smoke. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+Local full smoke (optional convenience wrapper — not a separate CI job):
+
+```bash
+bash scripts/smoke_test.sh
+```
+
+Local CI mirror (WSL/bash):
+
+```bash
+docker compose build docking-pro
+for tier in academic pro; do
+  docker compose run --rm --no-deps -e DOCKING_PRO_TIER=$tier \
+    docking-pro python -m pytest tests/ -q --tb=line
+done
+bash scripts/smoke_test.sh
+```
+
+---
+
+## Legacy reference
+
+Read-only warfarin hub copies live under `legacy/` for parity checks during development. Additional scripts, configs, and a research data snapshot were archived from `~/warfarin_project` into `legacy/warfarin_hub/` and `legacy/warfarin_research_data/` (copy-only; source repo untouched).

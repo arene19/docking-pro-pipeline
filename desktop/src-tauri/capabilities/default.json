@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "com.dockingpro.desktop",
+  "description": "Arene Docking desktop capabilities",
+  "windows": ["main"],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:*/*",
+      "http://localhost:*/*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    "shell:allow-open",
+    "opener:default",
+    "allow-desktop-sso-login"
+  ]
+}

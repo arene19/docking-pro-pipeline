@@ -1,0 +1,870 @@
+"""SQLite index for Enterprise team workspaces.
+
+Schema migration policy
+-----------------------
+``_team.db`` schema is versioned with SQLite ``PRAGMA user_version``. On every
+``init_team_db()`` call we:
+
+1. Ensure base tables exist (``CREATE TABLE IF NOT EXISTS``).
+2. Read ``PRAGMA user_version``.
+3. Apply incremental, idempotent migrations for versions ``current + 1 … TARGET``.
+4. Bump ``PRAGMA user_version`` only after each migration succeeds.
+
+New columns or tables must ship as a numbered migration function — never edit
+historical DDL in place on deployed installs. Migrations must be safe to re-run
+(``IF NOT EXISTS``, ``ALTER TABLE … ADD COLUMN`` guarded by pragma checks).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from docking_pro.paths import get_project_root
+
+SCHEMA_VERSION = 1
+
+
+def team_db_path() -> Path:
+    return get_project_root() / "workspaces" / "_team.db"
+
+
+def _connect() -> sqlite3.Connection:
+    path = team_db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def _apply_migrations(conn: sqlite3.Connection) -> None:
+    version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    if version < 1:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        version = SCHEMA_VERSION
+    # Future migrations: if version < 2: …; conn.execute("PRAGMA user_version = 2")
+
+
+def init_team_db() -> None:
+    with _connect() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS runs (
+                run_id TEXT PRIMARY KEY,
+                station_id TEXT,
+                user_id TEXT,
+                project_name TEXT,
+                status TEXT,
+                started_at TEXT,
+                manifest_path TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id);
+            CREATE INDEX IF NOT EXISTS idx_runs_station ON runs(station_id);
+            CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at);
+
+            CREATE TABLE IF NOT EXISTS users (
+                email TEXT PRIMARY KEY,
+                role TEXT NOT NULL,
+                display_name TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                last_login_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+
+            CREATE TABLE IF NOT EXISTS station_access (
+                email TEXT NOT NULL,
+                station_id TEXT NOT NULL,
+                granted_by TEXT,
+                granted_at TEXT NOT NULL,
+                PRIMARY KEY (email, station_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_station_access_email ON station_access(email);
+
+            CREATE TABLE IF NOT EXISTS audit_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_type TEXT NOT NULL,
+                user TEXT NOT NULL,
+                detail_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                hmac TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_audit_events_created ON audit_events(created_at);
+            CREATE INDEX IF NOT EXISTS idx_audit_events_type ON audit_events(event_type);
+
+            CREATE TABLE IF NOT EXISTS desktop_auth_codes (
+                code TEXT PRIMARY KEY,
+                claims_json TEXT NOT NULL,
+                expires_at REAL NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS desktop_session_tokens (
+                token_hash TEXT PRIMARY KEY,
+                provider TEXT NOT NULL,
+                claims_json TEXT NOT NULL,
+                expires_at REAL NOT NULL,
+                created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_desktop_session_expires
+                ON desktop_session_tokens(expires_at);
+
+            CREATE TABLE IF NOT EXISTS user_api_keys (
+                key_hash TEXT PRIMARY KEY,
+                email TEXT NOT NULL,
+                label TEXT,
+                created_at TEXT NOT NULL,
+                created_by TEXT NOT NULL,
+                revoked_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_api_keys_email ON user_api_keys(email);
+            """
+        )
+        _apply_migrations(conn)
+
+
+def delete_station_team_records(station_id: str) -> None:
+    """Remove team-db rows scoped to a deleted station workspace."""
+    station_id = (station_id or "").strip()
+    if not station_id:
+        return
+    init_team_db()
+    with _connect() as conn:
+        conn.execute("DELETE FROM station_access WHERE station_id = ?", (station_id,))
+        conn.execute("DELETE FROM runs WHERE station_id = ?", (station_id,))
+
+
+def upsert_run_record(
+    *,
+    run_id: str,
+    station_id: str | None,
+    user_id: str,
+    project_name: str,
+    status: str,
+    manifest_path: str,
+) -> None:
+    init_team_db()
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO runs (run_id, station_id, user_id, project_name, status, started_at, manifest_path)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(run_id) DO UPDATE SET
+                status=excluded.status,
+                project_name=excluded.project_name,
+                manifest_path=excluded.manifest_path
+            """,
+            (
+                run_id,
+                station_id or "",
+                user_id,
+                project_name,
+                status,
+                datetime.now(timezone.utc).isoformat(),
+                manifest_path,
+            ),
+        )
+
+
+def list_team_runs(
+    *,
+    user_id: str | None = None,
+    station_id: str | None = None,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """List team runs scoped to a user and/or station.
+
+    Unscoped reads are rejected by default to prevent cross-tenant data leaks.
+    """
+    if not user_id and not station_id:
+        raise ValueError("user_id or station_id is required")
+
+    init_team_db()
+    with _connect() as conn:
+        if user_id and station_id:
+            rows = conn.execute(
+                """
+                SELECT * FROM runs
+                WHERE user_id = ? AND station_id = ?
+                ORDER BY started_at DESC LIMIT ?
+                """,
+                (user_id, station_id, limit),
+            ).fetchall()
+        elif user_id:
+            rows = conn.execute(
+                "SELECT * FROM runs WHERE user_id = ? ORDER BY started_at DESC LIMIT ?",
+                (user_id, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM runs WHERE station_id = ? ORDER BY started_at DESC LIMIT ?",
+                (station_id, limit),
+            ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def query_team_runs_unscoped(
+    *,
+    start: str | None = None,
+    end: str | None = None,
+    limit: int = 10_000,
+) -> list[dict[str, Any]]:
+    """Query all team runs without user/station scoping.
+
+    Intended for admin dashboards gated on ``Permission.VIEW_AUDIT_TRAIL`` —
+    not for implicit per-user reads (see :func:`list_team_runs`).
+    """
+    init_team_db()
+    clauses: list[str] = []
+    params: list[Any] = []
+    if start:
+        clauses.append("started_at >= ?")
+        params.append(start)
+    if end:
+        clauses.append("started_at <= ?")
+        params.append(end)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    params.append(limit)
+    with _connect() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM runs {where} ORDER BY started_at DESC LIMIT ?",
+            params,
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def aggregate_runs_by_user(
+    *,
+    start: str | None = None,
+    end: str | None = None,
+) -> list[dict[str, Any]]:
+    """Count completed team runs grouped by ``user_id``."""
+    init_team_db()
+    clauses: list[str] = []
+    params: list[Any] = []
+    if start:
+        clauses.append("started_at >= ?")
+        params.append(start)
+    if end:
+        clauses.append("started_at <= ?")
+        params.append(end)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with _connect() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT user_id, COUNT(*) AS job_count,
+                   SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed_count,
+                   SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_count
+            FROM runs
+            {where}
+            GROUP BY user_id
+            ORDER BY job_count DESC
+            """,
+            params,
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def aggregate_runs_by_station(
+    *,
+    start: str | None = None,
+    end: str | None = None,
+) -> list[dict[str, Any]]:
+    """Count team runs grouped by ``station_id``."""
+    init_team_db()
+    clauses: list[str] = []
+    params: list[Any] = []
+    if start:
+        clauses.append("started_at >= ?")
+        params.append(start)
+    if end:
+        clauses.append("started_at <= ?")
+        params.append(end)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with _connect() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT station_id, COUNT(*) AS job_count,
+                   SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed_count,
+                   SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_count
+            FROM runs
+            {where}
+            GROUP BY station_id
+            ORDER BY job_count DESC
+            """,
+            params,
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _normalize_email(email: str) -> str:
+    normalized = (email or "").strip().lower()
+    if not normalized:
+        raise ValueError("email is required")
+    return normalized
+
+
+def upsert_user(
+    *,
+    email: str,
+    role: str,
+    display_name: str | None = None,
+    touch_login: bool = False,
+) -> None:
+    """Create or update a user's row.
+
+    Used both for first-login provisioning (bootstrap-admin or PENDING — see
+    ``docking_pro.licensing.rbac.resolve_login_role``) and for recording
+    subsequent logins of an already-provisioned user. Pass ``touch_login=True``
+    on every successful SSO login so ``last_login_at`` reflects real logins;
+    admin-only role edits (see ``set_user_role``) should not touch it.
+
+    Email is case-insensitively normalized to the primary key so
+    ``Alice@Example.com`` and ``alice@example.com`` are always the same row.
+    """
+    normalized_email = _normalize_email(email)
+    init_team_db()
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        existing = conn.execute(
+            "SELECT email FROM users WHERE email = ?", (normalized_email,)
+        ).fetchone()
+        if existing is None:
+            conn.execute(
+                """
+                INSERT INTO users (email, role, display_name, created_at, updated_at, last_login_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (normalized_email, role, display_name, now, now, now if touch_login else None),
+            )
+        elif touch_login:
+            # Login-only: refresh last_login_at / display_name, but do NOT bump
+            # updated_at — that field is the remember-me / session-version stamp
+            # and must only change on role or profile mutations (set_user_role).
+            conn.execute(
+                """
+                UPDATE users SET display_name = COALESCE(?, display_name),
+                    last_login_at = ?
+                WHERE email = ?
+                """,
+                (display_name, now, normalized_email),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE users SET role = ?, display_name = COALESCE(?, display_name), updated_at = ?
+                WHERE email = ?
+                """,
+                (role, display_name, now, normalized_email),
+            )
+
+
+def set_user_role(email: str, role: str) -> dict[str, int] | None:
+    """Admin action (user-management panel): change a user's role without
+    touching login metadata. Raises ``ValueError`` if no such user exists —
+    role changes only make sense for a user who has logged in at least once.
+
+    Refuses any change that would leave zero Admin users (N-006).
+    When the new role is ``pending``, also revokes API keys and desktop
+    remember-me tokens (N-010) so demotion cannot leave live credentials.
+
+    When promoting a non-billable user into ``admin`` / ``manager`` / ``chemist``,
+    raises ``PermissionError`` if Enterprise seat metering is exhausted.
+
+    Returns the revoke counts dict when credentials were revoked, else ``None``.
+    """
+    from docking_pro.identity_gov.metering import BILLABLE_ROLES, assert_can_add_seat
+
+    normalized_email = _normalize_email(email)
+    new_role = str(role or "").strip().lower()
+    init_team_db()
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT role FROM users WHERE email = ?", (normalized_email,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"No user found with email {email!r}")
+        current_role = str(row["role"] or "").strip().lower()
+        if current_role == "admin" and new_role != "admin":
+            admin_count = conn.execute(
+                "SELECT COUNT(*) AS c FROM users WHERE role = ?", ("admin",)
+            ).fetchone()
+            if int(admin_count["c"] if admin_count else 0) <= 1:
+                raise ValueError(
+                    "Cannot demote the last Admin — promote another user to Admin first."
+                )
+        # Seat metering: only when a promotion consumes a new billable seat.
+        if new_role in BILLABLE_ROLES and current_role not in BILLABLE_ROLES:
+            assert_can_add_seat()
+        cursor = conn.execute(
+            "UPDATE users SET role = ?, updated_at = ? WHERE email = ?",
+            (new_role, datetime.now(timezone.utc).isoformat(), normalized_email),
+        )
+        if cursor.rowcount == 0:
+            raise ValueError(f"No user found with email {email!r}")
+    # N-010: pending demotion must revoke credentials at the DB layer so
+    # non-UI callers (API, scripts) cannot leave live keys behind.
+    if new_role == "pending" and current_role != "pending":
+        return revoke_access_credentials_for_user(normalized_email)
+    return None
+
+
+def get_user(email: str) -> dict[str, Any] | None:
+    normalized_email = _normalize_email(email)
+    init_team_db()
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (normalized_email,)).fetchone()
+    return dict(row) if row else None
+
+
+def list_users(*, role: str | None = None) -> list[dict[str, Any]]:
+    init_team_db()
+    with _connect() as conn:
+        if role:
+            rows = conn.execute(
+                "SELECT * FROM users WHERE role = ? ORDER BY created_at ASC", (role,)
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM users ORDER BY created_at ASC").fetchall()
+    return [dict(row) for row in rows]
+
+
+def count_users_by_role(role: str) -> int:
+    init_team_db()
+    with _connect() as conn:
+        row = conn.execute("SELECT COUNT(*) AS c FROM users WHERE role = ?", (role,)).fetchone()
+    return int(row["c"]) if row else 0
+
+
+# ── Per-station access grants (Task 1: per-station RBAC) ──────────────────────
+#
+# Additive to the four global roles in ``licensing/rbac.py`` — Admins bypass
+# this table entirely (see ``rbac.can_access_station``); Manager/Chemist rows
+# here are an explicit allowlist that defaults to empty (no access) for a
+# user who has never been granted anything, matching the PENDING-role
+# philosophy of "default to zero access, not broad access".
+
+
+def grant_station_access(email: str, station_id: str, *, granted_by: str) -> None:
+    """Grant a user access to a station. Idempotent — re-granting an
+    already-granted (email, station_id) pair just refreshes granted_by/at."""
+    normalized_email = _normalize_email(email)
+    station_id = (station_id or "").strip()
+    if not station_id:
+        raise ValueError("station_id is required")
+    init_team_db()
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO station_access (email, station_id, granted_by, granted_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(email, station_id) DO UPDATE SET
+                granted_by = excluded.granted_by,
+                granted_at = excluded.granted_at
+            """,
+            (normalized_email, station_id, granted_by, now),
+        )
+
+
+def revoke_station_access(email: str, station_id: str) -> None:
+    """Revoke a user's access to a station. No-op if the grant doesn't exist."""
+    normalized_email = _normalize_email(email)
+    station_id = (station_id or "").strip()
+    init_team_db()
+    with _connect() as conn:
+        conn.execute(
+            "DELETE FROM station_access WHERE email = ? AND station_id = ?",
+            (normalized_email, station_id),
+        )
+
+
+def list_granted_station_ids(email: str) -> frozenset[str]:
+    """All station ids explicitly granted to this user (empty for a never-
+    granted user — the safe default)."""
+    normalized_email = _normalize_email(email)
+    init_team_db()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT station_id FROM station_access WHERE email = ?", (normalized_email,)
+        ).fetchall()
+    return frozenset(row["station_id"] for row in rows)
+
+
+def list_station_grants(*, email: str | None = None, station_id: str | None = None) -> list[dict[str, Any]]:
+    """List grant rows, optionally scoped to a user and/or station — used by
+    the admin station-access panel to render the current grant table."""
+    init_team_db()
+    with _connect() as conn:
+        if email and station_id:
+            rows = conn.execute(
+                "SELECT * FROM station_access WHERE email = ? AND station_id = ? ORDER BY granted_at ASC",
+                (_normalize_email(email), station_id),
+            ).fetchall()
+        elif email:
+            rows = conn.execute(
+                "SELECT * FROM station_access WHERE email = ? ORDER BY granted_at ASC",
+                (_normalize_email(email),),
+            ).fetchall()
+        elif station_id:
+            rows = conn.execute(
+                "SELECT * FROM station_access WHERE station_id = ? ORDER BY granted_at ASC",
+                (station_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM station_access ORDER BY granted_at ASC").fetchall()
+    return [dict(row) for row in rows]
+
+
+# ── Per-user REST API keys (Enterprise SSO) ───────────────────────────────────
+#
+# Maps hashed X-API-Key values to SSO user emails so the REST API inherits the
+# same role + station_access grants as the Streamlit UI. Plaintext keys are
+# returned exactly once at mint time; only SHA-256 hashes are stored.
+
+
+def hash_user_api_key(api_key: str) -> str:
+    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+
+
+def mint_user_api_key(
+    email: str,
+    *,
+    label: str | None = None,
+    created_by: str,
+) -> str:
+    """Create a new per-user API key. Returns the plaintext key once."""
+    normalized_email = _normalize_email(email)
+    user = get_user(normalized_email)
+    if user is None:
+        raise ValueError(f"No user found with email {email!r}")
+    if str(user.get("role") or "").strip().lower() == "pending":
+        raise ValueError(
+            f"Cannot mint API key for {email!r}: user role is pending approval"
+        )
+    init_team_db()
+    plaintext = f"adp_{secrets.token_urlsafe(32)}"
+    key_hash = hash_user_api_key(plaintext)
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO user_api_keys (key_hash, email, label, created_at, created_by, revoked_at)
+            VALUES (?, ?, ?, ?, ?, NULL)
+            """,
+            (key_hash, normalized_email, (label or "").strip() or None, now, _normalize_email(created_by)),
+        )
+    return plaintext
+
+
+def revoke_user_api_key(key_hash: str) -> bool:
+    """Revoke a per-user API key by its stored hash. Returns True if updated."""
+    init_team_db()
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE user_api_keys SET revoked_at = ?
+            WHERE key_hash = ? AND revoked_at IS NULL
+            """,
+            (now, key_hash),
+        )
+    return cursor.rowcount > 0
+
+
+def lookup_user_api_key(api_key: str) -> dict[str, Any] | None:
+    """Resolve an active (non-revoked) per-user API key to its row."""
+    if not api_key:
+        return None
+    init_team_db()
+    key_hash = hash_user_api_key(api_key)
+    with _connect() as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM user_api_keys
+            WHERE key_hash = ? AND revoked_at IS NULL
+            """,
+            (key_hash,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def list_user_api_keys(email: str, *, include_revoked: bool = False) -> list[dict[str, Any]]:
+    """List per-user API key metadata for a user (never includes plaintext)."""
+    normalized_email = _normalize_email(email)
+    init_team_db()
+    with _connect() as conn:
+        if include_revoked:
+            rows = conn.execute(
+                """
+                SELECT key_hash, email, label, created_at, created_by, revoked_at
+                FROM user_api_keys WHERE email = ?
+                ORDER BY created_at DESC
+                """,
+                (normalized_email,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT key_hash, email, label, created_at, created_by, revoked_at
+                FROM user_api_keys
+                WHERE email = ? AND revoked_at IS NULL
+                ORDER BY created_at DESC
+                """,
+                (normalized_email,),
+            ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def revoke_user_api_keys_with_label(email: str, label: str) -> int:
+    """Revoke active per-user API keys matching ``label`` for ``email``."""
+    normalized_email = _normalize_email(email)
+    wanted = (label or "").strip()
+    if not wanted:
+        return 0
+    init_team_db()
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE user_api_keys SET revoked_at = ?
+            WHERE email = ? AND label = ? AND revoked_at IS NULL
+            """,
+            (now, normalized_email, wanted),
+        )
+    return int(cursor.rowcount or 0)
+
+
+# ── Centralized audit event stream (Task 2: SIEM-ready export) ────────────────
+#
+# Distinct from ``compliance/audit_trail.py``'s per-run ``audit.jsonl`` (left
+# untouched). See ``compliance/audit_events.py`` for the signing/business
+# logic that sits on top of this raw CRUD layer.
+
+
+def insert_audit_event(
+    *,
+    event_type: str,
+    user: str,
+    detail_json: str,
+    created_at: str,
+    hmac: str,
+) -> int:
+    init_team_db()
+    with _connect() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO audit_events (event_type, user, detail_json, created_at, hmac)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (event_type, user, detail_json, created_at, hmac),
+        )
+    return int(cursor.lastrowid)
+
+
+def query_audit_events(
+    *,
+    start: str | None = None,
+    end: str | None = None,
+    event_type: str | None = None,
+    limit: int = 10_000,
+) -> list[dict[str, Any]]:
+    """Query the central audit-event log, optionally scoped by an ISO-8601
+    ``created_at`` date range and/or event type. Unscoped calls (no start,
+    end, or event_type) are allowed here — unlike ``list_team_runs`` — since
+    this is an explicit admin export action gated on
+    ``Permission.VIEW_AUDIT_TRAIL``, not an implicit per-user data read."""
+    init_team_db()
+    clauses: list[str] = []
+    params: list[Any] = []
+    if start:
+        clauses.append("created_at >= ?")
+        params.append(start)
+    if end:
+        clauses.append("created_at <= ?")
+        params.append(end)
+    if event_type:
+        clauses.append("event_type = ?")
+        params.append(event_type)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    params.append(limit)
+    with _connect() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM audit_events {where} ORDER BY created_at ASC LIMIT ?",
+            params,
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def query_audit_events_before(cutoff_iso: str) -> list[dict[str, Any]]:
+    """Return audit_events rows with ``created_at`` strictly before ``cutoff_iso``."""
+    init_team_db()
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM audit_events
+            WHERE created_at < ?
+            ORDER BY created_at ASC
+            """,
+            (cutoff_iso,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def delete_audit_events_before(cutoff_iso: str) -> int:
+    """Delete audit_events with ``created_at`` strictly before ``cutoff_iso``.
+
+    Returns the number of rows deleted. Callers (compliance pack retention)
+    are responsible for exporting a snapshot before invoking this.
+    """
+    init_team_db()
+    with _connect() as conn:
+        cursor = conn.execute(
+            "DELETE FROM audit_events WHERE created_at < ?",
+            (cutoff_iso,),
+        )
+        return int(cursor.rowcount)
+
+
+# ── Desktop OAuth auth-code store (ADR-001 Model C) ───────────────────────────
+
+import json as _json
+import time as _time
+
+
+def store_desktop_auth_code(code: str, claims: dict[str, Any], ttl_secs: int = 60) -> None:
+    """Persist a short-lived desktop_auth_code → claims mapping."""
+    init_team_db()
+    expires_at = _time.time() + ttl_secs
+    with _connect() as conn:
+        # Purge expired codes opportunistically.
+        conn.execute("DELETE FROM desktop_auth_codes WHERE expires_at < ?", (_time.time(),))
+        conn.execute(
+            "INSERT OR REPLACE INTO desktop_auth_codes (code, claims_json, expires_at) VALUES (?, ?, ?)",
+            (code, _json.dumps(claims), expires_at),
+        )
+
+
+def consume_desktop_auth_code(code: str) -> dict[str, Any] | None:
+    """Retrieve and delete a desktop_auth_code.  Returns claims or None."""
+    init_team_db()
+    now = _time.time()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT claims_json, expires_at FROM desktop_auth_codes WHERE code = ?", (code,)
+        ).fetchone()
+        if row is None:
+            return None
+        if now > row["expires_at"]:
+            conn.execute("DELETE FROM desktop_auth_codes WHERE code = ?", (code,))
+            conn.commit()
+            return None
+        conn.execute("DELETE FROM desktop_auth_codes WHERE code = ?", (code,))
+        conn.commit()
+    return _json.loads(row["claims_json"])
+
+
+def store_desktop_session_token(
+    token_hash: str,
+    *,
+    provider: str,
+    claims: dict[str, Any],
+    expires_at: float,
+) -> None:
+    """Persist a hashed desktop session token for remember-me login."""
+    init_team_db()
+    now = _time.time()
+    with _connect() as conn:
+        conn.execute("DELETE FROM desktop_session_tokens WHERE expires_at < ?", (now,))
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO desktop_session_tokens
+                (token_hash, provider, claims_json, expires_at, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (token_hash, provider, _json.dumps(claims), expires_at, now),
+        )
+
+
+def get_desktop_session_token(token_hash: str) -> dict[str, Any] | None:
+    """Return stored session claims for a token hash, or None if missing/expired."""
+    init_team_db()
+    with _connect() as conn:
+        row = conn.execute(
+            """
+            SELECT claims_json, expires_at
+            FROM desktop_session_tokens
+            WHERE token_hash = ?
+            """,
+            (token_hash,),
+        ).fetchone()
+    if row is None:
+        return None
+    if _time.time() > row["expires_at"]:
+        return None
+    return _json.loads(row["claims_json"])
+
+
+def revoke_desktop_session_token(token_hash: str) -> bool:
+    """Delete a desktop session token. Returns True if a row was removed."""
+    init_team_db()
+    with _connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM desktop_session_tokens WHERE token_hash = ?",
+            (token_hash,),
+        )
+    return cur.rowcount > 0
+
+
+def revoke_all_user_api_keys(email: str) -> int:
+    """Revoke every active API key for a user. Returns number revoked."""
+    normalized_email = _normalize_email(email)
+    init_team_db()
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE user_api_keys SET revoked_at = ?
+            WHERE email = ? AND revoked_at IS NULL
+            """,
+            (now, normalized_email),
+        )
+    return int(cursor.rowcount)
+
+
+def revoke_desktop_sessions_for_email(email: str) -> int:
+    """Delete all remember-me desktop session tokens whose claims email matches."""
+    normalized_email = _normalize_email(email)
+    init_team_db()
+    removed = 0
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT token_hash, claims_json FROM desktop_session_tokens"
+        ).fetchall()
+        for row in rows:
+            try:
+                claims = _json.loads(row["claims_json"])
+            except Exception:
+                continue
+            claim_email = str(claims.get("email") or "").strip().lower()
+            if claim_email == normalized_email:
+                conn.execute(
+                    "DELETE FROM desktop_session_tokens WHERE token_hash = ?",
+                    (row["token_hash"],),
+                )
+                removed += 1
+    return removed
+
+
+def revoke_access_credentials_for_user(email: str) -> dict[str, int]:
+    """Revoke API keys and desktop remember-me tokens for a user (e.g. demotion)."""
+    return {
+        "api_keys": revoke_all_user_api_keys(email),
+        "desktop_sessions": revoke_desktop_sessions_for_email(email),
+    }

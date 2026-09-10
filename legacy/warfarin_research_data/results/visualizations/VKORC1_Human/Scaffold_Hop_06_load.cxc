@@ -1,0 +1,43 @@
+# Load models (Model #1 = Protein, Model #2 = Clean Ligand)
+open "../../../proteins/protonated/VKORC1_Human_chainA_protonated.pdb"
+open "./Scaffold_Hop_06_ligand_only.pdb"
+
+# Graphical styling & Quality
+set bgColor white
+lighting soft
+graphics silhouettes true width 1.5
+camera ortho
+
+# Style protein ribbon
+hide #1 atoms
+show #1 cartoons
+color #1 lightgrey
+
+# Style docked ligand
+show #2
+style #2 stick
+size #2 stickRadius 0.25
+color #2 magenta
+color #2 byhetero
+
+# Load native crystal reference as Model #3
+open "../../../proteins/raw/6WV3.pdb"
+hide #3 atoms
+show #3:SWF
+style #3:SWF stick
+size #3:SWF stickRadius 0.10
+color #3:SWF green
+color #3:SWF byhetero
+
+# Isolate and style active-site binding pocket residues
+show #1 within 5.0 of #2 & sideonly
+color #1 within 5.0 of #2 & sideonly cyan
+color #1 within 5.0 of #2 & sideonly byhetero
+hide #1 within 5.0 of #2 & mainchain
+hide H
+
+# Map and color polar contacts (H-bonds)
+hbonds #1 restrict #2 color #f1c40f lineWidth 2.5
+
+# Center view to the ligand
+view #2

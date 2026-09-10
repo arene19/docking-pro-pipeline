@@ -1,0 +1,9 @@
+# Fallback when Docker Desktop cannot publish localhost ports (ghost docker-proxy).
+# Used by scripts/dev-up.sh only — not for customer packs.
+services:
+  docking-pro-api:
+    network_mode: host
+    ports: !reset []
+    environment:
+      - DOCKING_PRO_API_BIND=0.0.0.0
+      - DOCKING_PRO_API_PORT=${DOCKING_PRO_API_PORT:-8001}

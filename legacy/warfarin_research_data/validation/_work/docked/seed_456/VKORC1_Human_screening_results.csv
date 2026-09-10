@@ -1,0 +1,5 @@
+ligand_name,target_name,best_affinity,all_affinities,docked_pdbqt,success,error,runtime_seconds
+p_nitro_R,VKORC1_Human,-12.134,"[-12.134, -11.092, -10.976, -10.443, -10.31, -9.934, -9.901, -9.698]",validation/_work/docked/seed_456/p_nitro_R_VKORC1_Human_docked.pdbqt,True,,29.716705560684204
+p_nitro_S,VKORC1_Human,-11.748,"[-11.748, -11.569, -11.358, -10.477, -10.432, -10.222, -10.08, -9.878, -9.686]",validation/_work/docked/seed_456/p_nitro_S_VKORC1_Human_docked.pdbqt,True,,29.839056491851807
+R_Warfarin_ref,VKORC1_Human,-11.293,"[-11.293, -10.249, -10.031, -9.99, -9.797, -9.581, -9.559, -9.482, -9.258]",validation/_work/docked/seed_456/R_Warfarin_ref_VKORC1_Human_docked.pdbqt,True,,25.10460901260376
+S_Warfarin_ref,VKORC1_Human,-10.942,"[-10.942, -10.654, -10.159, -9.838, -9.655, -9.335, -9.186, -9.152, -9.057]",validation/_work/docked/seed_456/S_Warfarin_ref_VKORC1_Human_docked.pdbqt,True,,24.605000019073486

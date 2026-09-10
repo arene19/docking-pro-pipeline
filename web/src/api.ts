@@ -1,0 +1,1607 @@
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") || "";
+
+export const USER_LOGGED_OUT_KEY = "arene_user_logged_out";
+/** Dispatched when an authenticated request returns 401 — AppProvider clears session. */
+export const AUTH_LOST_EVENT = "arene_auth_lost";
+const API_KEY_LS = "arene_api_key";
+const API_KEY_SESSION = "arene_api_key_session";
+
+function apiKey(): string | null {
+  return localStorage.getItem(API_KEY_LS) || sessionStorage.getItem(API_KEY_SESSION);
+}
+
+/** Persist API key. remember=true → localStorage (survives relaunch); false → this browser session only. */
+export function setApiKey(key: string, remember = true) {
+  const trimmed = key.trim();
+  sessionStorage.removeItem(API_KEY_SESSION);
+  localStorage.removeItem(API_KEY_LS);
+  if (remember) {
+    localStorage.setItem(API_KEY_LS, trimmed);
+  } else {
+    sessionStorage.setItem(API_KEY_SESSION, trimmed);
+  }
+  localStorage.removeItem(USER_LOGGED_OUT_KEY);
+}
+
+export function clearApiKey() {
+  localStorage.removeItem(API_KEY_LS);
+  sessionStorage.removeItem(API_KEY_SESSION);
+}
+
+export function hasStoredApiKey(): boolean {
+  return Boolean(apiKey());
+}
+
+function notifyAuthLost() {
+  try {
+    window.dispatchEvent(new CustomEvent(AUTH_LOST_EVENT));
+  } catch {
+    /* ignore */
+  }
+}
+
+async function parseErrorDetail(res: Response): Promise<string> {
+  let detail: unknown = res.statusText;
+  try {
+    const body = await res.json();
+    detail = body.detail || JSON.stringify(body);
+  } catch {
+    /* ignore */
+  }
+  return typeof detail === "string" ? detail : JSON.stringify(detail);
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("Accept", "application/json");
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const key = apiKey();
+  if (key) headers.set("X-API-Key", key);
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (!res.ok) {
+    if (res.status === 401) {
+      clearApiKey();
+      notifyAuthLost();
+    }
+    const detail = await parseErrorDetail(res);
+    throw new Error(detail);
+  }
+  if (res.status === 204) return undefined as T;
+  const ct = res.headers.get("content-type") || "";
+  if (ct.includes("application/json")) return res.json() as Promise<T>;
+  return res.text() as unknown as T;
+}
+
+export type Station = { id: string; name: string; description?: string };
+
+export type StationTransferInventoryItem = { name: string; label: string; pdb_id?: string };
+
+export type StationTransferInventory = {
+  station_id: string;
+  proteins: StationTransferInventoryItem[];
+  ligands: StationTransferInventoryItem[];
+};
+
+export type StationTransferResult = {
+  source_station_id: string;
+  dest_station_id: string;
+  copied_proteins: string[];
+  copied_ligands: string[];
+  skipped_proteins: string[];
+  skipped_ligands: string[];
+  overwritten_proteins: string[];
+  overwritten_ligands: string[];
+  errors: string[];
+  files_copied: string[];
+};
+export type MasterConfig = {
+  project_name?: string;
+  receptors?: Record<string, Record<string, unknown>>;
+  ligands?: Record<string, Record<string, unknown> | string>;
+  docking_params?: Record<string, unknown>;
+  workflow?: Record<string, unknown>;
+};
+
+export type PublicationFigurePlanItem = {
+  id: string;
+  title: string;
+  ready: boolean;
+  reason: string;
+};
+
+export type ClientConfig = {
+  ui: string;
+  tier: string;
+  version?: string;
+  api_key_required: boolean;
+  local_api_key?: string;
+  sso_enabled?: boolean;
+  sso_providers?: string[];
+  rbac_active?: boolean;
+};
+
+export type DesktopExchangeResult = {
+  email: string;
+  role: string;
+  display_name?: string | null;
+  pending: boolean;
+  api_key?: string;
+};
+
+async function downloadBlob(path: string, fallbackName: string) {
+  const headers = new Headers();
+  const key = apiKey();
+  if (key) headers.set("X-API-Key", key);
+  const res = await fetch(`${API_BASE}${path}`, { headers });
+  if (!res.ok) {
+    if (res.status === 401) {
+      clearApiKey();
+      notifyAuthLost();
+    }
+    const detail = await parseErrorDetail(res);
+    throw new Error(detail);
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get("Content-Disposition") || "";
+  const match = /filename="?([^";]+)"?/i.exec(cd);
+  const exportPath = res.headers.get("X-Arene-Export-Path") || undefined;
+  return {
+    blob,
+    filename: match?.[1] || fallbackName,
+    exportPath,
+  };
+}
+
+function clientTimezone(): string | undefined {
+  try {
+    return (
+      localStorage.getItem("arene_client_timezone") ||
+      Intl.DateTimeFormat().resolvedOptions().timeZone ||
+      undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+function withTimezone(q: URLSearchParams) {
+  const tz = clientTimezone();
+  if (tz) q.set("timezone", tz);
+  return q;
+}
+
+export const api = {
+  uiMode: () => request<{ ui: string }>("/ui/mode"),
+  clientConfig: () => request<ClientConfig>("/ui/client-config"),
+  exchangeDesktopAuth: (
+    desktop_auth_code: string,
+    source: "desktop" | "browser" = "desktop",
+  ) =>
+    request<DesktopExchangeResult>("/ui/desktop-exchange", {
+      method: "POST",
+      body: JSON.stringify({ desktop_auth_code, source }),
+    }),
+  health: () => request<{ status: string }>("/health"),
+  listStations: () => request<{ stations: Station[] }>("/stations"),
+  createStation: (name: string, description = "") =>
+    request<{ id: string; meta?: Record<string, unknown> }>("/stations", {
+      method: "POST",
+      body: JSON.stringify({ name, description }),
+    }),
+  getStation: (stationId: string) =>
+    request<{
+      id: string;
+      meta: Record<string, unknown>;
+      delete_blockers: string[];
+    }>(`/stations/${stationId}`),
+  deleteStation: (stationId: string) =>
+    request<{ deleted: string }>(`/stations/${stationId}`, { method: "DELETE" }),
+  transferInventory: (stationId: string) =>
+    request<StationTransferInventory>(`/stations/${stationId}/transfer/inventory`),
+  transferAssets: (
+    destStationId: string,
+    body: {
+      source_station_id: string;
+      proteins?: string[];
+      ligands?: string[];
+      overwrite?: boolean;
+    },
+  ) =>
+    request<StationTransferResult>(`/stations/${destStationId}/transfer`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getConfig: (stationId: string) =>
+    request<{ station_id: string; master: MasterConfig }>(`/stations/${stationId}/config`),
+  putConfig: (stationId: string, patch: Partial<MasterConfig>) =>
+    request<{ station_id: string; master: MasterConfig }>(`/stations/${stationId}/config`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+  runPreflight: (
+    stationId: string,
+    opts: { tautomer_enum?: boolean; n_cpu?: number; cloud_backend?: string } = {},
+  ) => {
+    const q = new URLSearchParams();
+    if (opts.tautomer_enum != null) q.set("tautomer_enum", String(opts.tautomer_enum));
+    if (opts.n_cpu != null) q.set("n_cpu", String(opts.n_cpu));
+    if (opts.cloud_backend) q.set("cloud_backend", opts.cloud_backend);
+    const qs = q.toString();
+    return request<RunPreflight>(`/stations/${stationId}/run/preflight${qs ? `?${qs}` : ""}`);
+  },
+  resolveOnboarding: (stationId: string, mode: "demo" | "empty") =>
+    request<{ ok: boolean; mode: string; master?: MasterConfig }>(
+      `/stations/${stationId}/onboarding/resolve`,
+      { method: "POST", body: JSON.stringify({ mode }) },
+    ),
+  firstRunStatus: (stationId: string) =>
+    request<FirstRunStatus>(`/stations/${stationId}/first-run/status`),
+  firstRunAction: (stationId: string, action: "complete" | "skip" | "reset") =>
+    request<FirstRunStatus & { ok: boolean; action: string }>(
+      `/stations/${stationId}/first-run/status`,
+      { method: "POST", body: JSON.stringify({ action }) },
+    ),
+  downloadDiagnostics: async () => {
+    const { blob, filename } = await downloadBlob("/ui/diagnostics", "docking_pro_diagnostics.txt");
+    return { blob, filename };
+  },
+  tierComparison: () =>
+    request<{
+      rows: Array<{ feature: string; academic: string; pro: string; enterprise: string }>;
+      upgrade_url: string;
+      tier: string;
+    }>("/ui/tier-comparison"),
+  screening: (stationId: string, limit = 200) =>
+    request<{ total: number; rows: Record<string, string>[] }>(
+      `/stations/${stationId}/results/screening?limit=${limit}`,
+    ),
+  runs: (stationId: string) =>
+    request<{ runs: Array<{ run_id: string; status?: string }> }>(`/stations/${stationId}/runs`),
+  runManifest: (stationId: string, runId: string) =>
+    request<Record<string, unknown>>(
+      `/stations/${stationId}/runs/${encodeURIComponent(runId)}/manifest`,
+    ),
+  runNotes: (stationId: string, runId: string) =>
+    request<RunNotes>(`/stations/${stationId}/runs/${encodeURIComponent(runId)}/notes`),
+  dryRun: (body: Record<string, unknown>) =>
+    request<{ ok: boolean; errors?: string[]; messages?: string[]; dry_run_passed?: boolean }>(
+      "/jobs/dry-run",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
+  submitJob: (body: Record<string, unknown>) =>
+    request<{ job_id: string; status: string }>("/jobs", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getJob: (jobId: string) => request<Record<string, unknown>>(`/jobs/${jobId}`),
+  cancelJob: (jobId: string) =>
+    request<{ job_id: string; status: string; cancelled: boolean }>(`/jobs/${jobId}/cancel`, {
+      method: "POST",
+    }),
+  liveLog: (stationId: string, offset?: number | null, maxChars = 12000) => {
+    const q = new URLSearchParams({ max_chars: String(maxChars) });
+    if (offset != null && offset >= 0) q.set("offset", String(offset));
+    return request<{
+      station_id: string;
+      path: string;
+      size: number;
+      offset: number | null;
+      next_offset: number;
+      text: string;
+    }>(`/stations/${stationId}/logs/live?${q}`);
+  },
+  exportCsvUrl: (stationId: string) => `/stations/${stationId}/exports/screening.csv`,
+  downloadExportCsv: async (stationId: string) => {
+    const { blob } = await downloadBlob(
+      `/stations/${stationId}/exports/screening.csv`,
+      `${stationId}_screening.csv`,
+    );
+    return blob;
+  },
+  downloadExportSummary: async (stationId: string) => {
+    const headers = new Headers();
+    const key = apiKey();
+    if (key) headers.set("X-API-Key", key);
+    const res = await fetch(`${API_BASE}/stations/${stationId}/exports/summary.txt`, { headers });
+    if (!res.ok) {
+      if (res.status === 401) {
+        clearApiKey();
+        notifyAuthLost();
+      }
+      throw new Error(await parseErrorDetail(res));
+    }
+    return res.text();
+  },
+
+  setupCapabilities: (stationId: string) =>
+    request<SetupCapabilities>(`/stations/${stationId}/setup/capabilities`),
+
+  fetchProtein: (stationId: string, body: ProteinFetchRequest) =>
+    request<ProteinFetchResult>(`/stations/${stationId}/receptors/fetch`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  detectPockets: (
+    stationId: string,
+    target: string,
+    body: { method?: string; padding?: number; top_n?: number; download_if_missing?: boolean } = {},
+  ) =>
+    request<{
+      pockets: DetectedPocket[];
+      method: string;
+      pdb_path_used: string;
+      selection_required?: boolean;
+      recommended_pocket_id?: number | null;
+    }>(
+      `/stations/${stationId}/receptors/${encodeURIComponent(target)}/pockets/detect`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  patchGrid: (stationId: string, target: string, body: GridPatch) =>
+    request<{ receptor: Record<string, unknown>; master: MasterConfig }>(
+      `/stations/${stationId}/receptors/${encodeURIComponent(target)}/grid`,
+      { method: "PATCH", body: JSON.stringify(body) },
+    ),
+
+  uploadReceptor: async (stationId: string, target: string, file: File, kind: "structure" | "ensemble") => {
+    const form = new FormData();
+    form.append("kind", kind);
+    form.append("file", file);
+    const headers = new Headers();
+    const key = apiKey();
+    if (key) headers.set("X-API-Key", key);
+    const res = await fetch(
+      `${API_BASE}/stations/${stationId}/receptors/${encodeURIComponent(target)}/upload`,
+      { method: "POST", headers, body: form },
+    );
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const body = await res.json();
+        detail = body.detail || JSON.stringify(body);
+      } catch {
+        /* ignore */
+      }
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return res.json() as Promise<{
+      target: string;
+      custom_pdb_path?: string;
+      ensemble_members?: string[];
+      atom_count?: number;
+      chain_ids?: string[];
+      master: MasterConfig;
+    }>;
+  },
+
+  runRedocking: (stationId: string, target: string) =>
+    request<RedockingResult>(
+      `/stations/${stationId}/receptors/${encodeURIComponent(target)}/validate/redocking`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
+
+  getRedocking: (stationId: string, target: string) =>
+    request<{ result: RedockingResult | null }>(
+      `/stations/${stationId}/receptors/${encodeURIComponent(target)}/validate/redocking`,
+    ),
+
+  runValidationChecklist: (
+    stationId: string,
+    target: string,
+    body: { ref_ligand_name?: string | null; ref_ligand_smiles?: string | null } = {},
+  ) =>
+    request<ValidationChecklistResult>(
+      `/stations/${stationId}/receptors/${encodeURIComponent(target)}/validate/checklist`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  uploadStructures: async (stationId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    const headers = new Headers();
+    const key = apiKey();
+    if (key) headers.set("X-API-Key", key);
+    const res = await fetch(`${API_BASE}/stations/${stationId}/ligands/upload/structures`, {
+      method: "POST",
+      headers,
+      body: form,
+    });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const body = await res.json();
+        detail = body.detail || JSON.stringify(body);
+      } catch {
+        /* ignore */
+      }
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return res.json() as Promise<{
+      imported: Record<string, string>;
+      errors: string[];
+      added: number;
+      master: MasterConfig;
+    }>;
+  },
+
+  lookupPubChem: (stationId: string, query: string) =>
+    request<PubChemLookupResult>(`/stations/${stationId}/ligands/pubchem/lookup`, {
+      method: "POST",
+      body: JSON.stringify({ query }),
+    }),
+
+  validateAddLigands: (stationId: string, entries: LigandAddEntry[]) =>
+    request<LigandAddResult>(`/stations/${stationId}/ligands/validate-add`, {
+      method: "POST",
+      body: JSON.stringify({ entries }),
+    }),
+
+  listLibraryPresets: (stationId: string) =>
+    request<{
+      enabled: boolean;
+      disclaimer: string;
+      presets: Array<{
+        id: string;
+        title: string;
+        description: string;
+        n_ligands: number;
+      }>;
+    }>(`/stations/${stationId}/library-presets`),
+
+  applyLibraryPreset: (stationId: string, presetId: string) =>
+    request<{ added: number; skipped: number; master: MasterConfig }>(
+      `/stations/${stationId}/library-presets/${encodeURIComponent(presetId)}/apply`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
+
+  expandStereoisomers: (
+    stationId: string,
+    body: { base_name: string; smiles: string; max_isomers?: number; persist?: boolean },
+  ) =>
+    request<{ entries: Array<{ name: string; smiles: string }>; added: number; master?: MasterConfig }>(
+      `/stations/${stationId}/ligands/chemistry/stereoisomers`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  listWarheads: (stationId: string) =>
+    request<{
+      choices: string[];
+      presets: Array<{ name: string; label: string; target_residue_types: string[] }>;
+      covalent_enabled: boolean;
+    }>(`/stations/${stationId}/ligands/warheads`),
+
+  enantiomerPair: (
+    stationId: string,
+    body: {
+      base_name: string;
+      smiles: string;
+      persist?: boolean;
+      active?: boolean;
+      overwrite?: boolean;
+    },
+  ) =>
+    request<{
+      rows: Array<{ name: string; suffix: string; stereocenters: string; smiles: string }>;
+      warnings: string[];
+      added: number;
+      master?: MasterConfig;
+    }>(`/stations/${stationId}/ligands/chemistry/enantiomer-pair`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  structurePreview: (
+    stationId: string,
+    body: {
+      smiles: string;
+      name?: string;
+      large?: boolean;
+      source?: string;
+      pubchem_cid?: number;
+    },
+  ) =>
+    request<StructurePreview>(`/stations/${stationId}/ligands/structure-preview`, {
+      method: "POST",
+      body: JSON.stringify({
+        smiles: body.smiles,
+        name: body.name || "",
+        large: Boolean(body.large),
+        source: body.source || null,
+        pubchem_cid: body.pubchem_cid || null,
+      }),
+    }),
+
+  savedLigandPreview: (stationId: string, ligandName: string, large = false) =>
+    request<StructurePreview>(
+      `/stations/${stationId}/ligands/${encodeURIComponent(ligandName)}/structure-preview${large ? "?large=true" : ""}`,
+    ),
+
+  importLigandCsv: async (stationId: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const headers = new Headers();
+    const key = apiKey();
+    if (key) headers.set("X-API-Key", key);
+    const res = await fetch(`${API_BASE}/stations/${stationId}/ligands/csv/import`, {
+      method: "POST",
+      headers,
+      body: fd,
+    });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const body = await res.json();
+        detail = body.detail || JSON.stringify(body);
+      } catch {
+        /* ignore */
+      }
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return res.json() as Promise<{
+      added: number;
+      skipped: number;
+      count: number;
+      errors: string[];
+      warnings: string[];
+      master: MasterConfig;
+    }>;
+  },
+
+  previewTautomers: (
+    stationId: string,
+    body: { base_name: string; smiles: string; max_tautomers?: number },
+  ) =>
+    request<{ rows: Array<{ name: string; smiles: string }> }>(
+      `/stations/${stationId}/ligands/chemistry/tautomers/preview`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  applyTautomers: (stationId: string, rows: Array<{ name: string; smiles: string }>) =>
+    request<{ added: number; master: MasterConfig }>(
+      `/stations/${stationId}/ligands/chemistry/tautomers/apply`,
+      { method: "POST", body: JSON.stringify({ rows }) },
+    ),
+
+  clearLigandCache: (
+    stationId: string,
+    body: {
+      ligand_ids?: string[];
+      all?: boolean;
+      clear_input?: boolean;
+      clear_docked?: boolean;
+      clear_csv_rows?: boolean;
+    },
+  ) =>
+    request<{ cleared: Array<Record<string, unknown>>; errors: string[]; ligand_count: number }>(
+      `/stations/${stationId}/ligands/cache/clear`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  archivePreview: (stationId: string) =>
+    request<{ files: string[] }>(`/stations/${stationId}/archive/preview`),
+
+  startFresh: (stationId: string) =>
+    request<{ archive_name: string; archive_dir: string; manifest: Array<Record<string, unknown>> }>(
+      `/stations/${stationId}/archive/start-fresh`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
+
+  resultsCapabilities: (stationId: string) =>
+    request<ResultsCapabilities>(`/stations/${stationId}/results/capabilities`),
+
+  resultsOverview: (
+    stationId: string,
+    opts: { view_scope?: string; selected_run_id?: string | null } = {},
+  ) => {
+    const q = new URLSearchParams();
+    if (opts.view_scope) q.set("view_scope", opts.view_scope);
+    if (opts.selected_run_id) q.set("selected_run_id", opts.selected_run_id);
+    const qs = q.toString();
+    return request<ResultsOverview>(`/stations/${stationId}/results/overview${qs ? `?${qs}` : ""}`);
+  },
+
+  resultsAssetUrl: (stationId: string, kind: "figures" | "plots" | "publication", filename: string) => {
+    const key = apiKey();
+    const q = key ? `?api_key=${encodeURIComponent(key)}` : "";
+    // Prefer Authorization via fetch for blobs; URL helper for img src uses header-less fetch path
+    return `${API_BASE}/stations/${stationId}/results/assets/${kind}/${encodeURIComponent(filename)}${q}`;
+  },
+
+  fetchResultsAsset: async (
+    stationId: string,
+    kind: "figures" | "plots" | "publication",
+    filename: string,
+  ) => {
+    const { blob } = await downloadBlob(
+      `/stations/${stationId}/results/assets/${kind}/${encodeURIComponent(filename)}`,
+      filename,
+    );
+    return URL.createObjectURL(blob);
+  },
+
+  publicationFiguresPlan: (stationId: string) =>
+    request<{ ok: boolean; items: PublicationFigurePlanItem[]; ready_count: number }>(
+      `/stations/${stationId}/results/publication-figures/plan`,
+    ),
+
+  generatePublicationFigures: (stationId: string, selected_ligands?: string[]) =>
+    request<{
+      ok: boolean;
+      output_dir: string;
+      files: string[];
+      caption: string;
+      plan?: PublicationFigurePlanItem[];
+    }>(`/stations/${stationId}/results/publication-figures`, {
+      method: "POST",
+      body: JSON.stringify({ selected_ligands: selected_ligands || null }),
+    }),
+
+  exportChimeraX: (stationId: string, selected_ligands?: string[]) =>
+    request<{
+      ok: boolean;
+      success: number;
+      total: number;
+      output_dir: string;
+      caption: string;
+    }>(`/stations/${stationId}/results/chimerax-export`, {
+      method: "POST",
+      body: JSON.stringify({ selected_ligands: selected_ligands || null }),
+    }),
+
+  publicationAssets: (stationId: string) =>
+    request<{
+      publication_files: string[];
+      chimerax_script_count: number;
+      visualizations_dir: string | null;
+    }>(`/stations/${stationId}/results/publication-assets`),
+
+  runBenchmark: async (
+    stationId: string,
+    opts: {
+      mode: "demo" | "labeled_csv";
+      target_name?: string | null;
+      run_id?: string | null;
+      include_redock?: boolean;
+      file?: File | null;
+    },
+  ) => {
+    const form = new FormData();
+    form.append("mode", opts.mode);
+    if (opts.target_name) form.append("target_name", opts.target_name);
+    if (opts.run_id) form.append("run_id", opts.run_id);
+    form.append("include_redock", String(Boolean(opts.include_redock)));
+    if (opts.file) form.append("file", opts.file);
+    const headers = new Headers();
+    const key = apiKey();
+    if (key) headers.set("X-API-Key", key);
+    const res = await fetch(`${API_BASE}/stations/${stationId}/results/benchmark`, {
+      method: "POST",
+      headers,
+      body: form,
+    });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const body = await res.json();
+        detail = body.detail || JSON.stringify(body);
+      } catch {
+        /* ignore */
+      }
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return res.json() as Promise<{
+      report: Record<string, unknown>;
+      markdown_b64: string;
+      pdf_b64: string;
+    }>;
+  },
+
+  computeVsMetrics: async (stationId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    const headers = new Headers();
+    const key = apiKey();
+    if (key) headers.set("X-API-Key", key);
+    const res = await fetch(`${API_BASE}/stations/${stationId}/results/vs-metrics`, {
+      method: "POST",
+      headers,
+      body: form,
+    });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const body = await res.json();
+        detail = body.detail || JSON.stringify(body);
+      } catch {
+        /* ignore */
+      }
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return res.json() as Promise<{ roc_auc: number | null; ef_1pct: number | null }>;
+  },
+
+  downloadVsMetricsTemplate: (stationId: string, viewScope = "all", runId?: string | null) => {
+    const q = new URLSearchParams({ view_scope: viewScope });
+    if (runId) q.set("selected_run_id", runId);
+    return downloadBlob(
+      `/stations/${stationId}/results/vs-metrics/template?${q}`,
+      `${stationId}_vs_metrics_template.csv`,
+    );
+  },
+
+  auditEsign: (body: {
+    run_id: string;
+    station_id?: string | null;
+    meaning?: string;
+    password_or_reauth_token?: string | null;
+    fmt?: string;
+  }) =>
+    request<{ record: Record<string, unknown>; bytes_b64: string; fmt: string }>(
+      "/admin/audit/esign",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  resultsExport: (
+    stationId: string,
+    opts: {
+      view_scope?: string;
+      selected_run_id?: string | null;
+      collapse_by_parent?: boolean;
+      include_all_enumerants?: boolean;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) => {
+    const q = new URLSearchParams();
+    if (opts.view_scope) q.set("view_scope", opts.view_scope);
+    if (opts.selected_run_id) q.set("selected_run_id", opts.selected_run_id);
+    if (opts.collapse_by_parent != null) q.set("collapse_by_parent", String(opts.collapse_by_parent));
+    if (opts.include_all_enumerants != null)
+      q.set("include_all_enumerants", String(opts.include_all_enumerants));
+    if (opts.limit != null) q.set("limit", String(opts.limit));
+    if (opts.offset != null) q.set("offset", String(opts.offset));
+    const qs = q.toString();
+    return request<{
+      total: number;
+      offset: number;
+      limit: number;
+      columns: string[];
+      rows: Record<string, unknown>[];
+      view_scope: string;
+      selected_run_id?: string | null;
+    }>(`/stations/${stationId}/results/export${qs ? `?${qs}` : ""}`);
+  },
+
+  resultsPlip: (stationId: string, limit = 500) =>
+    request<{ total: number; rows: Record<string, string>[]; plip_enabled: boolean }>(
+      `/stations/${stationId}/results/plip?limit=${limit}`,
+    ),
+
+  resultsAdmet: (stationId: string, limit = 500) =>
+    request<{ total: number; rows: Record<string, string>[] }>(
+      `/stations/${stationId}/results/admet?limit=${limit}`,
+    ),
+
+  plipBackfill: (stationId: string, regenerate_heatmap = true) =>
+    request<{ filled: string[]; count: number }>(`/stations/${stationId}/plip/backfill`, {
+      method: "POST",
+      body: JSON.stringify({ regenerate_heatmap }),
+    }),
+
+  listPoses: (stationId: string) =>
+    request<{
+      targets: Array<{
+        target: string;
+        pose_count: number;
+        truncated: boolean;
+        poses: Array<{ stem: string; ligand: string; model_count: number }>;
+      }>;
+    }>(`/stations/${stationId}/poses`),
+
+  posePdb: (
+    stationId: string,
+    target: string,
+    stem: string,
+    opts: { model?: number; include_receptor?: boolean } = {},
+  ) => {
+    const q = new URLSearchParams();
+    if (opts.model != null) q.set("model", String(opts.model));
+    if (opts.include_receptor) q.set("include_receptor", "true");
+    const qs = q.toString();
+    return request<PosePdbResponse>(
+      `/stations/${stationId}/poses/${encodeURIComponent(target)}/${encodeURIComponent(stem)}/pdb${
+        qs ? `?${qs}` : ""
+      }`,
+    );
+  },
+
+  downloadPosePdbqt: async (stationId: string, target: string, stem: string) => {
+    const { blob, filename } = await downloadBlob(
+      `/stations/${stationId}/poses/${encodeURIComponent(target)}/${encodeURIComponent(stem)}/pdbqt`,
+      `${stem}.pdbqt`,
+    );
+    return { blob, filename };
+  },
+
+  plipSharedPocket: (
+    stationId: string,
+    opts: { view_scope?: string; selected_run_id?: string | null; top_n?: number } = {},
+  ) => {
+    const q = new URLSearchParams();
+    if (opts.view_scope) q.set("view_scope", opts.view_scope);
+    if (opts.selected_run_id) q.set("selected_run_id", opts.selected_run_id);
+    if (opts.top_n != null) q.set("top_n", String(opts.top_n));
+    const qs = q.toString();
+    return request<{ station_id: string; residues: string[]; top_n: number }>(
+      `/stations/${stationId}/results/plip/shared-pocket${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  runsCompare: (stationId: string, runA: string, runB: string) =>
+    request<{
+      run_a: string;
+      run_b: string;
+      signature_a: Record<string, string>;
+      signature_b: Record<string, string>;
+      warnings: string[];
+      rows: Array<{
+        Ligand: string;
+        Baseline_kcal_mol: number | null;
+        Compare_kcal_mol: number | null;
+        Delta_kcal_mol: number | null;
+      }>;
+    }>(
+      `/stations/${stationId}/runs/compare?run_a=${encodeURIComponent(runA)}&run_b=${encodeURIComponent(runB)}`,
+    ),
+
+  methodsParagraph: (stationId: string, runId?: string | null) => {
+    const q = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
+    return request<{ text: string; run_id?: string | null }>(
+      `/stations/${stationId}/exports/methods.txt${q}`,
+    );
+  },
+
+  downloadBlob,
+
+  downloadReportCsv: (stationId: string, viewScope = "all", runId?: string | null) => {
+    const q = withTimezone(new URLSearchParams({ view_scope: viewScope }));
+    if (runId) q.set("selected_run_id", runId);
+    return downloadBlob(
+      `/stations/${stationId}/exports/report.csv?${q}`,
+      `${stationId}_results.csv`,
+    );
+  },
+
+  downloadReportXlsx: (stationId: string, viewScope = "all", runId?: string | null) => {
+    const q = withTimezone(new URLSearchParams({ view_scope: viewScope }));
+    if (runId) q.set("selected_run_id", runId);
+    return downloadBlob(
+      `/stations/${stationId}/exports/report.xlsx?${q}`,
+      `${stationId}_results.xlsx`,
+    );
+  },
+
+  downloadReportPdf: (
+    stationId: string,
+    viewScope = "all",
+    runId?: string | null,
+    plipCutoffA?: number | null,
+  ) => {
+    const q = withTimezone(new URLSearchParams({ view_scope: viewScope }));
+    if (runId) q.set("selected_run_id", runId);
+    if (plipCutoffA != null) q.set("plip_cutoff_a", String(plipCutoffA));
+    return downloadBlob(
+      `/stations/${stationId}/exports/report.pdf?${q}`,
+      `${stationId}_report.pdf`,
+    );
+  },
+
+  downloadMedchemPackZip: (
+    stationId: string,
+    viewScope = "all",
+    runId?: string | null,
+    topN = 10,
+  ) => {
+    const q = withTimezone(new URLSearchParams({ view_scope: viewScope, top_n: String(topN) }));
+    if (runId) q.set("selected_run_id", runId);
+    return downloadBlob(
+      `/stations/${stationId}/exports/medchem-pack.zip?${q}`,
+      `${stationId}_medchem_pack.zip`,
+    );
+  },
+
+  downloadMedchemPackPdf: (
+    stationId: string,
+    viewScope = "all",
+    runId?: string | null,
+    topN = 10,
+  ) => {
+    const q = withTimezone(new URLSearchParams({ view_scope: viewScope, top_n: String(topN) }));
+    if (runId) q.set("selected_run_id", runId);
+    return downloadBlob(
+      `/stations/${stationId}/exports/medchem-pack.pdf?${q}`,
+      `${stationId}_medchem_pack.pdf`,
+    );
+  },
+
+  downloadMethods: (stationId: string, runId?: string | null) => {
+    const q = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
+    return downloadBlob(
+      `/stations/${stationId}/exports/methods.txt/download${q}`,
+      `${stationId}_methods.txt`,
+    );
+  },
+
+  downloadStationZip: (stationId: string) =>
+    downloadBlob(`/stations/${stationId}/export.zip`, `${stationId}_backup.zip`),
+
+  importStationZip: async (file: File, stationName?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (stationName) form.append("station_name", stationName);
+    const headers = new Headers();
+    const key = apiKey();
+    if (key) headers.set("X-API-Key", key);
+    const res = await fetch(`${API_BASE}/stations/import-zip`, {
+      method: "POST",
+      headers,
+      body: form,
+    });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const body = await res.json();
+        detail = body.detail || JSON.stringify(body);
+      } catch {
+        /* ignore */
+      }
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return res.json() as Promise<{ station_id: string }>;
+  },
+
+  // ── Prompt 4: Batch / cloud ───────────────────────────────────────────────
+  batchCapabilities: (stationId: string) =>
+    request<BatchCapabilities>(`/stations/${stationId}/batch/capabilities`),
+  batchCheckpoint: (stationId: string) =>
+    request<{ checkpoint: BatchCheckpointSummary | null; raw: Record<string, unknown> | null }>(
+      `/stations/${stationId}/batch/checkpoint`,
+    ),
+  clearBatchCheckpoint: (stationId: string) =>
+    request<{ ok: boolean }>(`/stations/${stationId}/batch/checkpoint`, { method: "DELETE" }),
+  parseBatchCsv: async (stationId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    const headers = new Headers();
+    const k = apiKey();
+    if (k) headers.set("X-API-Key", k);
+    const res = await fetch(`${API_BASE}/stations/${stationId}/batch/csv/parse`, {
+      method: "POST",
+      headers,
+      body: form,
+    });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const body = await res.json();
+        detail = body.detail || JSON.stringify(body);
+      } catch {
+        /* ignore */
+      }
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return res.json() as Promise<BatchParseResult>;
+  },
+  startBatch: (
+    stationId: string,
+    body: {
+      receptor_name: string;
+      ligands?: Record<string, string>;
+      resume?: boolean;
+      top_n?: number;
+      enable_plip?: boolean;
+      cloud?: boolean | null;
+      cloud_backend?: string | null;
+      skip_pre_dock_filter?: boolean;
+    },
+  ) =>
+    request<{ mode: string; running?: boolean; submission?: Record<string, unknown>; ligand_count?: number }>(
+      `/stations/${stationId}/batch/start`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  cancelBatch: (stationId: string) =>
+    request<{ ok: boolean; message?: string }>(`/stations/${stationId}/batch/cancel`, {
+      method: "POST",
+    }),
+  batchStatus: (stationId: string) =>
+    request<BatchStatus>(`/stations/${stationId}/batch/status`),
+  batchResults: (stationId: string, topN = 0) =>
+    request<{ rows: Record<string, string>[]; total: number; truncated: boolean }>(
+      `/stations/${stationId}/batch/results?top_n=${topN}`,
+    ),
+  downloadBatchResults: (stationId: string, topN = 0) =>
+    downloadBlob(
+      `/stations/${stationId}/batch/results/download?top_n=${topN}`,
+      `${stationId}_batch_results.csv`,
+    ),
+  listCloudJobs: (stationId: string) =>
+    request<{ jobs: Record<string, unknown>[] }>(`/stations/${stationId}/cloud/jobs`),
+  getCloudJob: (stationId: string, jobId: string) =>
+    request<{ job: Record<string, unknown> }>(`/stations/${stationId}/cloud/jobs/${encodeURIComponent(jobId)}`),
+  pollCloudJob: (stationId: string, jobId: string) =>
+    request<{ job: Record<string, unknown>; status: Record<string, string> }>(
+      `/stations/${stationId}/cloud/jobs/${encodeURIComponent(jobId)}/poll`,
+      { method: "POST" },
+    ),
+  submitCloudBatch: (
+    stationId: string,
+    body: { receptor_name: string; ligands: Record<string, string>; backend: string },
+  ) =>
+    request<{ submission: Record<string, unknown> }>(`/stations/${stationId}/cloud/batch/submit`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // ── Prompt 4: Enterprise Admin ────────────────────────────────────────────
+  adminCapabilities: () => request<AdminCapabilities>("/admin/capabilities"),
+  adminTeamRuns: (stationId?: string | null, limit = 50) => {
+    const q = new URLSearchParams();
+    if (stationId) q.set("station_id", stationId);
+    q.set("limit", String(limit));
+    return request<{ runs: Record<string, unknown>[] }>(`/admin/team-runs?${q}`);
+  },
+  adminRunHistory: (stationId?: string | null, limit = 30) => {
+    const q = new URLSearchParams();
+    if (stationId) q.set("station_id", stationId);
+    q.set("limit", String(limit));
+    return request<{ history: Record<string, unknown>[] }>(`/admin/runs/history?${q}`);
+  },
+  adminAuditTrail: (runId: string, stationId?: string | null) => {
+    const q = stationId ? `?station_id=${encodeURIComponent(stationId)}` : "";
+    return request<{ trail: Record<string, unknown> }>(
+      `/admin/audit/runs/${encodeURIComponent(runId)}${q}`,
+    );
+  },
+  downloadAuditCertificatePdf: (runId: string) =>
+    downloadBlob(`/admin/audit/runs/${encodeURIComponent(runId)}/certificate.pdf`, `audit_${runId}.pdf`),
+  downloadAuditCertificateTxt: (runId: string) =>
+    downloadBlob(`/admin/audit/runs/${encodeURIComponent(runId)}/certificate.txt`, `audit_${runId}.txt`),
+  prepareAuditExport: (body: { start: string; end: string; fmt?: string }) =>
+    request<{
+      verified: number;
+      total: number;
+      integrity_error: string | null;
+      ok: boolean;
+      fmt: string;
+      start: string;
+      end: string;
+    }>("/admin/audit/events/prepare", { method: "POST", body: JSON.stringify(body) }),
+  downloadAuditEvents: (start: string, end: string, fmt = "jsonl") => {
+    const q = new URLSearchParams({ start, end, fmt });
+    return downloadBlob(`/admin/audit/events/export?${q}`, `audit_events.${fmt === "csv" ? "csv" : "jsonl"}`);
+  },
+  retentionConfig: () =>
+    request<{ retention_days: number | null; default_days: number }>("/admin/retention/config"),
+  retentionPreview: (body: { retention_days: number; station_id?: string | null }) =>
+    request<{
+      retention_days: number;
+      candidates: Array<{
+        station_id: string;
+        run_id: string;
+        age_days: number;
+        status: string;
+        user: string;
+        project_name: string;
+        purgeable_bytes: number;
+      }>;
+      total_purgeable_bytes: number;
+    }>("/admin/retention/preview", { method: "POST", body: JSON.stringify(body) }),
+  retentionApply: (body: {
+    retention_days: number;
+    station_id?: string | null;
+    run_ids: string[];
+  }) =>
+    request<{
+      retention_days: number;
+      purged: Array<{ station_id: string; run_id: string; bytes_freed: number }>;
+      total_bytes_freed: number;
+    }>("/admin/retention/apply", { method: "POST", body: JSON.stringify(body) }),
+  listLegalHolds: (stationId?: string | null) => {
+    const q = stationId ? `?station_id=${encodeURIComponent(stationId)}` : "";
+    return request<{ holds: Record<string, unknown>[] }>(`/admin/compliance/legal-holds${q}`);
+  },
+  setLegalHold: (body: { station_id: string; run_id?: string | null; reason?: string }) =>
+    request<{ hold: Record<string, unknown> }>("/admin/compliance/legal-holds", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  clearLegalHold: (stationId: string, runId?: string | null) => {
+    const q = new URLSearchParams({ station_id: stationId });
+    if (runId) q.set("run_id", runId);
+    return request<{ cleared: boolean }>(`/admin/compliance/legal-holds?${q}`, { method: "DELETE" });
+  },
+  runIqChecks: () => request<{ checks: Record<string, unknown>[] }>("/admin/compliance/iq", { method: "POST" }),
+  runOqChecks: () => request<{ checks: Record<string, unknown>[] }>("/admin/compliance/oq", { method: "POST" }),
+  downloadEvidenceZip: () => downloadBlob("/admin/compliance/evidence.zip", "compliance_evidence.zip"),
+  usageDashboard: (start?: string, end?: string) => {
+    const q = new URLSearchParams();
+    if (start) q.set("start", start);
+    if (end) q.set("end", end);
+    const qs = q.toString();
+    return request<Record<string, unknown>>(`/admin/usage/dashboard${qs ? `?${qs}` : ""}`);
+  },
+  refreshCloudJobs: () =>
+    request<{ refreshed: number }>("/admin/cloud/refresh", { method: "POST" }),
+  samlReadiness: () => request<Record<string, unknown>>("/admin/identity/saml-readiness"),
+  scimStatus: () =>
+    request<{ enabled: boolean; base_path: string; note: string }>("/admin/identity/scim"),
+  meteringSummary: () => request<Record<string, unknown>>("/admin/identity/metering"),
+  elnConnectors: () =>
+    request<{ connectors: Record<string, unknown>[] }>("/admin/eln/connectors"),
+  testElnConnector: (key: string) =>
+    request<Record<string, unknown>>(`/admin/eln/connectors/${encodeURIComponent(key)}/test`, {
+      method: "POST",
+    }),
+  elnDryRunPreview: (stationId?: string | null) => {
+    const q = stationId ? `?station_id=${encodeURIComponent(stationId)}` : "";
+    return request<Record<string, unknown>>(`/admin/eln/benchling/dry-run/preview${q}`);
+  },
+  elnDryRunPush: (stationId?: string | null, confirm = true) => {
+    const q = new URLSearchParams({ confirm: confirm ? "true" : "false" });
+    if (stationId) q.set("station_id", stationId);
+    return request<{ ok: boolean; external_id?: string | null; error?: string | null }>(
+      `/admin/eln/benchling/dry-run/push?${q}`,
+      { method: "POST" },
+    );
+  },
+  /** Chemist Results → Benchling preview for a real completed run (not Admin dry-run). */
+  benchlingRunPreview: (stationId: string, runId: string) =>
+    request<BenchlingRunPreview>(
+      `/stations/${encodeURIComponent(stationId)}/runs/${encodeURIComponent(runId)}/eln/benchling/preview`,
+    ),
+  /** Chemist Results → confirmed Benchling push for a real completed run. */
+  benchlingRunPush: (stationId: string, runId: string, confirm = true) => {
+    const q = new URLSearchParams({ confirm: confirm ? "true" : "false" });
+    return request<BenchlingRunPushResult>(
+      `/stations/${encodeURIComponent(stationId)}/runs/${encodeURIComponent(runId)}/eln/benchling/push?${q}`,
+      { method: "POST" },
+    );
+  },
+  adminUsers: (role?: string) => {
+    const q = role ? `?role=${encodeURIComponent(role)}` : "";
+    return request<{ users: Array<Record<string, unknown>>; sso_enabled: boolean }>(`/admin/users${q}`);
+  },
+  setUserRole: (email: string, role: string) =>
+    request<{ ok: boolean }>(`/admin/users/${encodeURIComponent(email)}/role`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    }),
+  userStations: (email: string) =>
+    request<{ station_ids: string[] }>(`/admin/users/${encodeURIComponent(email)}/stations`),
+  setUserStations: (email: string, station_ids: string[]) =>
+    request<{ station_ids: string[] }>(`/admin/users/${encodeURIComponent(email)}/stations`, {
+      method: "PUT",
+      body: JSON.stringify({ station_ids }),
+    }),
+  listUserApiKeys: (email: string) =>
+    request<{ keys: Record<string, unknown>[] }>(`/admin/users/${encodeURIComponent(email)}/api-keys`),
+  mintUserApiKey: (email: string, label = "react-admin") =>
+    request<{ api_key: string; label: string; email: string }>(
+      `/admin/users/${encodeURIComponent(email)}/api-keys`,
+      { method: "POST", body: JSON.stringify({ label }) },
+    ),
+  revokeApiKey: (keyHash: string) =>
+    request<{ ok: boolean }>(`/admin/api-keys/${encodeURIComponent(keyHash)}`, { method: "DELETE" }),
+};
+
+export type ResultsCapabilities = {
+  tier: string;
+  large_export_row_threshold: number;
+  features: {
+    admet: boolean;
+    plip: boolean;
+    run_compare: boolean;
+    pdf: boolean;
+    excel: boolean;
+    methods: boolean;
+    structure_viewer: boolean;
+    team_workspace: boolean;
+    gnina: boolean;
+    benchmark_pack?: boolean;
+    medchem_pack?: boolean;
+    publication_figures?: boolean;
+    chimerax_export?: boolean;
+    eln_connectors?: boolean;
+  };
+};
+
+export type BenchlingRunPreview = {
+  station_id: string;
+  run_id: string;
+  run_status?: string | null;
+  ready: boolean;
+  disabled_reason?: string | null;
+  connector: {
+    key: string;
+    enabled: boolean;
+    configured: boolean;
+    registered: boolean;
+  };
+  project_name?: string | null;
+  ligand_count: number;
+  max_ligands: number;
+  sample_ligands: Array<{
+    ligand_name: string;
+    best_affinity?: number | null;
+    target?: string | null;
+    interactions_summary?: string | null;
+  }>;
+  warnings: string[];
+  last_push?: {
+    at?: string;
+    ok?: boolean;
+    external_id?: string | null;
+    error?: string | null;
+    ligand_count?: number;
+  } | null;
+  docs?: string;
+};
+
+export type BenchlingRunPushResult = {
+  ok: boolean;
+  external_id?: string | null;
+  error?: string | null;
+  run_id: string;
+  station_id: string;
+  ligand_count: number;
+};
+
+export type ResultsOverview = {
+  station_id: string;
+  view_scope: string;
+  selected_run_id?: string | null;
+  affinity_assets: Array<{ target: string; kind: string; filename: string; url: string }>;
+  heatmap_assets: Array<{ target: string; kind: string; filename: string; url: string }>;
+  scoped_affinity_series: Record<string, Array<{ ligand: string; score: number }>>;
+  matrix: {
+    targets: string[];
+    rows: Array<{ ligand: string; scores: Record<string, number | null> }>;
+  };
+  pdb_quality: Array<{
+    target: string;
+    pdb_id: string;
+    level: string;
+    text: string;
+    resolution_angstrom?: number | null;
+    r_free?: number | null;
+  }>;
+  receptor_prep: Array<{
+    target: string;
+    tool: string | null;
+    level: string;
+    label: string;
+    blurb: string;
+    heterogens_stripped: string[];
+    cofactor_conflict: boolean;
+  }>;
+};
+
+export type PosePdbResponse = {
+  target: string;
+  stem: string;
+  model: number;
+  model_count: number;
+  ligand_pdb: string;
+  receptor_pdb?: string | null;
+  box_center?: number[] | null;
+  box_size?: number[] | null;
+};
+
+export type SetupCapabilities = {
+  tier: string;
+  pocket_engines: string[];
+  max_ensemble_frames: number;
+  features: {
+    p2rank: boolean;
+    ensemble: boolean;
+    library_presets: boolean;
+    stereoisomer_enum: boolean;
+    tautomer_enum: boolean;
+  };
+};
+
+export type ProteinQuality = {
+  resolution_angstrom: number | null;
+  r_free: number | null;
+  experimental_method: string | null;
+  resolution_is_coarse: boolean;
+  is_ensemble_method: boolean;
+};
+
+export type ProteinFetchRequest = {
+  pdb_id: string;
+  target_name?: string;
+  padding?: number;
+};
+
+export type ProteinFetchResult = {
+  station_id: string;
+  target: string;
+  pdb_id: string;
+  pdb_path: string;
+  title: string | null;
+  quality: ProteinQuality;
+  atom_count: number;
+  chain_ids: string[];
+  receptor: Record<string, unknown>;
+  master: MasterConfig;
+};
+
+export type PubChemLookupResult = {
+  station_id: string;
+  cid: number;
+  name: string;
+  canonical_smiles: string;
+  isomeric_smiles: string;
+};
+
+export type LigandAddEntry = {
+  name: string;
+  smiles: string;
+  source?: string;
+  pubchem_cid?: number;
+};
+
+export type LigandAddResult = {
+  station_id: string;
+  added: Array<LigandAddEntry & { active: boolean }>;
+  count: number;
+  master: MasterConfig;
+};
+
+export type DetectedPocket = {
+  pocket_id: number;
+  score: number;
+  center: number[];
+  size: number[];
+  residues?: string[];
+  method?: string;
+};
+
+export type GridPatch = {
+  force_center?: number[];
+  force_size?: number[];
+  selected_pocket?: number;
+  pocket_method?: string;
+  detected_pockets?: DetectedPocket[];
+  ensemble_enabled?: boolean;
+  ensemble_members?: string[];
+  clear?: boolean;
+  use_forced_grid?: boolean;
+  flexible_residues?: string[];
+  covalent_residue?: string;
+  native_ligand_resname?: string;
+  native_ligand_chain?: string | null;
+  chain_mode?: "single" | "multi" | "all";
+  chains?: string[];
+  chain?: string;
+  require_cofactors?: boolean;
+  retain_heterogens?: boolean;
+  padding?: number;
+};
+
+export type RedockingResult = {
+  target_name: string;
+  status: string;
+  rmsd_angstrom?: number | null;
+  native_ligand_resname?: string | null;
+  detail?: string;
+  engine?: string;
+  checked_at?: string;
+  ligand_chemistry_source?: string;
+};
+
+export type StructurePreview = {
+  ok?: boolean;
+  name?: string | null;
+  smiles?: string;
+  svg?: string | null;
+  png?: string | null;
+  canonical_smiles?: string | null;
+  formula?: string | null;
+  molecular_weight?: number | null;
+  source?: string | null;
+  pubchem_cid?: number | null;
+  warnings?: string[];
+  fragment_count?: number;
+  message?: string;
+  confirmation?: string;
+  width?: number;
+  height?: number;
+  station_id?: string;
+};
+
+export type ValidationCheck = {
+  check_id: string;
+  label: string;
+  passed: boolean;
+  detail?: string;
+  value?: unknown;
+};
+
+export type ValidationChecklistResult = {
+  target_name: string;
+  overall_pass: boolean;
+  checks: ValidationCheck[];
+  warnings: string[];
+  text?: string;
+  ref_ligand_name?: string | null;
+  redocking?: RedockingResult | null;
+};
+
+export type BatchCapabilities = {
+  station_id: string;
+  tier: string;
+  max_batch_ligands: number;
+  cloud_backends: string[];
+  max_display_rows: number;
+  features: {
+    local_batch: boolean;
+    cloud_batch: boolean;
+    plip: boolean;
+  };
+  permissions: {
+    run_jobs: boolean;
+    manage_cloud_batch: boolean;
+    manage_aws: boolean;
+  };
+};
+
+export type BatchCheckpointSummary = {
+  receptor_name?: string;
+  total: number;
+  completed: number;
+  status: string;
+  remaining_count: number;
+  pending_count: number;
+  results_count: number;
+};
+
+export type BatchParseResult = {
+  ligands: Record<string, string>;
+  filtered_ligands: Record<string, string>;
+  errors: string[];
+  warnings: string[];
+  skip_messages: string[];
+  skip_count: number;
+  count: number;
+  filtered_count: number;
+};
+
+export type BatchStatus = {
+  running: boolean;
+  done: boolean;
+  progress: {
+    current: number;
+    total: number;
+    ligand_id: string;
+    status: string;
+    updates: number;
+  } | null;
+  error: string | null;
+  error_type?: string;
+  results: Record<string, unknown>[];
+  results_total?: number;
+  top_n?: number;
+  receptor_name?: string;
+  checkpoint: BatchCheckpointSummary | null;
+};
+
+export type AdminCapabilities = {
+  tier: string;
+  sso_enabled: boolean;
+  rbac_active: boolean;
+  caller: { email: string | null; role: string | null };
+  permissions: Record<string, boolean>;
+  features: {
+    audit_trail: boolean;
+    team_workspace: boolean;
+    compliance_pack: boolean;
+    eln_connectors: boolean;
+    identity_metering: boolean;
+    cloud_batch: boolean;
+    run_history: boolean;
+  };
+};
+
+export type RunPreflight = {
+  station_id: string;
+  duplicates: Array<{ canonical: string; example: string; names: string[] }>;
+  complexity: {
+    active_ligands: number;
+    active_targets: number;
+    protonation_multiplier: number;
+    tautomer_multiplier: number;
+    receptor_conformations: number;
+    total_tasks: number;
+    per_target_frames: Record<string, number>;
+    eta_seconds_low?: number | null;
+    eta_seconds_high?: number | null;
+    eta_caption?: string | null;
+  };
+  complexity_warnings: string[];
+  dry_run_passed: boolean;
+  pipeline_lock: {
+    active: boolean;
+    message: string | null;
+    holder: Record<string, unknown> | null;
+  };
+  receptor_prep: Array<{
+    target: string;
+    tool: string | null;
+    level: string;
+    label: string;
+    blurb: string;
+    heterogens_stripped: string[];
+    cofactor_conflict: boolean;
+  }>;
+  gnina_gpu: boolean;
+  onboarding: {
+    has_ligands: boolean;
+    has_active_ligands: boolean;
+    has_targets: boolean;
+    has_active_targets: boolean;
+    dry_run_ok: boolean;
+    has_summary: boolean;
+    has_export: boolean;
+    wizard_pending: boolean;
+    first_paid_hour_completed?: boolean;
+    first_paid_hour_skipped?: boolean;
+  };
+  cloud_backend: string;
+};
+
+export type FirstRunStatus = {
+  station_id: string;
+  completed: boolean;
+  skipped: boolean;
+  completed_at: string | null;
+  skipped_at: string | null;
+  prompt_eligible: boolean;
+  suggested_step: number;
+  has_targets: boolean;
+  has_binding_site: boolean;
+  has_ligands: boolean;
+  ligand_count: number;
+  has_results: boolean;
+  can_redock: boolean;
+  primary_target: string | null;
+  wizard_pending: boolean;
+};
+
+export type ReceptorPrepRow = {
+  target: string;
+  tool: string | null;
+  level: string;
+  label: string;
+  blurb: string;
+  heterogens_stripped: string[];
+  cofactor_conflict: boolean;
+};
+
+export type RunNotes = {
+  run_id: string;
+  status?: string | null;
+  error?: string | null;
+  warnings: string[];
+  caveat_lines: string[];
+  post_dock_hbond_skips: string[];
+  receptor_prep: ReceptorPrepRow[];
+  env_fallback: boolean;
+};

@@ -1,0 +1,50 @@
+======================================================================
+  WARFARIN DERIVATIVE DOCKING STUDY — SUMMARY REPORT
+  Blood Coagulation Target Analysis
+======================================================================
+
+
+[TARGET] VKORC1_Human
+--------------------------------------------------
+        p_nitro_R                 dG = -12.12 kcal/mol
+        p_nitro_S                 dG = -11.77 kcal/mol
+        m_nitro_S                 dG = -11.51 kcal/mol
+        dimethoxy_23_S            dG = -11.49 kcal/mol
+        m_bromo_R                 dG = -11.37 kcal/mol
+        m_nitro_R                 dG = -11.31 kcal/mol
+        R_Warfarin_ref            dG = -11.29 kcal/mol | RMSD: 2.42 Å
+        BENZ_R                    dG = -11.23 kcal/mol
+        dimethoxy_23_R            dG = -11.12 kcal/mol
+        m_bromo_S                 dG = -11.03 kcal/mol
+        S_Warfarin_ref            dG = -10.92 kcal/mol | RMSD: 1.64 Å
+        BENZ_S                    dG = -10.53 kcal/mol
+
+  => Best binder: p_nitro_R (-12.12 kcal/mol)
+
+======================================================================
+  ADMET PROFILE
+======================================================================
+
+  BENZ_R                    | MW=308  LogP=2.09  QED=0.751  Lipinski=PASS
+
+  BENZ_S                    | MW=308  LogP=2.09  QED=0.751  Lipinski=PASS
+
+  R_Warfarin_ref            | MW=307  LogP=2.98  QED=0.695  Lipinski=PASS
+
+  S_Warfarin_ref            | MW=307  LogP=2.98  QED=0.695  Lipinski=PASS
+
+  dimethoxy_23_R            | MW=368  LogP=2.11  QED=0.692  Lipinski=PASS
+
+  dimethoxy_23_S            | MW=368  LogP=2.11  QED=0.692  Lipinski=PASS
+
+  m_bromo_R                 | MW=387  LogP=2.85  QED=0.701  Lipinski=PASS
+
+  m_bromo_S                 | MW=387  LogP=2.85  QED=0.701  Lipinski=PASS
+
+  m_nitro_R                 | MW=353  LogP=2.00  QED=0.434  Lipinski=PASS
+
+  m_nitro_S                 | MW=353  LogP=2.00  QED=0.434  Lipinski=PASS
+
+  p_nitro_R                 | MW=353  LogP=2.00  QED=0.434  Lipinski=PASS
+
+  p_nitro_S                 | MW=353  LogP=2.00  QED=0.434  Lipinski=PASS

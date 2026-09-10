@@ -1,0 +1,14 @@
+close session
+open ../proteins/protonated/VKORC1_Human_chainA_protonated.pdb
+open ../results/docked_poses/VKORC1_Human/p_nitro_S_VKORC1_Human_docked.pdbqt
+set bgColor white
+hide atoms
+cartoon #1
+show #2 & ~protein atoms
+style #2 & ~protein stick
+color byhetero #2 & ~protein
+show #1 & (#2 & ~protein) :< 5
+style #1 & displayed stick
+hbonds #1 restrict (#2 & ~protein) reveal true showDist false radius 0.05 dashes 6
+lighting soft
+view #2 & ~protein

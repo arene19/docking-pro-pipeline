@@ -1,0 +1,395 @@
+#!/usr/bin/env bash
+# Arene Docking — one-command launcher (Linux / macOS / WSL)
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# shellcheck source=scripts/lib/compose-file.sh
+source "$(dirname "$0")/scripts/lib/compose-file.sh"
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+info()  { echo -e "${GREEN}[Arene Docking]${NC} $*"; }
+warn()  { echo -e "${YELLOW}[Arene Docking]${NC} $*"; }
+error() { echo -e "${RED}[Arene Docking]${NC} $*" >&2; }
+
+docker_ok() {
+  docker info &>/dev/null 2>&1
+}
+
+# WSL: user is in the docker group but the current shell often is not.
+# Retry the whole script under `sg docker` when that fixes socket access.
+if [[ -z "${DOCKING_PRO_DOCKER_REEXEC:-}" ]] && command -v docker &>/dev/null; then
+  if ! docker_ok; then
+    if command -v sg &>/dev/null && sg docker -c "docker info" &>/dev/null 2>&1; then
+      info "Applying WSL Docker permission fix..."
+      export DOCKING_PRO_DOCKER_REEXEC=1
+      exec sg docker -c "cd $(printf '%q' "$PWD") && DOCKING_PRO_DOCKER_REEXEC=1 $(printf '%q' "$0") $(printf '%q ' "$@")"
+    fi
+  fi
+fi
+
+if ! command -v docker &>/dev/null; then
+  error "Docker is not installed."
+  echo ""
+  echo "  Install Docker Desktop, or run without Docker:"
+  echo "    ./run_local.sh"
+  echo ""
+  exit 1
+fi
+
+if ! docker_ok; then
+  error "Docker is installed but the daemon is not reachable."
+  echo ""
+  docker_err="$(docker info 2>&1 | tail -1 || true)"
+  if [[ -n "${docker_err}" ]]; then
+    echo "  Detail: ${docker_err}"
+  fi
+  echo ""
+  echo "  Try these in order:"
+  echo "    1. Open Docker Desktop on Windows → wait for Engine running"
+  echo "    2. sg docker -c './start.sh'"
+  echo "    3. newgrp docker    # then ./start.sh again in same terminal"
+  echo "    4. ./run_local.sh   # no Docker required"
+  echo ""
+  exit 1
+fi
+
+if [[ ! -f ".env" ]]; then
+  warn ".env not found — creating template with DOCKING_PRO_TIER=academic"
+  _APP_VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.2")"
+  cat > .env <<EOF
+DOCKING_PRO_TIER=academic
+DOCKING_PRO_IMAGE=docking-pro:${_APP_VERSION}
+DOCKING_PRO_USE_PREBUILT=false
+EOF
+fi
+
+# Preserve shell/prefix overrides (e.g. DOCKING_PRO_UI=streamlit ./start.sh).
+# `source .env` would otherwise overwrite them with the file value.
+_UI_OVERRIDE="${DOCKING_PRO_UI-}"
+_TIER_OVERRIDE="${DOCKING_PRO_TIER-}"
+_IMAGE_OVERRIDE="${DOCKING_PRO_IMAGE-}"
+
+set -a
+# shellcheck disable=SC1091
+source .env
+set +a
+
+if [[ -n "${_UI_OVERRIDE}" ]]; then
+  export DOCKING_PRO_UI="${_UI_OVERRIDE}"
+fi
+if [[ -n "${_TIER_OVERRIDE}" ]]; then
+  export DOCKING_PRO_TIER="${_TIER_OVERRIDE}"
+fi
+if [[ -n "${_IMAGE_OVERRIDE}" ]]; then
+  export DOCKING_PRO_IMAGE="${_IMAGE_OVERRIDE}"
+fi
+unset _UI_OVERRIDE _TIER_OVERRIDE _IMAGE_OVERRIDE
+
+APP_VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.2")"
+DEFAULT_CPU_IMAGE="docking-pro:${APP_VERSION}"
+DEFAULT_GPU_IMAGE="docking-pro-gpu:${APP_VERSION}"
+
+# Three product tiers (academic/pro/enterprise); biotech and premium are pro aliases.
+case "${DOCKING_PRO_TIER:-academic}" in
+  academic|pro|biotech|premium|enterprise) ;;
+  *)
+    warn "Unknown DOCKING_PRO_TIER='${DOCKING_PRO_TIER}' — defaulting to academic behavior in the app."
+    ;;
+esac
+
+if [[ "${DOCKING_PRO_USE_PREBUILT:-false}" == "true" ]] && [[ "${DOCKING_PRO_TIER:-academic}" =~ ^(pro|enterprise|biotech|premium)$ ]]; then
+  if [[ -z "${DOCKING_PRO_API_KEY:-}" ]]; then
+    warn "Pro/Enterprise tier without DOCKING_PRO_API_KEY — REST API port 8000 may be open without authentication."
+  fi
+fi
+
+DETACH=(-d)
+BUILD_FLAG=()
+DESKTOP_MODE=0
+COMPOSE_GPU=0
+for arg in "$@"; do
+  case "$arg" in
+    --build)
+      BUILD_FLAG=(--build)
+      ;;
+    --foreground|-f)
+      DETACH=()
+      ;;
+    --gpu)
+      COMPOSE_GPU=1
+      export DOCKING_PRO_GPU=1
+      # Force GPU image even when .env already sets a CPU DOCKING_PRO_IMAGE.
+      if [[ "${DOCKING_PRO_IMAGE:-}" != docking-pro-gpu:* ]]; then
+        export DOCKING_PRO_IMAGE="${DEFAULT_GPU_IMAGE}"
+      fi
+      ;;
+    --desktop)
+      DESKTOP_MODE=1
+      export DOCKING_PRO_DESKTOP=1
+      ;;
+  esac
+done
+
+COMPOSE_FILE="$(compose_file_resolve "$(pwd)" "${COMPOSE_GPU}")"
+if [[ "${COMPOSE_FILE}" == "docker-compose.customer.yml" || "${COMPOSE_FILE}" == "docker-compose.customer.gpu.yml" ]]; then
+  info "Using pre-built image (no compile step)."
+fi
+
+IMAGE="${DOCKING_PRO_IMAGE:-${DEFAULT_CPU_IMAGE}}"
+if [[ ${#BUILD_FLAG[@]} -eq 0 ]]; then
+  if ! docker image inspect "${IMAGE}" &>/dev/null 2>&1; then
+    if [[ "${COMPOSE_FILE}" == "docker-compose.customer.yml" || "${COMPOSE_FILE}" == "docker-compose.customer.gpu.yml" ]]; then
+      error "Image ${IMAGE} not found locally."
+      echo ""
+      echo "  Customer installs use a pre-built image. Load it once:"
+      if [[ "${COMPOSE_FILE}" == "docker-compose.customer.gpu.yml" ]]; then
+        echo "    docker load -i docking-pro-gpu-image.tar"
+      else
+        echo "    docker load -i docking-pro-image.tar"
+      fi
+      echo ""
+      echo "  Then run ./start.sh again."
+      exit 1
+    fi
+    warn "Image ${IMAGE} not found — building once (use ./start.sh --build to rebuild later)."
+    BUILD_FLAG=(--build)
+  fi
+fi
+
+export DOCKING_PRO_UID="${DOCKING_PRO_UID:-$(id -u)}"
+export DOCKING_PRO_GID="${DOCKING_PRO_GID:-$(id -g)}"
+export DOCKING_PRO_UI="${DOCKING_PRO_UI:-react}"
+
+if [[ "${DOCKING_PRO_TIER:-academic}" =~ ^(pro|enterprise|biotech|premium)$ ]]; then
+  export DOCKING_PRO_API_REQUIRE_KEY="${DOCKING_PRO_API_REQUIRE_KEY:-1}"
+  if [[ -z "${DOCKING_PRO_API_KEY:-}" ]]; then
+    warn "Pro tier: set DOCKING_PRO_API_KEY in .env or REST API will reject job requests (503)."
+  fi
+fi
+
+mkdir -p results workspaces runs data config
+
+# Compose bind-mounts ./config and ./data over the image. Seed demo assets when
+# the host dirs are empty (cold install / fresh unzip) so Load demo works.
+seed_from_image() {
+  local image="${DOCKING_PRO_IMAGE:-${DEFAULT_CPU_IMAGE}}"
+  if ! docker image inspect "${image}" &>/dev/null; then
+    return 0
+  fi
+  if [[ ! -f config/default.yaml ]]; then
+    if docker run --rm --entrypoint cat "${image}" /app/config/default.yaml >config/default.yaml 2>/dev/null; then
+      info "Seeded config/default.yaml from ${image}"
+    else
+      rm -f config/default.yaml
+    fi
+  fi
+  if [[ ! -d data/examples/sample_report_pack ]]; then
+    mkdir -p data/examples
+    if docker run --rm --entrypoint sh "${image}" -c \
+      'test -d /app/data/examples/sample_report_pack && tar -C /app/data/examples -cf - sample_report_pack' \
+      2>/dev/null | tar -C data/examples -xf - 2>/dev/null; then
+      info "Seeded data/examples/sample_report_pack from ${image}"
+    fi
+  fi
+}
+seed_from_image
+
+API_URL="http://localhost:8000"
+STREAMLIT_URL="http://localhost:8501"
+STREAMLIT_HEALTH="${STREAMLIT_URL}/_stcore/health"
+if [[ "${DOCKING_PRO_UI}" == "react" ]]; then
+  APP_URL="${API_URL}/app"
+else
+  APP_URL="${STREAMLIT_URL}"
+fi
+
+port_in_use() {
+  local port="$1"
+  if command -v ss &>/dev/null; then
+    ss -tln 2>/dev/null | grep -qE ":${port}[[:space:]]"
+    return $?
+  fi
+  if command -v netstat &>/dev/null; then
+    netstat -tln 2>/dev/null | grep -qE ":${port}[[:space:]]"
+    return $?
+  fi
+  return 1
+}
+
+# Customer packs and leftover compose projects often hold :8000 after a crash.
+# Take those Arene containers back so this stack can bind (same idea as the
+# desktop launcher). Unrelated host processes are left alone.
+reclaim_arene_ports() {
+  local port id
+  for port in 8000 8501; do
+    while IFS= read -r id; do
+      [[ -z "${id}" ]] && continue
+      info "Stopping leftover container on :${port} (${id:0:12})"
+      docker rm -f "${id}" >/dev/null 2>&1 || true
+    done < <(docker ps -aq --filter "publish=${port}" 2>/dev/null || true)
+  done
+  docker rm -f docking-pro-api docking-pro pro-docking-pro-api-1 \
+    academic-docking-pro-api-1 enterprise-docking-pro-api-1 >/dev/null 2>&1 || true
+}
+
+preflight_ports() {
+  local blocked=0
+  reclaim_arene_ports
+  if port_in_use 8000; then
+    warn "Port 8000 is still in use after stopping leftover Arene containers."
+    echo "  Quit Arene Docking and Docker Desktop, then run ./start.sh again."
+    blocked=1
+  fi
+  if [[ "${DOCKING_PRO_UI}" == "streamlit" ]] && port_in_use 8501; then
+    warn "Port 8501 is already in use (Streamlit rollback UI)."
+    echo "  Another Arene Docking stack or Streamlit may be running."
+    echo "  Fix: docker compose --profile streamlit -f ${COMPOSE_FILE:-docker-compose.yml} down"
+    blocked=1
+  fi
+  if [[ "${blocked}" -eq 1 ]]; then
+    error "Port conflict — resolve before starting."
+    exit 1
+  fi
+}
+
+open_app_in_browser() {
+  if grep -qi microsoft /proc/version 2>/dev/null && command -v cmd.exe &>/dev/null; then
+    cmd.exe /c start "${APP_URL}" >/dev/null 2>&1 || true
+  elif command -v xdg-open &>/dev/null; then
+    xdg-open "${APP_URL}" >/dev/null 2>&1 || true
+  elif command -v open &>/dev/null; then
+    open "${APP_URL}" >/dev/null 2>&1 || true
+  fi
+}
+
+preflight_ports
+
+COMPOSE_PROFILES=()
+# API is always the default compose service. Streamlit is optional rollback only.
+if [[ "${DOCKING_PRO_UI}" == "streamlit" ]]; then
+  COMPOSE_PROFILES=(--profile streamlit)
+fi
+
+info "Starting Arene Docking..."
+if [[ "${COMPOSE_FILE}" == "docker-compose.gpu.yml" ]]; then
+  info "GPU mode enabled (GNINA CUDA image). Requires NVIDIA Container Toolkit."
+fi
+if [[ ${#BUILD_FLAG[@]} -eq 0 ]]; then
+  info "Reusing existing image (pass --build to rebuild)."
+fi
+info "Compose file: ${COMPOSE_FILE}"
+if [[ ${#COMPOSE_PROFILES[@]} -gt 0 ]]; then
+  info "Stop with: docker compose ${COMPOSE_PROFILES[*]} -f ${COMPOSE_FILE} down"
+else
+  info "Stop with: docker compose -f ${COMPOSE_FILE} down"
+fi
+echo ""
+
+docker compose ${COMPOSE_PROFILES[@]+"${COMPOSE_PROFILES[@]}"} -f "${COMPOSE_FILE}" up "${DETACH[@]}" "${BUILD_FLAG[@]}"
+
+if [[ ${#DETACH[@]} -gt 0 ]]; then
+  info "Waiting for REST API health (port 8000)..."
+  api_ready=0
+  for _ in $(seq 1 30); do
+    if curl -sf "${API_URL}/health" >/dev/null 2>&1; then
+      api_ready=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ "${api_ready}" -eq 1 ]]; then
+    info "REST API is healthy at ${API_URL}/health"
+    if [[ "${DOCKING_PRO_UI}" == "react" ]]; then
+      # SPA mount may lag one tick behind uvicorn boot
+      for _ in $(seq 1 15); do
+        if curl -sf "${APP_URL}" >/dev/null 2>&1 || curl -sf "${APP_URL}/" >/dev/null 2>&1; then
+          info "React UI is healthy at ${APP_URL}"
+          break
+        fi
+        sleep 1
+      done
+    fi
+  else
+    warn "REST API did not respond within 60s — check: docker compose -f ${COMPOSE_FILE} logs docking-pro-api"
+  fi
+
+  if [[ "${DOCKING_PRO_UI}" == "streamlit" ]]; then
+    info "Waiting for Streamlit health (port 8501)..."
+    ui_ready=0
+    for _ in $(seq 1 45); do
+      if curl -sf "${STREAMLIT_HEALTH}" >/dev/null 2>&1; then
+        ui_ready=1
+        break
+      fi
+      sleep 2
+    done
+    if [[ "${ui_ready}" -eq 1 ]]; then
+      info "Streamlit is healthy at ${STREAMLIT_URL}"
+    else
+      warn "Streamlit did not respond within 90s — check: docker compose --profile streamlit -f ${COMPOSE_FILE} logs docking-pro"
+    fi
+  else
+    ui_ready=1
+  fi
+
+  if [[ "${api_ready}" -ne 1 ]]; then
+    echo ""
+    echo "============================================================"
+    echo "  DOCKING PRO FAILED TO START"
+    echo ""
+    echo "  REST API health check did not succeed."
+    echo "  Logs: docker compose -f ${COMPOSE_FILE} logs docking-pro-api --tail 100"
+    echo "============================================================"
+    echo ""
+    exit 1
+  fi
+
+  echo ""
+  echo "============================================================"
+  echo "  DOCKING PRO IS RUNNING"
+  echo ""
+  echo "  Open this in your web browser (Chrome / Edge):"
+  echo ""
+  echo "    ${APP_URL}"
+  echo ""
+  if [[ "${DOCKING_PRO_UI}" == "react" ]]; then
+    echo "  UI mode: react"
+    echo ""
+  fi
+  echo "  REST API:"
+  echo ""
+  echo "    ${API_URL}/health"
+  echo ""
+  echo "  Tab title should read: Arene Docking"
+  if [[ "${DOCKING_PRO_UI}" == "streamlit" ]]; then
+    echo "  Left sidebar: Docking Station + Quick glossary"
+  fi
+  echo "============================================================"
+  echo ""
+  if [[ "${DESKTOP_MODE}" -eq 1 || "${DOCKING_PRO_DESKTOP:-0}" == "1" ]]; then
+    info "Launching Arene Docking desktop app..."
+    DESKTOP_BIN=""
+    if [[ -x "desktop/src-tauri/target/release/docking-pro-desktop" ]]; then
+      DESKTOP_BIN="desktop/src-tauri/target/release/docking-pro-desktop"
+    elif [[ -x "bin/docking-pro-desktop" ]]; then
+      DESKTOP_BIN="bin/docking-pro-desktop"
+    elif command -v docking-pro-desktop &>/dev/null; then
+      DESKTOP_BIN="docking-pro-desktop"
+    fi
+    if [[ -n "${DESKTOP_BIN}" ]]; then
+      export DOCKING_PRO_ROOT="$(pwd)"
+      exec "${DESKTOP_BIN}"
+    else
+      warn "Desktop binary not found — open ${APP_URL} in your browser or run ./start-desktop.sh after building."
+    fi
+  else
+    open_app_in_browser
+    info "If no browser opened, copy/paste the URL above into Chrome or Edge."
+  fi
+  info "View logs: docker compose -f ${COMPOSE_FILE} logs -f"
+  info "Stop:      docker compose -f ${COMPOSE_FILE} down"
+fi

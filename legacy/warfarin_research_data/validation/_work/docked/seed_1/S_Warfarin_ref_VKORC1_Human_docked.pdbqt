@@ -1,0 +1,738 @@
+MODEL 1
+REMARK VINA RESULT:   -10.950      0.000      0.000
+REMARK INTER + INTRA:         -19.870
+REMARK INTER:                 -13.510
+REMARK INTRA:                  -6.360
+REMARK UNBOUND:                -6.360
+REMARK SMILES CC(=O)C[C@@H](c1ccccc1)c1c([O-])c2ccccc2oc1=O
+REMARK SMILES IDX 4 1 2 2 3 3 1 4 5 5 6 6 7 7 11 8 8 9 10 10 9 11 12 12 13 13
+REMARK SMILES IDX 22 14 15 15 21 16 23 17 16 18 20 19 17 20 19 21 18 22 14 23
+REMARK H PARENT
+ROOT
+ATOM      1  C   UNL     1      -9.798  25.535  58.500  1.00  0.00     0.088 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  C   UNL     1      -9.066  25.936  59.762  1.00  0.00     0.130 C 
+ATOM      3  O   UNL     1      -8.901  25.126  60.681  1.00  0.00    -0.300 OA
+ATOM      4  C   UNL     1      -8.526  27.336  59.874  1.00  0.00     0.087 C 
+ENDBRANCH   1   2
+BRANCH   1   5
+ATOM      5  C   UNL     1      -9.089  26.055  57.231  1.00  0.00     0.063 C 
+BRANCH   5   6
+ATOM      6  C   UNL     1      -8.133  24.982  56.692  1.00  0.00    -0.040 A 
+ATOM      7  C   UNL     1      -6.823  25.323  56.321  1.00  0.00     0.004 A 
+ATOM      8  C   UNL     1      -8.542  23.647  56.553  1.00  0.00     0.004 A 
+ATOM      9  C   UNL     1      -5.943  24.353  55.835  1.00  0.00     0.000 A 
+ATOM     10  C   UNL     1      -7.662  22.678  56.066  1.00  0.00     0.000 A 
+ATOM     11  C   UNL     1      -6.362  23.031  55.711  1.00  0.00     0.000 A 
+ENDBRANCH   5   6
+BRANCH   5  12
+ATOM     12  C   UNL     1      -9.934  26.672  56.094  1.00  0.00     0.038 A 
+ATOM     13  C   UNL     1     -11.136  26.192  55.661  1.00  0.00    -0.086 A 
+ATOM     14  C   UNL     1      -9.271  27.885  55.513  1.00  0.00     0.339 A 
+ATOM     15  C   UNL     1     -11.756  26.985  54.543  1.00  0.00     0.010 A 
+ATOM     16  O   UNL     1      -9.891  28.537  54.466  1.00  0.00    -0.423 OA
+ATOM     17  O   UNL     1      -8.203  28.328  55.936  1.00  0.00    -0.246 OA
+ATOM     18  C   UNL     1     -13.006  26.639  53.990  1.00  0.00     0.011 A 
+ATOM     19  C   UNL     1     -11.127  28.094  53.999  1.00  0.00     0.137 A 
+ATOM     20  C   UNL     1     -13.584  27.373  52.947  1.00  0.00     0.001 A 
+ATOM     21  C   UNL     1     -11.686  28.843  52.955  1.00  0.00     0.048 A 
+ATOM     22  C   UNL     1     -12.920  28.479  52.427  1.00  0.00     0.004 A 
+ATOM     23  O   UNL     1     -11.746  25.169  56.094  1.00  0.00    -0.872 OA
+ENDBRANCH   5  12
+ENDBRANCH   1   5
+TORSDOF 4
+BEGIN_RES ASN A 217
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 21 6 22 7
+ROOT
+ATOM      1  CA  ASN A 217     -10.483  20.220  57.004  1.00  0.00     0.180 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASN A 217     -10.407  21.567  56.286  1.00  0.00     0.134 C 
+BRANCH   2   3
+ATOM      3  CG  ASN A 217     -11.053  21.528  54.914  1.00  0.00     0.220 C 
+ATOM      4 OD1  ASN A 217     -11.464  20.469  54.439  1.00  0.00    -0.275 OA
+ATOM      5 ND2  ASN A 217     -11.144  22.684  54.268  1.00  0.00    -0.368 N 
+ATOM      6 HD22 ASN A 217     -10.127  23.235  54.559  1.00  0.00     0.159 HD
+ATOM      7 HD21 ASN A 217     -11.662  23.665  53.847  1.00  0.00     0.159 HD
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASN A 217
+BEGIN_RES TYR A 276
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 22 6 23 7 26 8 28 9 29 10
+ROOT
+ATOM      8  CA  TYR A 276      -2.171  30.163  55.523  1.00  0.00     0.175 C 
+ENDROOT
+BRANCH   8   9
+ATOM      9  CB  TYR A 276      -2.821  31.250  54.662  1.00  0.00     0.070 C 
+BRANCH   9  10
+ATOM     10  CG  TYR A 276      -4.267  31.010  54.267  1.00  0.00    -0.045 A 
+ATOM     11 CD1  TYR A 276      -4.759  29.728  54.070  1.00  0.00     0.007 A 
+ATOM     12 CD2  TYR A 276      -5.138  32.081  54.084  1.00  0.00     0.007 A 
+ATOM     13 CE1  TYR A 276      -6.079  29.519  53.706  1.00  0.00     0.046 A 
+ATOM     14 CE2  TYR A 276      -6.455  31.881  53.722  1.00  0.00     0.046 A 
+ATOM     15  CZ  TYR A 276      -6.921  30.599  53.535  1.00  0.00     0.115 A 
+BRANCH  15  16
+ATOM     16  OH  TYR A 276      -8.234  30.395  53.176  1.00  0.00    -0.507 OA
+ATOM     17  HH  TYR A 276      -8.330  29.789  52.166  1.00  0.00     0.294 HD
+ENDBRANCH  15  16
+ENDBRANCH   9  10
+ENDBRANCH   8   9
+END_RES TYR A 276
+ENDMDL
+MODEL 2
+REMARK VINA RESULT:   -10.696      0.557      1.918
+REMARK INTER + INTRA:         -19.557
+REMARK INTER:                 -13.760
+REMARK INTRA:                  -5.797
+REMARK UNBOUND:                -6.360
+REMARK SMILES CC(=O)C[C@@H](c1ccccc1)c1c([O-])c2ccccc2oc1=O
+REMARK SMILES IDX 4 1 2 2 3 3 1 4 5 5 6 6 7 7 11 8 8 9 10 10 9 11 12 12 13 13
+REMARK SMILES IDX 22 14 15 15 21 16 23 17 16 18 20 19 17 20 19 21 18 22 14 23
+REMARK H PARENT
+ROOT
+ATOM      1  C   UNL     1      -9.910  25.495  58.386  1.00  0.00     0.088 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  C   UNL     1      -9.089  25.926  59.581  1.00  0.00     0.130 C 
+ATOM      3  O   UNL     1      -8.848  25.136  60.501  1.00  0.00    -0.300 OA
+ATOM      4  C   UNL     1      -8.553  27.331  59.625  1.00  0.00     0.087 C 
+ENDBRANCH   1   2
+BRANCH   1   5
+ATOM      5  C   UNL     1      -9.378  26.100  57.070  1.00  0.00     0.063 C 
+BRANCH   5   6
+ATOM      6  C   UNL     1      -8.269  25.207  56.497  1.00  0.00    -0.040 A 
+ATOM      7  C   UNL     1      -7.161  25.779  55.853  1.00  0.00     0.004 A 
+ATOM      8  C   UNL     1      -8.337  23.809  56.597  1.00  0.00     0.004 A 
+ATOM      9  C   UNL     1      -6.144  24.975  55.333  1.00  0.00     0.000 A 
+ATOM     10  C   UNL     1      -7.320  23.006  56.077  1.00  0.00     0.000 A 
+ATOM     11  C   UNL     1      -6.223  23.589  55.448  1.00  0.00     0.000 A 
+ENDBRANCH   5   6
+BRANCH   5  12
+ATOM     12  C   UNL     1     -10.381  26.519  55.972  1.00  0.00     0.038 A 
+ATOM     13  C   UNL     1     -10.249  27.613  55.166  1.00  0.00    -0.086 A 
+ATOM     14  C   UNL     1     -11.535  25.566  55.889  1.00  0.00     0.339 A 
+ATOM     15  C   UNL     1     -11.363  27.790  54.171  1.00  0.00     0.010 A 
+ATOM     16  O   UNL     1     -12.533  25.819  54.970  1.00  0.00    -0.423 OA
+ATOM     17  O   UNL     1     -11.624  24.563  56.598  1.00  0.00    -0.246 OA
+ATOM     18  C   UNL     1     -11.375  28.857  53.250  1.00  0.00     0.011 A 
+ATOM     19  C   UNL     1     -12.437  26.914  54.114  1.00  0.00     0.137 A 
+ATOM     20  C   UNL     1     -12.413  29.027  52.325  1.00  0.00     0.001 A 
+ATOM     21  C   UNL     1     -13.486  27.066  53.198  1.00  0.00     0.048 A 
+ATOM     22  C   UNL     1     -13.473  28.127  52.300  1.00  0.00     0.004 A 
+ATOM     23  O   UNL     1      -9.312  28.465  55.190  1.00  0.00    -0.872 OA
+ENDBRANCH   5  12
+ENDBRANCH   1   5
+TORSDOF 4
+BEGIN_RES ASN A 217
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 21 6 22 7
+ROOT
+ATOM      1  CA  ASN A 217     -10.483  20.220  57.004  1.00  0.00     0.180 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASN A 217     -10.407  21.567  56.286  1.00  0.00     0.134 C 
+BRANCH   2   3
+ATOM      3  CG  ASN A 217     -10.939  21.496  54.867  1.00  0.00     0.220 C 
+ATOM      4 OD1  ASN A 217     -11.474  20.472  54.444  1.00  0.00    -0.275 OA
+ATOM      5 ND2  ASN A 217     -10.790  22.586  54.123  1.00  0.00    -0.368 N 
+ATOM      6 HD22 ASN A 217      -9.723  22.999  54.463  1.00  0.00     0.159 HD
+ATOM      7 HD21 ASN A 217     -11.107  23.589  53.575  1.00  0.00     0.159 HD
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASN A 217
+BEGIN_RES TYR A 276
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 22 6 23 7 26 8 28 9 29 10
+ROOT
+ATOM      8  CA  TYR A 276      -2.171  30.163  55.523  1.00  0.00     0.175 C 
+ENDROOT
+BRANCH   8   9
+ATOM      9  CB  TYR A 276      -2.821  31.250  54.662  1.00  0.00     0.070 C 
+BRANCH   9  10
+ATOM     10  CG  TYR A 276      -4.269  31.013  54.273  1.00  0.00    -0.045 A 
+ATOM     11 CD1  TYR A 276      -5.145  32.070  54.073  1.00  0.00     0.007 A 
+ATOM     12 CD2  TYR A 276      -4.757  29.719  54.115  1.00  0.00     0.007 A 
+ATOM     13 CE1  TYR A 276      -6.467  31.844  53.722  1.00  0.00     0.046 A 
+ATOM     14 CE2  TYR A 276      -6.072  29.486  53.763  1.00  0.00     0.046 A 
+ATOM     15  CZ  TYR A 276      -6.922  30.550  53.567  1.00  0.00     0.115 A 
+BRANCH  15  16
+ATOM     16  OH  TYR A 276      -8.233  30.322  53.217  1.00  0.00    -0.507 OA
+ATOM     17  HH  TYR A 276      -8.889  29.989  54.141  1.00  0.00     0.294 HD
+ENDBRANCH  15  16
+ENDBRANCH   9  10
+ENDBRANCH   8   9
+END_RES TYR A 276
+ENDMDL
+MODEL 3
+REMARK VINA RESULT:   -10.150      1.197      3.324
+REMARK INTER + INTRA:         -18.883
+REMARK INTER:                 -12.654
+REMARK INTRA:                  -6.229
+REMARK UNBOUND:                -6.360
+REMARK SMILES CC(=O)C[C@@H](c1ccccc1)c1c([O-])c2ccccc2oc1=O
+REMARK SMILES IDX 4 1 2 2 3 3 1 4 5 5 6 6 7 7 11 8 8 9 10 10 9 11 12 12 13 13
+REMARK SMILES IDX 22 14 15 15 21 16 23 17 16 18 20 19 17 20 19 21 18 22 14 23
+REMARK H PARENT
+ROOT
+ATOM      1  C   UNL     1      -7.520  25.531  55.991  1.00  0.00     0.088 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  C   UNL     1      -7.053  24.126  55.680  1.00  0.00     0.130 C 
+ATOM      3  O   UNL     1      -7.847  23.178  55.697  1.00  0.00    -0.300 OA
+ATOM      4  C   UNL     1      -5.608  23.902  55.331  1.00  0.00     0.087 C 
+ENDBRANCH   1   2
+BRANCH   1   5
+ATOM      5  C   UNL     1      -8.966  25.554  56.532  1.00  0.00     0.063 C 
+BRANCH   5   6
+ATOM      6  C   UNL     1      -8.985  26.160  57.942  1.00  0.00    -0.040 A 
+ATOM      7  C   UNL     1      -9.579  25.461  59.005  1.00  0.00     0.004 A 
+ATOM      8  C   UNL     1      -8.419  27.417  58.200  1.00  0.00     0.004 A 
+ATOM      9  C   UNL     1      -9.596  26.002  60.292  1.00  0.00     0.000 A 
+ATOM     10  C   UNL     1      -8.438  27.957  59.488  1.00  0.00     0.000 A 
+ATOM     11  C   UNL     1      -9.023  27.248  60.534  1.00  0.00     0.000 A 
+ENDBRANCH   5   6
+BRANCH   5  12
+ATOM     12  C   UNL     1     -10.091  26.145  55.654  1.00  0.00     0.038 A 
+ATOM     13  C   UNL     1      -9.998  27.301  54.934  1.00  0.00    -0.086 A 
+ATOM     14  C   UNL     1     -11.318  25.285  55.680  1.00  0.00     0.339 A 
+ATOM     15  C   UNL     1     -11.236  27.650  54.155  1.00  0.00     0.010 A 
+ATOM     16  O   UNL     1     -12.425  25.694  54.963  1.00  0.00    -0.423 OA
+ATOM     17  O   UNL     1     -11.377  24.226  56.306  1.00  0.00    -0.246 OA
+ATOM     18  C   UNL     1     -11.305  28.800  53.343  1.00  0.00     0.011 A 
+ATOM     19  C   UNL     1     -12.374  26.858  54.200  1.00  0.00     0.137 A 
+ATOM     20  C   UNL     1     -12.458  29.130  52.620  1.00  0.00     0.001 A 
+ATOM     21  C   UNL     1     -13.539  27.169  53.486  1.00  0.00     0.048 A 
+ATOM     22  C   UNL     1     -13.580  28.311  52.693  1.00  0.00     0.004 A 
+ATOM     23  O   UNL     1      -9.002  28.082  54.876  1.00  0.00    -0.872 OA
+ENDBRANCH   5  12
+ENDBRANCH   1   5
+TORSDOF 4
+BEGIN_RES ASN A 217
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 21 6 22 7
+ROOT
+ATOM      1  CA  ASN A 217     -10.483  20.220  57.004  1.00  0.00     0.180 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASN A 217     -10.407  21.567  56.286  1.00  0.00     0.134 C 
+BRANCH   2   3
+ATOM      3  CG  ASN A 217     -10.822  21.470  54.830  1.00  0.00     0.220 C 
+ATOM      4 OD1  ASN A 217     -11.469  20.506  54.420  1.00  0.00    -0.275 OA
+ATOM      5 ND2  ASN A 217     -10.448  22.468  54.039  1.00  0.00    -0.368 N 
+ATOM      6 HD22 ASN A 217      -9.363  22.747  54.453  1.00  0.00     0.159 HD
+ATOM      7 HD21 ASN A 217     -10.562  23.464  53.405  1.00  0.00     0.159 HD
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASN A 217
+BEGIN_RES TYR A 276
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 22 6 23 7 26 8 28 9 29 10
+ROOT
+ATOM      8  CA  TYR A 276      -2.171  30.163  55.523  1.00  0.00     0.175 C 
+ENDROOT
+BRANCH   8   9
+ATOM      9  CB  TYR A 276      -2.821  31.250  54.662  1.00  0.00     0.070 C 
+BRANCH   9  10
+ATOM     10  CG  TYR A 276      -4.269  31.013  54.272  1.00  0.00    -0.045 A 
+ATOM     11 CD1  TYR A 276      -4.765  29.731  54.081  1.00  0.00     0.007 A 
+ATOM     12 CD2  TYR A 276      -5.136  32.085  54.085  1.00  0.00     0.007 A 
+ATOM     13 CE1  TYR A 276      -6.087  29.524  53.721  1.00  0.00     0.046 A 
+ATOM     14 CE2  TYR A 276      -6.456  31.887  53.728  1.00  0.00     0.046 A 
+ATOM     15  CZ  TYR A 276      -6.926  30.606  53.548  1.00  0.00     0.115 A 
+BRANCH  15  16
+ATOM     16  OH  TYR A 276      -8.240  30.405  53.192  1.00  0.00    -0.507 OA
+ATOM     17  HH  TYR A 276      -8.406  30.508  52.027  1.00  0.00     0.294 HD
+ENDBRANCH  15  16
+ENDBRANCH   9  10
+ENDBRANCH   8   9
+END_RES TYR A 276
+ENDMDL
+MODEL 4
+REMARK VINA RESULT:    -9.900      1.365      4.971
+REMARK INTER + INTRA:         -18.574
+REMARK INTER:                 -11.981
+REMARK INTRA:                  -6.594
+REMARK UNBOUND:                -6.360
+REMARK SMILES CC(=O)C[C@@H](c1ccccc1)c1c([O-])c2ccccc2oc1=O
+REMARK SMILES IDX 4 1 2 2 3 3 1 4 5 5 6 6 7 7 11 8 8 9 10 10 9 11 12 12 13 13
+REMARK SMILES IDX 22 14 15 15 21 16 23 17 16 18 20 19 17 20 19 21 18 22 14 23
+REMARK H PARENT
+ROOT
+ATOM      1  C   UNL     1      -9.375  27.554  57.926  1.00  0.00     0.088 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  C   UNL     1      -8.737  27.255  59.266  1.00  0.00     0.130 C 
+ATOM      3  O   UNL     1      -7.688  27.814  59.604  1.00  0.00    -0.300 OA
+ATOM      4  C   UNL     1      -9.411  26.278  60.189  1.00  0.00     0.087 C 
+ENDBRANCH   1   2
+BRANCH   1   5
+ATOM      5  C   UNL     1      -9.767  26.265  57.173  1.00  0.00     0.063 C 
+BRANCH   5   6
+ATOM      6  C   UNL     1     -10.575  26.621  55.917  1.00  0.00    -0.040 A 
+ATOM      7  C   UNL     1     -10.283  27.790  55.195  1.00  0.00     0.004 A 
+ATOM      8  C   UNL     1     -11.618  25.799  55.465  1.00  0.00     0.004 A 
+ATOM      9  C   UNL     1     -11.008  28.119  54.049  1.00  0.00     0.000 A 
+ATOM     10  C   UNL     1     -12.343  26.130  54.320  1.00  0.00     0.000 A 
+ATOM     11  C   UNL     1     -12.036  27.288  53.609  1.00  0.00     0.000 A 
+ENDBRANCH   5   6
+BRANCH   5  12
+ATOM     12  C   UNL     1      -8.679  25.214  56.858  1.00  0.00     0.038 A 
+ATOM     13  C   UNL     1      -7.517  25.465  56.187  1.00  0.00    -0.086 A 
+ATOM     14  C   UNL     1      -9.051  23.862  57.388  1.00  0.00     0.339 A 
+ATOM     15  C   UNL     1      -6.624  24.267  56.021  1.00  0.00     0.010 A 
+ATOM     16  O   UNL     1      -8.190  22.807  57.164  1.00  0.00    -0.423 OA
+ATOM     17  O   UNL     1     -10.086  23.656  58.023  1.00  0.00    -0.246 OA
+ATOM     18  C   UNL     1      -5.377  24.354  55.368  1.00  0.00     0.011 A 
+ATOM     19  C   UNL     1      -6.984  23.016  56.498  1.00  0.00     0.137 A 
+ATOM     20  C   UNL     1      -4.545  23.239  55.209  1.00  0.00     0.001 A 
+ATOM     21  C   UNL     1      -6.167  21.887  56.348  1.00  0.00     0.048 A 
+ATOM     22  C   UNL     1      -4.943  22.001  55.700  1.00  0.00     0.004 A 
+ATOM     23  O   UNL     1      -7.146  26.575  55.701  1.00  0.00    -0.872 OA
+ENDBRANCH   5  12
+ENDBRANCH   1   5
+TORSDOF 4
+BEGIN_RES ASN A 217
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 21 6 22 7
+ROOT
+ATOM      1  CA  ASN A 217     -10.483  20.220  57.004  1.00  0.00     0.180 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASN A 217     -10.407  21.567  56.286  1.00  0.00     0.134 C 
+BRANCH   2   3
+ATOM      3  CG  ASN A 217     -10.937  21.496  54.867  1.00  0.00     0.220 C 
+ATOM      4 OD1  ASN A 217     -11.473  20.472  54.443  1.00  0.00    -0.275 OA
+ATOM      5 ND2  ASN A 217     -10.788  22.585  54.122  1.00  0.00    -0.368 N 
+ATOM      6 HD22 ASN A 217      -9.722  22.999  54.463  1.00  0.00     0.159 HD
+ATOM      7 HD21 ASN A 217     -11.104  23.588  53.574  1.00  0.00     0.159 HD
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASN A 217
+BEGIN_RES TYR A 276
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 22 6 23 7 26 8 28 9 29 10
+ROOT
+ATOM      8  CA  TYR A 276      -2.171  30.163  55.523  1.00  0.00     0.175 C 
+ENDROOT
+BRANCH   8   9
+ATOM      9  CB  TYR A 276      -2.821  31.250  54.662  1.00  0.00     0.070 C 
+BRANCH   9  10
+ATOM     10  CG  TYR A 276      -4.267  31.009  54.266  1.00  0.00    -0.045 A 
+ATOM     11 CD1  TYR A 276      -5.148  32.064  54.075  1.00  0.00     0.007 A 
+ATOM     12 CD2  TYR A 276      -4.747  29.714  54.093  1.00  0.00     0.007 A 
+ATOM     13 CE1  TYR A 276      -6.467  31.834  53.717  1.00  0.00     0.046 A 
+ATOM     14 CE2  TYR A 276      -6.059  29.477  53.735  1.00  0.00     0.046 A 
+ATOM     15  CZ  TYR A 276      -6.915  30.539  53.548  1.00  0.00     0.115 A 
+BRANCH  15  16
+ATOM     16  OH  TYR A 276      -8.223  30.308  53.191  1.00  0.00    -0.507 OA
+ATOM     17  HH  TYR A 276      -8.478  29.154  53.156  1.00  0.00     0.294 HD
+ENDBRANCH  15  16
+ENDBRANCH   9  10
+ENDBRANCH   8   9
+END_RES TYR A 276
+ENDMDL
+MODEL 5
+REMARK VINA RESULT:    -9.879      1.496      2.852
+REMARK INTER + INTRA:         -18.549
+REMARK INTER:                 -12.928
+REMARK INTRA:                  -5.621
+REMARK UNBOUND:                -6.360
+REMARK SMILES CC(=O)C[C@@H](c1ccccc1)c1c([O-])c2ccccc2oc1=O
+REMARK SMILES IDX 4 1 2 2 3 3 1 4 5 5 6 6 7 7 11 8 8 9 10 10 9 11 12 12 13 13
+REMARK SMILES IDX 22 14 15 15 21 16 23 17 16 18 20 19 17 20 19 21 18 22 14 23
+REMARK H PARENT
+ROOT
+ATOM      1  C   UNL     1      -7.546  24.332  59.984  1.00  0.00     0.088 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  C   UNL     1      -7.292  25.345  61.079  1.00  0.00     0.130 C 
+ATOM      3  O   UNL     1      -6.187  25.416  61.630  1.00  0.00    -0.300 OA
+ATOM      4  C   UNL     1      -8.402  26.278  61.477  1.00  0.00     0.087 C 
+ENDBRANCH   1   2
+BRANCH   1   5
+ATOM      5  C   UNL     1      -7.212  24.896  58.586  1.00  0.00     0.063 C 
+BRANCH   5   6
+ATOM      6  C   UNL     1      -6.268  23.935  57.850  1.00  0.00    -0.040 A 
+ATOM      7  C   UNL     1      -5.134  23.421  58.498  1.00  0.00     0.004 A 
+ATOM      8  C   UNL     1      -6.510  23.555  56.521  1.00  0.00     0.004 A 
+ATOM      9  C   UNL     1      -4.273  22.542  57.838  1.00  0.00     0.000 A 
+ATOM     10  C   UNL     1      -5.647  22.678  55.862  1.00  0.00     0.000 A 
+ATOM     11  C   UNL     1      -4.531  22.169  56.521  1.00  0.00     0.000 A 
+ENDBRANCH   5   6
+BRANCH   5  12
+ATOM     12  C   UNL     1      -8.362  25.364  57.667  1.00  0.00     0.038 A 
+ATOM     13  C   UNL     1      -8.327  26.473  56.872  1.00  0.00    -0.086 A 
+ATOM     14  C   UNL     1      -9.540  24.441  57.746  1.00  0.00     0.339 A 
+ATOM     15  C   UNL     1      -9.577  26.701  56.067  1.00  0.00     0.010 A 
+ATOM     16  O   UNL     1     -10.662  24.740  57.000  1.00  0.00    -0.423 OA
+ATOM     17  O   UNL     1      -9.545  23.425  58.441  1.00  0.00    -0.246 OA
+ATOM     18  C   UNL     1      -9.703  27.789  55.180  1.00  0.00     0.011 A 
+ATOM     19  C   UNL     1     -10.670  25.852  56.161  1.00  0.00     0.137 A 
+ATOM     20  C   UNL     1     -10.867  28.006  54.432  1.00  0.00     0.001 A 
+ATOM     21  C   UNL     1     -11.845  26.050  55.423  1.00  0.00     0.048 A 
+ATOM     22  C   UNL     1     -11.942  27.132  54.555  1.00  0.00     0.004 A 
+ATOM     23  O   UNL     1      -7.374  27.302  56.766  1.00  0.00    -0.872 OA
+ENDBRANCH   5  12
+ENDBRANCH   1   5
+TORSDOF 4
+BEGIN_RES ASN A 217
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 21 6 22 7
+ROOT
+ATOM      1  CA  ASN A 217     -10.483  20.220  57.004  1.00  0.00     0.180 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASN A 217     -10.407  21.567  56.286  1.00  0.00     0.134 C 
+BRANCH   2   3
+ATOM      3  CG  ASN A 217     -10.942  21.497  54.868  1.00  0.00     0.220 C 
+ATOM      4 OD1  ASN A 217     -11.475  20.472  54.444  1.00  0.00    -0.275 OA
+ATOM      5 ND2  ASN A 217     -10.799  22.588  54.126  1.00  0.00    -0.368 N 
+ATOM      6 HD22 ASN A 217      -9.733  23.005  54.464  1.00  0.00     0.159 HD
+ATOM      7 HD21 ASN A 217     -11.120  23.591  53.581  1.00  0.00     0.159 HD
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASN A 217
+BEGIN_RES TYR A 276
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 22 6 23 7 26 8 28 9 29 10
+ROOT
+ATOM      8  CA  TYR A 276      -2.171  30.163  55.523  1.00  0.00     0.175 C 
+ENDROOT
+BRANCH   8   9
+ATOM      9  CB  TYR A 276      -2.821  31.250  54.662  1.00  0.00     0.070 C 
+BRANCH   9  10
+ATOM     10  CG  TYR A 276      -4.269  31.013  54.272  1.00  0.00    -0.045 A 
+ATOM     11 CD1  TYR A 276      -5.145  32.070  54.072  1.00  0.00     0.007 A 
+ATOM     12 CD2  TYR A 276      -4.757  29.719  54.115  1.00  0.00     0.007 A 
+ATOM     13 CE1  TYR A 276      -6.466  31.844  53.720  1.00  0.00     0.046 A 
+ATOM     14 CE2  TYR A 276      -6.072  29.486  53.764  1.00  0.00     0.046 A 
+ATOM     15  CZ  TYR A 276      -6.922  30.550  53.567  1.00  0.00     0.115 A 
+BRANCH  15  16
+ATOM     16  OH  TYR A 276      -8.233  30.322  53.216  1.00  0.00    -0.507 OA
+ATOM     17  HH  TYR A 276      -8.466  30.674  52.113  1.00  0.00     0.294 HD
+ENDBRANCH  15  16
+ENDBRANCH   9  10
+ENDBRANCH   8   9
+END_RES TYR A 276
+ENDMDL
+MODEL 6
+REMARK VINA RESULT:    -9.649      2.242      5.471
+REMARK INTER + INTRA:         -18.265
+REMARK INTER:                 -11.693
+REMARK INTRA:                  -6.572
+REMARK UNBOUND:                -6.360
+REMARK SMILES CC(=O)C[C@@H](c1ccccc1)c1c([O-])c2ccccc2oc1=O
+REMARK SMILES IDX 4 1 2 2 3 3 1 4 5 5 6 6 7 7 11 8 8 9 10 10 9 11 12 12 13 13
+REMARK SMILES IDX 22 14 15 15 21 16 23 17 16 18 20 19 17 20 19 21 18 22 14 23
+REMARK H PARENT
+ROOT
+ATOM      1  C   UNL     1      -7.847  26.710  58.562  1.00  0.00     0.088 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  C   UNL     1      -8.486  27.344  59.777  1.00  0.00     0.130 C 
+ATOM      3  O   UNL     1      -8.963  28.484  59.718  1.00  0.00    -0.300 OA
+ATOM      4  C   UNL     1      -8.550  26.558  61.058  1.00  0.00     0.087 C 
+ENDBRANCH   1   2
+BRANCH   1   5
+ATOM      5  C   UNL     1      -8.185  25.208  58.448  1.00  0.00     0.063 C 
+BRANCH   5   6
+ATOM      6  C   UNL     1      -9.576  25.033  57.825  1.00  0.00    -0.040 A 
+ATOM      7  C   UNL     1     -10.398  23.964  58.216  1.00  0.00     0.004 A 
+ATOM      8  C   UNL     1     -10.055  25.924  56.853  1.00  0.00     0.004 A 
+ATOM      9  C   UNL     1     -11.668  23.800  57.659  1.00  0.00     0.000 A 
+ATOM     10  C   UNL     1     -11.324  25.759  56.296  1.00  0.00     0.000 A 
+ATOM     11  C   UNL     1     -12.132  24.698  56.701  1.00  0.00     0.000 A 
+ENDBRANCH   5   6
+BRANCH   5  12
+ATOM     12  C   UNL     1      -7.159  24.250  57.803  1.00  0.00     0.038 A 
+ATOM     13  C   UNL     1      -6.587  24.425  56.576  1.00  0.00    -0.086 A 
+ATOM     14  C   UNL     1      -6.854  23.087  58.699  1.00  0.00     0.339 A 
+ATOM     15  C   UNL     1      -5.611  23.349  56.186  1.00  0.00     0.010 A 
+ATOM     16  O   UNL     1      -5.971  22.125  58.251  1.00  0.00    -0.423 OA
+ATOM     17  O   UNL     1      -7.350  22.959  59.818  1.00  0.00    -0.246 OA
+ATOM     18  C   UNL     1      -4.917  23.383  54.959  1.00  0.00     0.011 A 
+ATOM     19  C   UNL     1      -5.349  22.266  57.012  1.00  0.00     0.137 A 
+ATOM     20  C   UNL     1      -4.011  22.381  54.592  1.00  0.00     0.001 A 
+ATOM     21  C   UNL     1      -4.447  21.251  56.664  1.00  0.00     0.048 A 
+ATOM     22  C   UNL     1      -3.776  21.310  55.448  1.00  0.00     0.004 A 
+ATOM     23  O   UNL     1      -6.807  25.372  55.763  1.00  0.00    -0.872 OA
+ENDBRANCH   5  12
+ENDBRANCH   1   5
+TORSDOF 4
+BEGIN_RES ASN A 217
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 21 6 22 7
+ROOT
+ATOM      1  CA  ASN A 217     -10.483  20.220  57.004  1.00  0.00     0.180 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASN A 217     -10.407  21.567  56.286  1.00  0.00     0.134 C 
+BRANCH   2   3
+ATOM      3  CG  ASN A 217     -10.939  21.496  54.867  1.00  0.00     0.220 C 
+ATOM      4 OD1  ASN A 217     -11.471  20.471  54.442  1.00  0.00    -0.275 OA
+ATOM      5 ND2  ASN A 217     -10.794  22.587  54.125  1.00  0.00    -0.368 N 
+ATOM      6 HD22 ASN A 217      -9.729  23.004  54.465  1.00  0.00     0.159 HD
+ATOM      7 HD21 ASN A 217     -11.114  23.590  53.578  1.00  0.00     0.159 HD
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASN A 217
+BEGIN_RES TYR A 276
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 22 6 23 7 26 8 28 9 29 10
+ROOT
+ATOM      8  CA  TYR A 276      -2.171  30.163  55.523  1.00  0.00     0.175 C 
+ENDROOT
+BRANCH   8   9
+ATOM      9  CB  TYR A 276      -2.821  31.250  54.662  1.00  0.00     0.070 C 
+BRANCH   9  10
+ATOM     10  CG  TYR A 276      -4.268  31.011  54.269  1.00  0.00    -0.045 A 
+ATOM     11 CD1  TYR A 276      -5.150  32.066  54.084  1.00  0.00     0.007 A 
+ATOM     12 CD2  TYR A 276      -4.749  29.717  54.093  1.00  0.00     0.007 A 
+ATOM     13 CE1  TYR A 276      -6.469  31.838  53.729  1.00  0.00     0.046 A 
+ATOM     14 CE2  TYR A 276      -6.063  29.482  53.738  1.00  0.00     0.046 A 
+ATOM     15  CZ  TYR A 276      -6.918  30.544  53.557  1.00  0.00     0.115 A 
+BRANCH  15  16
+ATOM     16  OH  TYR A 276      -8.228  30.314  53.203  1.00  0.00    -0.507 OA
+ATOM     17  HH  TYR A 276      -8.796  29.657  54.003  1.00  0.00     0.294 HD
+ENDBRANCH  15  16
+ENDBRANCH   9  10
+ENDBRANCH   8   9
+END_RES TYR A 276
+ENDMDL
+MODEL 7
+REMARK VINA RESULT:    -9.410      1.890      5.466
+REMARK INTER + INTRA:         -17.970
+REMARK INTER:                 -12.601
+REMARK INTRA:                  -5.369
+REMARK UNBOUND:                -6.360
+REMARK SMILES CC(=O)C[C@@H](c1ccccc1)c1c([O-])c2ccccc2oc1=O
+REMARK SMILES IDX 4 1 2 2 3 3 1 4 5 5 6 6 7 7 11 8 8 9 10 10 9 11 12 12 13 13
+REMARK SMILES IDX 22 14 15 15 21 16 23 17 16 18 20 19 17 20 19 21 18 22 14 23
+REMARK H PARENT
+ROOT
+ATOM      1  C   UNL     1     -10.872  24.641  58.591  1.00  0.00     0.088 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  C   UNL     1     -12.086  23.738  58.598  1.00  0.00     0.130 C 
+ATOM      3  O   UNL     1     -12.013  22.584  59.037  1.00  0.00    -0.300 OA
+ATOM      4  C   UNL     1     -13.391  24.272  58.076  1.00  0.00     0.087 C 
+ENDBRANCH   1   2
+BRANCH   1   5
+ATOM      5  C   UNL     1     -10.010  24.441  57.327  1.00  0.00     0.063 C 
+BRANCH   5   6
+ATOM      6  C   UNL     1     -10.088  25.692  56.440  1.00  0.00    -0.040 A 
+ATOM      7  C   UNL     1     -11.249  25.963  55.698  1.00  0.00     0.004 A 
+ATOM      8  C   UNL     1      -9.009  26.585  56.345  1.00  0.00     0.004 A 
+ATOM      9  C   UNL     1     -11.331  27.101  54.893  1.00  0.00     0.000 A 
+ATOM     10  C   UNL     1      -9.093  27.721  55.540  1.00  0.00     0.000 A 
+ATOM     11  C   UNL     1     -10.255  27.981  54.816  1.00  0.00     0.000 A 
+ENDBRANCH   5   6
+BRANCH   5  12
+ATOM     12  C   UNL     1      -8.552  23.953  57.477  1.00  0.00     0.038 A 
+ATOM     13  C   UNL     1      -7.804  23.399  56.478  1.00  0.00    -0.086 A 
+ATOM     14  C   UNL     1      -8.042  24.166  58.870  1.00  0.00     0.339 A 
+ATOM     15  C   UNL     1      -6.408  23.016  56.887  1.00  0.00     0.010 A 
+ATOM     16  O   UNL     1      -6.759  23.755  59.172  1.00  0.00    -0.423 OA
+ATOM     17  O   UNL     1      -8.715  24.699  59.753  1.00  0.00    -0.246 OA
+ATOM     18  C   UNL     1      -5.496  22.448  55.974  1.00  0.00     0.011 A 
+ATOM     19  C   UNL     1      -5.951  23.198  58.183  1.00  0.00     0.137 A 
+ATOM     20  C   UNL     1      -4.197  22.086  56.352  1.00  0.00     0.001 A 
+ATOM     21  C   UNL     1      -4.655  22.843  58.583  1.00  0.00     0.048 A 
+ATOM     22  C   UNL     1      -3.776  22.284  57.663  1.00  0.00     0.004 A 
+ATOM     23  O   UNL     1      -8.173  23.177  55.287  1.00  0.00    -0.872 OA
+ENDBRANCH   5  12
+ENDBRANCH   1   5
+TORSDOF 4
+BEGIN_RES ASN A 217
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 21 6 22 7
+ROOT
+ATOM      1  CA  ASN A 217     -10.483  20.220  57.004  1.00  0.00     0.180 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASN A 217     -10.407  21.567  56.286  1.00  0.00     0.134 C 
+BRANCH   2   3
+ATOM      3  CG  ASN A 217     -11.007  21.514  54.894  1.00  0.00     0.220 C 
+ATOM      4 OD1  ASN A 217     -11.467  20.465  54.443  1.00  0.00    -0.275 OA
+ATOM      5 ND2  ASN A 217     -11.002  22.648  54.203  1.00  0.00    -0.368 N 
+ATOM      6 HD22 ASN A 217      -9.962  23.145  54.510  1.00  0.00     0.159 HD
+ATOM      7 HD21 ASN A 217     -11.441  23.641  53.726  1.00  0.00     0.159 HD
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASN A 217
+BEGIN_RES TYR A 276
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 22 6 23 7 26 8 28 9 29 10
+ROOT
+ATOM      8  CA  TYR A 276      -2.171  30.163  55.523  1.00  0.00     0.175 C 
+ENDROOT
+BRANCH   8   9
+ATOM      9  CB  TYR A 276      -2.821  31.250  54.662  1.00  0.00     0.070 C 
+BRANCH   9  10
+ATOM     10  CG  TYR A 276      -4.266  31.008  54.264  1.00  0.00    -0.045 A 
+ATOM     11 CD1  TYR A 276      -5.151  32.062  54.082  1.00  0.00     0.007 A 
+ATOM     12 CD2  TYR A 276      -4.742  29.714  54.080  1.00  0.00     0.007 A 
+ATOM     13 CE1  TYR A 276      -6.469  31.831  53.723  1.00  0.00     0.046 A 
+ATOM     14 CE2  TYR A 276      -6.054  29.476  53.721  1.00  0.00     0.046 A 
+ATOM     15  CZ  TYR A 276      -6.913  30.537  53.543  1.00  0.00     0.115 A 
+BRANCH  15  16
+ATOM     16  OH  TYR A 276      -8.221  30.304  53.185  1.00  0.00    -0.507 OA
+ATOM     17  HH  TYR A 276      -8.639  29.301  53.649  1.00  0.00     0.294 HD
+ENDBRANCH  15  16
+ENDBRANCH   9  10
+ENDBRANCH   8   9
+END_RES TYR A 276
+ENDMDL
+MODEL 8
+REMARK VINA RESULT:    -9.284      2.276      2.700
+REMARK INTER + INTRA:         -17.815
+REMARK INTER:                 -12.490
+REMARK INTRA:                  -5.325
+REMARK UNBOUND:                -6.360
+REMARK SMILES CC(=O)C[C@@H](c1ccccc1)c1c([O-])c2ccccc2oc1=O
+REMARK SMILES IDX 4 1 2 2 3 3 1 4 5 5 6 6 7 7 11 8 8 9 10 10 9 11 12 12 13 13
+REMARK SMILES IDX 22 14 15 15 21 16 23 17 16 18 20 19 17 20 19 21 18 22 14 23
+REMARK H PARENT
+ROOT
+ATOM      1  C   UNL     1      -9.309  26.090  58.408  1.00  0.00     0.088 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  C   UNL     1      -8.642  26.896  59.501  1.00  0.00     0.130 C 
+ATOM      3  O   UNL     1      -8.171  28.014  59.264  1.00  0.00    -0.300 OA
+ATOM      4  C   UNL     1      -8.576  26.321  60.889  1.00  0.00     0.087 C 
+ENDBRANCH   1   2
+BRANCH   1   5
+ATOM      5  C   UNL     1      -8.746  26.431  57.012  1.00  0.00     0.063 C 
+BRANCH   5   6
+ATOM      6  C   UNL     1      -7.878  25.272  56.503  1.00  0.00    -0.040 A 
+ATOM      7  C   UNL     1      -8.273  23.943  56.722  1.00  0.00     0.004 A 
+ATOM      8  C   UNL     1      -6.678  25.509  55.817  1.00  0.00     0.004 A 
+ATOM      9  C   UNL     1      -7.494  22.882  56.257  1.00  0.00     0.000 A 
+ATOM     10  C   UNL     1      -5.899  24.448  55.354  1.00  0.00     0.000 A 
+ATOM     11  C   UNL     1      -6.308  23.134  55.571  1.00  0.00     0.000 A 
+ENDBRANCH   5   6
+BRANCH   5  12
+ATOM     12  C   UNL     1      -9.708  26.935  55.913  1.00  0.00     0.038 A 
+ATOM     13  C   UNL     1     -10.918  26.377  55.614  1.00  0.00    -0.086 A 
+ATOM     14  C   UNL     1      -9.152  28.131  55.201  1.00  0.00     0.339 A 
+ATOM     15  C   UNL     1     -11.662  27.066  54.504  1.00  0.00     0.010 A 
+ATOM     16  O   UNL     1      -9.884  28.684  54.171  1.00  0.00    -0.423 OA
+ATOM     17  O   UNL     1      -8.075  28.646  55.504  1.00  0.00    -0.246 OA
+ATOM     18  C   UNL     1     -12.935  26.631  54.081  1.00  0.00     0.011 A 
+ATOM     19  C   UNL     1     -11.132  28.160  53.838  1.00  0.00     0.137 A 
+ATOM     20  C   UNL     1     -13.630  27.268  53.045  1.00  0.00     0.001 A 
+ATOM     21  C   UNL     1     -11.809  28.812  52.798  1.00  0.00     0.048 A 
+ATOM     22  C   UNL     1     -13.063  28.363  52.401  1.00  0.00     0.004 A 
+ATOM     23  O   UNL     1     -11.442  25.362  56.162  1.00  0.00    -0.872 OA
+ENDBRANCH   5  12
+ENDBRANCH   1   5
+TORSDOF 4
+BEGIN_RES ASN A 217
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 21 6 22 7
+ROOT
+ATOM      1  CA  ASN A 217     -10.483  20.220  57.004  1.00  0.00     0.180 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASN A 217     -10.407  21.567  56.286  1.00  0.00     0.134 C 
+BRANCH   2   3
+ATOM      3  CG  ASN A 217     -11.059  21.529  54.917  1.00  0.00     0.220 C 
+ATOM      4 OD1  ASN A 217     -11.482  20.473  54.447  1.00  0.00    -0.275 OA
+ATOM      5 ND2  ASN A 217     -11.140  22.684  54.267  1.00  0.00    -0.368 N 
+ATOM      6 HD22 ASN A 217     -10.115  23.225  54.552  1.00  0.00     0.159 HD
+ATOM      7 HD21 ASN A 217     -11.648  23.668  53.843  1.00  0.00     0.159 HD
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASN A 217
+BEGIN_RES TYR A 276
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 22 6 23 7 26 8 28 9 29 10
+ROOT
+ATOM      8  CA  TYR A 276      -2.171  30.163  55.523  1.00  0.00     0.175 C 
+ENDROOT
+BRANCH   8   9
+ATOM      9  CB  TYR A 276      -2.821  31.250  54.662  1.00  0.00     0.070 C 
+BRANCH   9  10
+ATOM     10  CG  TYR A 276      -2.276  31.397  53.253  1.00  0.00    -0.045 A 
+ATOM     11 CD1  TYR A 276      -2.406  30.379  52.319  1.00  0.00     0.007 A 
+ATOM     12 CD2  TYR A 276      -1.621  32.562  52.865  1.00  0.00     0.007 A 
+ATOM     13 CE1  TYR A 276      -1.902  30.520  51.036  1.00  0.00     0.046 A 
+ATOM     14 CE2  TYR A 276      -1.117  32.711  51.588  1.00  0.00     0.046 A 
+ATOM     15  CZ  TYR A 276      -1.260  31.689  50.678  1.00  0.00     0.115 A 
+BRANCH  15  16
+ATOM     16  OH  TYR A 276      -0.760  31.834  49.404  1.00  0.00    -0.507 OA
+ATOM     17  HH  TYR A 276       0.327  32.295  49.402  1.00  0.00     0.294 HD
+ENDBRANCH  15  16
+ENDBRANCH   9  10
+ENDBRANCH   8   9
+END_RES TYR A 276
+ENDMDL
+MODEL 9
+REMARK VINA RESULT:    -9.146      2.235      3.007
+REMARK INTER + INTRA:         -17.645
+REMARK INTER:                 -12.941
+REMARK INTRA:                  -4.704
+REMARK UNBOUND:                -6.360
+REMARK SMILES CC(=O)C[C@@H](c1ccccc1)c1c([O-])c2ccccc2oc1=O
+REMARK SMILES IDX 4 1 2 2 3 3 1 4 5 5 6 6 7 7 11 8 8 9 10 10 9 11 12 12 13 13
+REMARK SMILES IDX 22 14 15 15 21 16 23 17 16 18 20 19 17 20 19 21 18 22 14 23
+REMARK H PARENT
+ROOT
+ATOM      1  C   UNL     1      -9.832  25.412  58.439  1.00  0.00     0.088 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  C   UNL     1      -9.055  25.886  59.648  1.00  0.00     0.130 C 
+ATOM      3  O   UNL     1      -8.835  25.125  60.597  1.00  0.00    -0.300 OA
+ATOM      4  C   UNL     1      -8.536  27.298  59.669  1.00  0.00     0.087 C 
+ENDBRANCH   1   2
+BRANCH   1   5
+ATOM      5  C   UNL     1      -9.307  26.041  57.131  1.00  0.00     0.063 C 
+BRANCH   5   6
+ATOM      6  C   UNL     1      -8.201  25.158  56.535  1.00  0.00    -0.040 A 
+ATOM      7  C   UNL     1      -7.087  25.742  55.911  1.00  0.00     0.004 A 
+ATOM      8  C   UNL     1      -8.277  23.758  56.595  1.00  0.00     0.004 A 
+ATOM      9  C   UNL     1      -6.074  24.948  55.372  1.00  0.00     0.000 A 
+ATOM     10  C   UNL     1      -7.264  22.965  56.054  1.00  0.00     0.000 A 
+ATOM     11  C   UNL     1      -6.161  23.559  55.445  1.00  0.00     0.000 A 
+ENDBRANCH   5   6
+BRANCH   5  12
+ATOM     12  C   UNL     1     -10.316  26.480  56.047  1.00  0.00     0.038 A 
+ATOM     13  C   UNL     1     -10.172  27.571  55.239  1.00  0.00    -0.086 A 
+ATOM     14  C   UNL     1     -11.490  25.551  55.980  1.00  0.00     0.339 A 
+ATOM     15  C   UNL     1     -11.296  27.771  54.259  1.00  0.00     0.010 A 
+ATOM     16  O   UNL     1     -12.495  25.824  55.074  1.00  0.00    -0.423 OA
+ATOM     17  O   UNL     1     -11.590  24.550  56.690  1.00  0.00    -0.246 OA
+ATOM     18  C   UNL     1     -11.299  28.838  53.338  1.00  0.00     0.011 A 
+ATOM     19  C   UNL     1     -12.388  26.917  54.217  1.00  0.00     0.137 A 
+ATOM     20  C   UNL     1     -12.345  29.029  52.427  1.00  0.00     0.001 A 
+ATOM     21  C   UNL     1     -13.447  27.090  53.315  1.00  0.00     0.048 A 
+ATOM     22  C   UNL     1     -13.424  28.151  52.417  1.00  0.00     0.004 A 
+ATOM     23  O   UNL     1      -9.218  28.404  55.250  1.00  0.00    -0.872 OA
+ENDBRANCH   5  12
+ENDBRANCH   1   5
+TORSDOF 4
+BEGIN_RES ASN A 217
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 21 6 22 7
+ROOT
+ATOM      1  CA  ASN A 217     -10.483  20.220  57.004  1.00  0.00     0.180 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASN A 217     -10.407  21.567  56.286  1.00  0.00     0.134 C 
+BRANCH   2   3
+ATOM      3  CG  ASN A 217     -10.977  21.506  54.882  1.00  0.00     0.220 C 
+ATOM      4 OD1  ASN A 217     -11.465  20.465  54.442  1.00  0.00    -0.275 OA
+ATOM      5 ND2  ASN A 217     -10.916  22.624  54.168  1.00  0.00    -0.368 N 
+ATOM      6 HD22 ASN A 217      -9.866  23.091  54.489  1.00  0.00     0.159 HD
+ATOM      7 HD21 ASN A 217     -11.308  23.622  53.661  1.00  0.00     0.159 HD
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASN A 217
+BEGIN_RES TYR A 276
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5 22 6 23 7 26 8 28 9 29 10
+ROOT
+ATOM      8  CA  TYR A 276      -2.171  30.163  55.523  1.00  0.00     0.175 C 
+ENDROOT
+BRANCH   8   9
+ATOM      9  CB  TYR A 276      -2.821  31.250  54.662  1.00  0.00     0.070 C 
+BRANCH   9  10
+ATOM     10  CG  TYR A 276      -2.277  31.396  53.252  1.00  0.00    -0.045 A 
+ATOM     11 CD1  TYR A 276      -2.399  30.375  52.321  1.00  0.00     0.007 A 
+ATOM     12 CD2  TYR A 276      -1.630  32.565  52.861  1.00  0.00     0.007 A 
+ATOM     13 CE1  TYR A 276      -1.895  30.516  51.038  1.00  0.00     0.046 A 
+ATOM     14 CE2  TYR A 276      -1.127  32.714  51.584  1.00  0.00     0.046 A 
+ATOM     15  CZ  TYR A 276      -1.262  31.688  50.677  1.00  0.00     0.115 A 
+BRANCH  15  16
+ATOM     16  OH  TYR A 276      -0.763  31.832  49.402  1.00  0.00    -0.507 OA
+ATOM     17  HH  TYR A 276      -1.607  32.105  48.622  1.00  0.00     0.294 HD
+ENDBRANCH  15  16
+ENDBRANCH   9  10
+ENDBRANCH   8   9
+END_RES TYR A 276
+ENDMDL

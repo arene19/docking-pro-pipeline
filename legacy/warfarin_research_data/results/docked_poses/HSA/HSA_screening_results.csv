@@ -1,0 +1,8 @@
+ligand_name,target_name,best_affinity,all_affinities,docked_pdbqt,success,error,runtime_seconds
+m_bromo_R,HSA,-9.423,"[-9.423, -9.293, -8.474, -8.354, -8.155, -8.097, -8.097, -7.694, -7.584]",/home/amar/warfarin_project/results/docked_poses/HSA/m_bromo_R_HSA_docked.pdbqt,True,,106.29815864562988
+RL_Gen_37,HSA,-9.328,"[-9.328, -9.298, -9.132, -8.888, -8.792, -8.739, -8.682, -8.394, -8.349]",/home/amar/warfarin_project/results/docked_poses/HSA/RL_Gen_37_HSA_docked.pdbqt,True,,175.58597135543823
+S_Warfarin_ref,HSA,-9.107,"[-9.107, -8.62, -8.599, -8.365, -8.212, -8.176, -7.994, -7.632, -7.457]",/home/amar/warfarin_project/results/docked_poses/HSA/S_Warfarin_ref_HSA_docked.pdbqt,True,,94.48040986061096
+p_nitro_R,HSA,-9.102,"[-9.102, -8.789, -8.534, -8.294, -8.264, -8.236, -7.885, -7.785]",/home/amar/warfarin_project/results/docked_poses/HSA/p_nitro_R_HSA_docked.pdbqt,True,,106.73216795921326
+p_nitro_S,HSA,-8.972,"[-8.972, -8.962, -8.934, -8.765, -8.725, -8.688, -8.455, -7.409]",results/docked_poses/HSA/p_nitro_S_HSA_docked.pdbqt,True,,116.49410605430603
+RL_Gen_29_isoA,HSA,-8.672,"[-8.672, -8.53, -8.379, -8.311, -8.207, -8.205, -8.163, -7.912, -7.322]",/home/amar/warfarin_project/results/docked_poses/HSA/RL_Gen_29_isoA_HSA_docked.pdbqt,True,,202.2532069683075
+dimethoxy_23_S,HSA,-8.588,"[-8.588, -8.333, -8.267, -8.251, -7.975, -7.905, -7.865, -7.607, -7.551]",/home/amar/warfarin_project/results/docked_poses/HSA/dimethoxy_23_S_HSA_docked.pdbqt,True,,126.08038854599

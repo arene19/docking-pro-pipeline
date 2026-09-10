@@ -1,0 +1,16 @@
+REMARK SMILES CSc1ccccc1
+REMARK SMILES IDX 1 1 2 2 3 3 4 4 8 5 5 6 7 7 6 8
+REMARK H PARENT
+ROOT
+ATOM      1  C   UNL     1       2.876  -0.015   0.092  1.00  0.00     0.091 C 
+ATOM      2  S   UNL     1       1.831  -0.637  -1.253  1.00  0.00    -0.130 SA
+ENDROOT
+BRANCH   2   3
+ATOM      3  C   UNL     1       0.219  -0.272  -0.581  1.00  0.00     0.007 A 
+ATOM      4  C   UNL     1      -0.706  -1.311  -0.434  1.00  0.00     0.015 A 
+ATOM      5  C   UNL     1      -0.152   1.029  -0.231  1.00  0.00     0.015 A 
+ATOM      6  C   UNL     1      -1.979  -1.055   0.080  1.00  0.00     0.001 A 
+ATOM      7  C   UNL     1      -1.426   1.286   0.283  1.00  0.00     0.001 A 
+ATOM      8  C   UNL     1      -2.338   0.243   0.441  1.00  0.00     0.000 A 
+ENDBRANCH   2   3
+TORSDOF 1

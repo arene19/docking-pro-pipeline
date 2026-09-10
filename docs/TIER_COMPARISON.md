@@ -1,0 +1,110 @@
+# Arene Docking — Tier Comparison (v1.0 beta)
+
+One-page feature matrix for sales and customer onboarding. Prices are placeholders until commercial launch.
+
+| Feature | Academic | Pro | Enterprise |
+| --- | :---: | :---: | :---: |
+| **Price** | Free (beta) | TBD / year | TBD / year |
+| **Audience** | Students, coursework | Labs, individual researchers | Teams, shared infrastructure |
+| **License key** | Not required | Required | Required |
+
+## Docking & scoring
+
+| Capability | Academic | Pro | Enterprise |
+| --- | :---: | :---: | :---: |
+| AutoDock Vina scoring | ✓ | ✓ | ✓ |
+| GNINA CNN rescoring | — | ✓ | ✓ |
+| Standard docking | ✓ | ✓ | ✓ |
+| Covalent docking | — | ✓ | ✓ |
+| Ensemble docking (≤20 frames) | — | ✓ | ✓ |
+| Tautomer enumeration | — | ✓ | ✓ |
+| Stereoisomer enumeration | — | ✓ | ✓ |
+
+## Pocket detection & interactions
+
+| Capability | Academic | Pro | Enterprise |
+| --- | :---: | :---: | :---: |
+| fpocket pocket detection | ✓ | ✓ | ✓ |
+| P2Rank pocket detection | — | ✓ | ✓ |
+| PLIP interaction analysis | — | ✓ (3 poses) | ✓ (3 poses) |
+| PDB structure quality gate (Setup) | ✓ | ✓ | ✓ |
+| Redocking validation / self-dock RMSD (Setup) | ✓ | ✓ | ✓ |
+
+## Analysis, reporting & API
+
+| Capability | Academic | Pro | Enterprise |
+| --- | :---: | :---: | :---: |
+| ADMET dashboard | — | ✓ | ✓ |
+| Run history | — | ✓ | ✓ |
+| Run comparison | — | ✓ | ✓ |
+| Publication figures (Results) | — | ✓ | ✓ |
+| Benchmark / enrichment pack (AUC, EF, redock summary report) | Teaser | ✓ | ✓ |
+| Medchem / investor pack (slide-ready PDF+ZIP from Results) | Teaser | ✓ | ✓ |
+| Library screening presets (demo mini-libraries) | Teaser | ✓ | ✓ |
+| Guided first docking (first paid hour) | Academic quick start | ✓ | ✓ |
+| PDF reports with embedded figures | — | ✓ | ✓ |
+| REST API (port 8000) | — | ✓ | ✓ |
+
+## Deployment & collaboration
+
+| Capability | Academic | Pro | Enterprise |
+| --- | :---: | :---: | :---: |
+| Local batch (Docker / desktop) | — | ✓ | ✓ |
+| Cloud batch (Slurm / AWS) | — | — | ✓ |
+| Audit trail | — | — | ✓ |
+| Job completion/failure webhooks | — | — | ✓ |
+| ELN/LIMS connectors (Benchling / Dotmatics / CDD) | — | — | ✓ |
+| Compliance & validation pack (e-sign, retention hardening, IQ/OQ) | — | — | ✓ |
+| Identity & metering (SAML bridge readiness, SCIM, seat/job quotas) | — | — | ✓ |
+| Team workspace (shared/multi-user) | — | — | ✓ |
+| Workspace export/import (station zip) | — | — | ✓ |
+| SSO login (Okta / Azure AD / Google via OIDC) | — | — | ✓ (opt-in, `DOCKING_PRO_SSO_ENABLED`) |
+| Role-based access control (Admin / Manager / Chemist) | — | — | ✓ |
+| Per-station access grants (REST API + UI) | — | — | ✓ |
+| Per-user REST API keys (Enterprise SSO) | — | — | ✓ |
+| REST API station access enforcement | — | — | ✓ (SSO enabled) |
+| REST API key enforcement | Required when React UI (default); optional Streamlit-only via `DOCKING_PRO_API_REQUIRE_KEY` | Required | Required |
+
+## Tier limits (not separate features, but caps within an enabled feature)
+
+| Limit | Academic | Pro | Enterprise |
+| --- | :---: | :---: | :---: |
+| Pocket detection engines | fpocket | fpocket, P2Rank | fpocket, P2Rank |
+| Scoring engines | Vina only | Vina, GNINA | Vina, GNINA |
+| Docking modes | Standard | Standard, covalent | Standard, covalent |
+| Max ensemble receptor frames | 0 (disabled) | 20 | 20 |
+| Max PLIP-analyzed poses per ligand | 0 (disabled) | 3 | 3 |
+| Cloud batch backends | Local only | Local only | Local, Slurm, AWS |
+
+## Environment variables (customer bundles)
+
+| Tier | `DOCKING_PRO_TIER` | `DOCKING_PRO_LICENSE_KEY` |
+| --- | --- | --- |
+| Academic | `academic` | *(omit)* |
+| Pro | `pro` | Vendor-signed key |
+| Enterprise | `enterprise` | Vendor-signed key |
+
+All customer installs set `DOCKING_PRO_USE_PREBUILT=true` and `DOCKING_PRO_IMAGE=docking-pro:1.0.2`. **The same image ships for every tier** — only `.env` differs. Pro and Enterprise production deployments require a valid license key; Academic runs without one.
+
+Templates: `.env.customer.academic`, `.env.customer.pro`, `.env.customer.enterprise` in the repo root.
+
+## Upgrade path
+
+- **Academic → Pro:** Add a Pro license key and restart. Unlocks GNINA, ADMET, ensemble docking, REST API, and extended PLIP.
+- **Pro → Enterprise:** Replace with an Enterprise license key. Adds cloud batch, audit trail, job webhooks, ELN/LIMS connectors, and team workspace.
+
+Contact your vendor for license keys and pricing at commercial launch: [sales@arenedocking.com](mailto:sales@arenedocking.com). This is also the destination linked from the in-app "Upgrade" call-to-action (`ui/components/upgrade_panel.py`).
+
+## Sales positioning
+
+### Academic
+
+Free or low-cost for verified students (`.edu` email). Vina-only scoring for coursework and teaching labs — no license key required. Position as the on-ramp: students learn standard docking without vendor friction; upgrade to Pro when they join a research lab.
+
+### Pro
+
+Annual lab subscription for active research groups. GNINA CNN rescoring, ADMET, ensemble docking, REST API, and extended analysis. The Benchmark / enrichment pack (AUC, EF, optional redock summary — see `docs/BENCHMARK_PACK.md`) helps labs show that a docking setup recovers known actives in demos and POCs. The Medchem / investor pack (see `docs/MEDCHEM_PACK.md`) gives chemists one ZIP of top poses + methods for tomorrow’s slide deck — distinct from Benchmark. Library screening presets (see `docs/LIBRARY_PRESETS.md`) give chemists one-click demo mini-libraries for first screens and sales POCs. Upsell the API for automation and integration with lab LIMS or custom pipelines. License key required; vendor generates per-customer keys.
+
+### Enterprise
+
+Quote-based pricing for pharma, biotech, and CRO teams. Adds cloud batch (Slurm / AWS), audit trail, team workspace, native ELN/LIMS connectors (Benchling / Dotmatics / CDD — see `docs/ELN_CONNECTORS.md`), and enterprise SSO/RBAC (Okta, Azure AD, or Google login with Admin/Manager/Chemist roles and admin-approved onboarding) for shared infrastructure and compliance. The Compliance & validation pack (e-sign, retention hardening, IQ/OQ — see `docs/COMPLIANCE_PACK.md`) supports QA/procurement questionnaires without claiming full Part 11 out of the box. Identity & metering (SAML→OIDC bridge readiness, SCIM provisioning, seat/job quotas — see `docs/IDENTITY_METERING.md`) covers IT procurement checkboxes and license usage controls on top of that SSO stack. Position on scale, governance, and vendor support — not per-seat Academic pricing. See `docs/SSO_SETUP.md` for the SSO configuration guide.

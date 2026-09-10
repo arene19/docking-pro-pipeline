@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-desktop-sso-login"
+description = "Enables desktop SSO IPC commands for OAuth and saved sessions."
+commands.allow = ["desktop_sso_login", "clear_desktop_session", "restore_desktop_session"]

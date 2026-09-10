@@ -1,0 +1,32 @@
+[WARNING] adjustText module is not installed. Scatter plot labels may overlap.
+  [WARNING] PLIP Python module is not installed. Skipping interaction profiling.
+VALIDATION REPORT — VKORC1_Human
+
+[PASS] PDB structure available
+       proteins/raw/6WV3.pdb
+[PASS] Native ligand found in PDB
+       SWF on chain A res 404 (23 heavy atoms)
+[PASS] Grid box coordinates
+       auto from SWF + 6.0 Å padding | center=[-9.8, 26.8, 55.8] size=[19.5, 17.3, 20.3]
+[PASS] Pocket residues near native ligand (≤5 Å)
+       LEU262(3.52Å), CYS277(4.28Å), ASN222(4.56Å), TYR281(4.67Å)
+[PASS] Flexible residues exist in structure
+       4/4 valid
+[PASS] Protonated receptor PDB
+       proteins/protonated/VKORC1_Human_chainA_protonated.pdb
+[PASS] Receptor PDBQT
+       pdbqt_receptors/VKORC1_Human_chainA_protonated.pdbqt
+[PASS] Flexible receptor cache (rigid + flex PDBQT)
+       Present
+[PASS] Re-dock RMSD vs crystal SWF
+       1.64 Å (threshold < 2.0 Å) using S_Warfarin_ref
+[PASS] Docked pose contacts pocket (≤4 Å to native-neighbor residues)
+       Contacts: CYS277(2.43Å)
+[FAIL] Key residue: Asn222 (UniProt Asn80)
+       min heavy-atom distance = 7.60 Å (≤ 4.0 Å = contact)
+[PASS] Key residue: Cys277 (disulfide pocket wall)
+       min heavy-atom distance = 2.43 Å (≤ 4.0 Å = contact)
+[FAIL] Key residue: Leu262
+       min heavy-atom distance = 5.10 Å (≤ 4.0 Å = contact)
+
+Overall: PASS

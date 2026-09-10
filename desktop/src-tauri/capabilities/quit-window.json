@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "docking-pro-quit-window",
+  "description": "Least-privilege capabilities for the quit confirmation dialog.",
+  "windows": ["quit"],
+  "permissions": ["core:default", "allow-desktop-quit"]
+}
