@@ -112,7 +112,8 @@ def test_extract_ensemble_zip_rejects_oversized(upload_station, monkeypatch) -> 
 
 def test_dockerfile_gpu_copies_web_dist() -> None:
     text = Path("Dockerfile.gpu").read_text(encoding="utf-8")
-    assert "COPY web/dist ./web/dist" in text
+    assert "RUN npm run build" in text
+    assert "COPY --from=web-builder /web/dist ./web/dist" in text
 
 
 def test_customer_compose_omits_license_secret() -> None:

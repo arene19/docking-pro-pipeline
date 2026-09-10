@@ -46,12 +46,12 @@ def set_active_station(station_id: str | None) -> None:
 
 def get_active_station() -> str | None:
     """Return the active station id from runtime context or environment."""
-    env_station = os.environ.get("DOCKING_PRO_STATION")
-    if env_station:
-        return env_station
     station = _active_station_var.get()
     if station:
         return station
+    env_station = os.environ.get("DOCKING_PRO_STATION")
+    if env_station:
+        return env_station
     return None
 
 
