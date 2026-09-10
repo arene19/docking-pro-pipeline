@@ -120,3 +120,10 @@ def test_update_customer_documents_docker_load() -> None:
     text = (ROOT / "scripts" / "update-customer.sh").read_text(encoding="utf-8")
     assert "docker load -i docking-pro-image.tar" in text
     assert "CUSTOMER_INSTALL.md" in text
+
+
+def test_pipeline_e2e_admet_assertion_is_tier_gated() -> None:
+    text = (ROOT / "scripts" / "verify_pipeline_e2e.py").read_text(encoding="utf-8")
+    assert "Feature.ADMET_DASHBOARD" in text
+    assert "_active_export_columns" in text
+    assert "Gated tier must not archive admet_profile.csv" in text

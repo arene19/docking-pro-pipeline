@@ -18,7 +18,8 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from docking_pro.export.pdf_export import export_pdf_bytes
-from docking_pro.export.report_export import EXPORT_COLUMNS, export_csv_bytes
+from docking_pro.export.report_export import _active_export_columns, export_csv_bytes
+from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.paths import clear_paths_cache, rel, set_active_station, station_root
 from docking_pro.pipeline.config_utils import build_config_from_inputs
 from docking_pro.pipeline.dry_run import validate_pipeline_config
@@ -211,6 +212,12 @@ def _assert_plip(run_dir: Path, ligand_name: str) -> None:
 
 def _assert_admet(run_dir: Path, ligand_name: str) -> None:
     admet_csv = run_dir / "admet_profile.csv"
+    if not get_tier_manager().is_feature_enabled(Feature.ADMET_DASHBOARD):
+        assert not admet_csv.is_file(), (
+            "Gated tier must not archive admet_profile.csv "
+            f"(found {admet_csv})"
+        )
+        return
     assert admet_csv.is_file(), f"Missing archived ADMET profile: {admet_csv}"
     admet_df = pd.read_csv(admet_csv)
     assert not admet_df.empty, "admet_profile.csv is empty"
@@ -233,7 +240,8 @@ def _assert_export(run_dir: Path) -> None:
     assert not export_df.empty, "Export CSV is empty"
     for column in ("Ligand_ID", "Docking_Score_kcal_mol", "SMILES"):
         assert column in export_df.columns, f"Export CSV missing column {column}"
-    missing = [column for column in EXPORT_COLUMNS if column not in export_df.columns]
+    expected = _active_export_columns()
+    missing = [column for column in expected if column not in export_df.columns]
     assert not missing, f"Export CSV missing expected columns: {missing[:5]}"
 
 
