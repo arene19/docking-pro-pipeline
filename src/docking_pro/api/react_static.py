@@ -35,12 +35,19 @@ def mount_react_static(app: Any) -> None:
     except Exception:
         return
 
+    class NoCacheStaticFiles(StaticFiles):
+        async def get_response(self, path: str, scope):  # type: ignore[override]
+            response = await super().get_response(path, scope)
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            return response
+
     assets_dir = dist / "assets"
     if assets_dir.is_dir():
-        # Fingerprinted JS/CSS — long cache is fine.
+        # Customer JS/CSS patches reuse hashed names; never let the desktop webview keep a stale bundle.
         app.mount(
             "/app/assets",
-            StaticFiles(directory=str(assets_dir)),
+            NoCacheStaticFiles(directory=str(assets_dir)),
             name="react_assets",
         )
 

@@ -220,7 +220,8 @@ def test_open_bat_attaches_after_health_never_double_composes_blindly() -> None:
     assert pick_idx != -1
     assert text.find("8001/health", pick_idx) < text.find("8000/health", pick_idx)
     assert 'start "" "!UI_URL!"' in text
-    assert "arene-docking-launch.cmd" not in text
+    assert "arene-docking-launch.cmd" in text
+    assert "DOCKING_PRO_DESKTOP_ATTACH_ONLY" in text
     assert "docker compose -f docker-compose.customer.yml up" in text
     assert 'set /p APP_VERSION=<"VERSION"' in text
     assert "DOCKING_PRO_IMAGE" in text
@@ -273,7 +274,7 @@ def test_ensure_live_ui_loads_env_without_bash_source() -> None:
     assert compose_idx != -1
     assert pick_idx < docker_idx
     assert pick_idx < compose_idx
-    assert "API already healthy at !UI_URL!; opening without Docker/Vite" in text
+    assert "API already healthy at !UI_URL!; opening without a full restart." in text
 
 
 @pytest.mark.skipif(not HAS_REPO_ROOT_FILES, reason="repo root files not mounted in container")

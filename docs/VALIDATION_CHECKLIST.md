@@ -59,6 +59,12 @@ method) and a **redocking validation** result (pass/marginal/fail) for each targ
     buffer/crystallization-additive HETATMs. This is not a failure; it just means this
     particular sanity check can't run for this target — fall back to the other checks on
     this page.
+  - ⚠️ **Stale** — receptor contents, grid, chains, preparation/heterogen policy,
+    flexible residues, scoring engine, or docking parameters changed after validation.
+    Re-run redocking before treating the old RMSD as evidence.
+- Confirm that output mode is **FLEX**, **RIGID**, or **RIGID FALLBACK**. A rigid
+  fallback must have been explicitly authorized and should not be compared directly
+  with a true flexible run.
 - See [SCIENTIFIC_LIMITATIONS.md](SCIENTIFIC_LIMITATIONS.md#redocking-validation-validate-this-target)
   for the full detail behind the pass/marginal/fail thresholds.
 

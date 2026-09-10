@@ -9,7 +9,7 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 - **AutoDock Vina** and **GNINA** binding scores are approximate free-energy proxies. They rank poses within a project well but are **not calibrated binding affinities** (Kd, IC50).
 - The Strong/Medium/Weak tier derived from the score is a **heuristic band**, not a validated affinity class. It is labeled `Heuristic_Binder_Band` in CSV/Excel exports and "Heuristic band" in the PDF report — the same thresholds and values are used in both.
 - Cross-target or cross-software score comparisons are unreliable without a reference ligand or benchmarking set. The **redocking validation** check (below) is a built-in, per-target way to establish that reference point instead of relying on an external benchmarking set.
-- Flexible side-chain docking **defaults to fail-closed**: if flex receptor prep fails, the run errors unless you explicitly enable **allow rigid fallback** in workflow settings. When that fallback fires, rankings are not comparable to a true flexible run — the run warning and methods text call it out.
+- Flexible side-chain docking **defaults to fail-closed**: every configured residue must produce movable side-chain atoms. If flex receptor prep fails or omits a residue, the run errors unless you explicitly enable **allow rigid fallback** in workflow settings. Outputs record the actual mode as **FLEX**, **RIGID**, or **RIGID FALLBACK**; fallback rankings are not comparable to a true flexible run.
 - **Pre-dock PAINS / SA filters** run on the **parent SMILES before** protonation or tautomer expansion. Expanded protomers/tautomers inherit the parent pass/fail decision; they are not re-checked as separate ionization states.
 
 ## Receptor structure quality
@@ -25,7 +25,8 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 - Pass/marginal/fail bands follow the CASF/PDBbind self-docking convention: **< 2.0 Å = pass**, **2.0–3.0 Å = marginal**, **> 3.0 Å = fail** (`REDOCKING_RMSD_PASS_ANGSTROM` / `REDOCKING_RMSD_MARGINAL_ANGSTROM` in `docking_pro.validation.receptor_validation`).
 - A **pass** means the grid box/pocket/receptor prep for that target recovers the known binding pose — treat downstream scores for that target with the pipeline's normal confidence. A **marginal or fail** result means the setup does not reliably recover the known pose — review the grid box, chain selection, or receptor prep before trusting rankings for that target.
 - Not every PDB entry has a genuine co-crystallized ligand (apo structures, or only crystallization additives/buffer components as HETATMs) — the check reports **"no native ligand"** plainly in that case rather than picking an irrelevant HETATM (e.g. a sulfate ion) or failing silently.
-- The result is stored per-target (not per-run) and is only re-run when you click the button again — it does not re-run automatically on every page load or docking run.
+- The result is stored per-target (not per-run) with a fingerprint of receptor contents, chain/grid/preparation and heterogen policy, flexible residues, scoring engine, and docking parameters. It is marked **stale** automatically when any fingerprinted input changes; click the validation button again to recompute it.
+- The competing co-crystal ligand is removed from the receptor before redocking. Configured cofactors, metals, and lipids are handled separately; enabling heterogen retention does not retain the competing ligand or solvent/buffer residues.
 - Covalent-docking targets are not supported by this check in v1.
 
 ## Ligand preparation
