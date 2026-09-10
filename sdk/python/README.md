@@ -27,7 +27,7 @@ with arene.Client("http://localhost:8000", api_key="your-secret-key") as client:
     print(client.health())
 
     validation = client.validate(
-        ligands={"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+        ligands={"aspirin": "CC(=O)Oc1ccccc1C(=O)O"},
         receptor_name="VKORC1_Human",
         receptor_info={"pdb_id": "6WV3", "chain": "A", "active": True, "native_ligand_resname": "SWF"},
     )
@@ -36,7 +36,7 @@ with arene.Client("http://localhost:8000", api_key="your-secret-key") as client:
 
     job = client.dock(
         ligands={
-            "aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O",
+            "aspirin": "CC(=O)Oc1ccccc1C(=O)O",
             "ibuprofen": "CC(C)Cc1ccc(cc1)C(C)C(=O)O",
         },
         receptor_name="VKORC1_Human",
@@ -90,7 +90,7 @@ import arene
 # Per-user key from Admin → User Management → API Keys (Enterprise + SSO only)
 with arene.Client("https://arene.lab.example.com:8000", api_key="adp_...") as client:
     job = client.dock(
-        ligands={"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+        ligands={"aspirin": "CC(=O)Oc1ccccc1C(=O)O"},
         receptor_name="VKORC1_Human",
         receptor_info={"pdb_id": "6WV3", "chain": "A", "active": True},
         station_id="My_Project",  # must be a station you were granted access to

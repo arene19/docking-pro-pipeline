@@ -183,3 +183,149 @@ def scope_banner_text(
     if normalized == "selected" and selected_run_id:
         return f"Showing {n_rows} row(s) from run `{selected_run_id}`"
     return f"Showing {n_rows} row(s)"
+
+
+def latest_comparable_identity(
+    df: pd.DataFrame,
+    selected_run_id: str | None = None,
+) -> dict[str, str]:
+    """Identity of the newest scientifically comparable result group."""
+    identity: dict[str, str] = {}
+    run_id = str(selected_run_id).strip() if selected_run_id else ""
+    if not run_id:
+        run_id = str(latest_run_id() or "").strip()
+    if run_id and "run_id" in df.columns and (df["run_id"].astype(str) == run_id).any():
+        identity["run_id"] = run_id
+        scoped = df[df["run_id"].astype(str) == run_id]
+    else:
+        scoped = df
+    if scoped.empty:
+        return identity
+    fp_col = _fingerprint_column(scoped)
+    if fp_col:
+        values = [
+            str(value).strip()
+            for value in scoped[fp_col].dropna().astype(str).unique().tolist()
+            if str(value).strip() and str(value).lower() not in {"nan", "none"}
+        ]
+        if values:
+            identity["param_fingerprint"] = values[0]
+    for column in ("scoring_engine", "docking_mode_used", "receptor_prep_tool"):
+        if column not in scoped.columns:
+            continue
+        values = [
+            str(value).strip()
+            for value in scoped[column].dropna().astype(str).unique().tolist()
+            if str(value).strip() and str(value).lower() not in {"nan", "none"}
+        ]
+        if values:
+            identity[column] = values[0]
+    return identity
+
+
+def mixed_setup_warning(df: pd.DataFrame) -> str | None:
+    """Warn when a ranking table would mix scientifically different setups."""
+    if df.empty:
+        return None
+    mixed: list[str] = []
+    for column, label in (
+        ("param_fingerprint", "parameter fingerprint"),
+        ("Param_Fingerprint", "parameter fingerprint"),
+        ("scoring_engine", "scoring engine"),
+        ("docking_mode_used", "docking mode"),
+        ("receptor_prep_tool", "receptor preparation"),
+    ):
+        if column not in df.columns:
+            continue
+        values = {
+            str(value)
+            for value in df[column].dropna().astype(str).unique().tolist()
+            if str(value).strip() and str(value).lower() not in {"nan", "none"}
+        }
+        if len(values) > 1:
+            mixed.append(label)
+    if not mixed:
+        return None
+    return (
+        "These rows mix different " + ", ".join(dict.fromkeys(mixed))
+        + ". Do not rank them as one list; switch to Comparable setup or a single run."
+    )
+
+
+def used_features_payload(
+    df: pd.DataFrame | None = None,
+    *,
+    scope: str = DEFAULT_VIEW_SCOPE,
+    selected_run_id: str | None = None,
+    manifest: dict[str, Any] | None = None,
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Engine / PLIP / prep / fallback actually present in the scoped results."""
+    history = list_run_history(limit=20)
+    latest = history[0] if history else {}
+    run_id = selected_run_id or latest.get("run_id")
+    resolved = manifest if isinstance(manifest, dict) and manifest else None
+    if resolved is None:
+        resolved = next((entry for entry in history if entry.get("run_id") == run_id), latest)
+    docking_params = ((resolved.get("inputs") or {}).get("docking_params") or {})
+    workflow = resolved.get("workflow") or (resolved.get("inputs") or {}).get("workflow") or {}
+    outputs = resolved.get("outputs") or {}
+    receptor_prep = resolved.get("receptor_prep") or {}
+    modes = outputs.get("docking_modes_used") or {}
+    mode_values = sorted(
+        {
+            str(mode)
+            for value in modes.values()
+            for mode in (value if isinstance(value, list) else [value])
+            if str(mode).strip()
+        }
+    )
+    if df is not None and not df.empty and "docking_mode_used" in df.columns:
+        mode_values = sorted(
+            {
+                str(value)
+                for value in df["docking_mode_used"].dropna().astype(str).unique().tolist()
+                if str(value).strip()
+            }
+            or mode_values
+        )
+    prep_tools = sorted(
+        {
+            str(entry.get("tool") or "").lower()
+            for entry in receptor_prep.values()
+            if isinstance(entry, dict) and entry.get("tool")
+        }
+    )
+    engine = str(docking_params.get("scoring_engine") or resolved.get("scoring_engine") or "vina").lower()
+    if df is not None and not df.empty and "scoring_engine" in df.columns:
+        engines = [
+            str(value).lower()
+            for value in df["scoring_engine"].dropna().astype(str).unique().tolist()
+            if str(value).strip()
+        ]
+        if engines:
+            engine = engines[0]
+    plip_on = bool(workflow.get("run_enable_plip"))
+    if df is not None and not df.empty:
+        for column in ("PLIP_Status", "Key_Interactions_PLIP", "H_Bond_Residues"):
+            if column in df.columns and df[column].notna().any():
+                plip_on = True
+                break
+    identity = (
+        latest_comparable_identity(df, selected_run_id=run_id) if df is not None else {}
+    )
+    return {
+        "run_id": run_id,
+        "view_scope": scope,
+        "scoring_engine": engine,
+        "cnn_scoring": docking_params.get("cnn_scoring"),
+        "plip_enabled": plip_on,
+        "receptor_prep_tools": prep_tools,
+        "docking_modes_used": mode_values,
+        "docking_modes": mode_values or ["RIGID"],
+        "fallback_used": any("FALLBACK" in mode.upper() for mode in mode_values),
+        "param_fingerprint": identity.get("param_fingerprint"),
+        "mixed_setup_warning": mixed_setup_warning(df) if df is not None else None,
+        "comparable_identity": identity,
+        "ranking_gate_reasons": ranking_gate_reasons(manifest=resolved, config=config),
+    }

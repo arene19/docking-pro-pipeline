@@ -6,7 +6,7 @@ from docking_pro.chemistry.reference_ligands import WARFARIN_S_SMILES
 from docking_pro.workflow.pre_dock_filter import filter_ligands_pre_dock
 
 WARFARIN_S = WARFARIN_S_SMILES
-ASPIRIN = "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"
+ASPIRIN = "CC(=O)Oc1ccccc1C(=O)O"
 
 
 def test_warfarin_demo_bypasses_pains_filter() -> None:

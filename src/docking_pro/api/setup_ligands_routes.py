@@ -741,9 +741,13 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
         station_id = _station_guard(station_id, caller)
         with active_station_context(station_id):
             clear_paths_cache()
-            from docking_pro.validation.receptor_validation import load_redocking_result
+            master = _load_master(station_id)
+            entry = _receptor_entry(master, target)
+            from docking_pro.validation.receptor_validation import (
+                redocking_result_with_freshness,
+            )
 
-            result = load_redocking_result(target)
+            result = redocking_result_with_freshness(target, entry)
             return {"result": result.to_dict() if result else None}
 
     @router.post("/stations/{station_id}/receptors/{target}/validate/checklist")
@@ -764,7 +768,7 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
             from docking_pro.pipeline.config_utils import get_smiles
             from docking_pro.validation.receptor_validation import (
                 format_report_text,
-                load_redocking_result,
+                redocking_result_with_freshness,
                 suggest_ref_ligand,
                 validate_receptor,
             )
@@ -790,7 +794,7 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
             data = report.to_dict()
             data["text"] = format_report_text(report)
             data["ref_ligand_name"] = ref_name
-            redock = load_redocking_result(target)
+            redock = redocking_result_with_freshness(target, entry)
             data["redocking"] = redock.to_dict() if redock else None
             return data
 

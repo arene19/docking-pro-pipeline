@@ -102,7 +102,7 @@ def test_prepare_flexible_receptor_uses_cache_when_outputs_exist(flex_prep_env, 
     rigid_cached = cache_dir / f"{pdb_name}_{flex_key}_rigid.pdbqt"
     flex_cached = cache_dir / f"{pdb_name}_{flex_key}_flex.pdbqt"
     rigid_cached.write_text("RIGID", encoding="utf-8")
-    flex_cached.write_text("FLEX", encoding="utf-8")
+    flex_cached.write_text("BEGIN_RES UNK A 217\nEND_RES UNK A 217\n", encoding="utf-8")
 
     with patch("docking_pro.pipeline.docking_engine.subprocess.run") as mock_run:
         rigid, flex = prepare_flexible_receptor(
@@ -125,7 +125,11 @@ def test_prepare_flexible_receptor_copies_unhashed_meeko_output(flex_prep_env, t
     def fake_run(cmd, **_kwargs):
         out = Path(cmd[cmd.index("-o") + 1])
         Path(f"{out}_rigid.pdbqt").write_text("RIGID", encoding="utf-8")
-        Path(f"{out}_flex.pdbqt").write_text("FLEX", encoding="utf-8")
+        Path(f"{out}_flex.pdbqt").write_text(
+            "BEGIN_RES UNK A 217\nEND_RES UNK A 217\n"
+            "BEGIN_RES UNK A 276\nEND_RES UNK A 276\n",
+            encoding="utf-8",
+        )
         return CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
 
     with patch("docking_pro.pipeline.docking_engine.subprocess.run", side_effect=fake_run):
@@ -146,7 +150,8 @@ def test_prepare_flexible_receptor_copies_unhashed_meeko_output(flex_prep_env, t
     assert Path(rigid) == expected_rigid
     assert Path(flex) == expected_flex
     assert expected_rigid.read_text(encoding="utf-8") == "RIGID"
-    assert expected_flex.read_text(encoding="utf-8") == "FLEX"
+    assert "BEGIN_RES UNK A 217" in expected_flex.read_text(encoding="utf-8")
+    assert "BEGIN_RES UNK A 276" in expected_flex.read_text(encoding="utf-8")
 
 
 def test_prepare_flexible_receptor_omitted_all_residues_falls_back(flex_prep_env) -> None:
@@ -174,3 +179,25 @@ def test_prepare_flexible_receptor_omitted_all_residues_falls_back(flex_prep_env
 
     assert rigid == receptor_pdbqt
     assert flex is None
+
+
+def test_prepare_flexible_receptor_rejects_flex_file_without_begin_res(flex_prep_env, tmp_path) -> None:
+    receptor_pdb, receptor_pdbqt = flex_prep_env
+    flex_res = ["A:217"]
+    cache_dir = tmp_path / "results" / "pdbqt_receptors"
+    cache_dir.mkdir(parents=True)
+    pdb_name = Path(receptor_pdb).stem
+    from docking_pro.pipeline.docking_engine import _flex_cache_key
+
+    flex_key = _flex_cache_key(receptor_pdb, flex_res)
+    (cache_dir / f"{pdb_name}_{flex_key}_rigid.pdbqt").write_text("RIGID", encoding="utf-8")
+    (cache_dir / f"{pdb_name}_{flex_key}_flex.pdbqt").write_text("FLEX", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"A:217"):
+        prepare_flexible_receptor(
+            receptor_pdb,
+            receptor_pdbqt,
+            "TargetA",
+            flex_res_list=flex_res,
+            allow_flexible_rigid_fallback=False,
+        )

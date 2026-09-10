@@ -1405,6 +1405,8 @@ export type RedockingResult = {
   engine?: string;
   checked_at?: string;
   ligand_chemistry_source?: string;
+  stale?: boolean;
+  stale_reason?: string;
 };
 
 export type StructurePreview = {

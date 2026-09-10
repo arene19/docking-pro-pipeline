@@ -17,6 +17,10 @@ function asTriplet(value: unknown, fallback: [number, number, number]): [number,
   return fallback;
 }
 
+function redockIsFreshPass(result: RedockingResult): boolean {
+  return result.status === "pass" && !result.stale;
+}
+
 function redockBadge(result: RedockingResult): string {
   const rmsd =
     result.rmsd_angstrom != null && Number.isFinite(Number(result.rmsd_angstrom))
@@ -24,13 +28,16 @@ function redockBadge(result: RedockingResult): string {
       : null;
   const res = result.native_ligand_resname || "ligand";
   const chem = result.ligand_chemistry_source ? ` (ligand chemistry from ${result.ligand_chemistry_source})` : "";
+  const stalePrefix = result.stale
+    ? `Stale — ${result.stale_reason || "re-run validation after setup changes"}. `
+    : "";
   switch (result.status) {
     case "pass":
-      return `Pass — RMSD ${rmsd} Å to crystal ${res} (< 2.0 Å)${chem}`;
+      return `${stalePrefix}Pass — RMSD ${rmsd} Å to crystal ${res} (< 2.0 Å)${chem}`;
     case "marginal":
-      return `Marginal — RMSD ${rmsd} Å to crystal ${res} (2.0–3.0 Å)${chem}`;
+      return `${stalePrefix}Marginal — RMSD ${rmsd} Å to crystal ${res} (2.0–3.0 Å)${chem}`;
     case "fail":
-      return `Fail — RMSD ${rmsd} Å to crystal ${res} (> 3.0 Å)${chem}`;
+      return `${stalePrefix}Fail — RMSD ${rmsd} Å to crystal ${res} (> 3.0 Å)${chem}`;
     case "no_native_ligand":
       return result.detail || "No native ligand configured for redocking.";
     default:
@@ -837,7 +844,7 @@ export function SetupPage() {
                 </button>
               </div>
               {redock && (
-                <p className={redock.status === "pass" ? "success" : "muted"} style={{ marginTop: "0.6rem" }}>
+                <p className={redockIsFreshPass(redock) ? "success" : "muted"} style={{ marginTop: "0.6rem" }}>
                   {redockBadge(redock)}
                 </p>
               )}
@@ -892,7 +899,7 @@ export function SetupPage() {
                 </ul>
               )}
               {checklist.redocking && (
-                <p className={checklist.redocking.status === "pass" ? "success" : "muted"}>
+                <p className={redockIsFreshPass(checklist.redocking) ? "success" : "muted"}>
                   Setup redock: {redockBadge(checklist.redocking)}
                 </p>
               )}

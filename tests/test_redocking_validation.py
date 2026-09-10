@@ -77,6 +77,7 @@ def test_redocking_result_passed_property():
     assert RedockingResult(target_name="T", status="fail").passed is False
     assert RedockingResult(target_name="T", status="no_native_ligand").passed is False
     assert RedockingResult(target_name="T", status="error").passed is False
+    assert RedockingResult(target_name="T", status="pass", stale=True).passed is False
 
 
 def test_redocking_result_to_dict_and_from_dict_round_trip():

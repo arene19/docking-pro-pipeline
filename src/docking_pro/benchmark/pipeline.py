@@ -27,7 +27,7 @@ from docking_pro.chemistry.vs_metrics import enrichment_factor, roc_auc
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.paths import rel
 from docking_pro.ui.components.vs_metrics_panel import scores_df_to_vs_template
-from docking_pro.validation.receptor_validation import load_redocking_result
+from docking_pro.validation.receptor_validation import redocking_result_with_freshness
 
 # Same required columns / aliases as ui.components.vs_metrics_panel.
 _REQUIRED_VS_COLUMNS = frozenset({"ligand_id", "score", "label"})
@@ -238,19 +238,30 @@ def _redock_summary_dict(result: Any) -> dict[str, Any]:
         "rmsd_angstrom": result.rmsd_angstrom,
         "detail": result.detail,
         "checked_at": result.checked_at,
+        "stale": bool(getattr(result, "stale", False)),
+        "stale_reason": getattr(result, "stale_reason", "") or "",
+        "passed": bool(getattr(result, "passed", False)),
     }
 
 
 def attach_redock(report: BenchmarkReport, target_name: str) -> BenchmarkReport:
     """Attach the latest per-target redock summary into ``report.redock``.
 
-    Uses ``load_redocking_result(target_name)`` from the Setup sidecar
-    (``results/redocking_validation.json``). No-op (leaves ``redock`` unchanged)
-    when no result is stored for the target.
+    Uses ``redocking_result_with_freshness`` so a stored pass cannot stay green
+    after setup changes. No-op when no result is stored for the target.
     """
     if not target_name:
         return report
-    result = load_redocking_result(target_name)
+    receptor_info: dict[str, Any] = {}
+    try:
+        from docking_pro.pipeline.config_utils import load_config
+
+        receptors = (load_config() or {}).get("receptors") or {}
+        if isinstance(receptors, dict) and isinstance(receptors.get(target_name), dict):
+            receptor_info = receptors[target_name]
+    except Exception:
+        receptor_info = {}
+    result = redocking_result_with_freshness(target_name, receptor_info)
     if result is None:
         return report
     report.redock = _redock_summary_dict(result)

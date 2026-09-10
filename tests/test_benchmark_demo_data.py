@@ -86,6 +86,8 @@ def test_attach_redock_when_sidecar_present(monkeypatch, tmp_path) -> None:
     assert report.redock is not None
     assert report.redock["target_name"] == "DemoTarget"
     assert report.redock["status"] == "pass"
+    assert report.redock["passed"] is False
+    assert report.redock["stale"] is True
     assert report.redock["rmsd_angstrom"] == pytest.approx(1.1)
     assert report.redock["detail"]
     assert report.redock["checked_at"]
@@ -117,6 +119,8 @@ def test_build_demo_benchmark_report_attaches_redock(monkeypatch, tmp_path) -> N
     assert report.is_demo is True
     assert report.redock is not None
     assert report.redock["status"] == "marginal"
+    assert report.redock["stale"] is True
+    assert report.redock["passed"] is False
 
 
 def test_template_from_scores_matches_vs_panel() -> None:

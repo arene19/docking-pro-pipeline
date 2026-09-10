@@ -178,5 +178,8 @@ def test_react_preview_and_library_table_use_portable_svg_images() -> None:
     assert "<LigandThumb" in page
     assert "previewTableLigand" in page
     assert "Structure preview: {tablePreviewName}" in page
+    assert "arene-row-preview-detail" in page
+    assert "Show the 2D structure under this ligand" in page
+    assert 'data-arene-page="ligands"' in page
     assert 'name="arene-ui" content="ligand-drawings"' in (ROOT / "web/index.html").read_text()
     assert "img-src 'self' data:" in tauri

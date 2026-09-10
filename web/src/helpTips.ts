@@ -30,7 +30,7 @@ export const HELP: Record<string, string> = {
     "Receptor side-chains allowed to move during flexible docking, written as chain:residue (e.g. A:217, A:276). Leave empty for rigid receptor docking.",
   ligand_id: "Short unique name for this compound in results tables and exports.",
   smiles:
-    "SMILES text describing the ligand structure. Example: aspirin is CC(=C)OC(=O)C1=CC=CC=C1C(=O)O.",
+    "SMILES text describing the ligand structure. Example: aspirin is CC(=O)Oc1ccccc1C(=O)O.",
   csv_upload:
     "UTF-8 CSV with columns ligand_id and smiles (aliases: name/id for ligand_id). One compound per row; ligand_id must be unique.",
   energy_range:
