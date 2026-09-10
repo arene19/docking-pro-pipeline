@@ -11,6 +11,10 @@ from pathlib import Path
 from typing import Iterable, Iterator
 
 _active_station_var: ContextVar[str | None] = ContextVar("active_station", default=None)
+_NO_STATION_OVERRIDE = object()
+_active_station_context_var: ContextVar[str | None | object] = ContextVar(
+    "active_station_context", default=_NO_STATION_OVERRIDE
+)
 
 _SAFE_STATION_ID_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
 
@@ -46,6 +50,9 @@ def set_active_station(station_id: str | None) -> None:
 
 def get_active_station() -> str | None:
     """Return the active station id from runtime context or environment."""
+    contextual_station = _active_station_context_var.get()
+    if contextual_station is not _NO_STATION_OVERRIDE:
+        return contextual_station if isinstance(contextual_station, str) else None
     env_station = os.environ.get("DOCKING_PRO_STATION")
     if env_station:
         return env_station
@@ -62,17 +69,11 @@ def active_station_context(station_id: str | None) -> Iterator[None]:
         yield
         return
 
-    token: Token[str | None] = _active_station_var.set(station_id)
-    prev_env = os.environ.get("DOCKING_PRO_STATION")
-    os.environ["DOCKING_PRO_STATION"] = station_id
+    token: Token[str | None | object] = _active_station_context_var.set(station_id)
     try:
         yield
     finally:
-        _active_station_var.reset(token)
-        if prev_env is not None:
-            os.environ["DOCKING_PRO_STATION"] = prev_env
-        else:
-            os.environ.pop("DOCKING_PRO_STATION", None)
+        _active_station_context_var.reset(token)
 
 
 def station_root(station_id: str) -> Path:

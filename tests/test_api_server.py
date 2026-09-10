@@ -1045,6 +1045,7 @@ def test_key_a_cannot_read_job_submitted_by_key_b(mock_execute, monkeypatch) -> 
     than leak existence/data (IDOR)."""
     monkeypatch.setenv("DOCKING_PRO_API_SYNC", "1")
     # Ownership hashing without a shared env key needs keyless Academic Streamlit mode.
+    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
     monkeypatch.setenv("DOCKING_PRO_UI", "streamlit")
     monkeypatch.delenv("DOCKING_PRO_API_KEY", raising=False)
     monkeypatch.delenv("DOCKING_PRO_API_REQUIRE_KEY", raising=False)

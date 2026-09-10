@@ -1,0 +1,17 @@
+---
+description: React UI, Tauri shell, and desktop launcher conventions
+globs: "web/**/*.{ts,tsx,css,json},desktop/**/*.{rs,json,toml,sh,bat,vbs},start-desktop*,scripts/*desktop*,scripts/*loopback*"
+alwaysApply: false
+---
+
+# Web and desktop
+
+- Keep business logic and authorization in the API; the React and Tauri layers must not invent tier access.
+- Preserve the `/app` production path and the desktop API/health contract.
+- Maintain Windows, WSL, Linux, and customer-pack launcher behavior when shared launch logic changes.
+- Diagnose desktop failures in this order: active process, Docker state, health endpoint, port ownership, loopback forwarding, API origin, then UI.
+- Do not force-remove an unknown process or container that owns a port.
+- For React changes, run `cd web && npm run build`.
+- For Tauri Rust changes, run `cd desktop/src-tauri && cargo check`.
+- For launcher changes, run focused desktop tests and `bash scripts/verify_desktop_launch.sh` when Docker is available.
+- Use `/debug-desktop` for launch, stale UI, health, or port failures.

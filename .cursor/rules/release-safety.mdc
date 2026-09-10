@@ -1,0 +1,16 @@
+---
+description: Customer-pack, launcher, licensing, and release safety
+globs: "scripts/**/*,release/**/*,docker-compose.customer*.yml,Dockerfile*,start*,open*,launch*,bin/**/*,VERSION"
+alwaysApply: false
+---
+
+# Release safety
+
+- Change canonical source files and regenerate copies with existing packaging/launcher scripts; never hand-edit `release/` copies.
+- Never inspect, log, stage, or ship `.env`, `vendor.env`, private signing keys, license secrets, API keys, SSO secrets, or audit HMAC values.
+- Customer packs must not contain license-minting scripts or vendor credentials.
+- Preserve the no-Python customer launch path, fail-closed startup banner, dynamic image version, safe port handling, and readable `launch.log`.
+- Academic packs must not receive GPU artifacts. Pro and Enterprise licensing must remain enforced. Enterprise audit/redaction defaults must remain strict.
+- Validate pack logic with `PYTHONPATH=src python -m pytest tests/test_customer_pack_asserts.py -q --tb=short`.
+- Validate a real generated pack with `bash scripts/assert-customer-pack.sh <pack-dir>` only after confirming it contains the required image tar.
+- Use `/verify-customer-pack` before declaring a pack shippable.

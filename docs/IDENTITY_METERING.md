@@ -80,7 +80,7 @@ DOCKING_PRO_LICENSE_JOBS_PER_MONTH=500
 # DOCKING_PRO_LICENSE_ENTITLEMENTS_JSON={"seats":25,"jobs_per_month":500,"metering":true}
 ```
 
-Templates: `.env.customer.enterprise` in the repo root (commented placeholders).
+Source template: `.env.customer.enterprise.example` in the repo root (commented placeholders).
 
 ## Explicit non-goals
 

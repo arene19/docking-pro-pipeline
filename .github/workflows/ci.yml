@@ -19,15 +19,18 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build Docker image
-        run: docker compose build docking-pro
+        run: docker compose build docking-pro-api
 
       - name: Run pytest (tier=${{ matrix.tier }})
         env:
           DOCKING_PRO_TIER: ${{ matrix.tier }}
         run: |
           docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/workspace" -w /workspace \
             -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
-            docking-pro \
+            -e PYTHONPATH="/workspace/src:/workspace/sdk/python/src" \
+            docking-pro-api \
             python -m pytest tests/ -q --tb=line -p no:cacheprovider
 
       # P12-011: academic previously re-ran a pytest subset already covered by the
@@ -42,11 +45,15 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build Docker image
-        run: docker compose build docking-pro
+        run: docker compose build docking-pro-api
 
       - name: Customer prebuilt deploy boot tests
         run: |
-          docker compose run --rm --no-deps docking-pro \
+          docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/workspace" -w /workspace \
+            -e PYTHONPATH="/workspace/src:/workspace/sdk/python/src" \
+            docking-pro-api \
             python -m pytest tests/test_customer_deploy_boot.py -q --tb=line -p no:cacheprovider
 
   api-smoke:
@@ -58,15 +65,18 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build Docker image
-        run: docker compose build docking-pro
+        run: docker compose build docking-pro-api
 
       - name: API health and job lifecycle smoke
         env:
           DOCKING_PRO_TIER: pro
         run: |
           docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/workspace" -w /workspace \
             -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
-            docking-pro \
+            -e PYTHONPATH="/workspace/src:/workspace/sdk/python/src" \
+            docking-pro-api \
             python -m pytest tests/test_api_server.py -q --tb=line -p no:cacheprovider
 
   e2e:
@@ -79,18 +89,23 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build Docker image
-        run: docker compose build docking-pro
+        run: docker compose build docking-pro-api
 
       - name: Run pipeline E2E verification
         env:
           DOCKING_PRO_TIER: academic
           MPLBACKEND: Agg
         run: |
+          mkdir -p workspaces runs results
           docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/workspace" -w /workspace \
             -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
             -e MPLBACKEND="${MPLBACKEND}" \
-            docking-pro \
-            python /app/scripts/verify_pipeline_e2e.py
+            -e DOCKING_PRO_ROOT=/workspace \
+            -e PYTHONPATH="/workspace/src:/workspace/sdk/python/src" \
+            docking-pro-api \
+            python /workspace/scripts/verify_pipeline_e2e.py
 
   sdk-tests:
     runs-on: ubuntu-latest
@@ -209,7 +224,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build Docker image
-        run: docker compose build docking-pro
+        run: docker compose build docking-pro-api
 
       - name: Verify compose + Streamlit health (no GUI)
         run: bash scripts/verify_desktop_launch.sh

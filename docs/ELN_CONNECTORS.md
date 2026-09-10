@@ -103,5 +103,5 @@ Protocol-data batch (`POST …/vaults/{id}/protocols/{id}/data`). Not full Slurp
 - Pushes are best-effort: failures are logged and never crash the docking pipeline.
 - SMILES follow `DOCKING_PRO_API_REDACT_JOBS` when set.
 - Placeholders like `YOUR.benchling.com` count as **not configured**.
-- Commented templates: `.env.customer.enterprise`.
+- Commented source template: `.env.customer.enterprise.example`.
 - Three Benchling paths: **Admin dry-run** (synthetic), **Results chemist push** (real run, confirmed), **auto post-run** (`maybe_push_eln_hits` when enabled).

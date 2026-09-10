@@ -93,6 +93,8 @@ def test_verify_desktop_launch_documents_scope() -> None:
     text = Path("scripts/verify_desktop_launch.sh").read_text(encoding="utf-8")
     assert "P9-011" in text or "Tauri binary" in text
     assert "180s" in text or "dev health timeout" in text
+    assert "ephemeral DOCKING_PRO_API_KEY" in text
+    assert "Seeding web/dist" in text
 
 
 def test_paths_get_project_root_env_and_rel(tmp_path, monkeypatch) -> None:
@@ -209,6 +211,8 @@ def test_ci_yml_batch261_hygiene() -> None:
     assert "desktop-cargo-check" in text
     assert "ci-summary" in text
     assert "cargo check" in text
+    assert "DOCKING_PRO_ROOT=/workspace" in text
+    assert "python /workspace/scripts/verify_pipeline_e2e.py" in text
 
 
 def test_gpu_compose_file_present_for_optional_ci() -> None:

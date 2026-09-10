@@ -91,11 +91,12 @@ fi
 _write_scrubbed_env_template() {
   local tier="$1"
   local dest="$2"
-  local src=".env.customer.${tier}"
+  local src=".env.customer.${tier}.example"
   if [[ ! -f "${src}" ]]; then
-    return 0
+    echo "[update-customer] ERROR: missing tracked template ${src}" >&2
+    return 1
   fi
-  # Keep comments/structure; replace secret values with placeholders.
+  # Copy the tracked example; replace any leftover secret values with placeholders.
   # Never leave live LICENSE_SECRET in customer templates (KEY-only).
   sed -E \
     -e 's/^(DOCKING_PRO_LICENSE_KEY)=.*/\1=REPLACE_WITH_VENDOR_LICENSE_KEY/' \
@@ -141,8 +142,9 @@ assemble_release() {
   if [[ "${WITH_GPU}" -eq 1 && "${tier}" != "academic" && -f docking-pro-gpu-image.tar ]]; then
     cp docking-pro-gpu-image.tar "${release_dir}/"
   fi
-  # Sanitized template with placeholders — never copy live .env.customer.${tier} secrets.
-  _write_scrubbed_env_template "${tier}" "${release_dir}/.env.customer.template"
+  # Sanitized template from tracked .env.customer.${tier}.example — never copy live secrets.
+  _write_scrubbed_env_template "${tier}" "${release_dir}/.env.customer.template" \
+    || return 1
 
   local api_key audit_hmac license_key_line="" audit_line=""
   api_key="$(python3 -c 'import secrets; print(secrets.token_hex(24))' 2>/dev/null || openssl rand -hex 24)"

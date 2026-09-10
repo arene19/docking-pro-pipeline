@@ -86,7 +86,9 @@ One-page feature matrix for sales and customer onboarding. Prices are placeholde
 
 All customer installs set `DOCKING_PRO_USE_PREBUILT=true` and `DOCKING_PRO_IMAGE=docking-pro:1.0.2`. **The same image ships for every tier** — only `.env` differs. Pro and Enterprise production deployments require a valid license key; Academic runs without one.
 
-Templates: `.env.customer.academic`, `.env.customer.pro`, `.env.customer.enterprise` in the repo root.
+Safe source templates: `.env.customer.academic.example`, `.env.customer.pro.example`,
+and `.env.customer.enterprise.example` in the repo root. Copy the matching template
+to a local `.env`; never commit the populated copy.
 
 ## Upgrade path
 

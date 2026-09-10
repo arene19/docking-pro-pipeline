@@ -112,9 +112,18 @@ def _make_pack(
     (pack / "start.sh").write_text(_minimal_start_sh(with_banner=with_banner), encoding="utf-8")
     env_path = pack / ".env"
     env_text = f"DOCKING_PRO_TIER={tier}\n{env_extra}"
-    if tier == "enterprise" and "AUDIT_HMAC" not in env_extra:
-        env_text += "DOCKING_PRO_AUDIT_HMAC_KEY=deadbeef\n"
+    if tier == "enterprise":
+        if "AUDIT_HMAC" not in env_extra:
+            env_text += "DOCKING_PRO_AUDIT_HMAC_KEY=deadbeef\n"
+        if "AUDIT_STRICT" not in env_extra:
+            env_text += "DOCKING_PRO_AUDIT_STRICT=1\n"
+        if "API_REDACT_JOBS" not in env_extra:
+            env_text += "DOCKING_PRO_API_REDACT_JOBS=1\n"
     env_path.write_text(env_text, encoding="utf-8")
+    template = f"DOCKING_PRO_TIER={tier}\n"
+    if tier == "enterprise":
+        template += "DOCKING_PRO_AUDIT_STRICT=1\nDOCKING_PRO_API_REDACT_JOBS=1\n"
+    (pack / ".env.customer.template").write_text(template, encoding="utf-8")
     os.chmod(env_path, env_mode)
     _write_fake_image_tar(pack / "docking-pro-image.tar", with_ed25519=with_ed25519)
     (pack / "open.bat").write_text(
@@ -227,6 +236,14 @@ def test_assert_fails_missing_cpu_image(tmp_path: Path) -> None:
     assert "docking-pro-image.tar" in result.stderr
 
 
+def test_assert_fails_without_env_template(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path)
+    (pack / ".env.customer.template").unlink()
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert ".env.customer.template" in result.stderr
+
+
 def test_assert_fails_world_readable_env(tmp_path: Path) -> None:
     pack = _make_pack(tmp_path, env_mode=0o644)
     assert (pack / ".env").stat().st_mode & stat.S_IROTH
@@ -272,6 +289,7 @@ def test_update_customer_chmod_env_and_skip_image_gate() -> None:
     assert "BETA_SUPPORT.md" in text
     assert "docker-compose.customer.gpu.yml" in text
     assert 'cp .env.example' in text
+    assert ".env.customer.${tier}.example" in text
     assert "start.sh" in text
     assert 'cp open.bat "${release_dir}/"' in text
     assert "cp start-windows.bat" in text

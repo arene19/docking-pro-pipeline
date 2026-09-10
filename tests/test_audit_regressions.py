@@ -63,19 +63,21 @@ mode |  affinity  |  intramol  |  CNNscore  |  CNNaffinity
    2       -8.00        -0.08       0.701         -8.20
 """
     out_file = tmp_path / "lig_target_docked.pdbqt"
-    out_file.write_text(
-        "MODEL     1\nATOM      1\nENDMDL\nMODEL     2\nATOM      2\nENDMDL\n",
-        encoding="utf-8",
-    )
-    mock_proc = type(
-        "P",
-        (),
-        {
-            "returncode": 0,
-            "poll": lambda self: 0,
-            "communicate": lambda self: (log, ""),
-        },
-    )()
+
+    class MockProc:
+        returncode = 0
+
+        def poll(self):
+            return 0
+
+        def communicate(self):
+            out_file.write_text(
+                "MODEL     1\nATOM      1\nENDMDL\nMODEL     2\nATOM      2\nENDMDL\n",
+                encoding="utf-8",
+            )
+            return log, ""
+
+    mock_proc = MockProc()
     with patch.object(gnina_engine, "gnina_binary", return_value="/gnina"), patch.object(
         gnina_engine, "prepare_flexible_receptor", return_value=("/rec.pdbqt", None)
     ), patch.object(gnina_engine.subprocess, "Popen", return_value=mock_proc):

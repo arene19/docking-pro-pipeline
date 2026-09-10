@@ -406,14 +406,7 @@ def test_new_projects_inherit_fail_closed_flex() -> None:
 
 def test_all_release_tiers_default_fail_closed_flex() -> None:
     root = Path(__file__).resolve().parents[1]
-    tier_paths = [
-        root / "release" / "docking-pro-enterprise-v1.0.1" / "config" / "default.yaml",
-        root / "release" / "docking-pro-pro-v1.0.1" / "config" / "default.yaml",
-        root / "release" / "docking-pro-academic-v1.0.1" / "config" / "default.yaml",
-        root / "release" / "docking-pro-enterprise-v1.0.2" / "config" / "default.yaml",
-        root / "release" / "docking-pro-pro-v1.0.2" / "config" / "default.yaml",
-        root / "release" / "docking-pro-academic-v1.0.2" / "config" / "default.yaml",
-    ]
-    for p in tier_paths:
-        text = p.read_text(encoding="utf-8")
-        assert "allow_flexible_rigid_fallback: false" in text, f"Missing in {p}"
+    canonical = (root / "config" / "default.yaml").read_text(encoding="utf-8")
+    generator = (root / "scripts" / "update-customer.sh").read_text(encoding="utf-8")
+    assert "allow_flexible_rigid_fallback: false" in canonical
+    assert 'cp config/default.yaml "${release_dir}/config/"' in generator

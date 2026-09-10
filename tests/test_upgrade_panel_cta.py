@@ -13,7 +13,8 @@ def test_upgrade_contact_url_is_a_real_destination() -> None:
 
 
 @patch("docking_pro.ui.components.upgrade_panel.st")
-def test_render_upgrade_panel_renders_link_button_with_destination(mock_st) -> None:
+def test_render_upgrade_panel_renders_link_button_with_destination(mock_st, monkeypatch) -> None:
+    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
     render_upgrade_panel("Run comparison", "Compare two runs.")
     mock_st.info.assert_called_once()
     mock_st.link_button.assert_called_once()

@@ -10,6 +10,7 @@ venv/
 .env.backup*
 .env.pre-upgrade*
 .env.customer.*
+!.env.customer.*.example
 vendor.env
 vendor.env.*
 !vendor.env.example
@@ -25,7 +26,6 @@ backups/
 
 desktop/node_modules/
 desktop/src-tauri/target/
-desktop/dist/
 desktop/src-tauri/*.lnk
 
 web/node_modules/

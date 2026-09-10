@@ -1,0 +1,15 @@
+---
+description: Core Arene Docking architecture and change discipline
+alwaysApply: true
+---
+
+# Project context
+
+- Arene Docking is a Python/FastAPI molecular-docking service with a React UI and Tauri desktop shell.
+- Treat `src/docking_pro/licensing/tier_manager.py` as the source of truth for Academic, Pro, and Enterprise feature gates.
+- Preserve scientific meaning, deterministic outputs, backward compatibility, and fail-closed production behavior.
+- Prefer a small, reviewable change. Do not expand into deferred product tracks unless explicitly requested.
+- Diagnose with evidence before editing: capture the failing command, log, response, or reproduction.
+- Run the smallest relevant test first, then broader checks proportional to risk. Use `/verify-change` when unsure.
+- Never read, print, commit, or copy values from `.env`, `vendor.env`, customer packs, signing keys, API keys, or SSO secrets.
+- Generated outputs under `release/`, `runs/`, `results/`, `workspaces/`, build directories, and image tarballs are not source.

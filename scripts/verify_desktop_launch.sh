@@ -50,6 +50,30 @@ HEALTH_URL="http://127.0.0.1:8000/health"
 APP_CHECK_URL="http://127.0.0.1:8000/app"
 SERVICE_NAME="docking-pro-api"
 
+# Match start.sh so bind mounts are writable and React health is not 503.
+export DOCKING_PRO_UID="${DOCKING_PRO_UID:-$(id -u)}"
+export DOCKING_PRO_GID="${DOCKING_PRO_GID:-$(id -g)}"
+export DOCKING_PRO_UI="${UI_MODE}"
+mkdir -p results workspaces runs
+if [[ -z "${DOCKING_PRO_API_KEY:-}" ]]; then
+  DOCKING_PRO_API_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(16))' 2>/dev/null || openssl rand -hex 16)"
+  export DOCKING_PRO_API_KEY
+  info "Generated ephemeral DOCKING_PRO_API_KEY for React health smoke (not written to disk)."
+fi
+
+IMAGE="${DOCKING_PRO_IMAGE:-docking-pro:1.0.2}"
+if [[ "${UI_MODE}" == "react" && ! -f web/dist/index.html ]]; then
+  if docker image inspect "${IMAGE}" &>/dev/null; then
+    mkdir -p web/dist
+    info "Seeding web/dist from ${IMAGE} (host SPA missing; compose bind-mounts it)."
+    docker run --rm --entrypoint tar "${IMAGE}" -C /app/web/dist -cf - . | tar -C web/dist -xf -
+  else
+    error "web/dist/index.html is missing and image ${IMAGE} is not built."
+    error "Build first: docker compose build docking-pro-api"
+    exit 1
+  fi
+fi
+
 if [[ "${UI_MODE}" == "streamlit" ]]; then
   COMPOSE_PROFILES=(--profile streamlit)
   PRIMARY_PORT=8501
@@ -84,8 +108,9 @@ done
 
 if [[ "${ready}" -ne 1 ]]; then
   error "Health check failed (${HEALTH_URL})."
+  curl -sS "${HEALTH_URL}" || true
   if port_in_use "${PRIMARY_PORT}"; then
-    error "Port ${PRIMARY_PORT} is in use but health did not respond — possible port conflict."
+    error "Port ${PRIMARY_PORT} is in use but health did not become ready."
   fi
   docker compose ${COMPOSE_PROFILES[@]+"${COMPOSE_PROFILES[@]}"} -f "${COMPOSE_FILE}" logs "${SERVICE_NAME}" | tail -30
   exit 1
