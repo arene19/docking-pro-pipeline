@@ -10,6 +10,13 @@ import streamlit as st
 from docking_pro.export.report_export import build_export_dataframe
 from docking_pro.paths import rel
 from docking_pro.pipeline.analysis import match_plip_rows, run_plip_analysis
+from docking_pro.pipeline.plip_contact_types import (
+    STACK_TYPES,
+    TYPE_LABELS,
+    classify_plip_row,
+    display_residue_label,
+    looks_like_6wv3_vkor_fusion,
+)
 from docking_pro.pipeline.receptor_paths import resolve_protonated_receptor
 from docking_pro.shared.plip import (  # noqa: F401 — re-export for Streamlit / tests
     _scoped_plip_df,
@@ -67,20 +74,29 @@ def _plip_row_for_ligand(
 
 
 def _contact_badges(row: pd.Series) -> None:
+    assigned = classify_plip_row(row)
+    identities = [(resn, resi) for (_chain, resi), (resn, _kind, _note) in assigned.items()]
+    remap = looks_like_6wv3_vkor_fusion(str(row.get("Receptor", "")), identities)
+    grouped: dict[str, list[str]] = {kind: [] for kind in STACK_TYPES}
+    for (_chain, resi), (resn, kind, note) in assigned.items():
+        label = display_residue_label(resn, resi, remap_6wv3=remap)
+        if note and note not in {"hydrophobic", "hydrophobic aromatic", "PLIP pi-stack", "salt bridge", "halogen", "H-bond"}:
+            grouped.setdefault(kind, []).append(f"{label} ({note})")
+        else:
+            grouped.setdefault(kind, []).append(label)
+
     badges = []
-    mapping = [
-        ("H-bond", "Num_H_Bonds", "H_Bond_Residues"),
-        ("Hydrophobic", "Num_Hydrophobic", "Hydrophobic_Residues"),
-        ("Pi-stack", "Num_Pi_Stacking", "Pi_Stacking_Residues"),
-        ("Salt", "Num_Salt_Bridges", "Salt_Bridge_Residues"),
-        ("Halogen", "Num_Halogen", "Halogen_Residues"),
+    for kind in STACK_TYPES:
+        names = grouped.get(kind) or []
+        if names:
+            badges.append(f"**{TYPE_LABELS[kind]}** ({len(names)}): {', '.join(names)}")
+    for extra_label, count_col, res_col in (
         ("Water", "Num_Water_Bridges", "Water_Bridge_Residues"),
         ("Metal", "Num_Metal", "Metal_Residues"),
-    ]
-    for label, count_col, res_col in mapping:
+    ):
         count = row.get(count_col, 0)
         if pd.notna(count) and int(count) > 0:
-            badges.append(f"**{label}** ({int(count)}): {row.get(res_col, 'None')}")
+            badges.append(f"**{extra_label}** ({int(count)}): {row.get(res_col, 'None')}")
     if badges:
         for badge in badges:
             st.markdown(f"- {badge}")

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import re
 import time
 from pathlib import Path
 
@@ -17,6 +16,12 @@ from docking_pro.export.limitations import SCORE_DISCLAIMER
 from docking_pro.paths import rel
 from docking_pro.pipeline.analysis import generate_chemical_space_map
 from docking_pro.pipeline.config_utils import ligands_to_smiles_dict, load_config
+from docking_pro.pipeline.plip_contact_types import (
+    STACK_TYPES,
+    TYPE_COLORS,
+    TYPE_LABELS,
+    residue_type_occupancy,
+)
 
 logger = get_logger(__name__)
 
@@ -375,7 +380,7 @@ def plan_publication_figures(selected_ligands: set[str] | None = None) -> list[d
             "plip_fingerprint",
             "PLIP residue interaction fingerprint",
             not interaction_df.empty,
-            "Will generate from PLIP contacts."
+            "Will generate typed H-bond / polar / aromatic / π-stack bars."
             if not interaction_df.empty
             else "Turn PLIP on (guided Pro default) or use Results → Analyze missing PLIP.",
         )
@@ -385,7 +390,7 @@ def plan_publication_figures(selected_ligands: set[str] | None = None) -> list[d
             "plip_heatmap",
             "PLIP interaction heatmap",
             not interaction_df.empty,
-            "Will generate a residue×ligand contact map."
+            "Will generate a typed residue×ligand map (H-bond ≤ 3.5 Å)."
             if not interaction_df.empty
             else "Needs PLIP results from a docking run or backfill.",
         )
@@ -600,90 +605,84 @@ def generate_admet_table_figure(df: pd.DataFrame, out_dir: Path, suffix: str) ->
     logger.info("Saved ADMET table figure: %s", out_path)
 
 
+def _fingerprint_receptors(df: pd.DataFrame, target_receptor: str | None) -> list[str]:
+    receptors = [str(name) for name in df["Receptor"].astype(str).unique()]
+    if not target_receptor:
+        return receptors
+    if target_receptor in receptors:
+        return [target_receptor]
+    matches = [name for name in receptors if target_receptor in name]
+    return [matches[0]] if matches else receptors
+
+
+def _draw_typed_fingerprint(ax, table: pd.DataFrame, *, title: str) -> None:
+    x = np.arange(len(table))
+    bottom = np.zeros(len(table), dtype=float)
+    for kind in STACK_TYPES:
+        heights = table[kind].to_numpy(dtype=float)
+        if not np.any(heights):
+            continue
+        ax.bar(
+            x,
+            heights,
+            0.72,
+            bottom=bottom,
+            label=TYPE_LABELS[kind],
+            color=TYPE_COLORS[kind],
+            edgecolor="#333333",
+            linewidth=0.4,
+        )
+        bottom += heights
+    ax.set_xticks(x, table.index, rotation=45, ha="right")
+    ax.set_ylabel("Ligands", fontweight="semibold")
+    ax.set_xlabel("Active-Site Residues", fontweight="semibold")
+    ax.set_title(title, pad=12, fontweight="bold")
+    ax.yaxis.grid(True, linestyle="--", alpha=0.5)
+    ax.set_axisbelow(True)
+    sns.despine(ax=ax, top=True, right=True)
+
+
 def generate_fingerprint_figure(
     df: pd.DataFrame, out_dir: Path, suffix: str, target_receptor: str | None = None
 ) -> None:
+    """Typed residue fingerprint: H-bond ≤ 3.5 Å vs polar vs aromatic vs π-stack."""
     if df.empty or "Receptor" not in df.columns:
         return
 
-    df_filtered = df
-    if target_receptor:
-        df_filtered = df[df["Receptor"] == target_receptor]
-        if df_filtered.empty:
-            matches = [name for name in df["Receptor"].unique() if target_receptor in str(name)]
-            if matches:
-                df_filtered = df[df["Receptor"] == matches[0]]
-    if df_filtered.empty:
-        df_filtered = df
-
-    def parse_residues(res_str):
-        if pd.isna(res_str) or not isinstance(res_str, str):
-            return {}
-        matches = re.findall(r"([A-Z]{3}\d+)", res_str, re.IGNORECASE)
-        counts: dict[str, int] = {}
-        for match in matches:
-            counts[match.upper()] = counts.get(match.upper(), 0) + 1
-        return counts
-
-    residue_data = []
-    for _, row in df_filtered.iterrows():
-        ligand = row["Ligand"]
-        hb_counts = parse_residues(row.get("H_Bond_Residues", ""))
-        hp_counts = parse_residues(row.get("Hydrophobic_Residues", ""))
-        for residue in set(list(hb_counts.keys()) + list(hp_counts.keys())):
-            residue_data.append(
-                {
-                    "Ligand": ligand,
-                    "Residue": residue,
-                    "Hydrogen Bonds": hb_counts.get(residue, 0),
-                    "Hydrophobic Contacts": hp_counts.get(residue, 0),
-                }
-            )
-
-    if not residue_data:
+    receptors = _fingerprint_receptors(df, target_receptor)
+    panels: list[tuple[str, pd.DataFrame, bool]] = []
+    for receptor in receptors:
+        table, remap = residue_type_occupancy(df, receptor=receptor)
+        if not table.empty:
+            panels.append((receptor, table, remap))
+    if not panels:
         logger.warning("No residue interactions extracted; skipping fingerprint figure")
         return
 
-    rf_df = pd.DataFrame(residue_data)
-    rf_df["Total_Contacts"] = rf_df["Hydrogen Bonds"] + rf_df["Hydrophobic Contacts"]
-    top_residues = rf_df.groupby("Residue")["Total_Contacts"].sum().sort_values(ascending=False).index.tolist()
-    summary_df = rf_df.groupby("Residue")[["Hydrogen Bonds", "Hydrophobic Contacts"]].sum().loc[top_residues]
+    if len(panels) == 1:
+        receptor, table, remap = panels[0]
+        title = receptor.replace("_", " ")
+        if remap:
+            title = f"{title} (UniProt Q9BQB6 numbering)"
+        fig, ax = plt.subplots(figsize=(max(8.5, 0.55 * len(table) + 2.2), 4.8))
+        _draw_typed_fingerprint(ax, table, title=f"PLIP residue fingerprint — {title}")
+        ax.legend(frameon=True, facecolor="white", edgecolor="none", fontsize=8)
+        fig.tight_layout()
+    else:
+        fig, axes = plt.subplots(len(panels), 1, figsize=(12.0, 4.2 * len(panels)), squeeze=False)
+        for ax, (receptor, table, remap) in zip(axes[:, 0], panels):
+            title = receptor.replace("_", " ")
+            if remap:
+                title = f"{title} (UniProt Q9BQB6 numbering)"
+            _draw_typed_fingerprint(ax, table, title=title)
+        handles, labels = axes[0, 0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False, fontsize=8, bbox_to_anchor=(0.5, 1.01))
+        fig.suptitle("PLIP residue fingerprints by contact type", fontweight="bold", y=1.02)
+        fig.tight_layout(rect=(0, 0, 1, 0.97), h_pad=1.4)
 
-    fig, ax = plt.subplots(figsize=(10, 5))
-    x = np.arange(len(summary_df))
-    width = 0.6
-    ax.bar(
-        x,
-        summary_df["Hydrogen Bonds"],
-        width,
-        label="Hydrogen Bonds",
-        color="#4F81BD",
-        edgecolor="black",
-        linewidth=0.5,
-    )
-    ax.bar(
-        x,
-        summary_df["Hydrophobic Contacts"],
-        width,
-        bottom=summary_df["Hydrogen Bonds"],
-        label="Hydrophobic Contacts",
-        color="#D99694",
-        edgecolor="black",
-        linewidth=0.5,
-    )
-    ax.set_ylabel("Total Interaction Count", fontweight="semibold")
-    ax.set_xlabel("Active-Site Residues", fontweight="semibold")
-    ax.set_title("Residue-Specific Interaction Fingerprint", pad=15, fontweight="bold")
-    ax.set_xticks(x)
-    ax.set_xticklabels(summary_df.index, rotation=45)
-    ax.legend(frameon=True, facecolor="white", edgecolor="none")
-    sns.despine(ax=ax, top=True, right=True)
-    ax.yaxis.grid(True, linestyle="--", alpha=0.5)
-    ax.set_axisbelow(True)
-    plt.tight_layout()
     out_path = out_dir / f"publication_residue_interactions_{suffix}.png"
-    plt.savefig(out_path, dpi=300)
-    plt.close()
+    plt.savefig(out_path, dpi=300, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
     logger.info("Saved fingerprint figure: %s", out_path)
 
 
@@ -725,7 +724,15 @@ def generate_publication_figures(
     if primary_target:
         generate_stereoselectivity_figure(docking_df, target_dir, file_suffix, primary_target)
     generate_admet_table_figure(admet_df, target_dir, file_suffix)
-    generate_fingerprint_figure(interaction_df, target_dir, file_suffix, target_receptor=primary_target)
+    if not interaction_df.empty and "Receptor" in interaction_df.columns:
+        for receptor in interaction_df["Receptor"].astype(str).unique():
+            generate_fingerprint_figure(
+                interaction_df,
+                target_dir,
+                f"{receptor}_{file_suffix}",
+                target_receptor=str(receptor),
+            )
+    generate_fingerprint_figure(interaction_df, target_dir, file_suffix, target_receptor=None)
 
     plip_csv = rel("results", "interaction_profile.csv")
     if not interaction_df.empty and plip_csv.is_file():

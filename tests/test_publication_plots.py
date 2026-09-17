@@ -98,8 +98,11 @@ def test_fingerprint_figure_axis_labels(tmp_path) -> None:
     assert captured
     ax = captured[0].axes[0]
     assert ax.get_xlabel() == "Active-Site Residues"
-    assert ax.get_ylabel() == "Total Interaction Count"
-    assert ax.get_title() == "Residue-Specific Interaction Fingerprint"
+    assert ax.get_ylabel() == "Ligands"
+    assert "PLIP residue fingerprint" in ax.get_title()
+    legend_labels = [text.get_text() for text in ax.get_legend().get_texts()]
+    assert any("H-bond" in label for label in legend_labels)
+    assert any("aromatic" in label for label in legend_labels)
 
 
 def test_admet_table_includes_heuristic_columns_and_caption(tmp_path) -> None:

@@ -5,13 +5,12 @@ from __future__ import annotations
 import glob
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
 import time
 import warnings
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +22,14 @@ from docking_pro.chemistry.sascorer import calculate_sa_score
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import rel
 from docking_pro.pipeline.pipeline_utils import python_worker_env
+from docking_pro.pipeline.plip_contact_types import (
+    CONTACT_TYPES,
+    STACK_TYPES,
+    TYPE_COLORS,
+    TYPE_LABELS,
+    sorted_residue_labels,
+    typed_ligand_residue_map,
+)
 from docking_pro.workflow.pre_dock_filter import _pains_catalog
 
 logger = get_logger(__name__)
@@ -137,6 +144,36 @@ DEFAULT_PLIP_WEIGHTS = {
     "metal": 2.0,
 }
 
+# PLIP interaction-set keys look like "UNL:Z:1" or "ZN:A:262". Catalytic metals
+# and crystal-site ions must not be chosen over the docked organic ligand.
+PLIP_INORGANIC_RESNAMES = frozenset(
+    {
+        "ZN",
+        "ZN2",
+        "NI",
+        "CO",
+        "FE",
+        "MN",
+        "CU",
+        "MG",
+        "CA",
+        "NA",
+        "K",
+        "CL",
+        "BR",
+        "IOD",
+        "I",
+        "F",
+        "SO4",
+        "PO4",
+        "NO3",
+        "HOH",
+        "WAT",
+        "DOD",
+    }
+)
+PLIP_PREFERRED_LIGAND_RESNAMES = frozenset({"UNL", "LIG", "DRG", "INH"})
+
 
 def _residue_label(intxn) -> str:
     resname = getattr(intxn, "restype", None) or getattr(intxn, "resname", "") or ""
@@ -148,6 +185,42 @@ def _residue_label(intxn) -> str:
     if dist is not None:
         label += f"({float(dist):.2f}A)"
     return label
+
+
+def _plip_key_resname(key) -> str:
+    """Return the residue-name token from a PLIP interaction-set key."""
+    return str(key).split(":")[0].split()[0].strip().upper()
+
+
+def select_plip_ligand_key(interaction_sets) -> object | None:
+    """Pick the docked organic ligand's PLIP set, not catalytic Zn or site ions.
+
+    CA IX/XII complexes expose Zn as the first interaction set. Ranking that
+    set reports His–Zn metals and misses the coumarin. Prefer UNL/LIG, then
+    any non-inorganic set with the most non-metal contacts.
+    """
+    if not interaction_sets:
+        return None
+    items = list(interaction_sets.items())
+    organic = [(key, value) for key, value in items if _plip_key_resname(key) not in PLIP_INORGANIC_RESNAMES]
+    if not organic:
+        logger.warning(
+            "PLIP found no organic ligand interaction set (keys=%s); using first set",
+            [str(key) for key, _ in items],
+        )
+        return items[0][0]
+    preferred = [
+        (key, value) for key, value in organic if _plip_key_resname(key) in PLIP_PREFERRED_LIGAND_RESNAMES
+    ]
+    pool = preferred or organic
+    if len(pool) == 1:
+        return pool[0][0]
+
+    def _organic_contact_count(item) -> int:
+        buckets = _classify_plip_interactions(item[1])
+        return sum(len(values) for name, values in buckets.items() if name != "metals")
+
+    return max(pool, key=_organic_contact_count)[0]
 
 
 def _classify_plip_interactions(interactions) -> dict[str, list]:
@@ -264,8 +337,25 @@ def _pdbqt_has_unsupported_elements(pdbqt_path: Path, model_index: int = 0) -> l
     return sorted(unsupported)
 
 
+def _as_plip_ligand_hetatm(line: str, element: str) -> str:
+    """Rewrite a PDBQT ATOM/HETATM line as HETATM UNL so PLIP classifies it as a ligand."""
+    serial = line[6:11] if len(line) >= 11 else f"{1:5d}"
+    atom_name = line[12:16] if len(line) >= 16 else f"{element:>2}  "
+    atom_name = f"{atom_name:<4}"[:4]
+    xyz = line[30:54] if len(line) >= 54 else f"{0.0:8.3f}{0.0:8.3f}{0.0:8.3f}"
+    occ_temp = line[54:66] if len(line) >= 66 else "  1.00  0.00"
+    return f"HETATM{serial} {atom_name} UNL Z   1    {xyz}{occ_temp}          {element:>2}\n"
+
+
+def _pdbqt_atom_to_plip_ligand_line(line: str) -> str:
+    element = _pdbqt_type_to_element(_extract_pdbqt_atom_type(line))
+    if element.upper() not in _PLIP_SUPPORTED_ELEMENTS:
+        element = "C"
+    return _as_plip_ligand_hetatm(line, element)
+
+
 def _pdbqt_model_to_pdb(pdbqt_path: Path, output_pdb: Path, model_index: int = 0) -> bool:
-    """Write one pose model from a multi-model PDBQT to PDB."""
+    """Write one pose model from a multi-model PDBQT to PDB as HETATM UNL."""
     current_model = -1
     lines: list[str] = []
     try:
@@ -280,10 +370,7 @@ def _pdbqt_model_to_pdb(pdbqt_path: Path, output_pdb: Path, model_index: int = 0
                     lines = []
                     continue
                 if current_model == model_index and line.startswith(("ATOM", "HETATM")):
-                    element = _pdbqt_type_to_element(_extract_pdbqt_atom_type(line))
-                    if element.upper() not in _PLIP_SUPPORTED_ELEMENTS:
-                        element = "C"
-                    lines.append(f"{line[:66]:<76}{element:>2}\n")
+                    lines.append(_pdbqt_atom_to_plip_ligand_line(line))
         if not lines:
             return False
         output_pdb.parent.mkdir(parents=True, exist_ok=True)
@@ -319,8 +406,8 @@ def _analyze_plip_complex(
     atoms.analyze()
 
     buckets = {key: [] for key in ("hbonds", "hydrophobics", "pistackings", "salt_bridges", "halogens", "water_bridges", "metals")}
-    if atoms.interaction_sets:
-        ligand_key = next(iter(atoms.interaction_sets))
+    ligand_key = select_plip_ligand_key(atoms.interaction_sets)
+    if ligand_key is not None:
         buckets = _classify_plip_interactions(atoms.interaction_sets[ligand_key])
 
     def _res_list(items: list) -> str:
@@ -346,6 +433,7 @@ def _analyze_plip_complex(
         "Num_Total_Contacts": total_contacts,
         "Weighted_Contact_Count": _interaction_score(counts, plip_weights),
         "Interaction_Score": _interaction_score(counts, plip_weights),
+        "PLIP_Ligand_Key": "" if ligand_key is None else str(ligand_key),
     }
 
 
@@ -447,10 +535,7 @@ def _run_plip_analysis_impl(
                         if line.startswith("ENDMDL"):
                             break
                         if line.startswith(("ATOM", "HETATM")):
-                            element = _pdbqt_type_to_element(_extract_pdbqt_atom_type(line))
-                            if element.upper() not in _PLIP_SUPPORTED_ELEMENTS:
-                                element = "C"
-                            fout.write(f"{line[:66]:<76}{element:>2}\n")
+                            fout.write(_pdbqt_atom_to_plip_ligand_line(line))
                 pose_pdb = temp_ligand_pdb
             elif pose_index > 0 and not _pdbqt_model_to_pdb(pdbqt_path, pose_pdb, model_index=pose_index):
                 break
@@ -1107,9 +1192,10 @@ def generate_interaction_heatmap(
     output_dir: str | Path | None = None,
     include_ligands: list[str] | None = None,
 ) -> None:
-    """Build publication-ready heatmaps from a PLIP interaction CSV."""
+    """Build typed PLIP heatmaps (H-bond vs aromatic vs polar), not mixed counts."""
     import matplotlib.pyplot as plt
-    import seaborn as sns
+    from matplotlib.colors import BoundaryNorm, ListedColormap
+    from matplotlib.patches import Patch
 
     csv_path = Path(csv_path) if csv_path else rel("results", "interaction_profile.csv")
     output_dir = Path(output_dir) if output_dir else rel("results", "plots")
@@ -1136,75 +1222,61 @@ def generate_interaction_heatmap(
             logger.warning("No interaction rows match selected ligands")
             return
 
-    residue_cols = [col for col in df.columns if col.endswith("_Residues")]
-    if not residue_cols:
+    if "Receptor" not in df.columns or "Ligand" not in df.columns:
         return
 
-    def get_residue_sort_key(res_name: str) -> tuple:
-        match = re.search(r"\d+", res_name)
-        if match:
-            return (int(match.group()), res_name)
-        return (9999, res_name)
-
-    for receptor in df["Receptor"].unique():
-        sub_df = df[df["Receptor"] == receptor]
-        matrix_data: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-        for ligand in sub_df["Ligand"].unique():
-            matrix_data[ligand] = defaultdict(int)
-
-        for _, row in sub_df.iterrows():
-            ligand = row["Ligand"]
-            for col in residue_cols:
-                for res in parse_residue_tokens(row[col]):
-                    matrix_data[ligand][res] += 1
-
-        matrix_df = pd.DataFrame.from_dict(matrix_data, orient="index").fillna(0).astype(int)
-        if matrix_df.empty or matrix_df.shape[1] == 0:
+    for receptor in df["Receptor"].astype(str).unique():
+        cell, remap = typed_ligand_residue_map(df, receptor=str(receptor))
+        ligands = [name for name in cell if cell[name]]
+        residues = sorted_residue_labels({label for types in cell.values() for label in types})
+        if not ligands or not residues:
             continue
 
-        max_val = int(matrix_df.values.max())
-        if max_val == 0:
-            continue
+        codes = np.zeros((len(ligands), len(residues)), dtype=int)
+        for i, lig in enumerate(ligands):
+            for j, res in enumerate(residues):
+                codes[i, j] = CONTACT_TYPES.index(cell[lig].get(res, "none"))
 
-        sorted_cols = sorted(matrix_df.columns, key=get_residue_sort_key)
-        matrix_df = matrix_df[sorted_cols]
-        n_rows, n_cols = matrix_df.shape
-        figsize = (max(8, n_cols * 0.6), max(5, n_rows * 0.5))
         output_path = output_dir / f"{receptor}_interaction_heatmap.png"
-
         try:
-            from matplotlib.colors import BoundaryNorm, ListedColormap
-
-            boundaries = list(range(0, max_val + 2))
-            n_bins = max_val + 1
-            cmap = ListedColormap(sns.color_palette("Blues", n_colors=n_bins))
-            norm = BoundaryNorm(boundaries, ncolors=n_bins)
-            fig, ax = plt.subplots(figsize=figsize)
-            sns.heatmap(
-                matrix_df,
-                cmap=cmap,
-                norm=norm,
-                annot=True,
-                fmt="d",
-                linewidths=1.0,
-                linecolor="lightgrey",
-                square=True,
-                cbar_kws={
-                    "shrink": 0.6,
-                    "label": "Total Contacts",
-                    "pad": 0.03,
-                    "ticks": list(range(1, max_val + 1)),
-                },
-                ax=ax,
+            cmap = ListedColormap([TYPE_COLORS[name] for name in CONTACT_TYPES])
+            norm = BoundaryNorm(list(range(len(CONTACT_TYPES) + 1)), ncolors=len(CONTACT_TYPES))
+            fig_w = max(8.0, 0.55 * len(residues) + 2.8)
+            fig_h = max(5.0, 0.42 * len(ligands) + 1.8)
+            fig, ax = plt.subplots(figsize=(fig_w, fig_h))
+            ax.imshow(codes, cmap=cmap, norm=norm, aspect="auto")
+            ax.set_xticks(range(len(residues)), residues, rotation=45, ha="right", fontsize=8)
+            ax.set_yticks(range(len(ligands)), ligands, fontsize=8)
+            ax.set_xlabel("Residue", fontweight="bold", labelpad=10)
+            ax.set_ylabel("Ligand", fontweight="bold", labelpad=10)
+            title = str(receptor).replace("_", " ")
+            if remap:
+                title = f"{title} (UniProt Q9BQB6 numbering)"
+            ax.set_title(f"PLIP contact types — {title}", fontweight="bold", fontsize=13, pad=16)
+            legend = [
+                Patch(facecolor=TYPE_COLORS[name], edgecolor="#555555", label=TYPE_LABELS[name])
+                for name in STACK_TYPES
+            ]
+            ax.legend(
+                handles=legend,
+                loc="upper center",
+                bbox_to_anchor=(0.5, -0.22),
+                ncol=3,
+                frameon=False,
+                fontsize=8,
             )
-            ax.set_xticklabels(ax.get_xticklabels(), rotation=45, ha="right", fontsize=10, fontweight="medium")
-            ax.set_yticklabels(ax.get_yticklabels(), rotation=0, fontsize=10, fontweight="medium")
-            ax.set_ylabel("Ligand Name", fontweight="bold", labelpad=10)
-            ax.set_xlabel("Receptor Residues", fontweight="bold", labelpad=10)
-            ax.set_title(f"PLIP Interaction Matrix: {receptor}", fontweight="bold", fontsize=14, pad=20)
-            plt.tight_layout()
-            plt.savefig(output_path, dpi=300, bbox_inches="tight", facecolor="white")
-            plt.close()
+            ax.annotate(
+                "Gold is a conventional H-bond (donor–acceptor ≤ 3.5 Å). "
+                "Blue is polar, including longer PLIP H-bonds. "
+                "Magenta is Phe/Tyr/Trp/His packing; purple is a PLIP π-stack.",
+                xy=(0.0, -0.38),
+                xycoords="axes fraction",
+                fontsize=7.5,
+                color="#444444",
+            )
+            fig.tight_layout()
+            fig.savefig(output_path, dpi=300, bbox_inches="tight", facecolor="white")
+            plt.close(fig)
             logger.info("Interaction heatmap saved: %s", output_path)
         except Exception as exc:
             logger.warning("Could not generate heatmap for %s: %s", receptor, exc)
