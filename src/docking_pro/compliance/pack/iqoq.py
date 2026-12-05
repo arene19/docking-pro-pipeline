@@ -1,0 +1,737 @@
+"""Installation / operational qualification (IQ/OQ) kit.
+
+Runnable checks and markdown reports for QA binders. Gate customer-facing
+evidence zips on ``Feature.COMPLIANCE_PACK`` (see :mod:`evidence`).
+
+This kit does **not** claim validated GxP / 21 CFR Part 11 status. Customers
+still own CSV, protocol sign-off, and regulated-use validation.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import tempfile
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal
+
+from docking_pro.paths import get_project_root
+
+CheckStatus = Literal["pass", "fail", "skip"]
+
+_IQOQ_REL = ("workspaces", "_compliance", "iqoq")
+_DISCLAIMER = (
+    "Disclaimer: IQ/OQ results document installation and operational checks "
+    "only. They do not constitute GxP validation, 21 CFR Part 11 compliance, "
+    "or scientific validation of docking scores. See docs/SCIENTIFIC_LIMITATIONS.md."
+)
+
+
+@dataclass
+class IqCheck:
+    """One installation qualification check result."""
+
+    id: str
+    title: str
+    status: CheckStatus
+    detail: str
+    evidence_path: str | None = None
+
+
+@dataclass
+class OqCheck:
+    """One operational qualification check result."""
+
+    id: str
+    title: str
+    status: CheckStatus
+    detail: str
+    evidence_path: str | None = None
+
+
+def _check(
+    cls: type[IqCheck] | type[OqCheck],
+    check_id: str,
+    title: str,
+    status: CheckStatus,
+    detail: str,
+    evidence_path: str | Path | None = None,
+) -> IqCheck | OqCheck:
+    path = str(evidence_path) if evidence_path is not None else None
+    return cls(id=check_id, title=title, status=status, detail=detail, evidence_path=path)
+
+
+def iqoq_report_dir() -> Path:
+    """Return ``<root>/workspaces/_compliance/iqoq``."""
+    return get_project_root().joinpath(*_IQOQ_REL)
+
+
+def _read_app_version() -> str:
+    from docking_pro.compliance.audit_trail import _app_version
+
+    return _app_version()
+
+
+def _iq_version() -> IqCheck:
+    try:
+        version = _read_app_version()
+        version_file = get_project_root() / "VERSION"
+        if version_file.is_file() and version_file.read_text(encoding="utf-8").strip():
+            return _check(
+                IqCheck,
+                "iq_version",
+                "Application VERSION readable",
+                "pass",
+                f"VERSION={version}",
+                evidence_path=version_file,
+            )
+        if version:
+            return _check(
+                IqCheck,
+                "iq_version",
+                "Application VERSION readable",
+                "pass",
+                f"Package __version__={version} (VERSION file absent under root)",
+            )
+        return _check(
+            IqCheck,
+            "iq_version",
+            "Application VERSION readable",
+            "fail",
+            "Could not resolve application version",
+        )
+    except Exception as exc:  # noqa: BLE001 — IQ must not crash the suite
+        return _check(
+            IqCheck,
+            "iq_version",
+            "Application VERSION readable",
+            "fail",
+            f"Version check error: {exc}",
+        )
+
+
+def _iq_tier_license() -> IqCheck:
+    from docking_pro.licensing.license_manager import is_production_deploy
+    from docking_pro.licensing.tier_manager import get_tier_manager
+
+    tier = os.environ.get("DOCKING_PRO_TIER", "").strip() or get_tier_manager().tier.value
+    license_key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "").strip()
+    if not is_production_deploy():
+        return _check(
+            IqCheck,
+            "iq_tier_license",
+            "Tier / license present (customer deploy)",
+            "skip",
+            f"Not a customer/production deploy; tier={tier!r} (license presence not required)",
+        )
+    if tier.lower() in {"pro", "enterprise"} and not license_key:
+        return _check(
+            IqCheck,
+            "iq_tier_license",
+            "Tier / license present (customer deploy)",
+            "fail",
+            f"Customer deploy with tier={tier!r} but DOCKING_PRO_LICENSE_KEY is unset",
+        )
+    detail = f"Customer deploy; tier={tier!r}; license_key={'set' if license_key else 'unset (academic ok)'}"
+    return _check(
+        IqCheck,
+        "iq_tier_license",
+        "Tier / license present (customer deploy)",
+        "pass",
+        detail,
+    )
+
+
+def _iq_audit_hmac_key() -> IqCheck:
+    from docking_pro.licensing.license_manager import is_production_deploy
+
+    raw = os.environ.get("DOCKING_PRO_AUDIT_HMAC_KEY", "").strip()
+    if is_production_deploy():
+        if raw:
+            return _check(
+                IqCheck,
+                "iq_audit_hmac_key",
+                "DOCKING_PRO_AUDIT_HMAC_KEY set (production)",
+                "pass",
+                "HMAC key is set for production/customer deploy",
+            )
+        return _check(
+            IqCheck,
+            "iq_audit_hmac_key",
+            "DOCKING_PRO_AUDIT_HMAC_KEY set (production)",
+            "fail",
+            "DOCKING_PRO_AUDIT_HMAC_KEY must be set for production/customer deployments",
+        )
+    if raw:
+        return _check(
+            IqCheck,
+            "iq_audit_hmac_key",
+            "DOCKING_PRO_AUDIT_HMAC_KEY set (production)",
+            "pass",
+            "HMAC key is set (non-production environment)",
+        )
+    return _check(
+        IqCheck,
+        "iq_audit_hmac_key",
+        "DOCKING_PRO_AUDIT_HMAC_KEY set (production)",
+        "skip",
+        "Non-production deploy; audit trail will use the built-in development HMAC key",
+    )
+
+
+def _iq_audit_round_trip() -> IqCheck:
+    from docking_pro.compliance.audit_trail import _load_signed_envelope, write_audit_trail
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="iqoq_audit_") as tmp:
+            run_dir = Path(tmp) / "iq_audit_rt"
+            run_dir.mkdir(parents=True, exist_ok=True)
+            config = {
+                "project_name": "IQOQ",
+                "ligands": {"ethanol": "CCO"},
+                "docking_params": {"random_seed": 1},
+            }
+            (run_dir / "config_snapshot.yaml").write_text("project_name: IQOQ\n", encoding="utf-8")
+            out = write_audit_trail(run_dir, config, authenticated_user="iqoq-kit")
+            record = _load_signed_envelope(out)
+            return _check(
+                IqCheck,
+                "iq_audit_round_trip",
+                "Audit write + verify round-trip",
+                "pass",
+                f"Signed audit.jsonl verified (run_id={record.get('run_id')})",
+                evidence_path=out,
+            )
+    except Exception as exc:  # noqa: BLE001
+        return _check(
+            IqCheck,
+            "iq_audit_round_trip",
+            "Audit write + verify round-trip",
+            "fail",
+            f"Audit round-trip failed: {exc}",
+        )
+
+
+def _iq_retention_and_feature() -> IqCheck:
+    from docking_pro.licensing.tier_manager import Feature, get_tier_manager
+
+    try:
+        import docking_pro.compliance.retention as retention_mod  # noqa: F401
+        from docking_pro.compliance.pack import retention_policy as _rp  # noqa: F401
+
+        enabled = get_tier_manager().is_feature_enabled(Feature.COMPLIANCE_PACK)
+        return _check(
+            IqCheck,
+            "iq_retention_feature",
+            "Retention importable; COMPLIANCE_PACK resolves",
+            "pass",
+            f"retention + retention_policy importable; Feature.COMPLIANCE_PACK={enabled}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _check(
+            IqCheck,
+            "iq_retention_feature",
+            "Retention importable; COMPLIANCE_PACK resolves",
+            "fail",
+            f"Import/feature resolve failed: {exc}",
+        )
+
+
+def _iq_critical_packages() -> list[IqCheck]:
+    checks: list[IqCheck] = []
+    try:
+        from rdkit import Chem  # noqa: F401
+
+        checks.append(
+            _check(
+                IqCheck,
+                "iq_rdkit",
+                "RDKit importable",
+                "pass",
+                "rdkit.Chem imported successfully",
+            )
+        )
+    except ImportError as exc:
+        checks.append(
+            _check(
+                IqCheck,
+                "iq_rdkit",
+                "RDKit importable",
+                "skip",
+                f"RDKit not available in this environment: {exc}",
+            )
+        )
+    try:
+        import fastapi  # noqa: F401
+
+        checks.append(
+            _check(
+                IqCheck,
+                "iq_fastapi",
+                "FastAPI importable",
+                "pass",
+                "fastapi imported successfully",
+            )
+        )
+    except ImportError as exc:
+        checks.append(
+            _check(
+                IqCheck,
+                "iq_fastapi",
+                "FastAPI importable",
+                "skip",
+                f"FastAPI not available (optional in unit-test env): {exc}",
+            )
+        )
+    return checks
+
+
+def run_iq_checks(*_args: Any, **_kwargs: Any) -> list[IqCheck]:
+    """Run installation qualification checks and return structured results."""
+    results: list[IqCheck] = [
+        _iq_version(),
+        _iq_tier_license(),
+        _iq_audit_hmac_key(),
+        _iq_audit_round_trip(),
+        _iq_retention_and_feature(),
+    ]
+    results.extend(_iq_critical_packages())
+    return results
+
+
+_MINIMAL_PDB = """\
+ATOM      1  N   ALA A   1      20.154  29.699  45.000  1.00 20.00           N  
+ATOM      2  CA  ALA A   1      21.000  30.000  45.000  1.00 20.00           C  
+ATOM      3  C   ALA A   1      22.000  29.500  45.000  1.00 20.00           C  
+ATOM      4  O   ALA A   1      22.500  28.500  45.000  1.00 20.00           O  
+END
+"""
+
+
+def _oq_dry_run_config() -> OqCheck:
+    try:
+        from docking_pro.pipeline.dry_run import validate_pipeline_config
+    except Exception as exc:  # noqa: BLE001
+        return _check(
+            OqCheck,
+            "oq_dry_run",
+            "Dry-run config validation (fixture)",
+            "skip",
+            f"dry_run module unavailable: {exc}",
+        )
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="iqoq_dryrun_") as tmp:
+            pdb_path = Path(tmp) / "iqoq_minimal.pdb"
+            pdb_path.write_text(_MINIMAL_PDB, encoding="utf-8")
+            config = {
+                "project_name": "IQOQ-OQ",
+                "ligands": {"ethanol": {"smiles": "CCO", "active": True}},
+                "receptors": {
+                    "IQOQ": {
+                        "pdb_id": "XXXX",
+                        "chain": "A",
+                        "active": True,
+                        "custom_pdb_path": str(pdb_path),
+                        "force_center": [21.0, 30.0, 45.0],
+                        "force_size": [20.0, 20.0, 20.0],
+                    }
+                },
+                "docking_params": {"scoring_engine": "vina", "random_seed": 1},
+                "workflow": {},
+            }
+            result = validate_pipeline_config(config, download_missing_pdb=False)
+            if result.ok:
+                return _check(
+                    OqCheck,
+                    "oq_dry_run",
+                    "Dry-run config validation (fixture)",
+                    "pass",
+                    "Minimal fixture config validated (no PDB download, no docking)",
+                    evidence_path=pdb_path,
+                )
+            return _check(
+                OqCheck,
+                "oq_dry_run",
+                "Dry-run config validation (fixture)",
+                "fail",
+                f"Dry-run errors: {'; '.join(result.errors)}",
+            )
+    except ImportError as exc:
+        return _check(
+            OqCheck,
+            "oq_dry_run",
+            "Dry-run config validation (fixture)",
+            "skip",
+            f"Missing dependency for dry-run: {exc}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _check(
+            OqCheck,
+            "oq_dry_run",
+            "Dry-run config validation (fixture)",
+            "fail",
+            f"Dry-run check error: {exc}",
+        )
+
+
+def _oq_audit_certificate() -> OqCheck:
+    from docking_pro.compliance.audit_trail import (
+        export_audit_certificate_bytes,
+        write_audit_trail,
+    )
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="iqoq_cert_") as tmp:
+            root = Path(tmp)
+            run_id = "iqoq_oq_cert"
+            run_dir = root / "runs" / run_id
+            run_dir.mkdir(parents=True, exist_ok=True)
+            config = {
+                "project_name": "IQOQ-Cert",
+                "ligands": {"ethanol": "CCO"},
+                "docking_params": {"random_seed": 1},
+            }
+            (run_dir / "config_snapshot.yaml").write_text(
+                "project_name: IQOQ-Cert\n", encoding="utf-8"
+            )
+            write_audit_trail(run_dir, config, authenticated_user="iqoq-kit")
+
+            import docking_pro.compliance.audit_trail as audit_mod
+
+            original_rel = audit_mod.rel
+            try:
+                audit_mod.rel = lambda *parts: root.joinpath(*parts)  # type: ignore[method-assign]
+                cert = export_audit_certificate_bytes(run_id)
+            finally:
+                audit_mod.rel = original_rel  # type: ignore[method-assign]
+
+            text = cert.decode("utf-8", errors="replace")
+            if text.startswith("Audit certificate unavailable"):
+                return _check(
+                    OqCheck,
+                    "oq_audit_certificate",
+                    "Export audit certificate (synthetic)",
+                    "fail",
+                    text,
+                )
+            if "Arene Docking Audit Certificate" not in text:
+                return _check(
+                    OqCheck,
+                    "oq_audit_certificate",
+                    "Export audit certificate (synthetic)",
+                    "fail",
+                    "Certificate text missing expected header",
+                )
+            return _check(
+                OqCheck,
+                "oq_audit_certificate",
+                "Export audit certificate (synthetic)",
+                "pass",
+                f"Certificate exported ({len(cert)} bytes)",
+            )
+    except Exception as exc:  # noqa: BLE001
+        return _check(
+            OqCheck,
+            "oq_audit_certificate",
+            "Export audit certificate (synthetic)",
+            "fail",
+            f"Certificate export failed: {exc}",
+        )
+
+
+def _oq_esign() -> OqCheck:
+    try:
+        from docking_pro.compliance.pack.esign import (
+            SignatureMeaning,
+            compute_artifact_sha256,
+            create_esign_record,
+            verify_esign_record,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _check(
+            OqCheck,
+            "oq_esign",
+            "Electronic signature create/verify",
+            "skip",
+            f"esign module unavailable: {exc}",
+        )
+
+    try:
+        digest = compute_artifact_sha256(b"iqoq-oq-esign-fixture")
+        record = create_esign_record(
+            signer_user_id="iqoq@example.com",
+            signer_display_name="IQOQ Kit",
+            meaning=SignatureMeaning.REVIEWED,
+            artifact_sha256=digest,
+            artifact_kind="audit_certificate_text",
+            run_id="iqoq_oq_esign",
+        )
+        verify_esign_record(record)
+        return _check(
+            OqCheck,
+            "oq_esign",
+            "Electronic signature create/verify",
+            "pass",
+            f"E-sign round-trip ok (meaning={record.meaning})",
+        )
+    except PermissionError as exc:
+        return _check(
+            OqCheck,
+            "oq_esign",
+            "Electronic signature create/verify",
+            "skip",
+            f"COMPLIANCE_PACK / AUDIT_TRAIL not enabled: {exc}",
+        )
+    except NotImplementedError as exc:
+        return _check(
+            OqCheck,
+            "oq_esign",
+            "Electronic signature create/verify",
+            "skip",
+            f"E-sign not implemented yet: {exc}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _check(
+            OqCheck,
+            "oq_esign",
+            "Electronic signature create/verify",
+            "fail",
+            f"E-sign check failed: {exc}",
+        )
+
+
+def _oq_legal_hold() -> OqCheck:
+    try:
+        from docking_pro.compliance.pack.retention_policy import (
+            clear_legal_hold,
+            is_on_hold,
+            set_legal_hold,
+        )
+        from docking_pro.compliance.retention import apply_retention_policy
+    except Exception as exc:  # noqa: BLE001
+        return _check(
+            OqCheck,
+            "oq_legal_hold",
+            "Legal hold skip-purge",
+            "skip",
+            f"retention_policy unavailable: {exc}",
+        )
+
+    try:
+        from docking_pro.workspace.manager import create_station
+
+        station_id = create_station(f"iqoq_hold_{os.getpid()}")
+        run_id = "iqoq_held_run"
+        set_legal_hold(
+            station_id,
+            run_id,
+            reason="IQOQ operational check",
+            user_id="iqoq-kit",
+        )
+        if not is_on_hold(station_id, run_id):
+            return _check(
+                OqCheck,
+                "oq_legal_hold",
+                "Legal hold skip-purge",
+                "fail",
+                "set_legal_hold succeeded but is_on_hold returned False",
+            )
+        result = apply_retention_policy(
+            1,
+            station_id=station_id,
+            run_ids=frozenset({run_id}),
+            dry_run=True,
+        )
+        if run_id not in result.skipped_legal_hold:
+            clear_legal_hold(station_id, run_id, user_id="iqoq-kit")
+            return _check(
+                OqCheck,
+                "oq_legal_hold",
+                "Legal hold skip-purge",
+                "fail",
+                f"Expected run in skipped_legal_hold; got {result.skipped_legal_hold!r}",
+            )
+        clear_legal_hold(station_id, run_id, user_id="iqoq-kit")
+        return _check(
+            OqCheck,
+            "oq_legal_hold",
+            "Legal hold skip-purge",
+            "pass",
+            f"Hold blocked purge preview for {station_id}/{run_id}",
+        )
+    except PermissionError as exc:
+        return _check(
+            OqCheck,
+            "oq_legal_hold",
+            "Legal hold skip-purge",
+            "skip",
+            f"COMPLIANCE_PACK not enabled: {exc}",
+        )
+    except NotImplementedError as exc:
+        return _check(
+            OqCheck,
+            "oq_legal_hold",
+            "Legal hold skip-purge",
+            "skip",
+            f"Legal hold not implemented yet: {exc}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _check(
+            OqCheck,
+            "oq_legal_hold",
+            "Legal hold skip-purge",
+            "fail",
+            f"Legal hold check failed: {exc}",
+        )
+
+
+def run_oq_checks(*_args: Any, **_kwargs: Any) -> list[OqCheck]:
+    """Run operational qualification checks and return structured results."""
+    return [
+        _oq_dry_run_config(),
+        _oq_audit_certificate(),
+        _oq_esign(),
+        _oq_legal_hold(),
+    ]
+
+
+def _status_counts(checks: list[IqCheck] | list[OqCheck]) -> dict[str, int]:
+    counts = {"pass": 0, "fail": 0, "skip": 0}
+    for item in checks:
+        counts[item.status] = counts.get(item.status, 0) + 1
+    return counts
+
+
+def render_iqoq_markdown(iq: list[IqCheck], oq: list[OqCheck]) -> str:
+    """Render IQ + OQ results as markdown suitable for PDF conversion."""
+    from docking_pro.licensing.tier_manager import get_tier_manager
+
+    generated = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    version = _read_app_version()
+    tier = get_tier_manager().tier.value
+    iq_counts = _status_counts(iq)
+    oq_counts = _status_counts(oq)
+
+    lines = [
+        "# Arene Docking — Installation & Operational Qualification Report",
+        "",
+        f"- Generated (UTC): `{generated}`",
+        f"- App version: `{version}`",
+        f"- Tier: `{tier}`",
+        f"- IQ summary: pass={iq_counts['pass']} fail={iq_counts['fail']} skip={iq_counts['skip']}",
+        f"- OQ summary: pass={oq_counts['pass']} fail={oq_counts['fail']} skip={oq_counts['skip']}",
+        "",
+        f"> {_DISCLAIMER}",
+        "",
+        "## Installation Qualification (IQ)",
+        "",
+        "| ID | Title | Status | Detail |",
+        "| --- | --- | --- | --- |",
+    ]
+    for item in iq:
+        detail = item.detail.replace("|", "\\|").replace("\n", " ")
+        lines.append(f"| `{item.id}` | {item.title} | **{item.status}** | {detail} |")
+
+    lines.extend(
+        [
+            "",
+            "## Operational Qualification (OQ)",
+            "",
+            "| ID | Title | Status | Detail |",
+            "| --- | --- | --- | --- |",
+        ]
+    )
+    for item in oq:
+        detail = item.detail.replace("|", "\\|").replace("\n", " ")
+        lines.append(f"| `{item.id}` | {item.title} | **{item.status}** | {detail} |")
+
+    lines.extend(
+        [
+            "",
+            "## Sign-off (customer QA)",
+            "",
+            "| Role | Name | Date | Signature |",
+            "| --- | --- | --- | --- |",
+            "| Executed by |  |  |  |",
+            "| Reviewed by |  |  |  |",
+            "| Approved by (QA) |  |  |  |",
+            "",
+            "_Print or export this markdown to PDF for the validation binder._",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def write_iqoq_report(
+    *,
+    output_dir: Path | None = None,
+    iq: list[IqCheck] | None = None,
+    oq: list[OqCheck] | None = None,
+) -> Path:
+    """Run checks (unless provided), write markdown report, return report path."""
+    iq_results = iq if iq is not None else run_iq_checks()
+    oq_results = oq if oq is not None else run_oq_checks()
+    markdown = render_iqoq_markdown(iq_results, oq_results)
+
+    out_dir = output_dir or iqoq_report_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    report_path = out_dir / f"iqoq_report_{stamp}.md"
+    report_path.write_text(markdown, encoding="utf-8")
+    latest = out_dir / "iqoq_report_latest.md"
+    latest.write_text(markdown, encoding="utf-8")
+
+    summary_path = out_dir / f"iqoq_summary_{stamp}.json"
+    summary_path.write_text(
+        __import__("json").dumps(
+            {
+                "generated_at": stamp,
+                "iq": [asdict(c) for c in iq_results],
+                "oq": [asdict(c) for c in oq_results],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return report_path
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry: run IQ/OQ and write report under workspaces/_compliance/iqoq/."""
+    parser = argparse.ArgumentParser(
+        description="Run Arene Docking Installation + Operational Qualification checks."
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Override report directory (default: workspaces/_compliance/iqoq/)",
+    )
+    parser.add_argument(
+        "--fail-on-fail",
+        action="store_true",
+        help="Exit non-zero if any check has status=fail",
+    )
+    args = parser.parse_args(argv)
+
+    iq = run_iq_checks()
+    oq = run_oq_checks()
+    report_path = write_iqoq_report(output_dir=args.output_dir, iq=iq, oq=oq)
+    print(f"IQ/OQ report written: {report_path}")
+    print(f"Latest copy: {(args.output_dir or iqoq_report_dir()) / 'iqoq_report_latest.md'}")
+
+    fails = [c for c in (*iq, *oq) if c.status == "fail"]
+    if args.fail_on_fail and fails:
+        for item in fails:
+            print(f"FAIL {item.id}: {item.detail}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

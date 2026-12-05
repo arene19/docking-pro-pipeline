@@ -1,0 +1,64 @@
+project_name: Arene Docking Pipeline Demo
+workflow:
+  results_policy: additive
+  physiological_protonation: true
+  physiological_ph: 7.4
+  max_protonation_states: 2
+  protonation_dominant_only: false
+  tautomer_enum: false
+  max_tautomers: 3
+  required_hbond_residues: []
+  post_dock_enforce_hbond: false
+  cloud_backend: local
+  pre_dock_filter_pains: true
+  pre_dock_filter_sa: true
+  pre_dock_max_sa: 6.0
+  allow_flexible_rigid_fallback: false
+  allow_desalt: true
+  plip_weights:
+    hbond: 2.0
+    hydrophobic: 1.0
+    pistacking: 1.5
+    salt_bridge: 2.5
+    halogen: 1.5
+    water_bridge: 1.0
+    metal: 2.0
+docking_params:
+  random_seed: 42
+  docking_mode: standard
+  exhaustiveness: 16
+  num_modes: 9
+  energy_range: 3.0
+  num_conformers: 20
+  min_rmsd: 1.0
+  dock_timeout_s: 900
+  n_cpu: null
+  scoring_engine: vina
+  cnn_scoring: rescore
+  cnn_model: default
+receptors:
+  VKORC1_Human:
+    active: true
+    pdb_id: "6WV3"
+    chain: A
+    flexible_residues:
+      - A:217
+      - A:276
+      - A:269
+      - A:272
+    native_ligand_resname: SWF
+    padding: 6.0
+    strip_disulfides: false
+    relax_sterics: false
+    ensemble_enabled: false
+    ensemble_members: []
+ligands:
+  warfarin_S:
+    active: true
+    smiles: "CC(=O)C[C@@H](c1ccccc1)C2=C(c3ccccc3OC2=O)O"
+  aspirin:
+    active: true
+    smiles: "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"
+  ibuprofen:
+    active: false
+    smiles: "CC(C)Cc1ccc(C(C)C(=O)O)cc1"

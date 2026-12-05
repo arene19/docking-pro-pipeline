@@ -1,0 +1,137 @@
+"""One station-visibility rule for GET /stations, station routes and ZIP export."""
+
+from __future__ import annotations
+
+from unittest.mock import patch
+
+import pytest
+
+from docking_pro.api.auth import ApiCaller
+from docking_pro.licensing.rbac import Role
+
+
+def _route(router, path: str, method: str):
+    for route in router.routes:
+        if getattr(route, "path", None) == path and method in getattr(route, "methods", set()):
+            return route.endpoint
+    raise AssertionError(f"No {method} {path}")
+
+
+def _caller(email: str, role: Role, granted: set[str]) -> ApiCaller:
+    return ApiCaller(
+        email=email,
+        role=role,
+        granted_station_ids=frozenset(granted),
+        api_key="k",
+        rbac_enforced=True,
+    )
+
+
+@pytest.fixture()
+def install(tmp_path, monkeypatch):
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    from docking_pro.paths import clear_paths_cache
+
+    clear_paths_cache()
+    from docking_pro.db.workspace_db import init_team_db
+    from docking_pro.workspace.manager import create_station
+
+    init_team_db()
+    create_station("Alpha")
+    create_station("Beta")
+    yield tmp_path
+    clear_paths_cache()
+
+
+def _list(caller):
+    from docking_pro.api import workspace_routes as wr
+
+    fn = _route(wr.create_workspace_router(), "/stations", "GET")
+    with patch.object(wr, "_auth", return_value=caller):
+        return fn(x_api_key="k")
+
+
+def test_manager_list_and_zip_agree(install) -> None:
+    from docking_pro.db.workspace_db import grant_station_access, list_granted_station_ids
+    from docking_pro.workflow.station_io import export_station_zip
+
+    grant_station_access("mgr@example.com", "Alpha", granted_by="admin@example.com")
+    mgr = _caller("mgr@example.com", Role.MANAGER, set(list_granted_station_ids("mgr@example.com")))
+
+    listed = _list(mgr)
+    ids = [s["id"] for s in listed["stations"]]
+    assert ids == ["Alpha"]
+    assert listed["hidden_count"] == 1
+
+    with patch("docking_pro.workflow.station_io.get_tier_manager") as tm:
+        tm.return_value.is_feature_enabled.return_value = True
+        for sid in ids:
+            assert export_station_zip(sid, caller_email="mgr@example.com", caller_role=Role.MANAGER)
+        with pytest.raises(PermissionError):
+            export_station_zip("Beta", caller_email="mgr@example.com", caller_role=Role.MANAGER)
+
+
+def test_open_install_zip_matches_list(install) -> None:
+    """No grant rows anywhere: every approved login sees and exports every station."""
+    from docking_pro.workflow.station_io import export_station_zip
+
+    chem = _caller("chem@example.com", Role.CHEMIST, set())
+    listed = _list(chem)
+    assert [s["id"] for s in listed["stations"]] == ["Alpha", "Beta"]
+    with patch("docking_pro.workflow.station_io.get_tier_manager") as tm:
+        tm.return_value.is_feature_enabled.return_value = True
+        assert export_station_zip("Beta", caller_email="chem@example.com", caller_role=Role.CHEMIST)
+
+
+def test_chemist_without_grant_gets_reason_not_empty_disk(install) -> None:
+    from docking_pro.db.workspace_db import grant_station_access
+
+    grant_station_access("other@example.com", "Alpha", granted_by="admin@example.com")
+    listed = _list(_caller("chem@example.com", Role.CHEMIST, set()))
+    assert listed["stations"] == []
+    assert listed["on_disk"] == 2
+    assert listed["hidden_count"] == 2
+    assert listed["can_create"] is False
+
+
+def test_unreadable_and_incomplete_folders_are_reported(install) -> None:
+    from docking_pro.workspace.manager import create_station
+
+    ws = install / "workspaces"
+    (ws / "Alpha" / "station.yaml").write_text("name: [unclosed\n", encoding="utf-8")
+    (ws / "Orphan").mkdir()
+
+    listed = _list(_caller("admin@example.com", Role.ADMIN, set()))
+    assert [s["id"] for s in listed["stations"]] == ["Beta"]
+    assert [u["id"] for u in listed["unreadable"]] == ["Alpha"]
+    assert listed["unreadable"][0]["error"]
+    assert listed["incomplete"] == [{"id": "Orphan"}]
+    assert "Orphan" in listed["taken_ids"]
+
+    with pytest.raises(ValueError, match="no station.yaml"):
+        create_station("Orphan")
+
+
+def test_zip_route_succeeds_for_every_station_the_list_shows(install) -> None:
+    """GET /stations/{id}/export.zip as a manager, for each id GET /stations returned."""
+    from fastapi import APIRouter
+
+    from docking_pro.api import results_export_routes as rer
+    from docking_pro.db.workspace_db import grant_station_access, list_granted_station_ids
+
+    grant_station_access("mgr@example.com", "Beta", granted_by="admin@example.com")
+    mgr = _caller("mgr@example.com", Role.MANAGER, set(list_granted_station_ids("mgr@example.com")))
+    listed_ids = [s["id"] for s in _list(mgr)["stations"]]
+    assert listed_ids == ["Beta"]
+
+    router = APIRouter()
+    rer.register_results_export_routes(router, auth_fn=lambda _k: mgr)
+    zip_fn = _route(router, "/stations/{station_id}/export.zip", "GET")
+    with patch.object(rer, "api_rbac_active", return_value=True), patch(
+        "docking_pro.workflow.station_io.get_tier_manager"
+    ) as tm:
+        tm.return_value.is_feature_enabled.return_value = True
+        for sid in listed_ids:
+            resp = zip_fn(station_id=sid, x_api_key="k")
+            assert resp.status_code == 200
+            assert resp.body[:2] == b"PK"

@@ -1,0 +1,131 @@
+"""Shared default run parameters for UI and API."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from docking_pro.workflow.pharmacophore_filter import parse_required_residues
+from docking_pro.workflow.results_policy import DEFAULT_RESULTS_POLICY
+
+from docking_pro.licensing.tier_manager import Feature, get_tier_manager
+
+DEFAULT_DOCKING_PARAMS: dict[str, Any] = {
+    "docking_mode": "standard",
+    "exhaustiveness": 16,
+    "num_modes": 9,
+    "energy_range": 3.0,
+    "min_rmsd": 1.0,
+    "num_conformers": 20,
+    "random_seed": 42,
+    "n_cpu": None,
+    "dock_timeout_s": 900,
+    "scoring_engine": "vina",
+    "cnn_scoring": "rescore",
+    "cnn_model": "default",
+}
+
+DEFAULT_WORKFLOW: dict[str, Any] = {
+    "results_policy": DEFAULT_RESULTS_POLICY,
+    "physiological_protonation": True,
+    "physiological_ph": 7.4,
+    "max_protonation_states": 2,
+    "protonation_dominant_only": False,
+    "tautomer_enum": False,
+    "max_tautomers": 3,
+    "cloud_backend": "local",
+    "pre_dock_filter_pains": True,
+    "pre_dock_filter_sa": True,
+    "pre_dock_max_sa": 6.0,
+    "required_hbond_residues": [],
+    "post_dock_enforce_hbond": False,
+    "allow_flexible_rigid_fallback": False,
+    "run_enable_flexible": True,
+    "run_enable_plip": False,
+    "run_force_reprotonation": False,
+    "run_report_current_only": True,
+}
+
+
+def merge_run_defaults(config: dict[str, Any]) -> dict[str, Any]:
+    """Merge project template config with UI/API defaults."""
+    merged = dict(config)
+    merged["docking_params"] = {
+        **DEFAULT_DOCKING_PARAMS,
+        **(config.get("docking_params") or {}),
+    }
+    merged["workflow"] = {
+        **DEFAULT_WORKFLOW,
+        **(config.get("workflow") or {}),
+    }
+    return merged
+
+
+@dataclass
+class PipelineRunOptions:
+    """Runtime flags shared by UI subprocess, API jobs, and batch queue."""
+
+    enable_plip: bool = False
+    enable_flexible: bool = True
+    force_reprotonation: bool = False
+    report_all: bool = False
+    skip_pre_dock_filter: bool = False
+
+    def as_kwargs(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def effective_enable_plip(
+    enable_plip: bool,
+    post_dock_enforce_hbond: bool,
+    required_hbond_residues: str | list[str] | None,
+) -> bool:
+    """PLIP is required for post-dock H-bond enforcement; Pro+ feature gated."""
+    residues = (
+        required_hbond_residues
+        if isinstance(required_hbond_residues, list)
+        else parse_required_residues(required_hbond_residues)
+    )
+    want = bool(enable_plip)
+    if post_dock_enforce_hbond and residues and not want:
+        want = True
+    if want and not get_tier_manager().is_feature_enabled(Feature.PLIP):
+        return False
+    return want
+
+
+def pipeline_options_from_workflow(
+    workflow: dict[str, Any] | None,
+    *,
+    enable_plip: bool | None = None,
+    enable_flexible: bool | None = None,
+    force_reprotonation: bool | None = None,
+    report_current_only: bool | None = None,
+    skip_pre_dock_filter: bool = False,
+) -> PipelineRunOptions:
+    """Map persisted workflow toggles to orchestrator kwargs."""
+    wf = workflow or {}
+    plip = enable_plip if enable_plip is not None else bool(wf.get("run_enable_plip", False))
+    flexible = enable_flexible if enable_flexible is not None else bool(wf.get("run_enable_flexible", True))
+    reprotonate = (
+        force_reprotonation
+        if force_reprotonation is not None
+        else bool(wf.get("run_force_reprotonation", False))
+    )
+    report_only = (
+        report_current_only
+        if report_current_only is not None
+        else bool(wf.get("run_report_current_only", True))
+    )
+    plip = effective_enable_plip(
+        plip,
+        bool(wf.get("post_dock_enforce_hbond", False)),
+        wf.get("required_hbond_residues"),
+    )
+    return PipelineRunOptions(
+        enable_plip=plip,
+        enable_flexible=flexible,
+        force_reprotonation=reprotonate,
+        report_all=not report_only,
+        skip_pre_dock_filter=skip_pre_dock_filter,
+    )

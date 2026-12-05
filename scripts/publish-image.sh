@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Vendor script: build and optionally push the commercial Docker image.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+GPU_BUILD=0
+PUSH="${1:-}"
+BUNDLE_RELEASE=0
+if [[ "${1:-}" == "--gpu" ]]; then
+  GPU_BUILD=1
+  PUSH="${2:-}"
+  [[ "${3:-}" == "--bundle" ]] && BUNDLE_RELEASE=1
+elif [[ "${1:-}" == "--bundle" ]]; then
+  BUNDLE_RELEASE=1
+  PUSH="${2:-}"
+fi
+
+VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.0")"
+
+# DOCKING_PRO_BUILD_MODE=customer is baked into the image as a build-time
+# marker (see Dockerfile/Dockerfile.gpu) so that is_production_deploy() can
+# tell a genuine commercial build apart from a dev build even if a customer
+# edits/deletes runtime env vars or compose file lines (H-06). This script is
+# the *only* place that should ever pass customer as the build mode — never
+# set it in docker-compose.yml, CI, or switch-tier.sh.
+if [[ "${GPU_BUILD}" -eq 1 ]]; then
+  IMAGE="${DOCKING_PRO_IMAGE:-docking-pro-gpu:${VERSION}}"
+  TAR_NAME="docking-pro-gpu-image.tar"
+  echo "Building GPU image: ${IMAGE}"
+  # Build and tag in one step. Do NOT retag from compose service name
+  # `docking-pro` — that can overwrite a fresh GPU tag with an old CPU image.
+  docker build -f Dockerfile.gpu --build-arg DOCKING_PRO_BUILD_MODE=customer -t "${IMAGE}" .
+else
+  IMAGE="${DOCKING_PRO_IMAGE:-docking-pro:${VERSION}}"
+  TAR_NAME="docking-pro-image.tar"
+  echo "Building CPU image: ${IMAGE}"
+  # Compose warms the BuildKit cache; a direct `docker build -t` then ensures the
+  # named tag actually points at the newly built image (BuildKit attestations can
+  # leave an older docking-pro:TAG in place after compose-only builds).
+  docker compose build --build-arg DOCKING_PRO_BUILD_MODE=customer
+  docker build --build-arg DOCKING_PRO_BUILD_MODE=customer -t "${IMAGE}" .
+fi
+
+echo "Saving offline bundle: ${TAR_NAME}"
+docker save "${IMAGE}" -o "${TAR_NAME}"
+# Fail loud if the tagged image is still an older build missing current features.
+# Prefer `python` from PATH (venv); avoid `bash -lc` which drops Docker ENV PATH.
+if ! docker run --rm "${IMAGE}" python -c "from docking_pro.licensing.tier_manager import Feature; assert hasattr(Feature, 'LIBRARY_PRESETS')"; then
+  echo "[publish-image] ERROR: ${IMAGE} is missing Feature.LIBRARY_PRESETS — rebuild failed or tag is stale." >&2
+  exit 1
+fi
+# Confirm production rejects signing private key (beta audit LIC-001).
+if ! docker run --rm -e DOCKING_PRO_DEPLOY=customer -e DOCKING_PRO_TIER=academic \
+  -e DOCKING_PRO_LICENSE_PRIVATE_KEY=should-fail \
+  "${IMAGE}" python -c \
+  "from docking_pro.licensing.license_manager import enforce_production_deploy, ProductionDeployError
+try:
+    enforce_production_deploy()
+except ProductionDeployError as e:
+    assert 'PRIVATE_KEY' in str(e)
+else:
+    raise SystemExit('expected ProductionDeployError for PRIVATE_KEY')"; then
+  echo "[publish-image] ERROR: ${IMAGE} does not reject DOCKING_PRO_LICENSE_PRIVATE_KEY in production." >&2
+  exit 1
+fi
+echo "Verified ${IMAGE} includes current feature set."
+echo ""
+echo "Customer setup:"
+echo "  docker load -i ${TAR_NAME}"
+echo "  # Use the shipped pack .env (do not cp .env.example over a licensed .env)"
+echo "  DOCKING_PRO_USE_PREBUILT=true"
+echo "  DOCKING_PRO_IMAGE=${IMAGE}"
+echo "  DOCKING_PRO_TIER=pro   # Pro customers"
+echo "  # Pro also requires (vendor generates):"
+echo "  # DOCKING_PRO_LICENSE_KEY=\$(./scripts/generate-customer-license.sh pro | grep LICENSE_KEY)"
+echo "  ./start-desktop.sh     # recommended — native desktop window"
+echo "  # or ./start.sh        # browser mode"
+
+if [[ "${PUSH}" == "--push" && -n "${DOCKER_REGISTRY:-}" ]]; then
+  REMOTE="${DOCKER_REGISTRY}/${IMAGE}"
+  docker tag "${IMAGE}" "${REMOTE}"
+  docker push "${REMOTE}"
+  echo "Pushed to ${REMOTE}"
+fi
+
+if [[ "${BUNDLE_RELEASE}" -eq 1 ]]; then
+  echo ""
+  echo "Assembling customer release folder..."
+  DOCKING_PRO_IMAGE="${IMAGE}" ./scripts/update-customer.sh "${VERSION}"
+fi
+
+echo "Done."

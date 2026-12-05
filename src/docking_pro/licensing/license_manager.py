@@ -1,0 +1,345 @@
+"""License key verification for commercial deployments.
+
+Customer packs verify keys with an embedded Ed25519 **public** key only.
+The signing **private** key stays vendor-side (`DOCKING_PRO_LICENSE_PRIVATE_KEY`
+in `vendor.env`). Customers never receive material that can mint new keys.
+
+Legacy HMAC keys (`DOCKING_PRO_LICENSE_SECRET`) remain verifiable **only in
+non-production** (dev/tests). Customer/prebuilt deploys reject HMAC verify and
+refuse to start with ``DOCKING_PRO_LICENSE_SECRET`` **or**
+``DOCKING_PRO_LICENSE_PRIVATE_KEY`` set (BETA-SEC-001).
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import os
+from datetime import datetime, timezone
+
+from docking_pro.licensing.tier_manager import ProductTier
+
+_DEFAULT_LICENSE_SECRET = "docking-pro-dev-secret"
+
+# Vendor Ed25519 public key (raw 32 bytes, urlsafe base64). Private key lives
+# only in vendor.env — never ship it in customer packs or .env.customer.*.
+_LICENSE_PUBLIC_KEY_B64 = "IaM25zmgpoUWPruhlduq-feGA6gOpvwVO91dQT3gD1g="
+
+# Build-time marker baked into the Docker image by scripts/publish-image.sh
+# (see Dockerfile/Dockerfile.gpu `DOCKING_PRO_BUILD_MODE` build arg). Unlike
+# the DOCKING_PRO_DEPLOY/DOCKING_PRO_USE_PREBUILT *runtime* env vars below —
+# which live in docker-compose.customer.yml / .env, files every customer has
+# local read/write access to — this marker is written into an image layer at
+# build time and cannot be flipped by editing a compose file or .env on disk.
+# (H-06: a customer could otherwise delete the `DOCKING_PRO_DEPLOY=customer`
+# line from their own docker-compose.customer.yml and self-grant Pro/
+# Enterprise via DOCKING_PRO_TIER alone, with no license key.)
+_BUILD_MODE_MARKER_FILENAME = ".docking_pro_build_mode"
+
+
+def _license_secret() -> bytes:
+    return os.environ.get("DOCKING_PRO_LICENSE_SECRET", _DEFAULT_LICENSE_SECRET).encode("utf-8")
+
+
+def _b64decode(raw: str) -> bytes:
+    pad = "=" * (-len(raw) % 4)
+    return base64.urlsafe_b64decode((raw + pad).encode("ascii"))
+
+
+def _ed25519_public_key():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    return Ed25519PublicKey.from_public_bytes(_b64decode(_LICENSE_PUBLIC_KEY_B64))
+
+
+def _ed25519_private_key():
+    """Load vendor private key from env, or None if unset."""
+    raw = os.environ.get("DOCKING_PRO_LICENSE_PRIVATE_KEY", "").strip()
+    if not raw:
+        return None
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    try:
+        return Ed25519PrivateKey.from_private_bytes(_b64decode(raw))
+    except (ValueError, TypeError):
+        return None
+
+
+def _is_customer_build() -> bool:
+    """True when this Docker image was built with DOCKING_PRO_BUILD_MODE=customer.
+
+    Reads the build-time marker file baked into the image by
+    scripts/publish-image.sh. Returns False (never raises) for local/dev
+    environments where the marker doesn't exist — e.g. running tests outside
+    Docker, or a dev image built without the build-arg.
+    """
+    try:
+        from docking_pro.paths import get_project_root
+
+        marker = get_project_root() / _BUILD_MODE_MARKER_FILENAME
+        return marker.is_file() and marker.read_text(encoding="utf-8").strip().lower() == "customer"
+    except OSError:
+        return False
+
+
+def is_production_deploy() -> bool:
+    """True when running a customer/prebuilt deployment (not local dev bind-mount).
+
+    Checks both the tamper-resistant build-time image marker (authoritative
+    for any image built via scripts/publish-image.sh) and the legacy runtime
+    env vars (kept for dev/CI/switch-tier.sh, which never bake the marker).
+    """
+    if _is_customer_build():
+        return True
+    if os.environ.get("DOCKING_PRO_DEPLOY", "").strip().lower() == "customer":
+        return True
+    return os.environ.get("DOCKING_PRO_USE_PREBUILT", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _is_enterprise_production_tier() -> bool:
+    tier = os.environ.get("DOCKING_PRO_TIER", "academic").strip().lower()
+    if tier == "enterprise":
+        return True
+    license_key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "").strip()
+    if license_key:
+        verified = verify_license(license_key)
+        if verified == ProductTier.ENTERPRISE:
+            return True
+    return False
+
+
+def validate_deploy_secrets() -> list[str]:
+    """Return warning messages for insecure production secret defaults."""
+    warnings: list[str] = []
+    if not is_production_deploy():
+        return warnings
+    secret = os.environ.get("DOCKING_PRO_LICENSE_SECRET", "").strip()
+    if secret:
+        warnings.append(
+            "DOCKING_PRO_LICENSE_SECRET is set — remove it from customer .env "
+            "(Ed25519 public-key verify does not need it; HMAC enables key forgery)."
+        )
+    if _is_enterprise_production_tier() and not os.environ.get("DOCKING_PRO_AUDIT_HMAC_KEY", "").strip():
+        warnings.append(
+            "DOCKING_PRO_AUDIT_HMAC_KEY is unset — required for Enterprise GLP audit "
+            "signing in production; generate with `openssl rand -hex 32`."
+        )
+    sso_enabled = os.environ.get("DOCKING_PRO_SSO_ENABLED", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if _is_enterprise_production_tier() and sso_enabled:
+        cookie_secret = os.environ.get("DOCKING_PRO_SSO_COOKIE_SECRET", "").strip()
+        if len(cookie_secret) < 32:
+            warnings.append(
+                "DOCKING_PRO_SSO_COOKIE_SECRET is unset or shorter than 32 characters — "
+                "required when Enterprise SSO is enabled; generate with `openssl rand -hex 32`."
+            )
+    if _is_enterprise_production_tier():
+        webhook_url = os.environ.get("DOCKING_PRO_WEBHOOK_URL", "").strip()
+        webhook_secret = os.environ.get("DOCKING_PRO_WEBHOOK_SECRET", "").strip()
+        if webhook_url and not webhook_secret:
+            warnings.append(
+                "DOCKING_PRO_WEBHOOK_SECRET is unset while DOCKING_PRO_WEBHOOK_URL is set — "
+                "required for signed Enterprise webhook delivery; generate with "
+                "`openssl rand -hex 32`."
+            )
+    return warnings
+
+
+class ProductionDeployError(RuntimeError):
+    """Raised when a customer/prebuilt deployment is misconfigured."""
+
+    def __init__(self, message: str, *, fix_hint: str = "") -> None:
+        super().__init__(message)
+        self.fix_hint = fix_hint
+
+
+def enforce_production_deploy() -> None:
+    """Fail fast when a customer/prebuilt deployment uses insecure defaults."""
+    if not is_production_deploy():
+        return
+    # Any LICENSE_SECRET on a customer pack enables self-forged HMAC keys.
+    # Customer packs verify Ed25519 LICENSE_KEY with the embedded public key only.
+    secret = os.environ.get("DOCKING_PRO_LICENSE_SECRET", "").strip()
+    if secret:
+        raise ProductionDeployError(
+            "DOCKING_PRO_LICENSE_SECRET must not be set in customer/production deployments.",
+            fix_hint=(
+                "Remove DOCKING_PRO_LICENSE_SECRET from customer .env. "
+                "Pro/Enterprise packs only need DOCKING_PRO_LICENSE_KEY from your vendor."
+            ),
+        )
+    # Signing private key must never land in a customer container (docs + packs).
+    private_key = os.environ.get("DOCKING_PRO_LICENSE_PRIVATE_KEY", "").strip()
+    if private_key:
+        raise ProductionDeployError(
+            "DOCKING_PRO_LICENSE_PRIVATE_KEY must not be set in customer/production deployments.",
+            fix_hint=(
+                "Remove DOCKING_PRO_LICENSE_PRIVATE_KEY from customer .env. "
+                "Keep the signing key only in vendor.env on the vendor machine."
+            ),
+        )
+    allow_unverified = os.environ.get("DOCKING_PRO_SSO_ALLOW_UNVERIFIED_EMAIL", "").strip().lower()
+    if allow_unverified in {"1", "true", "yes", "on"}:
+        raise ProductionDeployError(
+            "DOCKING_PRO_SSO_ALLOW_UNVERIFIED_EMAIL must not be enabled in customer/production deployments.",
+            fix_hint=(
+                "Remove DOCKING_PRO_SSO_ALLOW_UNVERIFIED_EMAIL from .env. "
+                "Require IdP email_verified=true for Enterprise SSO."
+            ),
+        )
+    tier = os.environ.get("DOCKING_PRO_TIER", "academic").strip().lower()
+    if tier not in {"pro", "biotech", "premium", "enterprise"}:
+        # Academic-tier startup must never be blocked by a missing/stale/invalid
+        # license key — only Pro/Enterprise require a verified license (P4-003).
+        return
+    license_key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "").strip()
+    if not license_key:
+        raise ProductionDeployError(
+            "DOCKING_PRO_LICENSE_KEY is required for Pro/Enterprise tiers in production deployments.",
+            fix_hint=(
+                "Add DOCKING_PRO_LICENSE_KEY from your vendor to .env, then restart. "
+                "Vendors: run ./scripts/generate-customer-license.sh pro"
+            ),
+        )
+    if verify_license(license_key) is None:
+        raise ProductionDeployError(
+            "DOCKING_PRO_LICENSE_KEY is invalid or expired.",
+            fix_hint="Request a new license key from your vendor.",
+        )
+    if _is_enterprise_production_tier() and not os.environ.get("DOCKING_PRO_AUDIT_HMAC_KEY", "").strip():
+        raise ProductionDeployError(
+            "DOCKING_PRO_AUDIT_HMAC_KEY must be set for Enterprise production deployments.",
+            fix_hint=(
+                "Generate a unique key with `openssl rand -hex 32`, add "
+                "DOCKING_PRO_AUDIT_HMAC_KEY to .env, then restart."
+            ),
+        )
+    sso_enabled = os.environ.get("DOCKING_PRO_SSO_ENABLED", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if _is_enterprise_production_tier() and sso_enabled:
+        from docking_pro.shared.sso import sso_misconfiguration_error
+
+        # Cookie secret + IdP credentials (shared helper with API startup).
+        sso_err = sso_misconfiguration_error()
+        if sso_err:
+            raise ProductionDeployError(
+                sso_err,
+                fix_hint=(
+                    "Complete Enterprise SSO setup in `.env` (cookie secret ≥32 chars "
+                    "and IdP CLIENT_ID / CLIENT_SECRET / SERVER_METADATA_URL), then restart. "
+                    "See docs/SSO_SETUP.md and docs/ENTERPRISE_SHARED_LAB_CHECKLIST.md."
+                ),
+            )
+    # N-008: Enterprise webhooks in production must not fail-open without a signing secret.
+    if _is_enterprise_production_tier():
+        webhook_url = os.environ.get("DOCKING_PRO_WEBHOOK_URL", "").strip()
+        webhook_secret = os.environ.get("DOCKING_PRO_WEBHOOK_SECRET", "").strip()
+        if webhook_url and not webhook_secret:
+            raise ProductionDeployError(
+                "DOCKING_PRO_WEBHOOK_SECRET must be set when DOCKING_PRO_WEBHOOK_URL is "
+                "configured for Enterprise production deployments.",
+                fix_hint=(
+                    "Generate a unique secret with `openssl rand -hex 32`, add "
+                    "DOCKING_PRO_WEBHOOK_SECRET to .env, then restart."
+                ),
+            )
+
+
+def _sign_ed25519(payload: str, private_key) -> str:
+    sig = private_key.sign(payload.encode("utf-8"))
+    raw = f"v2:{payload}:{base64.urlsafe_b64encode(sig).decode('ascii').rstrip('=')}"
+    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def _sign_hmac(payload: str) -> str:
+    signature = hmac.new(_license_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    raw = f"{payload}:{signature}"
+    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
+
+
+def generate_license_key(tier: ProductTier, expiry: str = "2099-12-31") -> str:
+    """Create a signed license key (vendor tooling).
+
+    Prefers Ed25519 via ``DOCKING_PRO_LICENSE_PRIVATE_KEY``. Falls back to
+    legacy HMAC ``DOCKING_PRO_LICENSE_SECRET`` for tests and older vendor flows.
+    """
+    payload = f"{tier.value}:{expiry}"
+    private_key = _ed25519_private_key()
+    if private_key is not None:
+        return _sign_ed25519(payload, private_key)
+
+    secret = os.environ.get("DOCKING_PRO_LICENSE_SECRET", "").strip()
+    if not secret or secret == _DEFAULT_LICENSE_SECRET:
+        raise RuntimeError(
+            "Set DOCKING_PRO_LICENSE_PRIVATE_KEY in vendor.env (preferred) "
+            "or a non-default DOCKING_PRO_LICENSE_SECRET for legacy HMAC keys."
+        )
+    return _sign_hmac(payload)
+
+
+def _verify_ed25519(decoded: str) -> ProductTier | None:
+    if not decoded.startswith("v2:"):
+        return None
+    parts = decoded.split(":")
+    # v2 : tier : expiry : signature
+    if len(parts) != 4:
+        return None
+    _, tier_raw, expiry, sig_b64 = parts
+    payload = f"{tier_raw}:{expiry}"
+    try:
+        signature = _b64decode(sig_b64)
+        _ed25519_public_key().verify(signature, payload.encode("utf-8"))
+    except Exception:
+        return None
+    return _tier_if_unexpired(tier_raw, expiry)
+
+
+def _verify_hmac(decoded: str) -> ProductTier | None:
+    parts = decoded.split(":")
+    if len(parts) != 3:
+        return None
+    tier_raw, expiry, signature = parts
+    payload = f"{tier_raw}:{expiry}"
+    expected = hmac.new(_license_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    if not hmac.compare_digest(expected, signature):
+        return None
+    return _tier_if_unexpired(tier_raw, expiry)
+
+
+def _tier_if_unexpired(tier_raw: str, expiry: str) -> ProductTier | None:
+    try:
+        expiry_dt = datetime.fromisoformat(expiry).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    if expiry_dt < datetime.now(timezone.utc):
+        return None
+    try:
+        return ProductTier(tier_raw)
+    except ValueError:
+        return None
+
+
+def verify_license(license_key: str) -> ProductTier | None:
+    """Return tier when license key is valid and not expired."""
+    if not license_key or not license_key.strip():
+        return None
+    try:
+        decoded = _b64decode(license_key.strip()).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    ed = _verify_ed25519(decoded)
+    if ed is not None:
+        return ed
+    # Legacy HMAC: dev/tests only. Customer builds must not accept self-signed HMAC.
+    if is_production_deploy():
+        return None
+    return _verify_hmac(decoded)

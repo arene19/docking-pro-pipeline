@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-desktop-quit"
+description = "Enables the quit confirmation dialog to report the user's choice (stop Docker or leave running)."
+commands.allow = ["quit_dialog_choice"]

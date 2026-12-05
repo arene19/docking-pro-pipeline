@@ -1,0 +1,660 @@
+"""Immutable run folders, config snapshots, and run manifests."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import platform
+import secrets
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from docking_pro.identity import resolve_run_user
+from docking_pro.licensing.tier_manager import Feature, get_tier_manager
+from docking_pro.logging_config import get_logger
+from docking_pro.paths import get_active_station, rel
+
+logger = get_logger(__name__)
+
+RUN_ARTIFACTS = (
+    "config_snapshot.yaml",
+    "manifest.json",
+    "docking_summary_report.txt",
+    "summary_report.txt",
+    "admet_profile.csv",
+    "interaction_profile.csv",
+    "batch_results.csv",
+    "receptor_prep.json",
+)
+
+
+def _config_hash(config: dict[str, Any]) -> str:
+    payload = yaml.safe_dump(config, sort_keys=True, default_flow_style=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def _tool_version_from_cli(binary: str, *, args: tuple[str, ...] = ("--version",)) -> str | None:
+    """Best-effort version string from an external binary (tolerate missing)."""
+    path = shutil.which(binary)
+    if not path:
+        return None
+    try:
+        completed = subprocess.run(
+            [path, *args],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    text = (completed.stdout or completed.stderr or "").strip()
+    if not text:
+        return None
+    first = text.splitlines()[0].strip()
+    return first[:120] or None
+
+
+def snapshot_environment_versions() -> dict[str, str]:
+    """Capture chemistry/docking tool versions for manifest provenance."""
+    versions: dict[str, str] = {
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+    }
+    try:
+        from rdkit import rdBase
+
+        versions["rdkit"] = str(rdBase.rdkitVersion)
+    except Exception:
+        pass
+    try:
+        import meeko
+
+        versions["meeko"] = str(getattr(meeko, "__version__", "unknown"))
+    except Exception:
+        pass
+    try:
+        import vina as vina_mod
+
+        vina_ver = getattr(vina_mod, "__version__", None)
+        if vina_ver:
+            versions["vina"] = str(vina_ver)
+    except Exception:
+        pass
+    if "vina" not in versions:
+        vina_cli = _tool_version_from_cli("vina")
+        if vina_cli:
+            versions["vina"] = vina_cli
+    gnina_cli = _tool_version_from_cli("gnina")
+    if gnina_cli:
+        versions["gnina"] = gnina_cli
+    obabel_cli = _tool_version_from_cli("obabel")
+    if obabel_cli:
+        versions["obabel"] = obabel_cli
+    return versions
+
+
+_MAX_RUN_ID_ATTEMPTS = 20
+
+
+def create_run_folder(project_name: str, config: dict[str, Any]) -> Path:
+    """Create an immutable run directory with a config snapshot.
+
+    Run ids are timestamp-based (second resolution), so two runs started
+    within the same second — e.g. back-to-back batch queue iterations —
+    would otherwise collide and silently share a directory. To guard against
+    that (P3-009), a fresh candidate directory is created atomically
+    (``mkdir`` without ``exist_ok``); on collision a short random suffix is
+    appended and retried, and the call fails loudly if no unique directory
+    can be allocated after several attempts.
+    """
+    runs_root = rel("runs")
+    runs_root.mkdir(parents=True, exist_ok=True)
+    base_id = datetime.now(timezone.utc).strftime("run_%Y%m%d_%H%M%S")
+
+    run_dir: Path | None = None
+    last_error: OSError | None = None
+    for attempt in range(_MAX_RUN_ID_ATTEMPTS):
+        candidate_id = base_id if attempt == 0 else f"{base_id}_{secrets.token_hex(3)}"
+        candidate_dir = runs_root / candidate_id
+        try:
+            candidate_dir.mkdir(parents=True, exist_ok=False)
+        except FileExistsError as exc:
+            last_error = exc
+            continue
+        run_dir = candidate_dir
+        break
+
+    if run_dir is None:
+        raise FileExistsError(
+            f"Could not allocate a unique run directory under {runs_root} "
+            f"(base id {base_id}, {_MAX_RUN_ID_ATTEMPTS} attempts exhausted)"
+        ) from last_error
+
+    snapshot = run_dir / "config_snapshot.yaml"
+    snapshot.write_text(yaml.safe_dump(config, sort_keys=False, default_flow_style=False), encoding="utf-8")
+    logger.info("Created run folder %s for %s", run_dir, project_name)
+    return run_dir
+
+
+def build_run_manifest(
+    run_dir: Path,
+    config: dict[str, Any],
+    screening_results: dict[str, Any] | None = None,
+    *,
+    status: str = "completed",
+    error: str | None = None,
+    warnings: list[str] | None = None,
+    started_at: str | None = None,
+    completed_at: str | None = None,
+    receptor_prep: dict[str, Any] | None = None,
+    active_ligands: list[str] | None = None,
+) -> dict[str, Any]:
+    """Build a reproducibility manifest for a docking run."""
+    screening_results = screening_results or {}
+    ligand_scores: dict[str, dict[str, float | None]] = {}
+    for target_name, df in screening_results.items():
+        if df is None or getattr(df, "empty", True):
+            continue
+        for _, row in df.iterrows():
+            ligand_id = str(row.get("ligand_name", ""))
+            if not ligand_id:
+                continue
+            score = _manifest_ligand_score(row)
+            ligand_scores.setdefault(ligand_id, {})[target_name] = score
+
+    now = datetime.now(timezone.utc).isoformat()
+    dock_params = config.get("docking_params") or {}
+    manifest_ligands = _resolve_active_ligands(config, screening_results, active_ligands)
+    manifest = {
+        "run_id": run_dir.name,
+        "project_name": config.get("project_name", "Arene Docking Run"),
+        "started_at": started_at or now,
+        "status": status,
+        "config_hash": _config_hash(config),
+        "user": resolve_run_user(),
+        "random_seed": dock_params.get("random_seed"),
+        "environment": snapshot_environment_versions(),
+        "inputs": {
+            "active_ligands": manifest_ligands,
+            "active_receptors": [
+                name
+                for name, info in (config.get("receptors") or {}).items()
+                if info.get("active", True)
+            ],
+            "docking_params": config.get("docking_params", {}),
+        },
+        "outputs": {
+            "ligand_scores": ligand_scores,
+            "artifact_dir": str(run_dir),
+        },
+    }
+    if completed_at:
+        manifest["completed_at"] = completed_at
+    elif status not in {"in_progress"}:
+        manifest["completed_at"] = now
+    if error:
+        manifest["error"] = error
+    if warnings:
+        manifest["warnings"] = warnings
+    if receptor_prep:
+        manifest["receptor_prep"] = receptor_prep
+    if not manifest.get("user"):
+        manifest.pop("user", None)
+    return manifest
+
+
+def _manifest_ligand_score(row: Any) -> float | None:
+    """Prefer GNINA CNN affinity when present, else Vina best_affinity."""
+    for key in ("best_cnn_affinity", "best_affinity"):
+        value = row.get(key)
+        if value is None:
+            continue
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if number != number:  # NaN
+            continue
+        return number
+    return None
+
+
+def _resolve_active_ligands(
+    config: dict[str, Any],
+    screening_results: dict[str, Any],
+    override: list[str] | None,
+) -> list[str]:
+    """Prefer caller override, then docked screening names, else config keys."""
+    if override is not None:
+        return list(override)
+    names: list[str] = []
+    seen: set[str] = set()
+    for df in screening_results.values():
+        if df is None or getattr(df, "empty", True):
+            continue
+        columns = getattr(df, "columns", None)
+        if columns is None or "ligand_name" not in columns:
+            continue
+        for name in df["ligand_name"].astype(str).tolist():
+            if name and name not in seen:
+                seen.add(name)
+                names.append(name)
+    if names:
+        return names
+    return list((config.get("ligands") or {}).keys())
+
+
+def write_run_manifest(run_dir: Path, manifest: dict[str, Any]) -> Path:
+    """Persist manifest.json inside the run folder (atomic replace)."""
+    path = run_dir / "manifest.json"
+    tmp_path = path.with_suffix(".json.tmp")
+    payload = json.dumps(manifest, indent=2)
+    tmp_path.write_text(payload, encoding="utf-8")
+    tmp_path.replace(path)
+    return path
+
+
+def begin_run_tracking(run_dir: Path, config: dict[str, Any]) -> str:
+    """Write an in-progress manifest as soon as a run folder is created."""
+    started_at = datetime.now(timezone.utc).isoformat()
+    manifest = build_run_manifest(
+        run_dir,
+        config,
+        {},
+        status="in_progress",
+        started_at=started_at,
+    )
+    write_run_manifest(run_dir, manifest)
+    return started_at
+
+
+def finalize_run_manifest(
+    run_dir: Path,
+    config: dict[str, Any],
+    screening_results: dict[str, Any] | None,
+    *,
+    status: str,
+    started_at: str,
+    error: str | None = None,
+    warnings: list[str] | None = None,
+    workflow_meta: dict[str, Any] | None = None,
+    archived_files: list[str] | None = None,
+    receptor_prep: dict[str, Any] | None = None,
+    active_ligands: list[str] | None = None,
+) -> Path:
+    """Write the terminal manifest for a run (completed, failed, or partial)."""
+    manifest = build_run_manifest(
+        run_dir,
+        config,
+        screening_results,
+        status=status,
+        error=error,
+        warnings=warnings,
+        started_at=started_at,
+        completed_at=datetime.now(timezone.utc).isoformat(),
+        receptor_prep=receptor_prep,
+        active_ligands=active_ligands,
+    )
+    if workflow_meta:
+        manifest["workflow"] = workflow_meta
+    if archived_files is not None:
+        manifest.setdefault("outputs", {})["archived_files"] = archived_files
+    path = write_run_manifest(run_dir, manifest)
+    cleanup_temp_vina_maps()
+    logger.info(
+        "DOCKING FINISHED — run %s is %s. It is not still running. Open Results for poses and scores.",
+        run_dir.name,
+        status,
+    )
+    return path
+
+
+def update_receptor_prep_sidecar(receptor_prep: dict[str, Any] | None) -> Path | None:
+    """Merge per-target receptor-prep tool info into a ``results/`` sidecar file.
+
+    Kept separate from ``manifest.json`` (which only reflects the most recent
+    run) so the Results tab — which can show results merged additively across
+    many runs — can show a prep-quality badge for every target ever prepped
+    in this workspace, not just the ones touched by the latest run. Returns
+    the sidecar path, or ``None`` when there is nothing new to record.
+    """
+    if not receptor_prep:
+        return None
+    path = rel("results", "receptor_prep.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing: dict[str, Any] = {}
+    if path.is_file():
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            existing = {}
+    existing.update(receptor_prep)
+    tmp_path = path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+    tmp_path.replace(path)
+    return path
+
+
+def mark_run_failed(run_dir: Path | str, error: str) -> None:
+    """Mark an in-progress run as failed (e.g. after UI-level exception).
+
+    Used by the UI "Cancel running pipeline" button and by
+    ``sweep_stale_in_progress_runs`` (startup orphan recovery) — both bypass
+    ``orchestrator._upsert_run_status`` entirely, so this is the second (and
+    only other) audit-event hook point needed to cover every way a run can
+    end up "failed".
+    """
+    _finalize_run_terminal(run_dir, status="failed", error=error)
+
+
+def mark_run_cancelled(run_dir: Path | str, error: str = "Cancelled by user") -> None:
+    """Mark an in-progress run as cancelled (user/API cooperative cancel).
+
+    Keeps job status and run-history status aligned as ``cancelled`` instead of
+    recording a false ``failed`` outcome when the chemist intentionally stops.
+    """
+    _finalize_run_terminal(run_dir, status="cancelled", error=error)
+
+
+def _finalize_run_terminal(run_dir: Path | str, *, status: str, error: str) -> None:
+    path = Path(run_dir)
+    manifest_path = path / "manifest.json"
+    manifest: dict[str, Any]
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            manifest = {"run_id": path.name, "started_at": datetime.now(timezone.utc).isoformat()}
+    else:
+        manifest = {"run_id": path.name, "started_at": datetime.now(timezone.utc).isoformat()}
+    manifest["status"] = status
+    manifest["error"] = error
+    manifest["completed_at"] = datetime.now(timezone.utc).isoformat()
+    write_run_manifest(path, manifest)
+
+    audit_event = "run_cancelled" if status == "cancelled" else "run_failed"
+    if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
+        from docking_pro.compliance.audit_events import record_audit_event
+
+        try:
+            record_audit_event(
+                audit_event,
+                resolve_run_user(),
+                {
+                    "run_id": manifest.get("run_id", path.name),
+                    "station_id": get_active_station(),
+                    "project_name": manifest.get("project_name"),
+                    "status": status,
+                    "error": error,
+                },
+            )
+        except Exception as exc:
+            logger.warning(
+                "Could not record audit event for %s run %s: %s", status, path.name, exc
+            )
+
+    try:
+        from docking_pro.integrations.webhooks import maybe_notify_run_webhook
+
+        maybe_notify_run_webhook(
+            run_id=str(manifest.get("run_id", path.name)),
+            station_id=get_active_station(),
+            project_name=manifest.get("project_name"),
+            status=status,
+            manifest=manifest,
+        )
+    except Exception as exc:
+        logger.warning("Could not notify webhook for %s run %s: %s", status, path.name, exc)
+
+    cleanup_temp_vina_maps()
+
+
+def cleanup_temp_vina_maps() -> None:
+    """Remove temporary Vina affinity maps after a run finishes.
+
+    Maps are only needed while that Vina batch is docking. Leaving them after
+    success (or fail/cancel) costs ~100+ MiB per oversized target.
+    """
+    try:
+        maps_root = rel("results", "vina_maps")
+        if maps_root.exists():
+            shutil.rmtree(maps_root, ignore_errors=True)
+            maps_root.mkdir(parents=True, exist_ok=True)
+            logger.info("Cleaned temporary vina_maps after run")
+    except Exception as exc:
+        logger.warning("Could not clean vina_maps: %s", exc)
+
+
+def sweep_stale_in_progress_runs(
+    *,
+    stale_after_seconds: int = 900,
+    dead_lock_pid: int | None = None,
+    dead_lock_run_id: str | None = None,
+    keep_run_id: str | None = None,
+) -> list[str]:
+    """Finalize orphaned in-progress manifests during startup recovery.
+
+    The dead lock owner run (if provided) is always marked failed immediately.
+    ``keep_run_id`` is never touched (the live lock owner, or the run about
+    to start). Other in-progress runs are swept when their ``started_at`` is
+    older than ``stale_after_seconds``.
+    """
+    runs_dir = rel("runs")
+    if not runs_dir.is_dir():
+        return []
+
+    now = datetime.now(timezone.utc)
+    recovered: list[str] = []
+    dead_run_id = (dead_lock_run_id or "").strip() or None
+    keep_id = (keep_run_id or "").strip() or None
+
+    for run_dir in sorted(runs_dir.glob("run_*")):
+        if keep_id and run_dir.name == keep_id:
+            continue
+        manifest_path = run_dir / "manifest.json"
+        if not manifest_path.is_file():
+            continue
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            continue
+        if manifest.get("status") != "in_progress":
+            continue
+
+        should_fail = False
+        if dead_run_id and run_dir.name == dead_run_id:
+            should_fail = True
+            reason = (
+                f"Recovered stale in-progress run from dead process pid={dead_lock_pid}"
+                if dead_lock_pid is not None
+                else "Recovered stale in-progress run from dead process"
+            )
+        else:
+            started_at_raw = str(manifest.get("started_at") or "").strip()
+            started_at: datetime | None = None
+            if started_at_raw:
+                try:
+                    started_at = datetime.fromisoformat(started_at_raw.replace("Z", "+00:00"))
+                except ValueError:
+                    started_at = None
+            if started_at is None or (now - started_at) >= timedelta(seconds=max(stale_after_seconds, 0)):
+                should_fail = True
+            reason = "Recovered stale in-progress run during startup sweep"
+
+        if not should_fail:
+            continue
+        mark_run_failed(run_dir, reason)
+        recovered.append(run_dir.name)
+
+    return recovered
+
+
+def _keep_run_id_from_active_lock() -> str | None:
+    """Return the live pipeline lock owner, or None when no lock is active."""
+    from docking_pro.pipeline.run_lock import is_lock_active, read_lock
+
+    if not is_lock_active():
+        return None
+    lock = read_lock() or {}
+    candidate = lock.get("run_id")
+    return str(candidate) if candidate else None
+
+
+def sweep_interrupted_runs_all_stations(
+    reason: str | None = None,
+    *,
+    keep_live_lock_owner: bool = True,
+) -> list[str]:
+    """Mark leftover in-progress runs failed across every workspace station.
+
+    When ``keep_live_lock_owner`` is true (startup / overlap), each station
+    passes the active lock's ``run_id`` as ``keep_run_id`` so a genuinely
+    executing run is not marked failed. Shutdown passes false because that
+    process is ending and the lock is released next.
+    """
+    from docking_pro.paths import active_station_context, clear_paths_cache
+    from docking_pro.workspace.manager import list_stations
+
+    recovered: list[str] = []
+    try:
+        stations = list_stations() or []
+    except Exception:
+        logger.warning("Could not list stations for interrupted-run sweep", exc_info=True)
+        return recovered
+
+    for station in stations:
+        station_id = ""
+        if isinstance(station, str):
+            station_id = station
+        elif isinstance(station, dict):
+            station_id = str(station.get("id") or station.get("station_id") or "").strip()
+        if not station_id:
+            continue
+        try:
+            with active_station_context(station_id):
+                clear_paths_cache()
+                keep_run_id = (
+                    _keep_run_id_from_active_lock() if keep_live_lock_owner else None
+                )
+                found = sweep_stale_in_progress_runs(
+                    stale_after_seconds=0,
+                    keep_run_id=keep_run_id,
+                )
+                recovered.extend(f"{station_id}:{name}" for name in found)
+        except Exception:
+            logger.warning(
+                "Could not sweep interrupted runs for station %s", station_id, exc_info=True
+            )
+        finally:
+            clear_paths_cache()
+    if recovered:
+        logger.info(
+            "Finalized interrupted in-progress run(s): %s%s",
+            ", ".join(recovered),
+            f" ({reason})" if reason else "",
+        )
+    return recovered
+
+
+def archive_run_outputs(run_dir: Path) -> list[str]:
+    """Copy key result artifacts into the immutable run folder."""
+    copied: list[str] = []
+    for name in RUN_ARTIFACTS:
+        if name in {"config_snapshot.yaml", "manifest.json"}:
+            continue
+        source = rel("results", name) if name != "docking_summary_report.txt" else rel("results", name)
+        if not source.exists() and name == "docking_summary_report.txt":
+            source = rel("results", "summary_report.txt")
+            name = "summary_report.txt"
+        if not source.exists():
+            continue
+        target = run_dir / Path(name).name
+        try:
+            shutil.copy2(source, target)
+            copied.append(str(target))
+        except OSError as exc:
+            logger.warning("Could not archive %s: %s", source, exc)
+
+    figures_src = rel("figures")
+    if figures_src.is_dir():
+        figures_dst = run_dir / "figures"
+        figures_dst.mkdir(parents=True, exist_ok=True)
+        for png in figures_src.glob("*.png"):
+            try:
+                shutil.copy2(png, figures_dst / png.name)
+                copied.append(str(figures_dst / png.name))
+            except OSError:
+                pass
+
+    plots_src = rel("results", "plots")
+    if plots_src.is_dir():
+        plots_dst = run_dir / "plots"
+        plots_dst.mkdir(parents=True, exist_ok=True)
+        for png in plots_src.glob("*.png"):
+            try:
+                shutil.copy2(png, plots_dst / png.name)
+                copied.append(str(plots_dst / png.name))
+            except OSError:
+                pass
+
+    poses_src = rel("results", "docked_poses")
+    if poses_src.is_dir():
+        poses_dst = run_dir / "docked_poses"
+        if poses_dst.exists():
+            shutil.rmtree(poses_dst)
+        try:
+            shutil.copytree(poses_src, poses_dst)
+            copied.append(str(poses_dst))
+        except OSError as exc:
+            logger.warning("Could not archive docked poses: %s", exc)
+
+    return copied
+
+
+def list_run_history(limit: int = 20) -> list[dict[str, Any]]:
+    """Return recent run folders with manifest metadata.
+
+    ``orphaned`` is set only when status is ``in_progress`` and the run is
+    *not* the live pipeline lock owner (P3-017). A genuinely executing run
+    stays ``orphaned: false``.
+    """
+    from docking_pro.pipeline.run_lock import is_lock_active, read_lock
+
+    runs_dir = rel("runs")
+    if not runs_dir.is_dir():
+        return []
+
+    live_run_id: str | None = None
+    if is_lock_active():
+        lock = read_lock() or {}
+        candidate = lock.get("run_id")
+        if candidate:
+            live_run_id = str(candidate)
+
+    entries: list[dict[str, Any]] = []
+    for run_dir in sorted(runs_dir.iterdir(), reverse=True):
+        if not run_dir.is_dir() or not run_dir.name.startswith("run_"):
+            continue
+        manifest_path = run_dir / "manifest.json"
+        meta: dict[str, Any] = {"run_id": run_dir.name, "path": str(run_dir)}
+        if manifest_path.exists():
+            try:
+                meta.update(json.loads(manifest_path.read_text(encoding="utf-8")))
+            except json.JSONDecodeError:
+                meta["status"] = "unknown"
+        else:
+            meta["status"] = "in_progress"
+        if meta.get("status") == "in_progress":
+            meta["orphaned"] = meta.get("run_id") != live_run_id
+        entries.append(meta)
+        if len(entries) >= limit:
+            break
+    return entries

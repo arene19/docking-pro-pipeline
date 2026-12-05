@@ -1,0 +1,152 @@
+"""Standard scientific-limitations disclaimer, shared across export artifacts.
+
+Mirrors ``docs/SCIENTIFIC_LIMITATIONS.md`` so the methods paragraph, PDF
+report, and CSV/Excel exports all carry the same disclaimer language. Keep
+this list in sync with that document (see P7-005 in ``AUDIT_BACKLOG.md``).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+from docking_pro.export.timezone_utils import resolve_export_timezone
+
+SCIENTIFIC_LIMITATIONS_DOC = "docs/SCIENTIFIC_LIMITATIONS.md"
+
+LIMITATIONS_TITLE = "Scientific limitations"
+
+LIMITATIONS_BULLETS: tuple[str, ...] = (
+    "Docking scores (AutoDock Vina / GNINA) are approximate free-energy proxies for "
+    "ranking, not calibrated binding affinities (Kd, IC50).",
+    "heuristic_hERG_risk, heuristic_cyp_inhibition_risk, and heuristic_logS_estimate are "
+    "simple rule-based heuristics, not validated QSAR or DMPK models.",
+    "PLIP interaction profiles report predicted, not experimentally confirmed, "
+    "non-covalent contacts.",
+    "Flexible side-chain docking is fail-closed by default: rigid fallback only occurs "
+    "when workflow.allow_flexible_rigid_fallback is explicitly enabled.",
+    "PLIP interaction profiling is Pro/Enterprise only (up to three ranked poses per ligand); "
+    "Academic does not run PLIP analysis.",
+    "Receptor structural quality (resolution, R-free, experimental method) is shown for "
+    "informational purposes only and never blocks a run.",
+    "Redocking validation (self-docking RMSD to the native co-crystal ligand) is an "
+    "optional, per-target sanity check, not run automatically for every target.",
+    "Tautomer, stereoisomer, and protonation enumeration inflate docked variants; "
+    "the campaign screening CSV collapses to the best-scoring parent ligand after the run "
+    "(enumerants remain in run-scoped *_pre_collapse_screening.csv). "
+    "Exports may still offer Parent_Ligand_ID columns for provenance.",
+    "GNINA CNN affinity and Vina score are not interchangeable — always rank within "
+    "one scoring engine (see Scoring_Engine column).",
+)
+
+SCORE_DISCLAIMER = (
+    "Docking scores and Heuristic band labels are approximate ranking proxies, not "
+    "calibrated binding affinities; see " + SCIENTIFIC_LIMITATIONS_DOC + " for full limitations."
+)
+
+ADMET_HEURISTIC_CAPTION = (
+    "Early triage only — not experimental ADMET or DMPK predictions. "
+    "Lipinski, QED, SA, and PAINS are rule-based filters. "
+    "hERG, CYP, and logS are simple heuristics (not validated QSAR). "
+    "Flagged compounds need experimental follow-up. "
+    "See docs/SCIENTIFIC_LIMITATIONS.md."
+)
+
+# UI-only note for the Results developability cards (not used on PDF figures).
+ADMET_TRIAGE_LABEL_NOTE = (
+    "“Triage OK” / “Triage concern” are early filter flags for med-chem review — "
+    "not clinical risk classes or assay outcomes."
+)
+
+
+def limitations_block(*, bullet_prefix: str = "- ", title: str | None = LIMITATIONS_TITLE) -> str:
+    """Return the standard limitations disclaimer as a titled bullet-list block."""
+    lines = []
+    if title:
+        lines.append(f"{title} (see {SCIENTIFIC_LIMITATIONS_DOC}):")
+    lines.extend(f"{bullet_prefix}{item}" for item in LIMITATIONS_BULLETS)
+    return "\n".join(lines)
+
+
+def limitations_csv_comment_lines(*, prefix: str = "#") -> list[str]:
+    """Return the limitations block as CSV comment lines (for a metadata header)."""
+    return [f"{prefix} {line}" if line else prefix for line in limitations_block().splitlines()]
+
+
+def _export_timezone(timezone_name: str | None = None) -> ZoneInfo | timezone:
+    """Resolve the timezone used for export timestamps."""
+    return resolve_export_timezone(timezone_name)
+
+
+def _timezone_label(timestamp: datetime) -> str:
+    tz = timestamp.tzinfo
+    if tz is None:
+        return "UTC"
+    offset = timestamp.utcoffset()
+    if offset is None:
+        return getattr(tz, "key", None) or str(tz)
+    total_seconds = int(offset.total_seconds())
+    hours, remainder = divmod(abs(total_seconds), 3600)
+    minutes = remainder // 60
+    sign = "+" if total_seconds >= 0 else "-"
+    if minutes:
+        offset_label = f"UTC{sign}{hours:02d}:{minutes:02d}"
+    else:
+        offset_label = f"UTC{sign}{hours}"
+    tz_name = getattr(tz, "key", None)
+    if tz_name:
+        return f"{tz_name} ({offset_label})"
+    return offset_label
+
+
+def _read_app_version() -> str:
+    """Prefer the repo ``VERSION`` file so exports track the shipped product version."""
+    from docking_pro import __version__
+    from docking_pro.paths import get_project_root
+
+    version_file = get_project_root() / "VERSION"
+    if version_file.is_file():
+        text = version_file.read_text(encoding="utf-8").strip()
+        if text:
+            return text
+    return __version__
+
+
+def build_export_metadata(
+    *,
+    run_id: str | None = None,
+    generated_at: datetime | None = None,
+    timezone_name: str | None = None,
+) -> dict[str, str]:
+    """Return file-level export metadata shared by PDF and tabular exports."""
+    from docking_pro.licensing.tier_manager import get_tier_manager
+    from docking_pro.workflow.results_view import latest_run_id
+
+    tz = _export_timezone(timezone_name)
+    if generated_at is None:
+        timestamp = datetime.now(tz)
+    elif generated_at.tzinfo is None:
+        timestamp = generated_at.replace(tzinfo=timezone.utc).astimezone(tz)
+    else:
+        timestamp = generated_at.astimezone(tz)
+    return {
+        "app_version": _read_app_version(),
+        "tier": get_tier_manager().tier.value,
+        "run_id": run_id or latest_run_id() or "n/a",
+        "generated_at": f"{timestamp.strftime('%Y-%m-%d %H:%M:%S')} ({_timezone_label(timestamp)})",
+    }
+
+
+def export_metadata_csv_comment_lines(
+    *,
+    run_id: str | None = None,
+    generated_at: datetime | None = None,
+    timezone_name: str | None = None,
+    prefix: str = "#",
+) -> list[str]:
+    """Return export metadata as CSV comment lines."""
+    return [f"{prefix} {key}: {value}" for key, value in build_export_metadata(
+        run_id=run_id,
+        generated_at=generated_at,
+        timezone_name=timezone_name,
+    ).items()]

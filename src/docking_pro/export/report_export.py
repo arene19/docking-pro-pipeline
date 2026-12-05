@@ -1,0 +1,770 @@
+"""Scope-aware report export."""
+
+from __future__ import annotations
+
+import glob
+import json
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from docking_pro.chemistry.enantiomer_tools import count_chiral_centers, format_stereocenters
+from docking_pro.export.ligand_provenance import (
+    derive_ligand_provenance,
+    is_enumerant_of,
+    ligand_id_from_docked_pdbqt,
+    resolve_parent_ligand_id,
+)
+from docking_pro.export.limitations import export_metadata_csv_comment_lines, limitations_csv_comment_lines
+from docking_pro.logging_config import get_logger
+from docking_pro.licensing.tier_manager import Feature, get_tier_manager
+from docking_pro.paths import rel
+from docking_pro.pipeline.analysis import key_interactions_from_row, match_plip_rows
+from docking_pro.workflow.results_view import filter_dataframe_by_scope
+from rdkit import Chem
+
+logger = get_logger(__name__)
+
+
+def _stereo_export_fields(smiles: str | None) -> tuple[str, str]:
+    """Return (Stereocenters summary, Stereo_Warning) for export columns (P2-011)."""
+    if not smiles or not str(smiles).strip():
+        return "", ""
+    try:
+        mol = Chem.MolFromSmiles(str(smiles).strip())
+        if mol is None:
+            return "", ""
+        Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
+        centers = [
+            (idx, label)
+            for idx, label in Chem.FindMolChiralCenters(
+                mol, includeUnassigned=False, useLegacyImplementation=False
+            )
+            if label in ("R", "S")
+        ]
+        if not centers:
+            n = count_chiral_centers(smiles)
+            if n == 0:
+                return "", ""
+            return f"{n} chiral center(s) (unassigned)", ""
+        summary = format_stereocenters(centers)
+        warning = ""
+        if len(centers) > 1:
+            warning = (
+                f"{len(centers)} chiral centers; _R/_S naming follows the lowest-index "
+                "center only — see Stereocenters for full CIP labels."
+            )
+        return summary, warning
+    except Exception:
+        return "", ""
+
+
+def _ligand_smiles_lookup() -> dict[str, str]:
+    """Best-effort map of ligand_name → SMILES from the active station config."""
+    try:
+        from docking_pro.pipeline.config_utils import load_config
+
+        config = load_config()
+    except Exception:
+        return {}
+    out: dict[str, str] = {}
+    for name, entry in (config.get("ligands") or {}).items():
+        if isinstance(entry, dict):
+            smiles = entry.get("smiles")
+        else:
+            smiles = entry
+        if smiles:
+            out[str(name)] = str(smiles)
+    return out
+def build_run_caveats(run_id: str | None) -> dict[str, Any]:
+    """Load a run's warnings/status/skip caveats from its ``manifest.json``.
+
+    Warnings are correctly collected during a docking run (see
+    ``add_run_warning`` / ``consume_run_warnings`` in
+    ``pipeline/docking_engine.py``) and persisted to the run manifest, but
+    until this helper existed no export surface (PDF/CSV/Excel/methods text)
+    ever read them back — a customer reviewing a report months later had no
+    way to tell if anything was degraded or skipped during that run. This
+    helper is the single source of truth all export formats should use.
+
+    Never raises: returns all-empty defaults when ``run_id`` is missing or
+    the manifest can't be read, so a broken/missing manifest never blocks an
+    export.
+    """
+    caveats: dict[str, Any] = {
+        "run_id": run_id,
+        "warnings": [],
+        "status": None,
+        "error": None,
+        "post_dock_hbond_skips": [],
+    }
+    if not run_id:
+        return caveats
+    manifest_path = rel("runs", str(run_id), "manifest.json")
+    if not manifest_path.is_file():
+        return caveats
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Could not read manifest for run caveats %s: %s", run_id, exc)
+        return caveats
+    caveats["warnings"] = [str(w) for w in (manifest.get("warnings") or [])]
+    caveats["status"] = manifest.get("status")
+    caveats["error"] = manifest.get("error")
+    workflow_meta = manifest.get("workflow") or {}
+    caveats["post_dock_hbond_skips"] = [str(s) for s in (workflow_meta.get("post_dock_hbond_skips") or [])]
+    return caveats
+
+
+def has_run_caveats(caveats: dict[str, Any]) -> bool:
+    """True when a caveats dict has anything worth surfacing to the reader."""
+    if caveats.get("warnings") or caveats.get("post_dock_hbond_skips"):
+        return True
+    if caveats.get("error"):
+        return True
+    status = caveats.get("status")
+    return bool(status and status != "completed")
+
+
+def run_caveats_lines(caveats: dict[str, Any]) -> list[str]:
+    """Human-readable caveat lines shared by PDF/CSV/methods export surfaces.
+
+    Collapses repeated "Dominant protonation fallback" warnings into one summary
+    so PDFs stay readable when many non-ionizable fragments are screened.
+    """
+    lines: list[str] = []
+    status = caveats.get("status")
+    if status and status != "completed":
+        lines.append(f"Run status: {status}")
+    if caveats.get("error"):
+        lines.append(f"Run error: {caveats['error']}")
+
+    protonation_fallbacks: list[str] = []
+    other_warnings: list[str] = []
+    for warning in caveats.get("warnings") or []:
+        text = str(warning)
+        if "Dominant protonation fallback" in text:
+            protonation_fallbacks.append(text)
+        else:
+            other_warnings.append(text)
+
+    if protonation_fallbacks:
+        n = len(protonation_fallbacks)
+        lines.append(
+            f"Note: {n} input(s) used dominant protonation fallback (no ionizable sites "
+            "detected). Common for hydrocarbons/simple fragments — docking still ran; "
+            "this is informational, not a failure."
+        )
+    for warning in other_warnings:
+        lines.append(f"Warning: {warning}")
+    for skip in caveats.get("post_dock_hbond_skips") or []:
+        lines.append(f"Post-dock filter skip: {skip}")
+    return lines
+
+
+def _row_status(row: Any, cache: dict[str, str | None]) -> str:
+    """Ligand status, qualified by its run's status when that run did not complete."""
+    base = "Success" if row.get("success", True) else "Failed"
+    raw = row.get("run_id") if hasattr(row, "get") else None
+    run_id = str(raw).strip() if raw is not None and not (isinstance(raw, float) and pd.isna(raw)) else ""
+    if not run_id or run_id.lower() == "nan":
+        return base
+    if run_id not in cache:
+        cache[run_id] = build_run_caveats(run_id).get("status")
+    status = cache[run_id]
+    if status and status != "completed":
+        return f"{base} (run {status})"
+    return base
+
+
+EXPORT_COLUMNS = [
+    "Ligand_ID",
+    "Parent_Ligand_ID",
+    "Enum_Type",
+    "Docking_Score_kcal_mol",
+    "Heuristic_Binder_Band",
+    "Key_Interactions_PLIP",
+    "H_Bond_Residues",
+    "Weighted_Contact_Count",
+    "Interaction_Score",
+    "Num_Total_Contacts",
+    "ADMET_Ranking_Note",
+    "PLIP_Status",
+    "MW",
+    "LogP",
+    "QED",
+    "Lipinski_Pass",
+    "SA_Score",
+    "SA_Pass",
+    "PAINS_Alert",
+    "PAINS_Pass",
+    "heuristic_hERG_risk",
+    "heuristic_cyp_inhibition_risk",
+    "heuristic_logS_estimate",
+    "HBD",
+    "HBA",
+    "TPSA",
+    "SMILES",
+    "Stereocenters",
+    "Stereo_Warning",
+    "Target",
+    "Status",
+    "Scoring_Engine",
+    "CNN_Score",
+    "GNINA_Ranking_Score_kcal_mol",
+    "CNN_Affinity_kcal_mol",
+    "run_id",
+]
+
+BINDER_BAND_COLUMN = "Heuristic_Binder_Band"
+LEGACY_BINDER_BAND_COLUMN = "Binder_Strength"
+
+
+def resolve_binder_band_column(df: pd.DataFrame) -> str | None:
+    """Return the binder-band column present in *df* (export or legacy name)."""
+    for name in (BINDER_BAND_COLUMN, LEGACY_BINDER_BAND_COLUMN):
+        if name in df.columns:
+            return name
+    return None
+
+
+def binder_band_value(row: pd.Series) -> str:
+    """Read strong/medium/weak band from export or legacy column names."""
+    for name in (BINDER_BAND_COLUMN, LEGACY_BINDER_BAND_COLUMN):
+        value = row.get(name)
+        if value is not None and not (isinstance(value, float) and pd.isna(value)):
+            return str(value)
+    return "Unknown"
+
+_PRO_ONLY_EXPORT_COLUMNS = frozenset({"CNN_Score", "CNN_Affinity_kcal_mol", "GNINA_Ranking_Score_kcal_mol"})
+
+
+def neutralize_spreadsheet_formulas(value: Any) -> Any:
+    """Prefix Excel-triggering cell text so IDs cannot become formulas."""
+    if not isinstance(value, str):
+        return value
+    trimmed = value.lstrip()
+    if trimmed[:1] in {"=", "+", "-", "@"}:
+        return "'" + value
+    return value
+
+
+def _neutralize_export_frame(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty:
+        return df
+    working = df.copy()
+    for column in working.columns:
+        if working[column].dtype == object:
+            working[column] = working[column].map(neutralize_spreadsheet_formulas)
+    return working
+_ADMET_EXPORT_COLUMNS = frozenset(
+    {
+        "MW",
+        "LogP",
+        "QED",
+        "Lipinski_Pass",
+        "SA_Score",
+        "SA_Pass",
+        "PAINS_Alert",
+        "PAINS_Pass",
+        "heuristic_hERG_risk",
+        "heuristic_cyp_inhibition_risk",
+        "heuristic_logS_estimate",
+        "HBD",
+        "HBA",
+        "TPSA",
+    }
+)
+
+
+def _row_primary_score(row: pd.Series, *, gnina_enabled: bool) -> float | None:
+    """Return the engine-appropriate primary ranking score for one screening row."""
+    engine = str(row.get("scoring_engine", "vina")).lower().strip()
+    if engine == "gnina" and gnina_enabled:
+        cnn = row.get("best_cnn_affinity")
+        if cnn is not None and not (isinstance(cnn, float) and pd.isna(cnn)):
+            return float(cnn)
+    score = row.get("best_affinity")
+    if score is None or (isinstance(score, float) and pd.isna(score)):
+        return None
+    return float(score)
+
+
+def docking_score_column_label(df: pd.DataFrame) -> str:
+    """Human-readable docking score column title reflecting the active scoring engine(s)."""
+    if df.empty or "Scoring_Engine" not in df.columns:
+        return "Docking score (kcal/mol)"
+    engines = {str(value).lower().strip() for value in df["Scoring_Engine"].dropna().unique()}
+    if engines == {"gnina"}:
+        return "Docking score — GNINA CNN affinity (kcal/mol)"
+    if "gnina" in engines:
+        return "Docking score (kcal/mol) — see Scoring_Engine column"
+    return "Docking score — Vina (kcal/mol)"
+
+
+def sort_export_dataframe(df: pd.DataFrame) -> pd.DataFrame:
+    """Sort export rows by the primary docking score used for ranking.
+
+    When multiple scoring engines are present, sort *within* each engine
+    group rather than across engines (Vina kcal/mol and GNINA CNN affinity
+    are not interchangeable).
+    """
+    if df.empty or "Docking_Score_kcal_mol" not in df.columns:
+        return df
+    scored = df.assign(_sort_score=pd.to_numeric(df["Docking_Score_kcal_mol"], errors="coerce"))
+    if "Scoring_Engine" in scored.columns:
+        engines = {str(value).lower().strip() for value in scored["Scoring_Engine"].dropna().unique()}
+        if len(engines) > 1:
+            return (
+                scored.sort_values(
+                    ["Scoring_Engine", "_sort_score"],
+                    na_position="last",
+                )
+                .drop(columns="_sort_score")
+                .reset_index(drop=True)
+            )
+    return (
+        scored.sort_values("_sort_score", na_position="last")
+        .drop(columns="_sort_score")
+        .reset_index(drop=True)
+    )
+
+
+def _resolve_manifest_scoring_engine(run_id: str | None) -> str:
+    if not run_id:
+        return "vina"
+    manifest_path = rel("runs", str(run_id), "manifest.json")
+    if not manifest_path.is_file():
+        return "vina"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "vina"
+    dock_params = (manifest.get("inputs") or {}).get("docking_params") or {}
+    return str(dock_params.get("scoring_engine", "vina")).lower().strip()
+
+
+def _collapse_export_by_parent(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep the best-scoring row per parent ligand and target for hit counting."""
+    if df.empty or "Parent_Ligand_ID" not in df.columns:
+        return df
+    working = sort_export_dataframe(df.copy())
+    subset = ["Parent_Ligand_ID", "Target"] if "Target" in working.columns else ["Parent_Ligand_ID"]
+    return working.drop_duplicates(subset=subset, keep="first").reset_index(drop=True)
+
+
+def _binder_band(score: float | None, scoring_engine: str | None = None) -> str:
+    engine = str(scoring_engine or "vina").lower().strip()
+    if engine not in {"", "vina"}:
+        return "n/a — heuristic Vina band only"
+    if score is None or pd.isna(score):
+        return "Unknown"
+    if score <= -8.0:
+        return "Strong"
+    if score <= -6.0:
+        return "Medium"
+    return "Weak"
+
+
+def _active_export_columns() -> list[str]:
+    manager = get_tier_manager()
+    columns = list(EXPORT_COLUMNS)
+    if not manager.is_feature_enabled(Feature.ADMET_DASHBOARD):
+        columns = [column for column in columns if column not in _ADMET_EXPORT_COLUMNS]
+    if not manager.is_feature_enabled(Feature.GNINA):
+        columns = [column for column in columns if column not in _PRO_ONLY_EXPORT_COLUMNS]
+    return columns
+
+
+def _load_screening_results(*, include_all_enumerants: bool = False) -> pd.DataFrame:
+    frames: list[pd.DataFrame] = []
+    if include_all_enumerants:
+        runs_root = rel("runs")
+        if runs_root.is_dir():
+            for run_dir in sorted(runs_root.iterdir()):
+                if not run_dir.is_dir():
+                    continue
+                for csv_path in sorted(run_dir.glob("*_pre_collapse_screening.csv")):
+                    try:
+                        df = pd.read_csv(csv_path)
+                        target_name = csv_path.name.replace("_pre_collapse_screening.csv", "")
+                        df["Target"] = target_name
+                        if "run_id" not in df.columns:
+                            df["run_id"] = run_dir.name
+                        frames.append(df)
+                    except Exception as exc:
+                        logger.warning("Skipping unreadable pre-collapse CSV %s: %s", csv_path, exc)
+    pattern = rel("results", "docked_poses", "*", "*_screening_results.csv")
+    for csv_path in glob.glob(str(pattern)):
+        try:
+            df = pd.read_csv(csv_path)
+            df["Target"] = Path(csv_path).parent.name
+            frames.append(df)
+        except Exception as exc:
+            logger.warning("Skipping unreadable screening CSV %s: %s", csv_path, exc)
+    if not frames:
+        return pd.DataFrame()
+    combined = pd.concat(frames, ignore_index=True)
+    if include_all_enumerants and not combined.empty:
+        combined = combined.drop_duplicates(
+            subset=[column for column in ("ligand_name", "Target", "run_id") if column in combined.columns],
+            keep="last",
+        )
+    return combined
+
+
+def build_export_dataframe(
+    ligand_filter: set[str] | None = None,
+    *,
+    view_scope: str = "comparable",
+    selected_run_id: str | None = None,
+    collapse_by_parent: bool = True,
+    include_all_enumerants: bool = False,
+) -> pd.DataFrame:
+    """Merge docking, PLIP, and ADMET tables into one export-ready DataFrame."""
+    screening = _load_screening_results(include_all_enumerants=include_all_enumerants)
+    from docking_pro.workflow.results_view import ranking_gate_reasons
+
+    gates: list[str] = []
+    if (view_scope or "comparable") == "comparable":
+        try:
+            from docking_pro.pipeline.config_utils import load_config
+
+            gates = ranking_gate_reasons(config=load_config())
+        except Exception:
+            gates = ranking_gate_reasons()
+    screening = filter_dataframe_by_scope(
+        screening, view_scope, selected_run_id, ranking_gates=gates
+    )
+    export_columns = _active_export_columns()
+    if screening.empty:
+        return pd.DataFrame(columns=export_columns)
+
+    gnina_enabled = get_tier_manager().is_feature_enabled(Feature.GNINA)
+    if not gnina_enabled:
+        screening = screening.drop(
+            columns=[column for column in screening.columns if "cnn" in str(column).lower()],
+            errors="ignore",
+        )
+
+    if ligand_filter:
+        screening = screening[screening["ligand_name"].astype(str).isin(ligand_filter)]
+
+    scoped_ligands = set(screening["ligand_name"].astype(str)) if "ligand_name" in screening.columns else set()
+
+    admet_path = rel("results", "admet_profile.csv")
+    plip_path = rel("results", "interaction_profile.csv")
+    admet = pd.DataFrame()
+    plip = pd.DataFrame()
+    admet_enabled = get_tier_manager().is_feature_enabled(Feature.ADMET_DASHBOARD)
+    if admet_enabled and admet_path.exists():
+        try:
+            admet = pd.read_csv(admet_path)
+        except Exception as exc:
+            logger.warning("Skipping unreadable ADMET profile %s: %s", admet_path, exc)
+    if plip_path.exists():
+        try:
+            plip = pd.read_csv(plip_path)
+        except Exception as exc:
+            logger.warning("Skipping unreadable PLIP profile %s: %s", plip_path, exc)
+    plip = filter_dataframe_by_scope(plip, view_scope, selected_run_id)
+
+    pose_ids: set[str] = set()
+    if not screening.empty and "docked_pdbqt" in screening.columns:
+        for _, srow in screening.iterrows():
+            target = str(srow.get("Target") or srow.get("target_name") or "")
+            pose_id = ligand_id_from_docked_pdbqt(srow.get("docked_pdbqt"), target or None)
+            if pose_id:
+                pose_ids.add(pose_id)
+
+    if not admet.empty and scoped_ligands and "Name" in admet.columns:
+        scoped = {str(x) for x in scoped_ligands}
+        scoped_parents = {resolve_parent_ligand_id(n) for n in scoped}
+        keep = admet["Name"].astype(str).map(
+            lambda n: (
+                n in scoped
+                or n in pose_ids
+                or resolve_parent_ligand_id(n) in scoped
+                or resolve_parent_ligand_id(n) in scoped_parents
+                or any(is_enumerant_of(s, n) for s in scoped)
+            )
+        )
+        admet = admet[keep]
+        if view_scope != "all" or (
+            "run_id" in screening.columns and screening["run_id"].notna().any()
+        ):
+            admet = admet.drop_duplicates(subset=["Name"], keep="last")
+
+    manifest_engine = _resolve_manifest_scoring_engine(selected_run_id)
+    smiles_by_ligand = _ligand_smiles_lookup()
+
+    rows: list[dict] = []
+    run_status_cache: dict[str, str | None] = {}
+    for _, row in screening.iterrows():
+        ligand_id = str(row.get("ligand_name", ""))
+        parent_id, enum_type = derive_ligand_provenance(ligand_id)
+        if row.get("parent_ligand_id"):
+            parent_id = str(row.get("parent_ligand_id"))
+        if row.get("enum_type"):
+            enum_type = str(row.get("enum_type"))
+        target_name = str(row.get("Target") or row.get("target_name") or "")
+        pose_ligand_id = ligand_id_from_docked_pdbqt(row.get("docked_pdbqt"), target_name or None)
+        score = _row_primary_score(row, gnina_enabled=gnina_enabled)
+        engine = str(row.get("scoring_engine") or manifest_engine or "vina").lower().strip()
+        record = {
+            "Ligand_ID": ligand_id,
+            "Parent_Ligand_ID": parent_id,
+            "Enum_Type": enum_type,
+            "Docking_Score_kcal_mol": score,
+            "Heuristic_Binder_Band": _binder_band(score, engine),
+            "Target": target_name,
+            "Status": _row_status(row, run_status_cache),
+            "Scoring_Engine": engine,
+            "CNN_Score": row.get("best_cnn_score") if gnina_enabled else None,
+            "GNINA_Ranking_Score_kcal_mol": row.get("best_cnn_affinity") if gnina_enabled else None,
+            "CNN_Affinity_kcal_mol": row.get("best_cnn_affinity") if gnina_enabled else None,
+            "ADMET_Ranking_Note": "",
+            "SMILES": "",
+            "Stereocenters": "",
+            "Stereo_Warning": "",
+            "Key_Interactions_PLIP": "None",
+            "H_Bond_Residues": "None",
+            "Weighted_Contact_Count": None,
+            "Interaction_Score": None,
+            "Num_Total_Contacts": None,
+            "PLIP_Status": "",
+            "MW": None,
+            "LogP": None,
+            "QED": None,
+            "Lipinski_Pass": None,
+            "HBD": None,
+            "HBA": None,
+            "TPSA": None,
+            "run_id": row.get("run_id"),
+        }
+
+        if not admet.empty and "Name" in admet.columns:
+            names = admet["Name"].astype(str)
+            match = admet[names == ligand_id]
+            if match.empty and pose_ligand_id:
+                match = admet[names == pose_ligand_id]
+            if match.empty and parent_id and parent_id != ligand_id:
+                match = admet[names == parent_id]
+            if match.empty:
+                enum_match = admet[
+                    names.map(
+                        lambda n: is_enumerant_of(ligand_id, n)
+                        or (bool(parent_id) and is_enumerant_of(parent_id, n))
+                    )
+                ]
+                if not enum_match.empty and pose_ligand_id:
+                    exact_pose = enum_match[enum_match["Name"].astype(str) == pose_ligand_id]
+                    if not exact_pose.empty:
+                        enum_match = exact_pose
+                match = enum_match
+            run_id = row.get("run_id")
+            if run_id is not None and not match.empty and "run_id" in match.columns:
+                run_match = match[match["run_id"].astype(str) == str(run_id)]
+                if not run_match.empty:
+                    match = run_match
+            if not match.empty:
+                ad = match.iloc[-1]
+                record.update(
+                    {
+                        "SMILES": ad.get("SMILES", ""),
+                        "MW": ad.get("MW"),
+                        "LogP": ad.get("LogP"),
+                        "QED": ad.get("QED"),
+                        "Lipinski_Pass": ad.get("Lipinski"),
+                        "SA_Score": ad.get("SA_Score"),
+                        "SA_Pass": ad.get("SA_Pass"),
+                        "PAINS_Alert": ad.get("PAINS_Alert"),
+                        "PAINS_Pass": ad.get("PAINS_Pass"),
+                        "heuristic_hERG_risk": ad.get("heuristic_hERG_risk", ad.get("hERG_risk")),
+                        "heuristic_cyp_inhibition_risk": ad.get(
+                            "heuristic_cyp_inhibition_risk", ad.get("cyp_inhibition_risk")
+                        ),
+                        "heuristic_logS_estimate": ad.get("heuristic_logS_estimate", ad.get("logS_estimate")),
+                        "HBD": ad.get("HBD"),
+                        "HBA": ad.get("HBA"),
+                        "TPSA": ad.get("TPSA"),
+                    }
+                )
+
+        smiles = str(record.get("SMILES") or smiles_by_ligand.get(ligand_id) or "").strip()
+        if smiles and not record.get("SMILES"):
+            record["SMILES"] = smiles
+        stereo_summary, stereo_warning = _stereo_export_fields(smiles or None)
+        record["Stereocenters"] = stereo_summary
+        record["Stereo_Warning"] = stereo_warning
+        kept_id = pose_ligand_id or ligand_id
+        if include_all_enumerants and parent_id and ligand_id != parent_id:
+            record["ADMET_Ranking_Note"] = "non-ranking descriptor state"
+        elif parent_id and (ligand_id == parent_id or str(enum_type) == "original"):
+            record["ADMET_Ranking_Note"] = f"ranking score from kept protomer {kept_id}"
+        else:
+            record["ADMET_Ranking_Note"] = ""
+
+        if not plip.empty and "Ligand" in plip.columns:
+            match = match_plip_rows(
+                plip,
+                ligand_id,
+                target_name or None,
+                pose_ligand_id=pose_ligand_id,
+            )
+            if not match.empty:
+                pl = match.iloc[-1].to_dict()
+                record["Key_Interactions_PLIP"] = pl.get("Key_Interactions") or key_interactions_from_row(pl)
+                record["H_Bond_Residues"] = pl.get("H_Bond_Residues", "None")
+                record["Weighted_Contact_Count"] = pl.get("Weighted_Contact_Count", pl.get("Interaction_Score"))
+                record["Interaction_Score"] = record["Weighted_Contact_Count"]
+                record["Num_Total_Contacts"] = pl.get("Num_Total_Contacts")
+                record["PLIP_Status"] = pl.get("PLIP_Status", "ok")
+
+        rows.append(record)
+
+    export_df = pd.DataFrame(rows)
+    for column in export_columns:
+        if column not in export_df.columns:
+            export_df[column] = None
+    export_df = export_df[export_columns]
+    if collapse_by_parent:
+        export_df = _collapse_export_by_parent(export_df)
+    return sort_export_dataframe(export_df)
+
+
+def resolve_scope_run_id(
+    view_scope: str | None,
+    selected_run_id: str | None = None,
+    df: pd.DataFrame | None = None,
+) -> str | None:
+    """Return the one run an export scope describes (``None`` for all runs).
+
+    CSV, Excel, PDF and the methods paragraph all call this so they report
+    the same run — including its status when it was cancelled or is still
+    in progress.  For ``comparable`` the run is the single run left in the
+    scoped frame; when the frame is empty or mixed it falls back to the run
+    the comparable filter anchors on (the selected run, else the latest).
+    """
+    from docking_pro.workflow.results_view import latest_run_id, unique_frame_run_id
+
+    scope = (view_scope or "comparable").strip().lower()
+    if scope == "all":
+        return None
+    if scope == "selected":
+        return selected_run_id or None
+    if scope == "latest":
+        return latest_run_id()
+    frame_run = unique_frame_run_id(df) if df is not None else None
+    return frame_run or selected_run_id or latest_run_id()
+
+
+def _resolve_export_run_id(kwargs: dict, df: pd.DataFrame | None = None) -> str | None:
+    """Resolve the run id an export call is scoped to.
+
+    For ``view_scope=="all"`` return ``None`` so callers stamp a campaign banner
+    instead of silently attributing the whole export to the latest run.
+    """
+    return resolve_scope_run_id(kwargs.get("view_scope"), kwargs.get("selected_run_id"), df)
+
+
+def run_caveats_csv_comment_lines(run_id: str | None, *, prefix: str = "#") -> list[str]:
+    """Return run caveats as CSV comment lines (always present, even when empty).
+
+    Explicitly stating "none recorded" (rather than omitting the section)
+    lets a reader distinguish "this run is fully valid" from "nobody checked
+    for caveats" — see failure-transparency requirement (d).
+    """
+    lines = run_caveats_lines(build_run_caveats(run_id))
+    if not lines:
+        return [f"{prefix} Run caveats: none recorded for this run."]
+    header = [f"{prefix} Run caveats ({len(lines)}) — see docs before relying on these results:"]
+    return header + [f"{prefix} - {line}" for line in lines]
+
+
+def export_csv_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
+    timezone_name = kwargs.pop("timezone_name", None)
+    data = df if df is not None else build_export_dataframe(**kwargs)
+    view_scope = kwargs.get("view_scope")
+    if view_scope == "all":
+        from docking_pro.workflow.results_view import latest_run_id
+
+        scope_banner = (
+            "# Scope: all runs (campaign); metadata below is latest run for reference only\n"
+        )
+        metadata_run_id = "all"
+        caveat_run_id = latest_run_id()
+    else:
+        scope_banner = ""
+        metadata_run_id = _resolve_export_run_id(kwargs, data)
+        caveat_run_id = metadata_run_id
+    metadata_header = "\n".join(
+        export_metadata_csv_comment_lines(run_id=metadata_run_id, timezone_name=timezone_name)
+    ) + "\n"
+    limitations_header = "\n".join(limitations_csv_comment_lines()) + "\n"
+    caveats_header = "\n".join(run_caveats_csv_comment_lines(caveat_run_id)) + "\n"
+    safe = _neutralize_export_frame(data)
+    return (scope_banner + metadata_header + limitations_header + caveats_header + safe.to_csv(index=False)).encode("utf-8")
+
+
+def export_excel_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
+    timezone_name = kwargs.pop("timezone_name", None)
+    data = df if df is not None else build_export_dataframe(**kwargs)
+    view_scope = kwargs.get("view_scope")
+    if view_scope == "all":
+        from docking_pro.workflow.results_view import latest_run_id
+
+        metadata_run_id = "all"
+        caveat_run_id = latest_run_id()
+        caveat_lines = [
+            "Scope: all runs (campaign) — caveats below reflect the latest run for reference only."
+        ]
+        caveat_lines.extend(
+            run_caveats_lines(build_run_caveats(caveat_run_id))
+            or ["No warnings recorded for the latest run."]
+        )
+    else:
+        run_id = _resolve_export_run_id(kwargs, data)
+        metadata_run_id = run_id
+        caveat_lines = run_caveats_lines(build_run_caveats(run_id)) or ["No warnings recorded for this run."]
+    from docking_pro.export.limitations import build_export_metadata
+
+    metadata = build_export_metadata(run_id=metadata_run_id, timezone_name=timezone_name)
+    buffer = BytesIO()
+    from openpyxl.utils import get_column_letter
+
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        safe = _neutralize_export_frame(data)
+        safe.to_excel(writer, index=False, sheet_name="Docking Results")
+        worksheet = writer.sheets["Docking Results"]
+        for idx, column in enumerate(data.columns, start=1):
+            width = max(len(column), 12)
+            worksheet.column_dimensions[get_column_letter(idx)].width = min(width + 2, 40)
+
+        caveats_df = pd.DataFrame({"Run Caveats": caveat_lines})
+        caveats_df.to_excel(writer, index=False, sheet_name="Run Caveats")
+        caveats_worksheet = writer.sheets["Run Caveats"]
+        caveats_worksheet.column_dimensions["A"].width = 110
+
+        metadata_df = pd.DataFrame(
+            {"Field": list(metadata.keys()), "Value": [str(v) for v in metadata.values()]}
+        )
+        metadata_df.to_excel(writer, index=False, sheet_name="Export Metadata")
+        metadata_worksheet = writer.sheets["Export Metadata"]
+        metadata_worksheet.column_dimensions["A"].width = 18
+        metadata_worksheet.column_dimensions["B"].width = 60
+    buffer.seek(0)
+    return buffer.read()
+
+
+def save_export_files(output_dir: str | Path | None = None, **kwargs) -> tuple[Path, Path]:
+    target = Path(output_dir) if output_dir else rel("results")
+    target.mkdir(parents=True, exist_ok=True)
+    df = build_export_dataframe(**kwargs)
+    csv_path = target / "docking_pro_export.csv"
+    xlsx_path = target / "docking_pro_export.xlsx"
+    csv_path.write_bytes(export_csv_bytes(df))
+    xlsx_path.write_bytes(export_excel_bytes(df))
+    return csv_path, xlsx_path

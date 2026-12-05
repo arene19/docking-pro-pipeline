@@ -1,0 +1,28 @@
+[project]
+name = "docking-pro"
+version = "1.0.2"
+description = "Commercial-grade molecular docking pipeline for wet-lab researchers"
+readme = "README.md"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"docking_pro.chemistry.sa_score" = ["fpscores.pkl.gz"]
+"docking_pro.benchmark" = ["data/*.csv"]
+"docking_pro.library_presets" = ["data/*.csv"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+testpaths = ["tests"]
+markers = [
+    "docker: tests that require Docker",
+    "gpu: tests that require a GPU / GNINA CUDA stack",
+    "aws: tests that hit live AWS (not default CI)",
+    "integration: broader integration / smoke tests",
+]

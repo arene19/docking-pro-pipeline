@@ -1,0 +1,151 @@
+:root {
+  --navy: #0A2540;
+  --teal: #13B5AA;
+  --bg-app: #F0F4F9;
+}
+
+.block-container {
+  padding-top: 1.5rem;
+  max-width: 1200px;
+}
+
+.hero-card {
+  background: linear-gradient(135deg, #081D33 0%, #163D62 100%);
+  color: white;
+  padding: 1.25rem 1.5rem;
+  border-radius: 14px;
+  margin-bottom: 1rem;
+}
+
+.hero-card h1 {
+  color: white !important;
+  margin-bottom: 0.25rem;
+}
+
+.step-badge {
+  display: inline-block;
+  background: rgba(19, 181, 170, 0.15);
+  color: var(--teal);
+  border: 1px solid rgba(19, 181, 170, 0.35);
+  border-radius: 999px;
+  padding: 0.15rem 0.65rem;
+  font-size: 0.8rem;
+  margin-bottom: 0.5rem;
+}
+
+.tier-badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.2rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  margin-bottom: 0.35rem;
+}
+
+.tier-badge-academic {
+  background: rgba(148, 163, 184, 0.2);
+  color: #64748b;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+}
+
+.tier-badge-pro {
+  background: rgba(19, 181, 170, 0.18);
+  color: #0d9488;
+  border: 1px solid rgba(19, 181, 170, 0.45);
+}
+
+.tier-badge-enterprise {
+  background: rgba(10, 37, 64, 0.12);
+  color: var(--navy);
+  border: 1px solid rgba(10, 37, 64, 0.35);
+}
+
+/* Sidebar tier comparison — stay inside expander, no horizontal bleed */
+.tier-compare-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 0.15rem 0 0.35rem;
+}
+
+.tier-compare-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+
+.tier-compare-table th,
+.tier-compare-table td {
+  padding: 0.2rem 0.15rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+  word-break: break-word;
+  vertical-align: top;
+}
+
+.tier-compare-table th {
+  font-weight: 600;
+  color: var(--navy);
+  text-align: center;
+}
+
+.tier-compare-table th:first-child,
+.tier-compare-table td:first-child {
+  text-align: left;
+  width: 52%;
+}
+
+.tier-compare-table th:not(:first-child),
+.tier-compare-table td:not(:first-child) {
+  text-align: center;
+  width: 16%;
+}
+
+/* Streamlit renders all tab panels in the DOM; hide inactive ones so scrolling
+   on Tab 3 does not reveal Tab 4 content below the fold. */
+div[data-testid="stTabs"] [role="tabpanel"][aria-hidden="true"] {
+  display: none !important;
+  height: 0 !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+/* Library tables: neutral row hover (Streamlit defaults to a blue accent tint). */
+div[data-testid="stDataFrame"] {
+  --gdg-accent-color: #64748b;
+  --gdg-accent-light: rgba(148, 163, 184, 0.08);
+  --gdg-accent-fg: #ffffff;
+  --gdg-bg-header-hovered: #f3f4f6;
+}
+
+/* Suppress Streamlit's full-page “running” white overlay / status chrome that
+   flashes on every fragment tab switch (Part A UX fix). */
+div[data-testid="stStatusWidget"],
+div[data-testid="stAppStatus"],
+section[data-testid="stStatusWidget"],
+.stApp [data-testid="stDecoration"] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  max-height: 0 !important;
+  overflow: hidden !important;
+}
+
+/* Keep main content fully opaque while scripts/fragments run. */
+.stApp [data-testid="stAppViewContainer"] {
+  opacity: 1 !important;
+}
+.stApp.stAppRunning [data-testid="stAppViewContainer"],
+.stApp [data-test-script-state="running"] {
+  opacity: 1 !important;
+}
+
+/* Admin team-runs table: hide long manifest paths on narrow viewports. */
+@media (max-width: 768px) {
+  .admin-team-runs-table [data-testid="stDataFrame"] [aria-label*="manifest_path"],
+  .admin-team-runs-table [data-testid="stDataFrame"] [aria-label*="Manifest path"] {
+    display: none !important;
+  }
+}

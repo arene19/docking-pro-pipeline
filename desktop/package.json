@@ -1,0 +1,15 @@
+{
+  "name": "docking-pro-desktop",
+  "private": true,
+  "version": "1.0.2",
+  "description": "Arene Docking native desktop shell (Tauri)",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "python3 scripts/generate-icons.py"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0"
+  }
+}

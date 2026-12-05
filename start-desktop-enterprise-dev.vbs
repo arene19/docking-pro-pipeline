@@ -1,0 +1,303 @@
+' Arene Docking - Enterprise tier (auto-generated)
+' Windows Desktop shortcut target: live WSL code + React Vite HMR
+' Must be launched as wscript.exe //nologo "this.vbs" (never leftover silent host switches).
+Option Explicit
+
+Dim sh, env, fso, devRootFile, devRootLinuxFile, devRootDistroFile
+Dim devRoot, devRootLinux, wslDistro
+Dim wslCmd, attachUrl, desktopExe
+
+devRoot = ""
+devRootLinux = ""
+wslDistro = "Ubuntu"
+attachUrl = ""
+Set sh = CreateObject("WScript.Shell")
+Set env = sh.Environment("Process")
+Set fso = CreateObject("Scripting.FileSystemObject")
+desktopExe = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\DockingProBuild\repo\bin\Arene Docking.exe"
+
+env("DOCKING_PRO_DEV") = "1"
+env("DOCKING_PRO_DESKTOP") = "1"
+env("DOCKING_PRO_UI") = "react"
+env("DOCKING_PRO_DESKTOP_ATTACH_ONLY") = "1"
+env("DOCKING_PRO_USE_PREBUILT") = "false"
+
+devRootFile = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\DockingProBuild\dev-root.txt"
+devRootLinuxFile = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\DockingProBuild\dev-root-linux.txt"
+devRootDistroFile = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\DockingProBuild\dev-root-distro.txt"
+
+If fso.FileExists(devRootLinuxFile) Then
+  devRootLinux = Trim(ReadAllText(devRootLinuxFile))
+End If
+If fso.FileExists(devRootFile) Then
+  devRoot = Trim(ReadAllText(devRootFile))
+  env("DOCKING_PRO_ROOT") = devRoot
+End If
+If fso.FileExists(devRootDistroFile) Then
+  wslDistro = Trim(ReadAllText(devRootDistroFile))
+End If
+If devRootLinux = "" And devRoot = "" Then
+  MsgBox "WSL dev root not configured." & vbCrLf & vbCrLf & _
+    "Run once from PowerShell:" & vbCrLf & _
+    "  .\scripts\link-desktop-to-wsl.ps1", vbCritical, "Arene Docking (Enterprise)"
+  WScript.Quit 1
+End If
+
+' Open the existing window when any live server answers. A web\dist bundle
+' hash that the server does not serve is still a successful attach.
+' Do not rebuild or restart that server because source files changed.
+attachUrl = NewestUiUrl()
+If attachUrl = "" And devRootLinux <> "" Then
+  ' Nothing answered. Start the API without an image rebuild.
+  wslCmd = "./scripts/ensure-live-ui.sh"
+  sh.Run "wsl.exe -d " & wslDistro & " --cd " & Quote(devRootLinux) & " -e bash -lc " & Quote(wslCmd), 0, True
+  attachUrl = NewestUiUrl()
+End If
+If attachUrl = "" Then
+  MsgBox "The failing step is ./scripts/ensure-live-ui.sh." & vbCrLf & vbCrLf & _
+    "No live API answered at" & vbCrLf & _
+    "http://127.0.0.1:8001/health, :8000/health, :8002/health, or :5173/app/." & vbCrLf & vbCrLf & _
+    "If Cursor shows a port-forward warning, open the Ports panel and unforward 8000 and 8001." & vbCrLf & _
+    "Then click this shortcut again.", _
+    vbCritical, "Arene Docking (Enterprise)"
+  WScript.Quit 1
+End If
+env("DOCKING_PRO_DESKTOP_SERVER_URL") = attachUrl
+env("DOCKING_PRO_REACT_URL") = attachUrl
+' The native shell receives the healthy URL through the process environment.
+' Web/Python updates stay live without rebuilding the shell.
+LaunchDesktopApp desktopExe
+
+Function ReadAllText(path)
+  Dim f
+  Set f = fso.OpenTextFile(path, 1)
+  ReadAllText = f.ReadAll()
+  f.Close
+End Function
+
+Function Quote(s)
+  Quote = """" & s & """"
+End Function
+
+Function NewestUiUrl()
+  Dim picked
+  ' Windows probes are enough when a server is already up. Do not start WSL on that path.
+  NewestUiUrl = LocalHealthyUi()
+  If NewestUiUrl <> "" Then Exit Function
+  picked = PickNewestViaWsl()
+  If picked <> "" Then NewestUiUrl = picked
+End Function
+
+Function LocalHealthyUi()
+  Dim current, stamped, chosen
+  LocalHealthyUi = ""
+  current = CurrentBundleId()
+  stamped = ReadStampedUi()
+  ' Prefer a URL whose /app HTML contains the current bundle, then :8001,
+  ' :5173, the stamped URL, :8000, and :8002.
+  If current <> "" Then
+    chosen = ServingBundle("http://127.0.0.1:8001/app", "http://127.0.0.1:8001/health", current)
+    If chosen <> "" Then
+      LocalHealthyUi = chosen
+      Exit Function
+    End If
+    chosen = ServingBundle("http://127.0.0.1:5173/app/", "http://127.0.0.1:5173/app/", current)
+    If chosen <> "" Then
+      LocalHealthyUi = chosen
+      Exit Function
+    End If
+    If stamped <> "" Then
+      chosen = ServingBundle(stamped, HealthUrlFor(stamped), current)
+      If chosen <> "" Then
+        LocalHealthyUi = chosen
+        Exit Function
+      End If
+    End If
+    chosen = ServingBundle("http://127.0.0.1:8000/app", "http://127.0.0.1:8000/health", current)
+    If chosen <> "" Then
+      LocalHealthyUi = chosen
+      Exit Function
+    End If
+    chosen = ServingBundle("http://127.0.0.1:8002/app", "http://127.0.0.1:8002/health", current)
+    If chosen <> "" Then
+      LocalHealthyUi = chosen
+      Exit Function
+    End If
+  End If
+  ' Bundle hash is optional. Any healthy server opens the window.
+  If HealthOk("http://127.0.0.1:8001/health") Then
+    LocalHealthyUi = "http://127.0.0.1:8001/app"
+    Exit Function
+  End If
+  If HealthOk("http://127.0.0.1:5173/app/") Then
+    LocalHealthyUi = "http://127.0.0.1:5173/app/"
+    Exit Function
+  End If
+  If stamped <> "" Then
+    If HealthOk(HealthUrlFor(stamped)) Then
+      LocalHealthyUi = stamped
+      Exit Function
+    End If
+  End If
+  If HealthOk("http://127.0.0.1:8000/health") Then
+    LocalHealthyUi = "http://127.0.0.1:8000/app"
+    Exit Function
+  End If
+  If HealthOk("http://127.0.0.1:8000/app") Then
+    LocalHealthyUi = "http://127.0.0.1:8000/app"
+    Exit Function
+  End If
+  If HealthOk("http://127.0.0.1:8002/health") Then
+    LocalHealthyUi = "http://127.0.0.1:8002/app"
+    Exit Function
+  End If
+End Function
+
+Function ServingBundle(appUrl, healthUrl, bundleId)
+  Dim body, page
+  ServingBundle = ""
+  If bundleId = "" Or healthUrl = "" Then Exit Function
+  If Not HealthOk(healthUrl) Then Exit Function
+  page = appUrl
+  If Right(page, 1) <> "/" Then page = page & "/"
+  body = HttpGet(page)
+  If InStr(1, body, bundleId, vbTextCompare) > 0 Then ServingBundle = appUrl
+End Function
+
+Function PickNewestViaWsl()
+  Dim cmd, proc, waited, line
+  PickNewestViaWsl = ""
+  If devRootLinux = "" Then Exit Function
+  cmd = "wsl.exe -d " & wslDistro & " --cd " & Quote(devRootLinux) & " -e bash -lc " & _
+        Quote("PYTHONPATH=src ./.venv/bin/python -m docking_pro.desktop_launch pick 2>/dev/null")
+  On Error Resume Next
+  Set proc = sh.Exec(cmd)
+  If Err.Number <> 0 Then
+    On Error GoTo 0
+    Exit Function
+  End If
+  On Error GoTo 0
+  ' 80 * 100ms = 8s. Count sleeps so wsl.exe cannot block the click.
+  waited = 0
+  Do While proc.Status = 0
+    If waited >= 80 Then Exit Do
+    WScript.Sleep 100
+    waited = waited + 1
+  Loop
+  If proc.Status = 0 Then
+    On Error Resume Next
+    proc.Terminate
+    On Error GoTo 0
+    Exit Function
+  End If
+  On Error Resume Next
+  line = Trim(proc.StdOut.ReadAll)
+  On Error GoTo 0
+  If InStr(1, line, "http://", vbTextCompare) = 1 Or InStr(1, line, "https://", vbTextCompare) = 1 Then
+    PickNewestViaWsl = Trim(Split(Split(line, vbCrLf)(0), vbLf)(0))
+  End If
+End Function
+
+Function ReadStampedUi()
+  Dim path, line
+  ReadStampedUi = ""
+  path = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\DockingProBuild\active-ui.txt"
+  If Not fso.FileExists(path) Then
+    path = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\DockingProBuild\dev-url.txt"
+  End If
+  If Not fso.FileExists(path) Then Exit Function
+  line = Trim(ReadAllText(path))
+  line = Trim(Split(Split(line, vbCrLf)(0), vbLf)(0))
+  If InStr(1, line, "http://", vbTextCompare) = 1 Or InStr(1, line, "https://", vbTextCompare) = 1 Then
+    ReadStampedUi = line
+  End If
+End Function
+
+Function HealthUrlFor(appUrl)
+  Dim raw
+  raw = Trim(appUrl)
+  If raw = "" Then
+    HealthUrlFor = ""
+    Exit Function
+  End If
+  If Right(raw, 1) = "/" Then raw = Left(raw, Len(raw) - 1)
+  If InStr(1, raw, ":5173", vbTextCompare) > 0 Then
+    If Right(raw, 4) = "/app" Then
+      HealthUrlFor = raw & "/"
+    Else
+      HealthUrlFor = raw & "/app/"
+    End If
+    Exit Function
+  End If
+  If Right(raw, 4) = "/app" Then
+    HealthUrlFor = Left(raw, Len(raw) - 4) & "/health"
+  Else
+    HealthUrlFor = raw & "/health"
+  End If
+End Function
+
+Function CreateHttp()
+  Dim http
+  On Error Resume Next
+  Set http = CreateObject("MSXML2.ServerXMLHTTP.6.0")
+  If Err.Number <> 0 Or http Is Nothing Then
+    Err.Clear
+    Set http = CreateObject("MSXML2.XMLHTTP")
+  Else
+    http.setTimeouts 2000, 2000, 2000, 2000
+    http.setProxy 1
+  End If
+  On Error GoTo 0
+  Set CreateHttp = http
+End Function
+
+Function HealthOk(healthUrl)
+  Dim http
+  HealthOk = False
+  If healthUrl = "" Then Exit Function
+  On Error Resume Next
+  Set http = CreateHttp()
+  http.Open "GET", healthUrl, False
+  http.setRequestHeader "Cache-Control", "no-cache"
+  http.Send
+  If Err.Number = 0 Then HealthOk = (http.Status >= 200 And http.Status < 500)
+  On Error GoTo 0
+End Function
+
+Function HttpGet(url)
+  Dim http
+  HttpGet = ""
+  On Error Resume Next
+  Set http = CreateHttp()
+  http.Open "GET", url, False
+  http.setRequestHeader "Cache-Control", "no-cache"
+  http.Send
+  If Err.Number = 0 And http.Status >= 200 And http.Status < 500 Then
+    HttpGet = CStr(http.responseText)
+  End If
+  On Error GoTo 0
+End Function
+
+Function CurrentBundleId()
+  Dim path, html, startAt, token
+  CurrentBundleId = ""
+  path = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\DockingProBuild\repo\web\dist\index.html"
+  If Not fso.FileExists(path) Then Exit Function
+  html = ReadAllText(path)
+  startAt = InStr(1, html, "index-", vbTextCompare)
+  If startAt < 1 Then Exit Function
+  token = Mid(html, startAt, 80)
+  If InStr(token, ".js") < 1 Then Exit Function
+  CurrentBundleId = Left(token, InStr(token, ".js") + 2)
+End Function
+
+Sub LaunchDesktopApp(exePath)
+  If Not fso.FileExists(exePath) Then
+    MsgBox "Arene Docking desktop app is missing:" & vbCrLf & exePath & vbCrLf & vbCrLf & _
+      "Run build-desktop-windows.bat once, then try again.", _
+      vbCritical, "Arene Docking"
+    WScript.Quit 1
+  End If
+  sh.CurrentDirectory = fso.GetParentFolderName(fso.GetParentFolderName(exePath))
+  sh.Run Quote(exePath), 1, False
+End Sub

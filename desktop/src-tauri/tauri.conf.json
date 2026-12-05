@@ -1,0 +1,47 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Arene Docking",
+  "version": "1.0.2",
+  "identifier": "com.dockingpro.desktop",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Arene Docking",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 640,
+        "center": true,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": true,
+        "devtools": false,
+        "userAgent": "Mozilla/5.0 (AreneDesktop/1.0 Tauri)"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' http://127.0.0.1:8501 http://localhost:8501 http://127.0.0.1:8000 http://localhost:8000 http://127.0.0.1:8001 http://localhost:8001 http://127.0.0.1:5173 http://localhost:5173 ws://127.0.0.1:8501 ws://localhost:8501 ws://127.0.0.1:8000 ws://localhost:8000 ws://127.0.0.1:8001 ws://localhost:8001 ws://127.0.0.1:5173 ws://localhost:5173; connect-src 'self' http://127.0.0.1:8501 http://localhost:8501 http://127.0.0.1:8000 http://localhost:8000 http://127.0.0.1:8001 http://localhost:8001 http://127.0.0.1:5173 http://localhost:5173 ws://127.0.0.1:8501 ws://localhost:8501 ws://127.0.0.1:8000 ws://localhost:8000 ws://127.0.0.1:8001 ws://localhost:8001 ws://127.0.0.1:5173 ws://localhost:5173; img-src 'self' data: http://127.0.0.1:8501 http://localhost:8501 http://127.0.0.1:8000 http://localhost:8000 http://127.0.0.1:8001 http://localhost:8001 http://127.0.0.1:5173 http://localhost:5173; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://127.0.0.1:8501 http://localhost:8501 http://127.0.0.1:8000 http://localhost:8000 http://127.0.0.1:8001 http://localhost:8001 http://127.0.0.1:5173 http://localhost:5173; style-src 'self' 'unsafe-inline' http://127.0.0.1:8501 http://localhost:8501 http://127.0.0.1:8000 http://localhost:8000 http://127.0.0.1:8001 http://localhost:8001 http://127.0.0.1:5173 http://localhost:5173"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "shell": {
+      "open": true
+    }
+  }
+}
