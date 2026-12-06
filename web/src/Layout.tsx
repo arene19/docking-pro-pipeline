@@ -31,7 +31,7 @@ export function Layout() {
   const [showPlans, setShowPlans] = useState(false);
   const [tierRows, setTierRows] = useState(TIER_ROWS_FALLBACK);
   const [upgradeUrl, setUpgradeUrl] = useState(
-    "mailto:sales@arenedocking.com?subject=Arene%20Docking%20Pro%20upgrade",
+    "mailto:arene.docking.support@gmail.com?subject=Arene%20Docking%20Pro%20upgrade",
   );
   const [diagMsg, setDiagMsg] = useState<string | null>(null);
   const [helpHref, setHelpHref] = useState<string | null>(null);

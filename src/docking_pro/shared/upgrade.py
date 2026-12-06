@@ -10,7 +10,7 @@ from __future__ import annotations
 from docking_pro.licensing.tier_manager import Feature
 
 # Sales/licensing contact — kept in sync with docs/TIER_COMPARISON.md "Upgrade path".
-UPGRADE_CONTACT_URL = "mailto:sales@arenedocking.com?subject=Arene%20Docking%20Pro%20upgrade"
+UPGRADE_CONTACT_URL = "mailto:arene.docking.support@gmail.com?subject=Arene%20Docking%20Pro%20upgrade"
 
 # Customer-facing comparison rows aligned with Feature enum / docs/TIER_COMPARISON.md.
 # Each row: (label, academic, pro, enterprise, optional Feature for tests).

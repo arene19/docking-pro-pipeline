@@ -247,7 +247,7 @@ export function FirstRunPage() {
   const [pubFiles, setPubFiles] = useState<string[]>([]);
   const [figurePlan, setFigurePlan] = useState<PublicationFigurePlanItem[]>([]);
   const [upgradeUrl, setUpgradeUrl] = useState(
-    "mailto:sales@arenedocking.com?subject=Arene%20Docking%20Pro%20upgrade",
+    "mailto:arene.docking.support@gmail.com?subject=Arene%20Docking%20Pro%20upgrade",
   );
 
   const receptors = useMemo(() => activeReceptorNames(master || {}), [master]);

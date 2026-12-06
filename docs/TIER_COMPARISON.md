@@ -94,7 +94,7 @@ Templates: `.env.customer.academic`, `.env.customer.pro`, `.env.customer.enterpr
 - **Academic → Pro:** Add a Pro license key and restart. Unlocks GNINA, ADMET, ensemble docking, REST API, and extended PLIP.
 - **Pro → Enterprise:** Replace with an Enterprise license key. Adds cloud batch, audit trail, job webhooks, ELN/LIMS connectors, and team workspace.
 
-Contact your vendor for license keys and pricing at commercial launch: [sales@arenedocking.com](mailto:sales@arenedocking.com). This is also the destination linked from the in-app "Upgrade" call-to-action (`ui/components/upgrade_panel.py`).
+Contact your vendor for license keys and pricing at commercial launch: [arene.docking.support@gmail.com](mailto:arene.docking.support@gmail.com). This is also the destination linked from the in-app "Upgrade" call-to-action (`ui/components/upgrade_panel.py`).
 
 ## Sales positioning
 

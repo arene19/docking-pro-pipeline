@@ -45,7 +45,7 @@ export function ResultsAnalyticsPanel({
   const [chimeraxNote, setChimeraxNote] = useState<string | null>(null);
   const [medchemTopN, setMedchemTopN] = useState(10);
   const [upgradeUrl, setUpgradeUrl] = useState(
-    "mailto:sales@arenedocking.com?subject=Arene%20Docking%20Pro%20upgrade",
+    "mailto:arene.docking.support@gmail.com?subject=Arene%20Docking%20Pro%20upgrade",
   );
 
   const runId = viewScope === "selected" ? selectedRunId || null : null;

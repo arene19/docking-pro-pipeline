@@ -54,7 +54,7 @@ export function SettingsPage() {
   const [tierRows, setTierRows] = useState(TIER_ROWS_FALLBACK);
   const [tierCompareError, setTierCompareError] = useState<string | null>(null);
   const [upgradeUrl, setUpgradeUrl] = useState(
-    "mailto:sales@arenedocking.com?subject=Arene%20Docking%20Pro%20upgrade",
+    "mailto:arene.docking.support@gmail.com?subject=Arene%20Docking%20Pro%20upgrade",
   );
   const timezoneIgnored = serverIgnoresExportTimezone(timezone);
   const machineZoneLabel = machineExportZoneLabel();

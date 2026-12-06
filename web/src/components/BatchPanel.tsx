@@ -111,7 +111,7 @@ export function BatchPanel({
   const batchBanner = useRef<string | null>(null);
   const pollErrorNotified = useRef(false);
   const [upgradeUrl, setUpgradeUrl] = useState(
-    "mailto:sales@arenedocking.com?subject=Arene%20Docking%20Pro%20upgrade",
+    "mailto:arene.docking.support@gmail.com?subject=Arene%20Docking%20Pro%20upgrade",
   );
 
   const refresh = useCallback(async () => {

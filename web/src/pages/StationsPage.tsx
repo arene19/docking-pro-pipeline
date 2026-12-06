@@ -36,7 +36,7 @@ export function StationsPage() {
   const [firstRun, setFirstRun] = useState<FirstRunStatus | null>(null);
   const [showFirstRunPrompt, setShowFirstRunPrompt] = useState(false);
   const [upgradeUrl, setUpgradeUrl] = useState(
-    "mailto:sales@arenedocking.com?subject=Arene%20Docking%20Pro%20upgrade",
+    "mailto:arene.docking.support@gmail.com?subject=Arene%20Docking%20Pro%20upgrade",
   );
 
   const [transferSource, setTransferSource] = useState("");

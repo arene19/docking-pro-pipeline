@@ -160,7 +160,7 @@ export function ResultsPage() {
   const [benchlingResult, setBenchlingResult] = useState<string | null>(null);
   const [benchlingWarning, setBenchlingWarning] = useState<string | null>(null);
   const [upgradeUrl, setUpgradeUrl] = useState(
-    "mailto:sales@arenedocking.com?subject=Arene%20Docking%20Pro%20upgrade",
+    "mailto:arene.docking.support@gmail.com?subject=Arene%20Docking%20Pro%20upgrade",
   );
   const hitLimit = showAllHits ? 5000 : 500;
 
