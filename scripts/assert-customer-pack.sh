@@ -36,13 +36,32 @@ if [[ -f "${PACK}/.env" ]]; then
     || fail ".env must not contain DOCKING_PRO_LICENSE_PRIVATE_KEY"
   pass ".env has no signing secrets"
 
-  # Prefer mode 600. Fail closed if world-readable (other-read bit).
-  python3 - "${PACK}/.env" <<'PY' || fail ".env is world-readable (other-read); chmod 600 required"
-import os, stat, sys
-mode = os.stat(sys.argv[1]).st_mode
-sys.exit(0 if (mode & stat.S_IROTH) == 0 else 1)
+  # Prefer mode 600. Fail closed if world-readable (other-read bit) — but only
+  # where the filesystem can store Unix permissions. On Windows drives seen from
+  # WSL (/mnt/c without drvfs "metadata") every file reads 0777 and chmod is a
+  # no-op, so the check cannot pass there; warn instead. Real Linux filesystems
+  # (customer Linux installs, CI) still fail hard.
+  perm_rc=0
+  python3 - "${PACK}/.env" <<'PY' || perm_rc=$?
+import os, stat, sys, tempfile
+path = sys.argv[1]
+if not (os.stat(path).st_mode & stat.S_IROTH):
+    sys.exit(0)
+fd, probe = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)))
+os.close(fd)
+try:
+    os.chmod(probe, 0o600)
+    can_store_perms = not (os.stat(probe).st_mode & stat.S_IROTH)
+finally:
+    os.unlink(probe)
+sys.exit(1 if can_store_perms else 3)
 PY
-  pass ".env not world-readable (prefer chmod 600)"
+  case "${perm_rc}" in
+    0) pass ".env not world-readable (prefer chmod 600)" ;;
+    3) echo "[assert-customer-pack] WARN: .env mode not enforceable on this filesystem" \
+         "(Unix permissions are not stored, e.g. a Windows drive under WSL); chmod 600 it on the customer's Linux host." ;;
+    *) fail ".env is world-readable (other-read); chmod 600 required" ;;
+  esac
 fi
 
 if [[ -f "${PACK}/.env.customer.template" ]]; then

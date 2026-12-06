@@ -286,3 +286,12 @@ def test_pack_assert_checks_hardened_windows_launcher() -> None:
     assert "PORT_8000_PROCESS_CONFLICT" in text
     assert "must not require Python" in text
     assert "set /p APP_VERSION" in text
+
+
+def test_assert_only_warns_where_permissions_cannot_be_stored() -> None:
+    """World-readable .env still fails on Linux filesystems; the WARN branch is
+    only taken when chmod 600 has no effect (Windows drive under WSL)."""
+    text = (Path(__file__).resolve().parents[1] / "scripts" / "assert-customer-pack.sh").read_text(encoding="utf-8")
+    assert "os.chmod(probe, 0o600)" in text
+    assert "sys.exit(1 if can_store_perms else 3)" in text
+    assert 'fail ".env is world-readable (other-read); chmod 600 required"' in text

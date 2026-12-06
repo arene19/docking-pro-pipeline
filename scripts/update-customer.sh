@@ -104,6 +104,7 @@ _write_scrubbed_env_template() {
     -e 's/^(DOCKING_PRO_SSO_COOKIE_SECRET)=.*/\1=REPLACE_WITH_SSO_COOKIE_SECRET/' \
     -e 's/^(DOCKING_PRO_WEBHOOK_SECRET)=.*/\1=REPLACE_WITH_WEBHOOK_SECRET/' \
     -e 's/^(.*_(SECRET|TOKEN|PASSWORD|PRIVATE_KEY))=.*/\1=REPLACE_WITH_VENDOR_SCRUBBED/' \
+    -e 's/^([[:space:]]*#[[:space:]]*[A-Z][A-Z0-9_]*)=.+/\1=/' \
     "${src}" | grep -v '^DOCKING_PRO_LICENSE_SECRET=' > "${dest}" || true
 }
 

@@ -52,7 +52,7 @@ professor PC without sitting in front of it the whole time:
 1. You build a new pack (or image tar) on your machine.
 2. Send only that folder over the network (USB, shared drive, or remote
    desktop file copy).
-3. On the professor PC, drag the new folder onto **`update-from-pack`**.
+3. On the professor PC, drag the new folder onto **`update-from-pack.bat`**.
 
 That reloads the program image and keeps `.env`, proteins, ligands, and
 results. It is a patch, not a wipe. True one-click online updates would need

@@ -123,3 +123,35 @@ def test_pem_private_key_fails_but_public_ca_bundle_passes(tmp_path, secrets_env
     assert _run(secrets_env, "--pack", str(pack)) == 0
     (pack / "docs" / "signing.pem").write_text("-----BEGIN PRIVATE KEY-----\nMC4C\n-----END PRIVATE KEY-----\n")
     assert _run(secrets_env, "--pack", str(pack)) == 1
+
+
+def test_template_scrubber_blanks_commented_out_values(tmp_path: Path) -> None:
+    """A commented-out KEY=value can still carry a live secret; the template must drop it."""
+    import re
+    import shutil
+    import subprocess
+
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash not available")
+    script = (Path(__file__).resolve().parent.parent / "scripts" / "update-customer.sh").read_text()
+    fn = re.search(r"^_write_scrubbed_env_template\(\) \{.*?^\}", script, re.S | re.M)
+    assert fn, "scrubber function not found"
+    (tmp_path / ".env.customer.enterprise").write_text(
+        f"DOCKING_PRO_API_KEY={FAKE_API}\n"
+        f"# DOCKING_PRO_LICENSE_ENTITLEMENTS_JSON={FAKE_API}\n"
+        "#   OLD_THING=also-secret\n"
+        "# plain comment, kept\n"
+        "DOCKING_PRO_TIER=enterprise\n"
+    )
+    subprocess.run(
+        [bash, "-c", fn.group(0) + "\n_write_scrubbed_env_template enterprise out.template"],
+        cwd=tmp_path, check=True,
+    )
+    out = (tmp_path / "out.template").read_text()
+    assert FAKE_API not in out
+    assert "also-secret" not in out
+    assert "# DOCKING_PRO_LICENSE_ENTITLEMENTS_JSON=\n" in out
+    assert "# plain comment, kept" in out
+    assert "DOCKING_PRO_TIER=enterprise" in out
+    assert "DOCKING_PRO_API_KEY=REPLACE_WITH_CUSTOMER_API_KEY" in out
