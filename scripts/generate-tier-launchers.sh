@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.2")"
+VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.3")"
 ROOT="$(pwd)"
 BIN_DIR="${ROOT}/bin"
 DESKTOP_DIR="${ROOT}/desktop"

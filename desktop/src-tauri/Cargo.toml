@@ -1,6 +1,6 @@
 [package]
 name = "docking-pro-desktop"
-version = "1.0.2"
+version = "1.0.3"
 description = "Arene Docking desktop shell"
 authors = ["Arene Docking"]
 edition = "2021"

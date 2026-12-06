@@ -18,7 +18,7 @@ foreach ($line in $lines) {
     else { $out += $line }
 }
 if (-not $seenPrebuilt) { $out += 'DOCKING_PRO_USE_PREBUILT=true' }
-if (-not $seenImage) { $out += 'DOCKING_PRO_IMAGE=docking-pro:1.0.2' }
+if (-not $seenImage) { $out += 'DOCKING_PRO_IMAGE=docking-pro:1.0.3' }
 if (-not $seenUi) { $out += 'DOCKING_PRO_UI=react' }
 Set-Content -Path $envFile -Value $out
 foreach ($dir in @('workspaces', 'runs', 'results', 'data', 'config')) {

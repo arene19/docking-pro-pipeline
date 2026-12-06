@@ -10,7 +10,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ${DOCKING_PRO_IMAGE:-docking-pro:1.0.2}
+    image: ${DOCKING_PRO_IMAGE:-docking-pro:1.0.3}
     container_name: docking-pro-api
     user: "${DOCKING_PRO_UID:-1000}:${DOCKING_PRO_GID:-1000}"
     ports:
@@ -72,7 +72,7 @@ services:
   # Optional Streamlit UI rollback (DOCKING_PRO_UI=streamlit). Not started by default.
   docking-pro:
     profiles: ["streamlit"]
-    image: ${DOCKING_PRO_IMAGE:-docking-pro:1.0.2}
+    image: ${DOCKING_PRO_IMAGE:-docking-pro:1.0.3}
     container_name: docking-pro
     user: "${DOCKING_PRO_UID:-1000}:${DOCKING_PRO_GID:-1000}"
     ports:

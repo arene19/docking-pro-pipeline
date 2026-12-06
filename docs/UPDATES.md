@@ -6,6 +6,21 @@ Most updates are a **new Docker image only**. The desktop launcher (`.exe` / `.a
 
 ---
 
+## v1.0.3
+
+| Change | Academic | Pro | Enterprise |
+|--------|----------|-----|------------|
+| ADFR `prepare_receptor` installed in the CPU image | Yes | Yes | Yes |
+| GNINA removed from the CPU image; GPU edition only (`GNINA_GPU=0` on CPU) | Yes | Yes | Yes |
+| Deterministic receptor prep (`PREP_RANDOM_SEED`) | Yes | Yes | Yes |
+| `start.sh` sets `.env` to mode 600; packs ship `THIRD_PARTY_NOTICES.txt` | Yes | Yes | Yes |
+| Support/sales contact: arene.docking.support@gmail.com | Yes | Yes | Yes |
+| Desktop Linux (.deb/AppImage) + Windows `.exe` rebuilt to 1.0.3 | Yes | Yes | Yes |
+
+Customer upgrade: load new image tar, edit **only** `DOCKING_PRO_IMAGE=docking-pro:1.0.3` in existing `.env`, restart. Do **not** overwrite `.env`.
+
+---
+
 ## v1.0.2 (beta readiness)
 
 | Fix | Academic | Pro | Enterprise |
@@ -93,7 +108,7 @@ Vendor rebuild (all tiers from one image):
 
 ```bash
 ./scripts/rebuild-all-tiers.sh
-# Current product version (see VERSION): e.g. release/docking-pro-*-v1.0.2/
+# Current product version (see VERSION): e.g. release/docking-pro-*-v1.0.3/
 # Historical v1.0.1 packs remain under release/docking-pro-*-v1.0.1/ if kept.
 ```
 
@@ -131,7 +146,7 @@ docker load -i docking-pro-image.tar
 Edit `.env` (keep your existing secrets — do **not** overwrite `.env`):
 
 ```bash
-DOCKING_PRO_IMAGE=docking-pro:1.0.2
+DOCKING_PRO_IMAGE=docking-pro:1.0.3
 DOCKING_PRO_USE_PREBUILT=true
 ```
 
@@ -167,7 +182,7 @@ If your vendor provides a private registry:
 
 ```bash
 docker compose down
-docker pull yourregistry/docking-pro:1.0.2
+docker pull yourregistry/docking-pro:1.0.3
 # Update DOCKING_PRO_IMAGE in .env
 docker compose -f docker-compose.customer.yml up -d
 ```

@@ -11,7 +11,7 @@ and what would it cost?
   RDKit, Meeko, OpenMM/PDBFixer and P2Rank (Java) do exist for Windows
   (mostly via conda-forge), with different versions from the ones we validate.
 - **Scientific parity.** Results must not change between install types. Today
-  one image (`docking-pro:1.0.2`) is the single validated runtime.
+  one image (`docking-pro:1.0.3`) is the single validated runtime.
 - **GPL components** (see `THIRD_PARTY_LICENSES.md`): every option that
   *distributes* PLIP / Open Babel / GNINA carries the same obligations. Only
   a hosted service avoids distribution (GPL-2.0 is not triggered by network use).

@@ -87,7 +87,7 @@ GNINA needs the GPU edition (a computer with an NVIDIA GPU). The standard CPU ed
 | Pro | `pro` | Vendor-signed key |
 | Enterprise | `enterprise` | Vendor-signed key |
 
-All customer installs set `DOCKING_PRO_USE_PREBUILT=true` and `DOCKING_PRO_IMAGE=docking-pro:1.0.2`. **The same image ships for every tier** — only `.env` differs. Pro and Enterprise production deployments require a valid license key; Academic runs without one.
+All customer installs set `DOCKING_PRO_USE_PREBUILT=true` and `DOCKING_PRO_IMAGE=docking-pro:1.0.3`. **The same image ships for every tier** — only `.env` differs. Pro and Enterprise production deployments require a valid license key; Academic runs without one.
 
 Templates: `.env.customer.academic`, `.env.customer.pro`, `.env.customer.enterprise` in the repo root.
 

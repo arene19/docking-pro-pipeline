@@ -15,7 +15,7 @@ export DOCKING_PRO_ROOT="$(pwd)"
 export DOCKING_PRO_DESKTOP=1
 
 # Parity with start.sh --gpu: select GPU compose via env (desktop has no --gpu argv).
-APP_VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.2")"
+APP_VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.3")"
 DEFAULT_GPU_IMAGE="docking-pro-gpu:${APP_VERSION}"
 
 for arg in "$@"; do

@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.2")"
+VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.3")"
 BROWSER_ONLY=0
 WITH_GPU=1
 

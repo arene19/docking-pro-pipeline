@@ -1,7 +1,7 @@
 {
   "name": "docking-pro-desktop",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Arene Docking native desktop shell (Tauri)",
   "scripts": {
     "tauri": "tauri",

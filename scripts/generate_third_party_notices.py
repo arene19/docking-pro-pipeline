@@ -3,7 +3,7 @@
 
 Run from the repo root inside WSL (Ubuntu), with Docker available:
 
-    .venv/bin/python scripts/generate_third_party_notices.py [--image docking-pro:1.0.2]
+    .venv/bin/python scripts/generate_third_party_notices.py [--image docking-pro:1.0.3]
 
 What it does:
   * re-runs this file inside the shipped image (``--collect``) to read the
@@ -318,7 +318,7 @@ def assemble(data: dict, image: str) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--collect", action="store_true", help=argparse.SUPPRESS)
-    ap.add_argument("--image", default="docking-pro:1.0.2")
+    ap.add_argument("--image", default="docking-pro:1.0.3")
     ap.add_argument("--out", default="THIRD_PARTY_NOTICES.txt")
     args = ap.parse_args()
     if args.collect:

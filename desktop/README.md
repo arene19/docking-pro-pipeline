@@ -6,7 +6,7 @@ The desktop shell (Tauri) loads the **React** UI at `http://127.0.0.1:8000/app`
 when `DOCKING_PRO_UI=react` (default for tier launchers). License keys, Google/SSO,
 and tier features stay on the Docker backend — unchanged.
 
-## Tier shortcuts (v1.0.2)
+## Tier shortcuts (v1.0.3)
 
 | Tier | Desktop (WSL) | Browser |
 |------|-----------------|---------|

@@ -59,7 +59,7 @@ fi
 
 if [[ ! -f ".env" ]]; then
   warn ".env not found — creating template with DOCKING_PRO_TIER=academic"
-  _APP_VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.2")"
+  _APP_VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.3")"
   cat > .env <<EOF
 DOCKING_PRO_TIER=academic
 DOCKING_PRO_IMAGE=docking-pro:${_APP_VERSION}
@@ -94,7 +94,7 @@ if [[ -n "${_IMAGE_OVERRIDE}" ]]; then
 fi
 unset _UI_OVERRIDE _TIER_OVERRIDE _IMAGE_OVERRIDE
 
-APP_VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.2")"
+APP_VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.3")"
 DEFAULT_CPU_IMAGE="docking-pro:${APP_VERSION}"
 DEFAULT_GPU_IMAGE="docking-pro-gpu:${APP_VERSION}"
 

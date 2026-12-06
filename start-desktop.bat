@@ -23,7 +23,7 @@ exit /b 0
 
 :launch
 REM When --gpu was passed, force GPU image tag after any .env CPU default.
-set APP_VERSION=1.0.2
+set APP_VERSION=1.0.3
 if exist VERSION (
   set /p APP_VERSION=<VERSION
 )
