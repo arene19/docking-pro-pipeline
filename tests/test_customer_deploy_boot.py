@@ -321,10 +321,14 @@ def test_windows_compatibility_alias_and_shortcut_target_open() -> None:
 
 @pytest.mark.skipif(not HAS_REPO_ROOT_FILES, reason="repo root files not mounted in container")
 def test_professor_handoff_docs_have_one_windows_launcher() -> None:
+    # One way to *start* the app: open.bat. Pack utilities that never start it
+    # (patching from a new pack, backing up projects) may be named in the docs.
+    utilities = {"update-from-pack.bat", "backup-projects.bat"}
     for path in (ROOT / "docs" / "START_HERE_PRO.md", ROOT / "CUSTOMER_INSTALL.md"):
         text = path.read_text(encoding="utf-8")
         windows_bats = set(re.findall(r"[A-Za-z0-9_-]+\.bat", text))
-        assert windows_bats == {"open.bat"}, f"{path}: {sorted(windows_bats)}"
+        launchers = windows_bats - utilities
+        assert launchers == {"open.bat"}, f"{path}: {sorted(windows_bats)}"
         assert r"C:\AreneDocking" in text
         assert ".env" in text
 
