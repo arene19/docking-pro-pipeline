@@ -360,10 +360,18 @@ EOF
   rm -f "${release_dir}/bin/"*.deb "${release_dir}/bin/"*.AppImage \
     "${release_dir}/bin/"*.rpm "${release_dir}/bin/docking-pro-desktop" \
     "${release_dir}/bin/docking-pro-desktop.exe" 2>/dev/null || true
-  if [[ -f "desktop/src-tauri/target/release/docking-pro-desktop" ]]; then
-    cp "desktop/src-tauri/target/release/docking-pro-desktop" "${release_dir}/bin/"
-    desktop_copied=1
-  fi
+  # Linux builds from WSL (scripts/build-desktop-linux.sh) land in a separate
+  # cargo target dir on the WSL filesystem; the Windows build uses the in-tree one.
+  local linux_target="${DESKTOP_LINUX_TARGET_DIR:-${HOME}/.cache/docking-pro/desktop-target}"
+  local release_dirs=("desktop/src-tauri/target/release" "${linux_target}/release")
+  local rd
+  for rd in "${release_dirs[@]}"; do
+    if [[ -f "${rd}/docking-pro-desktop" ]]; then
+      cp "${rd}/docking-pro-desktop" "${release_dir}/bin/"
+      desktop_copied=1
+      break
+    fi
+  done
   if [[ -f "desktop/src-tauri/target/release/docking-pro-desktop.exe" ]]; then
     cp "desktop/src-tauri/target/release/docking-pro-desktop.exe" "${release_dir}/bin/"
     cp "desktop/src-tauri/target/release/docking-pro-desktop.exe" "${release_dir}/bin/Arene Docking.exe"
@@ -373,23 +381,32 @@ EOF
     cp "bin/Arene Docking.exe" "${release_dir}/bin/"
     desktop_copied=1
   fi
-  if compgen -G "desktop/src-tauri/target/release/bundle/deb/*_${VERSION}_*.deb" >/dev/null 2>&1; then
-    cp desktop/src-tauri/target/release/bundle/deb/*_"${VERSION}"_*.deb "${release_dir}/bin/" 2>/dev/null || true
-    desktop_copied=1
-  elif compgen -G "desktop/src-tauri/target/release/bundle/deb/*.deb" >/dev/null 2>&1; then
-    # Fallback: newest .deb only (avoid shipping stale versioned copies).
-    newest_deb="$(ls -t desktop/src-tauri/target/release/bundle/deb/*.deb | head -1)"
-    cp "${newest_deb}" "${release_dir}/bin/"
-    desktop_copied=1
-  fi
-  if compgen -G "desktop/src-tauri/target/release/bundle/appimage/*_${VERSION}_*.AppImage" >/dev/null 2>&1; then
-    cp desktop/src-tauri/target/release/bundle/appimage/*_"${VERSION}"_*.AppImage "${release_dir}/bin/" 2>/dev/null || true
-    desktop_copied=1
-  elif compgen -G "desktop/src-tauri/target/release/bundle/appimage/*.AppImage" >/dev/null 2>&1; then
-    newest_app="$(ls -t desktop/src-tauri/target/release/bundle/appimage/*.AppImage | head -1)"
-    cp "${newest_app}" "${release_dir}/bin/"
-    desktop_copied=1
-  fi
+  # .deb / AppImage: prefer a VERSION-matched build from any release dir, else the
+  # newest one across them (one copy only, so packs don't ship stale versions).
+  local kind ext pick
+  for kind in deb appimage; do
+    [[ "${kind}" == deb ]] && ext=deb || ext=AppImage
+    pick=""
+    for rd in "${release_dirs[@]}"; do
+      if compgen -G "${rd}/bundle/${kind}/*_${VERSION}_*.${ext}" >/dev/null 2>&1; then
+        pick="$(ls -t "${rd}/bundle/${kind}/"*_"${VERSION}"_*."${ext}" | head -1)"
+        break
+      fi
+    done
+    if [[ -z "${pick}" ]]; then
+      local cands=()
+      for rd in "${release_dirs[@]}"; do
+        compgen -G "${rd}/bundle/${kind}/*.${ext}" >/dev/null 2>&1 \
+          && cands+=("${rd}/bundle/${kind}/"*."${ext}")
+      done
+      [[ ${#cands[@]} -gt 0 ]] && pick="$(ls -t "${cands[@]}" | head -1)"
+    fi
+    if [[ -n "${pick}" ]]; then
+      cp "${pick}" "${release_dir}/bin/"
+      info "Linux ${ext}: ${pick}"
+      desktop_copied=1
+    fi
+  done
 
   if [[ "${BROWSER_ONLY}" -eq 0 && "${desktop_copied}" -eq 0 ]]; then
     echo "[update-customer] ERROR: No desktop binary found for ${tier} bundle. Build Tauri first or pass --browser-only." >&2
