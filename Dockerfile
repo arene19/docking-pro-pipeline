@@ -12,6 +12,60 @@ RUN git clone --depth 1 https://github.com/Discngine/fpocket.git /tmp/fpocket &&
     make -C /tmp/fpocket && \
     make -C /tmp/fpocket install
 
+# ── Stage 1b: ADFR suite (prepare_receptor, the middle receptor-prep tier) ─────
+# Sannerlab MIT-like Source-Available License v1.0 (see THIRD_PARTY_NOTICES.txt
+# and docs/decisions/GNINA_CPU_AND_ADFR.md). Installed into the same path it is
+# copied to, because install.sh bakes ADS_ROOT into the wrapper scripts.
+# Two bundled components are not licensed for commercial use and are removed:
+# MSMS/MSLIB (MSMS License: academic only) and UTpackages (UT Austin: non-
+# commercial only). prepare_receptor uses neither. Their removal is recorded in
+# /opt/adfrsuite/licenses/MODIFICATIONS.txt, as the ADFR licence (s.5d) asks.
+#
+# Offline/slow-link builds can supply the tarball instead of downloading it:
+#   docker build --build-context adfr-src=/dir/holding/the/tarball ...
+# The sha256 is checked either way.
+FROM scratch AS adfr-src
+
+FROM python:3.11-slim-bookworm AS adfr-builder
+
+ARG ADFR_URL=https://github.com/sannerlab/downloads/releases/download/adfrsuite-1.0/ADFRsuite_x86_64Linux_1.0.tar.gz
+ARG ADFR_SHA256=b7754d348cdcd0ba257583b7ff8a348463c9f079300d442ff87068c453379c02
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN --mount=type=bind,from=adfr-src,target=/adfr-src \
+    if [ -f /adfr-src/ADFRsuite_x86_64Linux_1.0.tar.gz ]; then \
+        cp /adfr-src/ADFRsuite_x86_64Linux_1.0.tar.gz /tmp/adfr.tgz; \
+    else \
+        for i in 1 2 3 4 5; do \
+            curl -fL --retry 10 --retry-delay 5 -C - -o /tmp/adfr.tgz "${ADFR_URL}" && break; sleep 5; \
+        done; \
+    fi && \
+    echo "${ADFR_SHA256}  /tmp/adfr.tgz" | sha256sum -c - && \
+    mkdir -p /tmp/adfr && tar -xzf /tmp/adfr.tgz -C /tmp/adfr --strip-components=1 && \
+    # "N" answers install.py's "ACADEMIC INSTALLATION (Y/N)?" prompt: the
+    # commercial install activates the MSMS-free mslib stub (mslibCOM).
+    cd /tmp/adfr && echo N | ./install.sh -d /opt/adfrsuite -c 0 && \
+    test -f /opt/adfrsuite/CCSBpckgs/mslib/__init__.py && \
+    mkdir -p /opt/adfrsuite/licenses && \
+    cp LICENSE.md THIRD_PARTY_NOTICES.md COPYING.LESSER /opt/adfrsuite/licenses/ && \
+    cd /opt/adfrsuite && \
+    for p in bin/msms CCSBpckgs/mslibACA CCSBpckgs/UTpackages; do \
+        test -e "$p" || { echo "expected $p in ADFRsuite" >&2; exit 1; }; \
+    done && \
+    rm -rf bin/msms CCSBpckgs/mslibACA CCSBpckgs/UTpackages && \
+    printf '%s\n' \
+      "Arene Docking ships ADFRsuite 1.0 (sha256 ${ADFR_SHA256}), installed as the" \
+      "commercial variant (install.sh answered N to ACADEMIC INSTALLATION), with" \
+      "these paths removed because their licences do not permit commercial use:" \
+      "  bin/msms               MSMS program (MSMS License, academic use only)" \
+      "  CCSBpckgs/mslibACA     MSLIB academic build (MSMS License)" \
+      "  CCSBpckgs/UTpackages   University of Texas at Austin, non-commercial only" \
+      "No other file was changed." \
+      > /opt/adfrsuite/licenses/MODIFICATIONS.txt && \
+    cd / && rm -rf /tmp/adfr /tmp/adfr.tgz
+
 # ── Stage 2: Python dependencies in an isolated venv ───────────────────────────
 FROM python:3.11-slim-bookworm AS python-deps
 
@@ -95,6 +149,12 @@ COPY scripts/install_gnina.sh /tmp/install_gnina.sh
 RUN chmod +x /tmp/install_gnina.sh && GNINA_VARIANT=default /tmp/install_gnina.sh && rm /tmp/install_gnina.sh
 
 ENV GNINA_GPU=0
+
+# ADFR suite: only prepare_receptor is put on PATH. The suite's bin/ also holds
+# its own Python 2.7 and Open Babel 2 wrappers, which must not shadow ours.
+COPY --from=adfr-builder /opt/adfrsuite /opt/adfrsuite
+RUN ln -s /opt/adfrsuite/bin/prepare_receptor /usr/local/bin/prepare_receptor && \
+    prepare_receptor 2>&1 | grep -qi "usage" || { echo "prepare_receptor does not run" >&2; exit 1; }
 
 COPY --from=python-deps /opt/venv /opt/venv
 COPY src ./src

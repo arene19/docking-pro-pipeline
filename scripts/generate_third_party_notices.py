@@ -74,7 +74,13 @@ def collect() -> None:
         p = Path("/usr/share/doc") / pkg / "copyright"
         if p.is_file():
             out["apt"][key] = p.read_text(encoding="utf-8", errors="replace")
-    for key, path in {"p2rank": "/opt/p2rank/LICENSE.txt"}.items():
+    for key, path in {
+        "p2rank": "/opt/p2rank/LICENSE.txt",
+        "adfr": "/opt/adfrsuite/licenses/LICENSE.md",
+        "adfr_notices": "/opt/adfrsuite/licenses/THIRD_PARTY_NOTICES.md",
+        "adfr_modifications": "/opt/adfrsuite/licenses/MODIFICATIONS.txt",
+        "adfr_lgpl2": "/opt/adfrsuite/licenses/COPYING.LESSER",
+    }.items():
         if Path(path).is_file():
             out["files"][key] = Path(path).read_text(encoding="utf-8", errors="replace")
     json.dump(out, sys.stdout)
@@ -143,6 +149,7 @@ BUNDLED = [
     # name, version, license, source, apt/file key
     ("AutoDock Vina (program)", "Debian bookworm package", "Apache-2.0", "https://github.com/ccsb-scripps/AutoDock-Vina", "autodock-vina"),
     ("GNINA (program)", "1.3.2", "GPL-2.0 (binary links Open Babel; upstream dual GPL-2.0/Apache-2.0)", "https://github.com/gnina/gnina", None),
+    ("ADFR suite (prepare_receptor and its bundled Python 2.7 runtime)", "1.0 (Linux x86_64 tarball, MSMS/MSLIB and UTpackages removed)", "Sannerlab MIT-like Source-Available License 1.0 (no rights for Schrodinger, Inc. and affiliates); bundles GPL-2.0 components (Open Babel 2, PDB2PQR) and the LGPL-2.0 ADCP engine; full texts in Part 6", "https://sannerlab.github.io/software/adfr/", "adfr"),
     ("Open Babel (program and libraries)", "3.1.1", "GPL-2.0", "https://github.com/openbabel/openbabel", "openbabel"),
     ("fpocket (program)", "git HEAD", "MIT", "https://github.com/Discngine/fpocket", None),
     ("P2Rank (program)", "2.5", "MIT", "https://github.com/rdk/p2rank", "p2rank"),
@@ -292,6 +299,18 @@ def assemble(data: dict, image: str) -> str:
         w(f"\n----- {spdx} (template text; the copyright line for each component is listed above) -----")
         w(f"(Text as shipped with {tpl[0]}.)\n")
         w(tpl[1].rstrip())
+    # The ADFR licence (s.5) requires its text and exclusions in every copy.
+    adfr = [(title, data["files"][key]) for key, title in (
+        ("adfr", "ADFR suite 1.0 license (LICENSE.md)"),
+        ("adfr_notices", "ADFR suite 1.0 third-party notices (THIRD_PARTY_NOTICES.md)"),
+        ("adfr_modifications", "Changes made by Arene Docking (MODIFICATIONS.txt)"),
+        ("adfr_lgpl2", "GNU Library General Public License 2.0, for the ADCP engine (COPYING.LESSER)"),
+    ) if key in data["files"]]
+    if adfr:
+        w(section("PART 6. ADFR SUITE LICENSE, NOTICES AND MODIFICATIONS (also in /opt/adfrsuite/licenses)"))
+        for title, text in adfr:
+            w(f"\n----- {title} -----\n")
+            w(text.rstrip())
     w("")
     return "\n".join(lines)
 
