@@ -12,7 +12,7 @@ desktop app. You do not need Python.
 Prefer the **CPU** image (`docking-pro-image.tar`) unless your vendor confirmed
 GPU. License keys are pre-filled in `.env` where applicable — **do not
 overwrite `.env` on upgrade**. Help: sidebar **Download diagnostics** →
-[beta-support@arenedocking.com](mailto:beta-support@arenedocking.com).
+[arene.docking.support@gmail.com](mailto:arene.docking.support@gmail.com).
 
 ---
 
@@ -272,7 +272,7 @@ Publication-quality renders and session files are generated from the **Results**
 
 ## Support
 
-**Beta contact:** [beta-support@arenedocking.com](mailto:beta-support@arenedocking.com) — best-effort reply within 1 business day (Europe/Berlin weekday hours). See `docs/BETA_SUPPORT.md`.
+**Beta contact:** [arene.docking.support@gmail.com](mailto:arene.docking.support@gmail.com) — best-effort reply within 1 business day (Europe/Berlin weekday hours). See `docs/BETA_SUPPORT.md`.
 
 1. Prefer sidebar **Download diagnostics** (tier, version, recent logs) and attach that file.
 2. Optionally include `workspaces/{your_station}/logs/docking_pro.log` after a run.

@@ -13,7 +13,7 @@ SOURCE CODE FOR GPL AND LGPL COMPONENTS
 The components licensed under the GNU GPL or LGPL (marked [GPL] or [LGPL]) are
 unmodified upstream releases. Their source code is available at the URLs
 listed. To obtain a copy of the exact corresponding source code for the
-versions we distribute, write to beta-support@arenedocking.com. This offer is
+versions we distribute, write to arene.docking.support@gmail.com. This offer is
 valid for at least three years from the date you received the software.
 
 GPU edition only: the image is based on nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04 and contains NVIDIA CUDA and cuDNN runtime libraries, which are distributed under NVIDIA's license agreements (https://docs.nvidia.com/cuda/eula/ and https://docs.nvidia.com/deeplearning/cudnn/latest/reference/eula.html). They are not covered by the licenses in this file.

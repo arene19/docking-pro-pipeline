@@ -64,7 +64,7 @@
 ### E — Support path sanity
 
 - [ ] Pack has `START_HERE.md` at the top of the folder.
-- [ ] `docs/BETA_SUPPORT.md` lists beta-support@arenedocking.com and diagnostics guidance.
+- [ ] `docs/BETA_SUPPORT.md` lists arene.docking.support@gmail.com and diagnostics guidance.
 - [ ] You did **not** print or email raw `DOCKING_PRO_LICENSE_KEY` / `.env` secrets (refer by key name only).
 
 ---

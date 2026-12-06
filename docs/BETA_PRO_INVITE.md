@@ -72,7 +72,7 @@ Full detail: pack `START_HERE.md` and `CUSTOMER_INSTALL.md`.
 ### How to get help
 
 1. Sidebar → **Download diagnostics**.
-2. Email **beta-support@arenedocking.com** with the diagnostics file + OS (Windows / Linux / Mac) and whether you used desktop or browser.
+2. Email **arene.docking.support@gmail.com** with the diagnostics file + OS (Windows / Linux / Mac) and whether you used desktop or browser.
 3. Beta SLA: best-effort reply within **1 business day** (Europe/Berlin weekday hours). Details: pack `docs/BETA_SUPPORT.md`.
 
 ### Feedback we want (reply in a short note is perfect)
@@ -88,7 +88,7 @@ Transfer link / handoff: **[secure link or USB note]**
 Thanks again — we’re excited to learn from your lab.
 
 — Arene Docking beta  
-beta-support@arenedocking.com
+arene.docking.support@gmail.com
 
 ---
 

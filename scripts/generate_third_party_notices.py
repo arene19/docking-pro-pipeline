@@ -204,7 +204,7 @@ def assemble(data: dict, image: str) -> str:
     w("The components licensed under the GNU GPL or LGPL (marked [GPL] or [LGPL]) are")
     w("unmodified upstream releases. Their source code is available at the URLs")
     w("listed. To obtain a copy of the exact corresponding source code for the")
-    w("versions we distribute, write to beta-support@arenedocking.com. This offer is")
+    w("versions we distribute, write to arene.docking.support@gmail.com. This offer is")
     w("valid for at least three years from the date you received the software.")
     w("")
     w(GPU_NOTE)

@@ -33,7 +33,7 @@ Post-beta rollout and support playbook for the first customer cohort.
 | Academic wants a short path before dense Setup | Prefer the Academic quick start at `/first-run` | Open Stations → Academic quick start / First-run, then Export CSV |
 | License / tier wrong | Need vendor-signed `DOCKING_PRO_LICENSE_KEY` only (no customer signing secret); image must embed Ed25519 verify | Redacted `.env` (keys masked) + image tag |
 
-**Support contact:** [beta-support@arenedocking.com](mailto:beta-support@arenedocking.com)  
+**Support contact:** [arene.docking.support@gmail.com](mailto:arene.docking.support@gmail.com)  
 **Hours:** weekday business hours (Europe/Berlin)  
 **SLA (beta):** best-effort reply within 1 business day.
 

@@ -31,7 +31,7 @@ yourself and double-click `open.bat` again.
    so CNN ranking plots and contact figures generate automatically when docking
    finishes. Academic stays on a fast Vina + CSV path.
 3. On an issue, use sidebar **Download diagnostics** and email
-   **beta-support@arenedocking.com** (see `docs/BETA_SUPPORT.md`).
+   **arene.docking.support@gmail.com** (see `docs/BETA_SUPPORT.md`).
 
 ## Your proteins, ligands, and results stay on this PC
 
