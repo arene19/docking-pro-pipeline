@@ -279,6 +279,19 @@ def test_update_customer_chmod_env_and_skip_image_gate() -> None:
     assert "cp start-desktop.bat" not in text
 
 
+def test_start_sh_tightens_env_permissions_non_fatally() -> None:
+    text = (REPO_ROOT / "start.sh").read_text(encoding="utf-8")
+    assert "chmod 600 .env 2>/dev/null || true" in text
+    # Must run before .env is sourced (and after the template may be created).
+    assert text.index("chmod 600 .env") < text.index("source <(sed")
+
+
+def test_update_customer_copies_third_party_notices_when_present() -> None:
+    text = (REPO_ROOT / "scripts" / "update-customer.sh").read_text(encoding="utf-8")
+    assert "if [[ -f THIRD_PARTY_NOTICES.txt ]]; then" in text
+    assert 'cp THIRD_PARTY_NOTICES.txt "${release_dir}/"' in text
+
+
 def test_pack_assert_checks_hardened_windows_launcher() -> None:
     text = ASSERT_SCRIPT.read_text(encoding="utf-8")
     assert "docker rm -f" in text

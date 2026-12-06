@@ -214,6 +214,10 @@ EOF
 
   cp .env.example "${release_dir}/.env.example"
   cp CUSTOMER_INSTALL.md "${release_dir}/"
+  # Third-party license notices (optional until the file lands in the repo root).
+  if [[ -f THIRD_PARTY_NOTICES.txt ]]; then
+    cp THIRD_PARTY_NOTICES.txt "${release_dir}/"
+  fi
   # Pro pack entry point (customer-facing). Academic/Enterprise can add later.
   if [[ "${tier}" == "pro" && -f docs/START_HERE_PRO.md ]]; then
     cp docs/START_HERE_PRO.md "${release_dir}/START_HERE.md"

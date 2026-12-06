@@ -67,6 +67,10 @@ DOCKING_PRO_USE_PREBUILT=false
 EOF
 fi
 
+# .env holds the API key and license key: keep it owner-only on Linux.
+# Best effort: drvfs (/mnt/c) and some mounts can't store modes, so never fatal.
+chmod 600 .env 2>/dev/null || true
+
 # Preserve shell/prefix overrides (e.g. DOCKING_PRO_UI=streamlit ./start.sh).
 # `source .env` would otherwise overwrite them with the file value.
 _UI_OVERRIDE="${DOCKING_PRO_UI-}"
