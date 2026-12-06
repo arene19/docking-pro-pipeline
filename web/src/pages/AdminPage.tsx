@@ -409,7 +409,7 @@ export function AdminPage() {
             <div className="card">
               <h3>
                 E-sign audit certificate{" "}
-                <Tip text="21 CFR Part 11-style electronic signature on an audit certificate (Compliance pack)." />
+                <Tip text="Electronic signature on an audit certificate (Compliance pack). Supports 21 CFR Part 11 workflows; validation is the customer's responsibility." />
               </h3>
               {!p.view_audit_trail ? (
                 <p className="muted">Requires Manager or Admin (view_audit_trail).</p>

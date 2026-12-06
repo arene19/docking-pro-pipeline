@@ -20,6 +20,12 @@ write_tier_shell_launcher() {
 # Launch Arene Docking desktop - ${tier} tier (auto-generated; do not edit).
 set -euo pipefail
 cd "\$(dirname "\$0")"
+# Windows Desktop is the supported WSL vendor path. Linux WebKitGTK often
+# dies on WSLg (libEGL/libsoup) and looks like a dead icon.
+if [[ -f /proc/version ]] && grep -qi microsoft /proc/version \\
+    && command -v cmd.exe >/dev/null 2>&1; then
+  exec cmd.exe /c 'start "" wscript.exe //nologo "%LOCALAPPDATA%\DockingProBuild\repo\start-desktop-${tier}-dev.vbs"'
+fi
 ./scripts/switch-tier.sh ${tier} --no-restart
 export DOCKING_PRO_DEV=1
 export DOCKING_PRO_DESKTOP=1
