@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import glob
 import math
 import os
+import random
 import shutil
 import subprocess
 import tempfile
@@ -467,6 +469,77 @@ def _record_missing_side_chains(fixer: Any, record: ReceptorPrepRecord) -> None:
     record.missing_side_chains_completed = sorted(set(labels))
 
 
+def _obabel() -> str:
+    """Absolute path to the Open Babel the prep stages should use.
+
+    More than one ``obabel`` can be installed (the container has 3.1.1 in
+    ``/usr/bin`` and 3.2.1 in ``/opt/venv/bin``), and ``subprocess`` picks
+    whichever the *launching shell's* PATH finds first — so the same code
+    silently used a different Open Babel depending on how the process was
+    started, which showed up as benchmark numbers that would not reproduce.
+    Resolve against the cleaned PATH instead and run the absolute path.
+    """
+    return resolve_tool_path("obabel") or "obabel"
+
+
+# Receptor preparation has to be reproducible: the same input PDB and the same
+# policy must give byte-identical output, or a benchmark number cannot be
+# republished and two users comparing the same target see different scores.
+#
+# Two stages of the PDBFixer/OpenMM path are stochastic:
+#   * ``PDBFixer.addMissingAtoms`` minimises rebuilt atoms with a Langevin
+#     integrator whose random seed defaults to a nondeterministic value.
+#   * ``openmm.app.Modeller.addHydrogens`` (called by ``addMissingHydrogens``)
+#     places every new hydrogen at a *random* position drawn from the stdlib
+#     ``random`` module and then runs only a short local minimisation, so the
+#     final hydrogen coordinates depend on the process-wide RNG state.
+#   * both of those minimisations run on OpenMM's CPU platform, which sums
+#     forces across threads in nondeterministic order. Measured: even with
+#     both seeds pinned, two calls *in the same process* gave different
+#     coordinates until the CPU platform was pinned to a single thread.
+#
+# Measured before this was fixed: two identical runs of 1H23 produced receptors
+# differing in 901 hydrogen positions (up to 2.18 A, zero heavy-atom
+# differences), and the redocked pose moved from 2.57 A to 3.14 A RMSD.
+PREP_RANDOM_SEED = 20250101
+
+
+@contextlib.contextmanager
+def _deterministic_openmm(seed: int = PREP_RANDOM_SEED):
+    """Make the PDBFixer/OpenMM prep block reproducible, then undo the changes.
+
+    Pins the stdlib RNG and forces the OpenMM CPU platform onto a single
+    thread, then restores both, so preparing a receptor cannot silently make
+    the rest of the process deterministic or hold the thread count down for
+    code that wants the parallel platform.
+
+    The thread count is set through ``Platform.setPropertyDefaultValue``
+    rather than ``OPENMM_CPU_THREADS``: that variable is only read when the
+    CPU plugin is loaded, so setting it after ``openmm`` has been imported
+    has no effect. Yields the pinned platform (``None`` if OpenMM is absent)
+    for the caller to hand to PDBFixer.
+    """
+    state = random.getstate()
+    random.seed(seed)
+    platform = None
+    previous_threads = None
+    try:
+        from openmm import Platform
+
+        platform = Platform.getPlatformByName("CPU")
+        previous_threads = platform.getPropertyDefaultValue("Threads")
+        platform.setPropertyDefaultValue("Threads", "1")
+    except Exception as exc:  # pragma: no cover - OpenMM missing or no CPU platform
+        logger.debug("Could not pin the OpenMM CPU platform to one thread: %s", exc)
+        platform = None
+    try:
+        yield platform
+    finally:
+        random.setstate(state)
+        if platform is not None and previous_threads is not None:
+            platform.setPropertyDefaultValue("Threads", previous_threads)
+
+
 def add_hydrogens_pdbfixer(
     input_pdb: str | Path,
     output_pdb: str | Path,
@@ -579,10 +652,21 @@ def add_hydrogens_pdbfixer(
                     "incomplete heavy atoms"
                 )
                 record.missing_side_chains_completed = []
-        fixer.addMissingAtoms()
-        fixer.addMissingHydrogens(pH)
+        # See PREP_RANDOM_SEED: both calls below are stochastic by default.
+        with _deterministic_openmm() as deterministic_platform:
+            if deterministic_platform is not None:
+                fixer.platform = deterministic_platform
+            try:
+                fixer.addMissingAtoms(seed=PREP_RANDOM_SEED)
+            except TypeError:
+                # Older PDBFixer: addMissingAtoms() takes no seed argument.
+                fixer.addMissingAtoms()
+            fixer.addMissingHydrogens(pH)
         if record is not None:
-            record.notes.append(f"hydrogens added by PDBFixer at pH {float(pH):.2f}")
+            record.notes.append(
+                f"hydrogens added by PDBFixer at pH {float(pH):.2f} "
+                f"(deterministic, seed {PREP_RANDOM_SEED})"
+            )
         with open(output_pdb, "w", encoding="utf-8") as handle:
             PDBFile.writeFile(fixer.topology, fixer.positions, handle)
     except ImportError:
@@ -601,7 +685,7 @@ def add_hydrogens_pdbfixer(
             record.missing_residues_modelled = []
             record.missing_side_chains_completed = []
         if retain_heterogens:
-            cmd = ["obabel", str(input_pdb), "-O", str(output_pdb), "-h", "--pH", str(pH)]
+            cmd = [_obabel(), str(input_pdb), "-O", str(output_pdb), "-h", "--pH", str(pH)]
             run_system_command(cmd, check=True)
         else:
             # Strip HETATMs before OpenBabel so the fallback matches PDBFixer defaults.
@@ -620,7 +704,7 @@ def add_hydrogens_pdbfixer(
                 )
                 logger.warning(heterogen_warning)
                 add_run_warning(heterogen_warning)
-            cmd = ["obabel", str(staging), "-O", str(output_pdb), "-h", "--pH", str(pH)]
+            cmd = [_obabel(), str(staging), "-O", str(output_pdb), "-h", "--pH", str(pH)]
             run_system_command(cmd, check=True)
             try:
                 staging.unlink(missing_ok=True)
@@ -778,7 +862,7 @@ def protein_to_pdbqt(
     )
     logger.warning(warning)
     add_run_warning(warning)
-    cmd = ["obabel", str(fallback_pdb), "-O", str(output_path), "-xr"]
+    cmd = [_obabel(), str(fallback_pdb), "-O", str(output_path), "-xr"]
     run_system_command(cmd, check=True)
     return ReceptorPrepResult(str(output_path), "openbabel")
 

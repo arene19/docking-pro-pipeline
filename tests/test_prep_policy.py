@@ -383,3 +383,85 @@ def test_preferred_tool_falls_back_when_nothing_is_installed(monkeypatch) -> Non
 
     monkeypatch.setattr(pipeline_utils, "clean_subprocess_env", lambda: {"PATH": "/nonexistent-bin"})
     assert protein_prep.preferred_receptor_prep_tool() == "openbabel"
+
+
+# --- Receptor preparation determinism ------------------------------------
+
+
+def test_deterministic_openmm_is_reproducible_and_restores_global_state():
+    """Receptor prep must be reproducible without hijacking the process.
+
+    OpenMM's Modeller places hydrogens at random positions drawn from the
+    stdlib RNG and minimises them on a multi-threaded CPU platform, so prep
+    is only reproducible if both the RNG and the thread count are pinned —
+    but pinning them permanently would change unrelated code in the process.
+    """
+    import random
+
+    from docking_pro.pipeline.protein_prep import PREP_RANDOM_SEED, _deterministic_openmm
+
+    random.seed(1234)
+    before = random.random()
+
+    with _deterministic_openmm():
+        first = [random.random() for _ in range(3)]
+    with _deterministic_openmm():
+        second = [random.random() for _ in range(3)]
+    assert first == second, "seeded prep block is not reproducible"
+
+    # The caller's RNG stream continues exactly where it would have without us.
+    random.seed(1234)
+    assert random.random() == before
+    expected_next = random.random()
+
+    random.seed(1234)
+    random.random()
+    with _deterministic_openmm():
+        random.random()
+    assert random.random() == expected_next, "global RNG state was not restored"
+
+    assert isinstance(PREP_RANDOM_SEED, int)
+
+
+def test_deterministic_openmm_pins_and_restores_the_cpu_thread_count():
+    """The CPU platform must be single-threaded inside the block only.
+
+    OpenMM's CPU platform sums forces in a thread-dependent order, so prep is
+    not reproducible on more than one thread. Setting OPENMM_CPU_THREADS at
+    this point would do nothing — the plugin reads it when it loads — hence
+    the platform property.
+    """
+    from docking_pro.pipeline.protein_prep import _deterministic_openmm
+
+    openmm = pytest.importorskip("openmm")
+    platform = openmm.Platform.getPlatformByName("CPU")
+    outside = platform.getPropertyDefaultValue("Threads")
+
+    with _deterministic_openmm() as pinned:
+        assert pinned is not None
+        assert platform.getPropertyDefaultValue("Threads") == "1"
+
+    assert platform.getPropertyDefaultValue("Threads") == outside
+
+
+def test_deterministic_openmm_still_seeds_when_openmm_is_missing(monkeypatch):
+    """Prep must not crash on a host without OpenMM; PDBFixer is optional."""
+    import builtins
+    import random
+
+    from docking_pro.pipeline import protein_prep
+
+    real_import = builtins.__import__
+
+    def _no_openmm(name, *args, **kwargs):
+        if name == "openmm":
+            raise ImportError("no openmm here")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _no_openmm)
+
+    with protein_prep._deterministic_openmm() as pinned:
+        assert pinned is None
+        drawn = random.random()
+    with protein_prep._deterministic_openmm():
+        assert random.random() == drawn

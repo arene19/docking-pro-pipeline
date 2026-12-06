@@ -12,7 +12,12 @@ from docking_pro.logging_config import get_logger
 from docking_pro.paths import rel
 from docking_pro.pipeline.config_utils import get_smiles
 from docking_pro.pipeline.docking_engine import add_run_warning
-from docking_pro.pipeline.pipeline_utils import clean_subprocess_env, resolve_cpu_count, run_external_command
+from docking_pro.pipeline.pipeline_utils import (
+    clean_subprocess_env,
+    resolve_cpu_count,
+    resolve_tool_path,
+    run_external_command,
+)
 
 logger = get_logger(__name__)
 
@@ -232,7 +237,7 @@ def sdf_to_pdbqt_with_tool(
             "rotatable-bond torsion trees the same way Meeko does."
         )
         add_run_warning(warning)
-        cmd = ["obabel", str(sdf_path), "-O", str(output_path)]
+        cmd = [resolve_tool_path("obabel") or "obabel", str(sdf_path), "-O", str(output_path)]
         result = run_external_command(cmd, capture_output=True, env=clean_subprocess_env())
         if result.returncode == 0 and output_path.exists():
             return str(output_path), "openbabel"

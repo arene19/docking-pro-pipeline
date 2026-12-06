@@ -20,6 +20,7 @@ from docking_pro.identity import resolve_run_user
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import get_active_station, rel
+from docking_pro.pipeline.pipeline_utils import resolve_tool_path
 
 logger = get_logger(__name__)
 
@@ -41,8 +42,13 @@ def _config_hash(config: dict[str, Any]) -> str:
 
 
 def _tool_version_from_cli(binary: str, *, args: tuple[str, ...] = ("--version",)) -> str | None:
-    """Best-effort version string from an external binary (tolerate missing)."""
-    path = shutil.which(binary)
+    """Best-effort version string from an external binary (tolerate missing).
+
+    Resolved the same way the pipeline actually invokes its tools, so the
+    manifest cannot report a version from a different installation than the
+    one that did the work (the container ships two ``obabel`` builds).
+    """
+    path = resolve_tool_path(binary) or shutil.which(binary)
     if not path:
         return None
     try:

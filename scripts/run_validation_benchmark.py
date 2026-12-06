@@ -44,6 +44,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--num-conformers", type=int, default=None, help="Override ligand conformer count")
     parser.add_argument("--seed", type=int, default=None, help="Override the random seed")
     parser.add_argument(
+        "--n-cpu",
+        type=int,
+        default=None,
+        help="CPU threads for the docking engine. Use 1 for a bit-reproducible run: "
+        "AutoDock Vina is only reproducible for a given seed when single-threaded.",
+    )
+    parser.add_argument(
         "--keep-ions",
         action="store_true",
         help="Prepare receptors with ions kept (metalloprotein-friendly). Off by default so the "
@@ -53,6 +60,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--keep-cofactors",
         action="store_true",
         help="Prepare receptors with non-ion cofactors kept.",
+    )
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="Clear the benchmark workspace's derived artifacts first. Recommended, and "
+        "what the shell wrapper does: results have been observed to depend on leftover "
+        "workspace state, so a published number should come from a clean workspace.",
     )
     parser.add_argument("--workspace", default=None, help="Workspace root for benchmark artifacts")
     parser.add_argument("--out", default=None, help="Output directory (default: <workspace>/benchmark/<set>)")
@@ -65,6 +79,22 @@ def main(argv: list[str] | None = None) -> int:
 
     workspace = Path(args.workspace) if args.workspace else REPO_ROOT / "workspaces" / "_validation_benchmark"
     workspace.mkdir(parents=True, exist_ok=True)
+
+    if args.fresh:
+        # Only ever the benchmark workspace's own derived artifacts — never a
+        # user project, and never the downloaded structures (those are inputs
+        # and re-downloading them hammers RCSB for no benefit).
+        import shutil as _shutil
+
+        for derived in ("pdbqt_receptors", "pdbqt_ligands", "validation", "runs", "results"):
+            target = workspace / derived
+            if target.is_dir():
+                _shutil.rmtree(target, ignore_errors=True)
+        for derived in ("proteins/protonated", "proteins/clean"):
+            target = workspace / derived
+            if target.is_dir():
+                _shutil.rmtree(target, ignore_errors=True)
+        print(f"Cleared derived artifacts under {workspace}")
     # Set before importing anything that resolves project paths.
     os.environ["DOCKING_PRO_ROOT"] = str(workspace)
     os.environ.pop("DOCKING_PRO_STATION", None)
@@ -92,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
         dock_overrides["num_conformers"] = int(args.num_conformers)
     if args.seed is not None:
         dock_overrides["random_seed"] = int(args.seed)
+    if args.n_cpu is not None:
+        dock_overrides["n_cpu"] = int(args.n_cpu)
 
     prep_overrides: dict[str, object] = {}
     if args.keep_ions:

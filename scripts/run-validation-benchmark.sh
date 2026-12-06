@@ -36,6 +36,12 @@ if [[ ${#ARGS[@]} -eq 0 ]]; then
   ARGS=(--engines vina,gnina)
 fi
 
+# Always start from a clean benchmark workspace. Leftover state from a previous
+# run has been observed to change a complex's RMSD at identical settings, so a
+# published number must come from a clean workspace. This only clears the
+# benchmark's own derived artifacts, never a user project.
+ARGS=(--fresh "${ARGS[@]}")
+
 # DOCKING_PRO_TIER=enterprise: GNINA is a licensed feature, and the benchmark
 # has to be able to exercise every engine the product ships.
 exec docker exec \

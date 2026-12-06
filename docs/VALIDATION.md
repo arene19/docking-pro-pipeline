@@ -20,7 +20,8 @@ One command, from the repository root, with the app running:
 
 That runs the full set with Vina and GNINA inside the `docking-pro-api`
 container, which is where every engine and prep tool is installed together.
-Useful variants:
+It clears the benchmark workspace first (`--fresh`): published numbers must
+come from a clean workspace, never from leftover state. Useful variants:
 
 ```bash
 ./scripts/run-validation-benchmark.sh --engines vina     # Vina only
@@ -97,16 +98,29 @@ failure.
 
 ## Results — 2026-12-06
 
-Command: `./scripts/run-validation-benchmark.sh`. Full record:
-`workspaces/_validation_benchmark/benchmark/casf2013_core_subset20/results.json`.
-Environment: Vina 1.2.7, Meeko 0.7.1, RDKit 2025.09.6, Open Babel 3.1.1,
-Python 3.11.16, Linux x86_64 (WSL2), CPU only. Total wall clock
-19 minutes for 20 complexes × 2 engines.
+Command: `./scripts/run-validation-benchmark.sh --engines vina`, in a clean
+workspace. The complete records behind every number on this page — settings,
+environment, and one row per attempt — are committed alongside it in
+[`docs/validation/2026-12-06/`](validation/2026-12-06):
+`default_results.json`, `default_repeat_results.json` (the reproducibility
+re-run) and `keep_ions_results.json`, each with a `.csv` and a `summary.md`.
+A fresh run of the script writes the same files to
+`workspaces/_validation_benchmark/benchmark/<set>/`.
+Environment: Vina 1.2.7, Meeko 0.7.1, RDKit 2025.09.6, Open Babel 3.2.1,
+Python 3.11.16, Linux x86_64 (WSL2), CPU only. Wall clock 11 minutes for
+20 complexes, one engine.
 
-| Engine | Evaluated | Pass (< 2 Å) | **Success rate** | Median RMSD | Mean RMSD | Worst RMSD | Errors | Excluded |
-|---|---|---|---|---|---|---|---|---|
-| AutoDock Vina | 19/20 | 16 | **84.2 %** | 1.07 Å | 1.21 Å | 3.48 Å | 0 | 1 |
-| GNINA | 0/20 | 0 | **not measurable** | — | — | — | 19 | 1 |
+| Engine | Evaluated | Pass (< 2 Å) | **Success rate** | Median RMSD | Mean RMSD | Best | Worst | Errors | Excluded |
+|---|---|---|---|---|---|---|---|---|---|
+| AutoDock Vina | 19/20 | 15 | **78.9 %** | 1.07 Å | 1.22 Å | 0.07 Å | 3.48 Å | 0 | 1 |
+| GNINA | 0/20 | 0 | **not measurable** | — | — | — | — | 19 | 1 |
+
+### These numbers reproduce exactly
+
+The set was run twice, from scratch, in two separate workspaces with the same
+command. **Every one of the 19 RMSDs matched to three decimals.** That is the
+bar a published number has to clear, and it took a fix to reach — see
+[Reproducibility](#reproducibility-and-what-had-to-be-fixed-to-get-it) below.
 
 ### GNINA could not be benchmarked at all
 
@@ -132,28 +146,33 @@ selects GNINA as the scoring engine gets a failed run, not a Vina fallback.
 
 ### Per-complex Vina results
 
-| PDB | Ligand | RMSD (Å) | Outcome |
-|---|---|---|---|
-| 10GS | VWW | 1.47 | ✅ pass |
-| 1A30 | — | — | — excluded, no HETATM ligand |
-| 1BCU | PRL | 0.07 | ✅ pass |
-| 1E66 | HUX | 0.23 | ✅ pass |
-| 1F8D | 9AM | 1.01 | ✅ pass |
-| 1GPK | HUP | 0.19 | ✅ pass |
-| 1H23 | E12 | 3.14 | ❌ fail |
-| 1HFS | L04 | 0.88 | ✅ pass |
-| 1HNN | SAH | 1.13 | ✅ pass |
-| 1LOL | XMP | 1.69 | ✅ pass |
-| 1NVQ | UCN | 0.13 | ✅ pass |
-| 1O3F | 696 | 0.64 | ✅ pass |
-| 1OYT | FSN | 1.20 | ✅ pass |
-| 1PS3 | KIF | 1.07 | ✅ pass |
-| 1Q8T | Y27 | 1.06 | ✅ pass |
-| 1SLN | 8MI | 2.12 | ⚠️ marginal (counts as a miss) |
-| 1YC1 | 4BC | 0.37 | ✅ pass |
-| 2BRB | PFQ | 1.18 | ✅ pass |
-| 2GSS | EAA | 1.84 | ✅ pass |
-| 4TMN | 0PK | 3.48 | ❌ fail |
+Default preparation, and the same set re-run with `--keep-ions`:
+
+| PDB | Ligand | RMSD (Å) | Outcome | `--keep-ions` RMSD |
+|---|---|---|---|---|
+| 10GS | VWW | 2.93 | ❌ miss (marginal in the UI) | 2.93 |
+| 1A30 | — | — | — excluded, no HETATM ligand | — |
+| 1BCU | PRL | 0.07 | ✅ pass | 0.07 |
+| 1E66 | HUX | 0.23 | ✅ pass | 0.23 |
+| 1F8D | 9AM | 1.01 | ✅ pass | 1.02 |
+| 1GPK | HUP | 0.19 | ✅ pass | 0.19 |
+| 1H23 | E12 | 2.57 | ❌ miss (marginal in the UI) | 2.57 |
+| 1HFS | L04 | 0.88 | ✅ pass | 0.63 |
+| 1HNN | SAH | 1.13 | ✅ pass | 1.13 |
+| 1LOL | XMP | 1.17 | ✅ pass | 1.17 |
+| 1NVQ | UCN | 0.13 | ✅ pass | 0.13 |
+| 1O3F | 696 | 0.64 | ✅ pass | 0.64 |
+| 1OYT | FSN | 1.20 | ✅ pass | 1.20 |
+| 1PS3 | KIF | 1.07 | ✅ pass | 1.07 |
+| 1Q8T | Y27 | 1.06 | ✅ pass | 1.06 |
+| 1SLN | 8MI | 2.13 | ❌ miss (marginal in the UI) | 2.12 |
+| 1YC1 | 4BC | 0.37 | ✅ pass | 0.37 |
+| 2BRB | PFQ | 1.18 | ✅ pass | 1.18 |
+| 2GSS | EAA | 1.84 | ✅ pass | 1.84 |
+| 4TMN | 0PK | 3.48 | ❌ fail | 3.31 |
+
+"Marginal" is the app's own UI label for 2–3 Å. **This page counts marginal as
+a miss**: the criterion is < 2.0 Å and nothing else.
 
 **1A30 was excluded, not failed.** Its inhibitor is a tripeptide deposited as
 a polymer chain (chain C, ATOM records), not as a HETATM residue, so the
@@ -161,36 +180,94 @@ harness's ligand discovery — largest non-solvent HETATM with ≥ 12 heavy atom
 — finds nothing to redock. Peptide ligands deposited as chains are a known
 blind spot of that heuristic.
 
+### Keeping ions does not rescue the metalloproteins
+
+`--keep-ions` gives **the same 78.9 %** (15/19). It changed only the four
+receptors that actually contain metal (1F8D, 1HFS, 1SLN, 4TMN), and of the
+two that missed, neither crossed the line:
+
+- 4TMN (1 Zn + 4 Ca): 3.48 Å → 3.31 Å, still a fail
+- 1SLN (2 Zn + 3 Ca): 2.13 Å → 2.12 Å, still a miss
+
+So the default "remove ions" policy is **not** the explanation for these two
+failures, and an earlier draft of this page that implied it was has been
+corrected. Keeping the catalytic zinc is still the right choice for a
+metalloprotein target on scientific grounds — a receptor without its
+catalytic metal is not the structure the crystal supports, and the app raises
+a run warning naming every ion it removed — but on this set it buys no
+measured accuracy.
+
+### Reproducibility, and what had to be fixed to get it
+
+The first numbers measured for this page did not reproduce: 10GS came out at
+1.47 Å, then 2.06 Å, then 2.93 Å at identical settings and the same seed.
+Tracing it found receptor preparation, not docking, was the source. Two
+identical runs of 1H23 produced receptors differing in **901 hydrogen
+positions, up to 2.18 Å apart, with zero heavy-atom differences** — and a
+redocked pose that moved from 2.57 Å to 3.14 Å.
+
+Three causes, all now fixed in `pipeline/protein_prep.py`:
+
+1. `openmm.app.Modeller.addHydrogens` (used by PDBFixer's
+   `addMissingHydrogens`) places every new hydrogen at a **random** position
+   from the stdlib `random` module and then runs only a short local
+   minimisation, so the result depended on process-wide RNG state. The prep
+   block now pins that RNG (`PREP_RANDOM_SEED`) and restores it afterwards.
+2. `PDBFixer.addMissingAtoms` minimises rebuilt atoms with a Langevin
+   integrator whose seed defaulted to a nondeterministic value. It is now
+   given an explicit seed.
+3. Both minimisations run on OpenMM's CPU platform, which sums forces in
+   thread-dependent order. Even with both seeds pinned, two calls in the same
+   process still disagreed; the platform is now pinned to one thread for the
+   duration of prep only. (`OPENMM_CPU_THREADS` is no use here — the plugin
+   reads it when it loads, not when a context is created.)
+
+A fourth, separate reproducibility hazard: the container ships **two Open
+Babel builds** (3.1.1 in `/usr/bin`, 3.2.1 in `/opt/venv/bin`), and
+`subprocess` resolves a bare `obabel` against the *launching shell's* PATH.
+The same code therefore used a different Open Babel depending on how the
+process was started — which matters, because Open Babel does the receptor
+typing for the 5 receptors below. Prep now resolves `obabel` to an absolute
+path, and the run manifest's recorded version is resolved the same way, so it
+cannot report a build other than the one that did the work.
+
+`./scripts/run-validation-benchmark.sh` also passes `--fresh` by default, so
+a published number always comes from a cleared workspace.
+
 ### Where it does worse
 
-- **Three of nineteen complexes did not recover the crystal pose**: 4TMN
-  (3.48 Å), 1H23 (3.14 Å) and 1SLN (2.12 Å, "marginal" in the UI but counted
-  here as a miss — the criterion is strict). 4TMN and 1SLN are
-  zinc hydrolases — the deposited structures contain 1 Zn + 4 Ca (4TMN) and
-  2 Zn + 3 Ca (1SLN) — and the default preparation policy removes ions, so
-  the catalytic zinc was **not** in the receptor that was docked. That is the
-  shipped default behaving exactly as documented, and it is the wrong default
-  for a metalloprotein: set ion handling to *keep* on the Setup tab for such
-  targets. We have **not** re-run the set with `--keep-ions`, so we cannot
-  claim how much that would recover.
-- **1H23 has no metal** (its heteroatoms are the ligand plus N-acetylglucosamine
-  glycosylation), so its 3.14 Å miss is not an ion-handling problem.
+- **Four of nineteen complexes did not recover the crystal pose**: 4TMN
+  (3.48 Å), 10GS (2.93 Å), 1H23 (2.57 Å) and 1SLN (2.13 Å). Three of the four
+  land in 2–3 Å, which the UI labels "marginal" — close enough to look
+  plausible on screen and still wrong by the standard criterion. **A user
+  cannot tell a 2.6 Å pose from a 1.2 Å pose by its score.**
+- **Ion handling does not explain the two metalloprotein misses** (see above).
+  We do not have an explanation for them, or for 10GS and 1H23. 1H23 has no
+  metal at all — its heteroatoms are the ligand plus N-acetylglucosamine
+  glycosylation.
 - **Meeko receptor preparation failed on 5 of 19 receptors** (1BCU, 1E66,
-  1GPK, 1H23, 1HNN), which silently fell back to the lowest-fidelity
-  OpenBabel typing (the "🟠 OpenBabel" prep badge). The failures were 14
-  RDKit `AtomValenceException`s, 4 "no template matched for residue" errors
-  and 2 chain-break padding errors, all after PDBFixer prep. One of the three
-  pose failures (1H23) is among them; with n = 1 that is an observation, not
-  a demonstrated cause. A user cannot tell from the score that this happened —
-  only from the prep badge and the run manifest.
+  1GPK, 1H23, 1HNN), which fell back to the lowest-fidelity OpenBabel typing
+  (the "🟠 OpenBabel" prep badge). The failures were 8 RDKit
+  `AtomValenceException`s and 2 "no template matched for residue" errors,
+  all after PDBFixer prep. One of the four pose failures (1H23) is among
+  them; with n = 1 that is an observation, not a demonstrated cause.
+- **The ADFR middle tier is not installed in the image.** `prepare_receptor`
+  exits 127 ("No such file or directory") on every attempt, so there is no
+  second-chance toolchain: each Meeko failure goes straight to OpenBabel.
+  The code is written for a three-tier Meeko → ADFR → OpenBabel fallback and
+  the deployed image only has two of the three.
+- **No missing-residue loops were rebuilt on this set** (0 gaps), so the
+  loop-modelling path is exercised by unit tests but **not** measured here.
+  7 implausible terminal OXT placements were corrected.
 - **This is self-docking, the easiest honest test.** The box is centred on the
   crystal ligand, and the receptor is the structure that ligand was solved in.
   Prospective docking into a different structure of the same protein
   (cross-docking), or into a predicted pocket, is materially harder and is
   not measured here.
-- **n = 19 is small.** The confidence interval on 84.2 % is wide (roughly
-  62–94 % at 95 %). Treat it as "Vina self-docking works on this app's
-  pipeline", not as a precise figure.
+- **n = 19 is small.** The 95 % confidence interval on 78.9 % is roughly
+  56–93 %. Treat it as "Vina self-docking works on this app's pipeline", not
+  as a precise figure, and do not compare it with a published CASF number
+  computed on 195 or 285 complexes.
 
 <!-- RESULTS:END -->
 

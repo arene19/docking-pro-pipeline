@@ -17,6 +17,17 @@ from docking_pro.pipeline import ligand_prep, protein_prep
 from docking_pro.pipeline.docking_engine import clear_run_warnings, consume_run_warnings
 
 
+def _basename(program: str) -> str:
+    """The tool's name, however it was resolved.
+
+    Prep resolves ``obabel`` to an absolute path on purpose (two Open Babel
+    builds are installed in the container and a bare name picks whichever the
+    launching shell's PATH finds first). These tests are about shell safety,
+    so they assert on the tool, not the path.
+    """
+    return Path(program).name
+
+
 def _assert_no_shell(mock_run: MagicMock) -> list:
     args, kwargs = mock_run.call_args
     cmd = args[0]
@@ -36,7 +47,7 @@ def test_add_hydrogens_pdbfixer_openbabel_fallback_uses_argument_list(tmp_path) 
             protein_prep.add_hydrogens_pdbfixer(input_pdb, output_pdb, pH=7.4)
 
     cmd = _assert_no_shell(mock_run)
-    assert cmd[0] == "obabel"
+    assert _basename(cmd[0]) == "obabel"
     # BETA-SCI-003: OpenBabel path strips HETATMs via a staging file first.
     assert any(str(p).endswith("_obabel_input.pdb") or str(p) == str(input_pdb) for p in cmd)
     assert str(output_pdb) in cmd
@@ -157,7 +168,7 @@ def test_protein_to_pdbqt_obabel_fallback_surfaces_run_warning(tmp_path) -> None
     out_dir = tmp_path / "pdbqt"
 
     def fake_run(cmd, **kwargs):
-        if cmd[0] == "obabel":
+        if _basename(cmd[0]) == "obabel":
             (out_dir / f"{protonated.stem}.pdbqt").write_text("REMARK", encoding="utf-8")
         return MagicMock(returncode=1)
 
@@ -186,6 +197,6 @@ def test_sdf_to_pdbqt_meeko_openbabel_fallback_uses_argument_list(tmp_path) -> N
             result = ligand_prep.sdf_to_pdbqt_meeko(sdf_path, output_dir=out_dir)
 
     cmd = _assert_no_shell(mock_run)
-    assert cmd[0] == "obabel"
+    assert _basename(cmd[0]) == "obabel"
     assert str(sdf_path) in cmd
     assert Path(result).is_file()
