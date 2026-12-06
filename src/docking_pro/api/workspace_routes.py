@@ -747,7 +747,7 @@ def create_workspace_router() -> APIRouter:
             raise HTTPException(status_code=404, detail="Station not found")
 
         from docking_pro.pipeline.config_utils import read_dry_run_passed
-        from docking_pro.pipeline.gnina_engine import is_gnina_gpu_mode
+        from docking_pro.pipeline.gnina_engine import is_gnina_available, is_gnina_gpu_mode
         from docking_pro.pipeline.run_lock import (
             clear_stale_lock,
             format_pipeline_lock_holder,
@@ -838,6 +838,7 @@ def create_workspace_router() -> APIRouter:
             },
             "receptor_prep": prep_rows,
             "gnina_gpu": is_gnina_gpu_mode(),
+            "gnina_available": is_gnina_available(),
             "onboarding": {
                 "has_ligands": bool(ligands),
                 "has_active_ligands": estimate.active_ligands > 0,

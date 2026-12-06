@@ -71,8 +71,9 @@ const FAST_WORKFLOW: WorkflowForm = {
   run_enable_flexible: false,
 };
 
-function guidedDocking(isProPlus: boolean): DockingForm {
-  return { ...FAST_DOCKING, scoring_engine: isProPlus ? "gnina" : "vina" };
+function guidedDocking(isProPlus: boolean, gninaAvailable: boolean): DockingForm {
+  // GNINA ships only in the GPU edition; the standard CPU edition docks with Vina.
+  return { ...FAST_DOCKING, scoring_engine: isProPlus && gninaAvailable ? "gnina" : "vina" };
 }
 
 function guidedWorkflow(isProPlus: boolean): WorkflowForm {
@@ -207,6 +208,21 @@ export function FirstRunPage() {
     reportMissingStation,
   } = useAppState();
   const isProPlus = tierHint === "pro" || tierHint === "enterprise";
+  // GNINA ships only in the GPU edition; the preflight says which edition this is.
+  const [gninaAvailable, setGninaAvailable] = useState(true);
+  useEffect(() => {
+    if (!stationId || !isProPlus) return;
+    let cancelled = false;
+    api
+      .runPreflight(stationId, { tautomer_enum: false, n_cpu: FAST_DOCKING.n_cpu })
+      .then((pf) => {
+        if (!cancelled) setGninaAvailable(pf.gnina_available !== false);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [stationId, isProPlus]);
   const STEPS = isProPlus ? PRO_STEPS : ACADEMIC_STEPS;
   const stationBootstrapStarted = useRef(false);
 
@@ -855,7 +871,11 @@ export function FirstRunPage() {
     }
     await withBusy(async () => {
       setRunIssues([]);
-      const dockingForm = guidedDocking(isProPlus);
+      const preflight = await api.runPreflight(stationId!, {
+        tautomer_enum: false,
+        n_cpu: FAST_DOCKING.n_cpu,
+      });
+      const dockingForm = guidedDocking(isProPlus, preflight.gnina_available !== false);
       const workflowForm = guidedWorkflow(isProPlus);
       const docking_params = dockingFormToParams(dockingForm);
       const workflow = workflowFormToParams(workflowForm);
@@ -881,10 +901,6 @@ export function FirstRunPage() {
         force_reprotonation: false,
         report_current_only: true,
       };
-      const preflight = await api.runPreflight(stationId!, {
-        tautomer_enum: false,
-        n_cpu: FAST_DOCKING.n_cpu,
-      });
       const preflightErrors: string[] = [];
       if (preflight.pipeline_lock.active) {
         preflightErrors.push(
@@ -923,8 +939,10 @@ export function FirstRunPage() {
       const job = await api.submitJob({ ...payload, run_validation: true });
       startTrackedJob(job.job_id, stationId);
       setMsg(
-        isProPlus
+        isProPlus && dockingForm.scoring_engine === "gnina"
           ? "Docking started with GNINA CNN scoring and PLIP contacts so ranking plots and interaction figures can be generated when it finishes."
+          : isProPlus
+          ? "Docking started with Vina and PLIP contacts so ranking plots and interaction figures can be generated when it finishes."
           : "Docking started with fast Vina defaults (small set, quicker settings). Full production screens use the Run tab.",
       );
     });
@@ -1032,7 +1050,7 @@ export function FirstRunPage() {
 
   const jobBusy = Boolean(jobRun?.busy && jobRun.stationId === stationId);
   const shownPocketId = listedPocketId(pockets, expertPocketId);
-  const reviewDocking = guidedDocking(isProPlus);
+  const reviewDocking = guidedDocking(isProPlus, gninaAvailable);
   const reviewWorkflow = guidedWorkflow(isProPlus);
   const progressLine = jobBusy && jobRun
     ? `${cancelling ? "Cancelling… · " : ""}${beginnerStage(
@@ -1476,8 +1494,8 @@ export function FirstRunPage() {
         <div className="card">
           <h3>4. Review & dock</h3>
           <p className="muted">
-            Dock now saves and submits this guided setup. Pro uses GNINA with PLIP. Academic uses
-            Vina with PLIP off.
+            Dock now saves and submits this guided setup. Pro uses GNINA with PLIP (GPU edition) or
+            Vina with PLIP (standard edition). Academic uses Vina with PLIP off.
           </p>
           <dl className="review-list">
             <div>
@@ -1573,7 +1591,7 @@ export function FirstRunPage() {
             <summary className="muted">Advanced settings</summary>
             <p className="muted">
               {isProPlus
-                ? "GNINA cnn_scoring=rescore · exhaustiveness 4 · 5 poses · PLIP on · flexible docking off. Use Advanced Run for production settings."
+                ? "GNINA cnn_scoring=rescore (GPU edition; Vina on the standard edition) · exhaustiveness 4 · 5 poses · PLIP on · flexible docking off. Use Advanced Run for production settings."
                 : `Vina scoring · exhaustiveness ${FAST_DOCKING.exhaustiveness} · ${FAST_DOCKING.num_modes} poses · flexible docking and PLIP off. Use Advanced Run for production settings.`}
             </p>
           </details>

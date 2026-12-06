@@ -328,8 +328,12 @@ def validate_pipeline_config(
     dock_cfg = config.get("docking_params") or {}
     tier_manager = get_tier_manager()
     if str(dock_cfg.get("scoring_engine", "vina")).lower() == "gnina":
+        from docking_pro.pipeline.gnina_engine import GNINA_GPU_ONLY_MESSAGE, is_gnina_available
+
         if not tier_manager.is_feature_enabled(Feature.GNINA):
             result.errors.append("GNINA requires Pro tier (DOCKING_PRO_TIER=pro).")
+        elif not is_gnina_available():
+            result.errors.append(GNINA_GPU_ONLY_MESSAGE)
     if workflow_cfg.get("tautomer_enum") and not tier_manager.is_feature_enabled(Feature.TAUTOMER_ENUM):
         result.errors.append("Tautomer enumeration requires Pro tier (DOCKING_PRO_TIER=pro).")
 

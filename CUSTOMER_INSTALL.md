@@ -39,7 +39,7 @@ before their first start:
 docker load -i docking-pro-image.tar
 ```
 
-**Beta default:** load the CPU tar above. Only load `docking-pro-gpu-image.tar` if your vendor confirmed NVIDIA Container Toolkit and shipped the GPU edition (see [GPU edition](#gpu-edition-faster-gnina) below).
+**Beta default:** load the CPU tar above. Only load `docking-pro-gpu-image.tar` if your vendor confirmed NVIDIA Container Toolkit and shipped the GPU edition (see [GPU edition](#gpu-edition-required-for-gnina) below).
 
 ---
 
@@ -100,7 +100,7 @@ Vendors mint keys with `./scripts/generate-customer-license.sh pro` on a **vendo
 
 Do **not** set `DOCKING_PRO_LICENSE_SECRET` or `DOCKING_PRO_LICENSE_PRIVATE_KEY` in a customer `.env` — production startups reject them.
 
-Pro unlocks GNINA AI rescoring, tautomer enumeration, P2Rank pocket detection, stereoisomer tools, run comparison, the REST API, the Benchmark / enrichment pack (ROC-AUC, EF, optional redock summary — see `docs/BENCHMARK_PACK.md`), the Medchem / investor pack (slide-ready PDF+ZIP from Results — see `docs/MEDCHEM_PACK.md`), and Library screening presets (demo mini-libraries — see `docs/LIBRARY_PRESETS.md`). The sidebar shows a **Pro** badge when active.
+Pro unlocks GNINA AI rescoring (GPU edition only), tautomer enumeration, P2Rank pocket detection, stereoisomer tools, run comparison, the REST API, the Benchmark / enrichment pack (ROC-AUC, EF, optional redock summary — see `docs/BENCHMARK_PACK.md`), the Medchem / investor pack (slide-ready PDF+ZIP from Results — see `docs/MEDCHEM_PACK.md`), and Library screening presets (demo mini-libraries — see `docs/LIBRARY_PRESETS.md`). The sidebar shows a **Pro** badge when active.
 
 If Pro features appear locked, confirm `.env` contains a valid `DOCKING_PRO_LICENSE_KEY` and restart Arene Docking (`Ctrl+C`, then `./start.sh` again).
 
@@ -175,7 +175,10 @@ configured it skips Docker entirely and connects straight to that server. See
 
 ---
 
-## GPU edition (faster GNINA)
+## GPU edition (required for GNINA)
+
+GNINA runs only in the GPU edition. The standard CPU edition has no GNINA and
+docks with AutoDock Vina, on every tier.
 
 If your vendor shipped a GPU image (`docking-pro-gpu-image.tar`) and
 `docker-compose.customer.gpu.yml`:
@@ -232,7 +235,7 @@ Pre-built images do **not** mount source code. To upgrade, load a new image tar 
 | Tool | Purpose |
 |------|---------|
 | AutoDock Vina | Molecular docking |
-| GNINA (Pro) | AI-augmented rescoring and refinement |
+| GNINA (Pro, GPU edition) | AI-augmented rescoring and refinement |
 | RDKit + Meeko | SMILES → 3D → PDBQT |
 | PLIP | Protein–ligand interactions |
 | Open Babel | File format conversion |

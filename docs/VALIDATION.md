@@ -18,8 +18,8 @@ One command, from the repository root, with the app running:
 ./scripts/run-validation-benchmark.sh
 ```
 
-That runs the full set with Vina and GNINA inside the `docking-pro-api`
-container, which is where every engine and prep tool is installed together.
+That runs the full set inside the `docking-pro-api` container (Vina, plus
+GNINA when the container is the GPU edition), which is where every engine and prep tool is installed together.
 It clears the benchmark workspace first (`--fresh`): published numbers must
 come from a clean workspace, never from leftover state. Useful variants:
 
@@ -143,6 +143,14 @@ the image build silently.
 **There is therefore no GNINA accuracy number for this app.** Anything
 claiming otherwise is unmeasured. This also means a CPU-deployed lab that
 selects GNINA as the scoring engine gets a failed run, not a Vina fallback.
+
+**Resolution (2026-12-06):** GNINA cannot run on CPU without NVIDIA's CUDA and
+cuDNN libraries, and NVIDIA licenses those only for systems with NVIDIA GPUs
+(`docs/decisions/GNINA_CPU_AND_ADFR.md`). GNINA is therefore a GPU-edition
+feature: the CPU image no longer ships the binary, the app hides GNINA and
+defaults to Vina on the CPU edition, and a run that asks for GNINA there is
+rejected at validation with a clear message. A GNINA accuracy number needs a
+benchmark run on the GPU edition.
 
 ### Per-complex Vina results
 

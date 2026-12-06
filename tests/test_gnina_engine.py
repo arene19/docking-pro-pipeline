@@ -11,6 +11,15 @@ import pytest
 from docking_pro.pipeline import gnina_engine
 
 
+@pytest.fixture(autouse=True)
+def _gnina_edition_available(monkeypatch):
+    """These tests exercise GNINA's own logic, as in the GPU edition.
+
+    The CPU-edition refusal is covered in tests/test_gnina_gpu_only.py.
+    """
+    monkeypatch.setattr(gnina_engine, "require_gnina_available", lambda: None)
+
+
 SAMPLE_GNINA_LOG = """
 mode |  affinity  |  intramol  |  CNNscore  |  CNNaffinity
 -----+------------+------------+------------+-------------

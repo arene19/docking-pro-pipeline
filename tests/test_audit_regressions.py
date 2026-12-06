@@ -77,6 +77,8 @@ mode |  affinity  |  intramol  |  CNNscore  |  CNNaffinity
         },
     )()
     with patch.object(gnina_engine, "gnina_binary", return_value="/gnina"), patch.object(
+        gnina_engine, "require_gnina_available", return_value=None
+    ), patch.object(
         gnina_engine, "prepare_flexible_receptor", return_value=("/rec.pdbqt", None)
     ), patch.object(gnina_engine.subprocess, "Popen", return_value=mock_proc):
         result = gnina_engine.run_gnina_docking(

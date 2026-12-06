@@ -52,7 +52,12 @@ from docking_pro.pipeline.config_utils import (
 from docking_pro.pipeline.run_defaults import DEFAULT_DOCKING_PARAMS, DEFAULT_WORKFLOW, effective_enable_plip
 from docking_pro.pipeline.dry_run import validate_pipeline_config
 from docking_pro.integrations.webhooks import validate_webhook_url
-from docking_pro.pipeline.gnina_engine import CNN_SCORING_UI_LABELS, is_gnina_gpu_mode
+from docking_pro.pipeline.gnina_engine import (
+    CNN_SCORING_UI_LABELS,
+    GNINA_GPU_ONLY_MESSAGE,
+    is_gnina_available,
+    is_gnina_gpu_mode,
+)
 from docking_pro.pipeline.plip_backfill import backfill_missing_plip, find_missing_plip_jobs
 from docking_pro.export.methods_export import build_methods_paragraph, export_methods_bytes
 from docking_pro.export.report_export import build_export_dataframe
@@ -3308,7 +3313,12 @@ with st.sidebar:
             )
 
         st.markdown("**AI-augmented docking (Pro)**")
-        if tier_manager.is_feature_enabled(Feature.GNINA):
+        if tier_manager.is_feature_enabled(Feature.GNINA) and not is_gnina_available():
+            scoring_engine = "vina"
+            cnn_scoring = "rescore"
+            cnn_model = "default"
+            st.info(GNINA_GPU_ONLY_MESSAGE)
+        elif tier_manager.is_feature_enabled(Feature.GNINA):
             engine_options = list(tier_limits.scoring_engines)
             current_engine = str(params.get("scoring_engine", "vina"))
             if current_engine not in engine_options:

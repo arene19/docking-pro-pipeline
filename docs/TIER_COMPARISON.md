@@ -13,11 +13,13 @@ One-page feature matrix for sales and customer onboarding. Prices are placeholde
 | Capability | Academic | Pro | Enterprise |
 | --- | :---: | :---: | :---: |
 | AutoDock Vina scoring | ✓ | ✓ | ✓ |
-| GNINA CNN rescoring | — | ✓ | ✓ |
+| GNINA CNN rescoring (GPU edition only) | — | ✓ | ✓ |
 | Standard docking | ✓ | ✓ | ✓ |
 | Covalent docking | — | ✓ | ✓ |
 | Ensemble docking (≤20 frames) | — | ✓ | ✓ |
 | Tautomer enumeration | — | ✓ | ✓ |
+
+GNINA needs the GPU edition (a computer with an NVIDIA GPU). The standard CPU edition docks with Vina on every tier, because GNINA depends on NVIDIA libraries that may only be shipped for NVIDIA GPU systems.
 | Stereoisomer enumeration | — | ✓ | ✓ |
 
 ## Pocket detection & interactions
@@ -71,7 +73,7 @@ One-page feature matrix for sales and customer onboarding. Prices are placeholde
 | Limit | Academic | Pro | Enterprise |
 | --- | :---: | :---: | :---: |
 | Pocket detection engines | fpocket | fpocket, P2Rank | fpocket, P2Rank |
-| Scoring engines | Vina only | Vina, GNINA | Vina, GNINA |
+| Scoring engines | Vina only | Vina; GNINA in the GPU edition | Vina; GNINA in the GPU edition |
 | Docking modes | Standard | Standard, covalent | Standard, covalent |
 | Max ensemble receptor frames | 0 (disabled) | 20 | 20 |
 | Max PLIP-analyzed poses per ligand | 0 (disabled) | 3 | 3 |

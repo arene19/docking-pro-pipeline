@@ -179,6 +179,9 @@ export function RunPage() {
   const ligandRows = useMemo(() => activeLigandNames(master || {}), [master]);
   const receptorRows = useMemo(() => activeReceptorNames(master || {}), [master]);
   const runForms = formsForRun(docking, workflow, isProPlus);
+  // GNINA ships only in the GPU edition; older servers omit the field (treat as available).
+  const gninaUnavailable = isProPlus && preflight?.gnina_available === false;
+  const gninaBlocked = gninaUnavailable && runForms.docking.scoring_engine === "gnina";
   const gninaCovalent =
     runForms.docking.scoring_engine === "gnina" && runForms.docking.docking_mode === "covalent";
   const plipOn = runForms.workflow.run_enable_plip;
@@ -734,7 +737,7 @@ export function RunPage() {
             />
           </label>
           <label>
-            <LabelWithTip tip="Vina: classical docking for quick tests, Academic, and a valid paper baseline. GNINA (Pro+): CNN ranking on the same protein after the pocket/redock looks sane. Use one engine per ranking table. Scores are not Kd/IC50 and do not compare across proteins. Academic is Vina only. CPU GNINA works; NVIDIA GPU only speeds it up.">
+            <LabelWithTip tip="Vina: classical docking for quick tests, Academic, and a valid paper baseline. GNINA (Pro+): CNN ranking on the same protein after the pocket/redock looks sane. Use one engine per ranking table. Scores are not Kd/IC50 and do not compare across proteins. Academic is Vina only. GNINA needs the GPU edition (NVIDIA GPU); the standard CPU edition is Vina only.">
               Scoring engine {isProPlus ? "" : "(Pro+)"}
             </LabelWithTip>
             <select
@@ -748,9 +751,17 @@ export function RunPage() {
               }
             >
               <option value="vina">AutoDock Vina</option>
-              <option value="gnina">GNINA (AI rescoring)</option>
+              <option value="gnina" disabled={gninaUnavailable}>
+                {gninaUnavailable ? "GNINA (GPU edition only)" : "GNINA (AI rescoring)"}
+              </option>
             </select>
           </label>
+          {gninaUnavailable && (
+            <p className={runForms.docking.scoring_engine === "gnina" ? "error-text" : "muted"} style={{ gridColumn: "1 / -1", margin: 0 }}>
+              GNINA needs the GPU edition of Arene Docking (a computer with an NVIDIA GPU). This
+              installation is the standard CPU edition, so runs use AutoDock Vina.
+            </p>
+          )}
           <p className="muted" style={{ gridColumn: "1 / -1", margin: 0 }}>
             Vina = quick tests and a valid paper baseline. GNINA (Pro+) = CNN ranking after redock
             looks sane. Switch to GNINA, then hover ? on AI scoring mode: rescore (use this),
@@ -1047,7 +1058,7 @@ export function RunPage() {
           <Tip text={HELP.save_run_settings} />
         </span>
         <span className="btn-with-tip">
-          <button type="button" disabled={busy || gninaCovalent} onClick={() => void dryRun()}>
+          <button type="button" disabled={busy || gninaCovalent || gninaBlocked} onClick={() => void dryRun()}>
             Dry-run validation
           </button>
           <Tip text={HELP.dry_run_validation} />
@@ -1055,7 +1066,7 @@ export function RunPage() {
         <span className="btn-with-tip">
           <button
             type="button"
-            disabled={busy || gninaCovalent || Boolean(preflight?.pipeline_lock?.active)}
+            disabled={busy || gninaCovalent || gninaBlocked || Boolean(preflight?.pipeline_lock?.active)}
             onClick={() => void startJob()}
           >
             Start docking

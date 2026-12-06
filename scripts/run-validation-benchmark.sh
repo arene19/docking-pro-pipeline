@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # One command to reproduce the published redocking numbers in docs/VALIDATION.md.
 #
-#   ./scripts/run-validation-benchmark.sh                  # Vina + GNINA, 20 complexes
+#   ./scripts/run-validation-benchmark.sh                  # 20 complexes; Vina, plus GNINA
+#                                                          # when the container is the GPU edition
 #   ./scripts/run-validation-benchmark.sh --limit 2        # quick smoke test
 #   ./scripts/run-validation-benchmark.sh --engines vina   # Vina only
 #
 # Runs inside the docking-pro-api container because that is where every engine
-# and prep tool is installed together (vina, gnina, Meeko, ADFR, PDBFixer,
-# OpenBabel, fpocket). The WSL/host virtualenv has no GNINA, so a host run
-# cannot produce the GNINA column.
+# and prep tool is installed together (vina, Meeko, ADFR, PDBFixer, OpenBabel,
+# fpocket; gnina only in the GPU edition). The WSL/host virtualenv has no
+# GNINA, so a host run cannot produce the GNINA column either.
 #
 # Artifacts land in workspaces/_validation_benchmark/benchmark/<set>/ on the
 # host (the workspaces directory is bind-mounted), alongside results.json,
@@ -33,7 +34,12 @@ fi
 
 ARGS=("$@")
 if [[ ${#ARGS[@]} -eq 0 ]]; then
-  ARGS=(--engines vina,gnina)
+  # GNINA ships only in the GPU edition (GNINA_GPU=1); the CPU image has none.
+  if [[ "$(docker exec "${CONTAINER}" printenv GNINA_GPU 2>/dev/null || true)" == "1" ]]; then
+    ARGS=(--engines vina,gnina)
+  else
+    ARGS=(--engines vina)
+  fi
 fi
 
 # Always start from a clean benchmark workspace. Leftover state from a previous

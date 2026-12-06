@@ -145,9 +145,10 @@ RUN curl -fsSL -o /tmp/p2rank.tar.gz https://github.com/rdk/p2rank/releases/down
 ENV P2RANK_HOME=/opt/p2rank \
     PATH="/opt/p2rank:/opt/venv/bin:${PATH}"
 
-COPY scripts/install_gnina.sh /tmp/install_gnina.sh
-RUN chmod +x /tmp/install_gnina.sh && GNINA_VARIANT=default /tmp/install_gnina.sh && rm /tmp/install_gnina.sh
-
+# No GNINA in the CPU image. Every GNINA build links NVIDIA CUDA/cuDNN, which
+# NVIDIA licenses only for systems with NVIDIA GPUs, and without those
+# libraries the binary cannot start. GNINA ships in the GPU edition
+# (Dockerfile.gpu). See docs/decisions/GNINA_CPU_AND_ADFR.md.
 ENV GNINA_GPU=0
 
 # ADFR suite: only prepare_receptor is put on PATH. The suite's bin/ also holds

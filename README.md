@@ -40,7 +40,7 @@ DOCKING_PRO_TIER=pro ./start.sh
 # Force rebuild (slow first time — GNINA binary ~1.4 GB)
 DOCKING_PRO_TIER=pro ./start.sh --build
 
-# NVIDIA GPU edition (faster GNINA) — requires NVIDIA Container Toolkit
+# NVIDIA GPU edition (required for GNINA) — requires NVIDIA Container Toolkit
 docker compose down
 DOCKING_PRO_TIER=pro ./start.sh --gpu
 

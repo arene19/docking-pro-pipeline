@@ -16,7 +16,7 @@ Arene Docking Pro v1.0.2 — private beta invite
 
 Hi [Contact first name],
 
-Thanks for agreeing to try **Arene Docking Pro v1.0.2** with us. You’re in a small private beta (a few friendly labs). We’re validating the Pro docking path end-to-end: licensed Pro features (including GNINA), the desktop app on Windows/Linux, and a smooth first install.
+Thanks for agreeing to try **Arene Docking Pro v1.0.2** with us. You’re in a small private beta (a few friendly labs). We’re validating the Pro docking path end-to-end: licensed Pro features (GNINA where you have the GPU edition), the desktop app on Windows/Linux, and a smooth first install.
 
 ### What we ship
 

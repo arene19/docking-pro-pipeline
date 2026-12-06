@@ -1962,6 +1962,8 @@ export type RunPreflight = {
     cofactor_conflict: boolean;
   }>;
   gnina_gpu: boolean;
+  /** False in the standard CPU edition: GNINA ships only in the GPU edition. */
+  gnina_available?: boolean;
   onboarding: {
     has_ligands: boolean;
     has_active_ligands: boolean;

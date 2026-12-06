@@ -28,8 +28,8 @@ yourself and double-click `open.bat` again.
 1. Confirm the sidebar shows a **Pro** badge.
 2. Click **New docking** and follow the guided Protein → Binding area →
    Compounds → Review → Results workflow. On Pro, Review uses **GNINA + PLIP**
-   so CNN ranking plots and contact figures generate automatically when docking
-   finishes. Academic stays on a fast Vina + CSV path.
+   in the GPU edition, or **Vina + PLIP** in the standard edition, so ranking
+   plots and contact figures generate automatically when docking finishes. Academic stays on a fast Vina + CSV path.
 3. On an issue, use sidebar **Download diagnostics** and email
    **arene.docking.support@gmail.com** (see `docs/BETA_SUPPORT.md`).
 

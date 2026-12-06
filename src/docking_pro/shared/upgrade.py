@@ -16,7 +16,7 @@ UPGRADE_CONTACT_URL = "mailto:arene.docking.support@gmail.com?subject=Arene%20Do
 # Each row: (label, academic, pro, enterprise, optional Feature for tests).
 TIER_COMPARISON_ROWS: list[tuple[str, str, str, str, Feature | None]] = [
     ("Vina docking", "✓", "✓", "✓", None),
-    ("GNINA rescoring", "—", "✓", "✓", Feature.GNINA),
+    ("GNINA rescoring (GPU edition)", "—", "✓", "✓", Feature.GNINA),
     ("P2Rank pockets", "—", "✓", "✓", Feature.P2RANK),
     ("Covalent docking", "—", "✓", "✓", Feature.COVALENT_DOCKING),
     ("Ensemble docking", "—", "✓", "✓", Feature.ENSEMBLE_DOCKING),

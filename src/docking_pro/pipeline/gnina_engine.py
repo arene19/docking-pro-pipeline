@@ -79,6 +79,26 @@ def is_gnina_gpu_mode() -> bool:
     return os.environ.get("GNINA_GPU", "0") == "1"
 
 
+# GNINA ships only in the GPU edition. Every GNINA build links NVIDIA CUDA and
+# cuDNN, and NVIDIA licenses those libraries only "for use in systems with
+# NVIDIA GPUs", so the CPU image carries no GNINA (see
+# docs/decisions/GNINA_CPU_AND_ADFR.md).
+GNINA_GPU_ONLY_MESSAGE = (
+    "GNINA needs the GPU edition of Arene Docking (a computer with an NVIDIA GPU). "
+    "This installation is the standard CPU edition: use Vina instead."
+)
+
+
+def is_gnina_available() -> bool:
+    """True when GNINA can run here: the GPU edition with the binary installed."""
+    return is_gnina_gpu_mode() and gnina_binary() is not None
+
+
+def require_gnina_available() -> None:
+    if not is_gnina_available():
+        raise RuntimeError(GNINA_GPU_ONLY_MESSAGE)
+
+
 def gnina_runtime_flags() -> list[str]:
     return [] if is_gnina_gpu_mode() else ["--no_gpu"]
 
@@ -377,8 +397,7 @@ def run_gnina_docking(
 ) -> DockingResult:
     """Run a single GNINA docking job via CLI subprocess."""
     get_tier_manager().require_pro("GNINA AI rescoring")
-    if gnina_binary() is None:
-        raise RuntimeError("GNINA is not installed. Rebuild the Docker image with ./start.sh --build")
+    require_gnina_available()
 
     ligand_name = Path(ligand_pdbqt).stem
     target_display = target_name or Path(receptor_pdbqt).stem
@@ -511,6 +530,7 @@ def virtual_screening_gnina(
 ) -> pd.DataFrame:
     """Dock ligands with GNINA and CNN rescoring."""
     get_tier_manager().require_pro("GNINA AI rescoring")
+    require_gnina_available()
 
     ligand_dir = Path(ligand_pdbqt_dir)
     out_dir = Path(output_dir) if output_dir else rel("results", "docked_poses", target_name)
