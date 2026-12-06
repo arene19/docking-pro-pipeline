@@ -1238,3 +1238,121 @@ button.danger:hover:not(:disabled) {
   margin: 0.45rem 0 0;
 }
 
+
+/* License status banner (Layout): never let a customer build drop to Academic silently. */
+.license-banner {
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid;
+}
+.license-banner.license-error {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+.license-banner.license-warning {
+  background: #fff7ed;
+  border-color: #fdba74;
+  color: #9a3412;
+}
+.license-banner.license-info {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e3a8a;
+}
+
+/* Pose viewer + interaction diagram */
+.viewer-toggles .check-row {
+  margin: 0;
+}
+.viewer-busy {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.75rem;
+  background: rgba(255, 255, 255, 0.85);
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+}
+.pose-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+  margin-top: 0.6rem;
+  font-size: 0.9rem;
+}
+.interaction-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.5rem 0;
+}
+.interaction-legend .legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.interaction-legend .legend-item.off {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.interaction-diagram {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  padding: 0.5rem;
+}
+
+/* Legal / product basics */
+.legal-card {
+  max-width: 760px;
+  width: 100%;
+}
+.legal-scroll {
+  max-height: 46vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  background: #fbfcfe;
+  text-align: left;
+}
+.legal-text h3 {
+  margin-top: 0.25rem;
+}
+.legal-text h4 {
+  margin: 1rem 0 0.35rem;
+}
+.legal-text p,
+.legal-text li {
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+.draft-banner {
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #78350f;
+  font-weight: 650;
+  border-radius: 6px;
+  padding: 0.45rem 0.7rem;
+  margin-bottom: 0.6rem;
+}
+.crash-preview {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 0.75rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

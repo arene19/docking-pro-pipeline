@@ -5,7 +5,7 @@ Option Explicit
 
 Dim sh, env, fso, devRootFile, devRootLinuxFile, devRootDistroFile
 Dim devRoot, devRootLinux, wslDistro
-Dim wslCmd, attachUrl, desktopExe
+Dim wslCmd, attachUrl, desktopExe, foreign
 
 devRoot = ""
 devRootLinux = ""
@@ -54,6 +54,16 @@ If attachUrl = "" And devRootLinux <> "" Then
   attachUrl = NewestUiUrl()
 End If
 If attachUrl = "" Then
+  foreign = ForeignServers()
+  If foreign <> "" Then
+    MsgBox "Arene Docking did not open. These servers answered, but none is this install:" & vbCrLf & vbCrLf & _
+      foreign & vbCrLf & _
+      "The shortcut will not attach to a server it cannot confirm (install id in config\install-id)." & vbCrLf & _
+      "Stop the server above (for example a leftover test server), then click this shortcut again." & vbCrLf & vbCrLf & _
+      "The failing step is ./scripts/ensure-live-ui.sh.", _
+      vbCritical, "Arene Docking (Enterprise)"
+    WScript.Quit 1
+  End If
   MsgBox "The failing step is ./scripts/ensure-live-ui.sh." & vbCrLf & vbCrLf & _
     "No live API answered at" & vbCrLf & _
     "http://127.0.0.1:8001/health, :8000/health, :8002/health, or :5173/app/." & vbCrLf & vbCrLf & _
@@ -252,16 +262,65 @@ Function CreateHttp()
 End Function
 
 Function HealthOk(healthUrl)
-  Dim http
+  ' True only when the server is THIS install's Arene Docking API: its /health
+  ' must report app=arene-docking and the id in this repo's config\install-id.
+  ' A foreign or stale server (another folder, a /tmp test server) never counts.
+  Dim body, iid
   HealthOk = False
   If healthUrl = "" Then Exit Function
-  On Error Resume Next
-  Set http = CreateHttp()
-  http.Open "GET", healthUrl, False
-  http.setRequestHeader "Cache-Control", "no-cache"
-  http.Send
-  If Err.Number = 0 Then HealthOk = (http.Status >= 200 And http.Status < 500)
-  On Error GoTo 0
+  iid = LocalInstallId()
+  If iid = "" Then Exit Function
+  body = HttpGet(IdentityUrl(healthUrl))
+  If InStr(1, body, """app"":""arene-docking""", vbBinaryCompare) = 0 Then Exit Function
+  If InStr(1, body, """install_id"":""" & iid & """", vbTextCompare) = 0 Then Exit Function
+  HealthOk = True
+End Function
+
+Function LocalInstallId()
+  Dim path, raw
+  LocalInstallId = ""
+  If devRoot <> "" Then
+    path = devRoot & "\config\install-id"
+  Else
+    path = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\DockingProBuild\repo\config\install-id"
+  End If
+  If Not fso.FileExists(path) Then Exit Function
+  raw = ReadAllText(path)
+  LocalInstallId = Trim(Replace(Replace(raw, vbCr, ""), vbLf, ""))
+End Function
+
+Function IdentityUrl(url)
+  ' scheme://host:port/health (Vite on :5173 proxies /health to its API).
+  Dim p, rest, slash
+  IdentityUrl = ""
+  p = InStr(1, url, "://")
+  If p < 1 Then Exit Function
+  rest = Mid(url, p + 3)
+  slash = InStr(rest, "/")
+  If slash > 0 Then rest = Left(rest, slash - 1)
+  IdentityUrl = Left(url, p + 2) & rest & "/health"
+End Function
+
+Function ForeignServers()
+  ' Ports that answer but are not this install, for a clear message.
+  Dim ports, i, u, body, why, found
+  found = ""
+  ports = Array("8001", "5173", "8000", "8002")
+  For i = 0 To UBound(ports)
+    u = "http://127.0.0.1:" & ports(i) & "/health"
+    body = HttpGet(u)
+    If body <> "" And Not HealthOk(u) Then
+      If InStr(1, body, """app"":""arene-docking""", vbBinaryCompare) > 0 Then
+        why = "an Arene Docking server from a different install, folder or test run"
+      ElseIf InStr(1, body, """status"":""ok""", vbBinaryCompare) > 0 Then
+        why = "an older Arene Docking server that does not report its install id"
+      Else
+        why = "a program that is not Arene Docking"
+      End If
+      found = found & "  127.0.0.1:" & ports(i) & "  -  " & why & vbCrLf
+    End If
+  Next
+  ForeignServers = found
 End Function
 
 Function HttpGet(url)

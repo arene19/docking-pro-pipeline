@@ -122,7 +122,7 @@ def validate_deploy_secrets() -> list[str]:
         )
     if _is_enterprise_production_tier() and not os.environ.get("DOCKING_PRO_AUDIT_HMAC_KEY", "").strip():
         warnings.append(
-            "DOCKING_PRO_AUDIT_HMAC_KEY is unset — required for Enterprise GLP audit "
+            "DOCKING_PRO_AUDIT_HMAC_KEY is unset — required for Enterprise audit "
             "signing in production; generate with `openssl rand -hex 32`."
         )
     sso_enabled = os.environ.get("DOCKING_PRO_SSO_ENABLED", "").strip().lower() in {
@@ -343,3 +343,167 @@ def verify_license(license_key: str) -> ProductTier | None:
     if is_production_deploy():
         return None
     return _verify_hmac(decoded)
+
+
+# ── License status (user-visible diagnosis) ──────────────────────────────────
+# verify_license() answers "which tier, or None". These helpers say *why* a key
+# was refused, so a customer build never drops to Academic without telling the
+# user (server log + /ui/client-config "license" block rendered as a UI banner).
+# Never include the key itself in any message.
+
+_PAID_TIER_ALIASES = {"pro": "pro", "biotech": "pro", "premium": "pro", "enterprise": "enterprise"}
+_EXPIRY_WARNING_DAYS = 30
+
+_REASON_TEXT = {
+    "malformed": "the license key is not in a recognised format (it may be truncated or mistyped)",
+    "bad_signature": "the license key's signature does not match this product (wrong or edited key)",
+    "hmac_rejected": "the license key is an old-style key that customer builds no longer accept",
+    "unknown_tier": "the license key names an unknown edition",
+}
+
+
+def diagnose_license_key(license_key: str) -> tuple[ProductTier | None, str, str | None]:
+    """Return ``(tier, code, expiry)`` for a key. ``tier`` is set only when code == "valid".
+
+    Codes: valid, missing, malformed, bad_signature, hmac_rejected, expired, unknown_tier.
+    Must agree with :func:`verify_license` (valid ⇔ verify_license(key) is not None).
+    """
+    key = (license_key or "").strip()
+    if not key:
+        return None, "missing", None
+    try:
+        decoded = _b64decode(key).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None, "malformed", None
+    parts = decoded.split(":")
+    if decoded.startswith("v2:"):
+        if len(parts) != 4:
+            return None, "malformed", None
+        _, tier_raw, expiry, sig_b64 = parts
+        try:
+            _ed25519_public_key().verify(_b64decode(sig_b64), f"{tier_raw}:{expiry}".encode("utf-8"))
+        except Exception:
+            return None, "bad_signature", expiry or None
+    elif len(parts) == 3:
+        tier_raw, expiry, signature = parts
+        if is_production_deploy():
+            return None, "hmac_rejected", expiry or None
+        expected = hmac.new(
+            _license_secret(), f"{tier_raw}:{expiry}".encode("utf-8"), hashlib.sha256
+        ).hexdigest()[:32]
+        if not hmac.compare_digest(expected, signature):
+            return None, "bad_signature", expiry or None
+    else:
+        return None, "malformed", None
+    try:
+        expiry_dt = datetime.fromisoformat(expiry).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None, "malformed", None
+    if expiry_dt < datetime.now(timezone.utc):
+        return None, "expired", expiry
+    try:
+        return ProductTier(tier_raw), "valid", expiry
+    except ValueError:
+        return None, "unknown_tier", expiry
+
+
+def _requested_tier() -> str:
+    raw = os.environ.get("DOCKING_PRO_TIER", "academic").strip().lower()
+    return _PAID_TIER_ALIASES.get(raw, "academic")
+
+
+def license_status() -> dict[str, object]:
+    """Plain-language license state for logs and the UI. Contains no secrets.
+
+    Keys: state, severity (ok|info|warning|error), message, requested_tier,
+    effective_tier, licensed_tier, expiry, customer_build, production.
+    """
+    from docking_pro.licensing.tier_manager import TierManager
+
+    production = is_production_deploy()
+    customer_build = _is_customer_build()
+    requested = _requested_tier()
+    effective = TierManager.resolve_tier().value
+    key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "")
+    licensed, code, expiry = diagnose_license_key(key)
+    name = {"academic": "Academic", "pro": "Pro", "enterprise": "Enterprise"}
+
+    state, severity, message = "valid", "ok", ""
+    force_downgrade = os.environ.get(TierManager.FORCE_DOWNGRADE_ENV_VAR, "").strip().lower() in {
+        "1", "true", "yes",
+    }
+    if force_downgrade and licensed is not None:
+        state, severity = "downgraded", "info"
+        message = (
+            f"A valid {name[licensed.value]} license is installed, but DOCKING_PRO_FORCE_DOWNGRADE "
+            f"is set, so this install runs as {name[effective]}."
+        )
+    elif code == "valid" and licensed is not None:
+        days_left = (
+            datetime.fromisoformat(expiry).replace(tzinfo=timezone.utc) - datetime.now(timezone.utc)
+        ).days if expiry else None
+        if days_left is not None and days_left <= _EXPIRY_WARNING_DAYS:
+            severity = "warning"
+            message = (
+                f"Your {name[licensed.value]} license expires on {expiry} ({max(days_left, 0)} days). "
+                "Ask your vendor for a renewal key before then."
+            )
+    elif code == "missing":
+        if not production:
+            state, severity = "not_required", "ok"
+        elif requested == "academic":
+            state, severity = "missing", "info"
+            message = "No license key is installed, so this is the Academic edition."
+        else:
+            state, severity = "missing", "error"
+            message = (
+                f"No license key found. This install is set up for {name[requested]}, but "
+                f"{name[requested]} features stay locked until a valid license key is added "
+                f"(DOCKING_PRO_LICENSE_KEY in the install folder's .env). Running as {name[effective]}."
+            )
+    else:
+        state = "expired" if code == "expired" else "invalid"
+        severity = "error" if production else "warning"
+        why = f"the license key expired on {expiry}" if code == "expired" else _REASON_TEXT.get(code, code)
+        fix = "Ask your vendor to renew it." if code == "expired" else "Ask your vendor for a new key."
+        message = f"License not accepted: {why}. Running as {name[effective]}. {fix}"
+
+    return {
+        "state": state,
+        "severity": severity,
+        "message": message,
+        "reason_code": code,
+        "requested_tier": requested,
+        "effective_tier": effective,
+        "licensed_tier": licensed.value if licensed is not None else None,
+        "expiry": expiry,
+        "customer_build": customer_build,
+        "production": production,
+    }
+
+
+_last_logged_license_state: tuple[str, str, str] | None = None
+
+
+def log_license_status(logger=None, *, force: bool = False) -> dict[str, object]:
+    """Log the license status when it changes (startup, runtime expiry). Returns it."""
+    import logging
+
+    global _last_logged_license_state
+    log = logger or logging.getLogger("docking_pro.licensing")
+    status = license_status()
+    fingerprint = (str(status["state"]), str(status["effective_tier"]), str(status["reason_code"]))
+    if force or fingerprint != _last_logged_license_state:
+        _last_logged_license_state = fingerprint
+        sev = status["severity"]
+        text = status["message"] or (
+            f"License OK: {status['licensed_tier'] or status['effective_tier']} "
+            f"(expires {status['expiry'] or 'n/a'})"
+        )
+        if sev == "error":
+            log.error("LICENSE: %s", text)
+        elif sev == "warning":
+            log.warning("LICENSE: %s", text)
+        else:
+            log.info("LICENSE: %s", text)
+    return status

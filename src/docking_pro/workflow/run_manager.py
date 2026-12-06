@@ -156,8 +156,16 @@ def build_run_manifest(
     completed_at: str | None = None,
     receptor_prep: dict[str, Any] | None = None,
     active_ligands: list[str] | None = None,
+    ligand_prep: dict[str, Any] | None = None,
+    binding_site: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build a reproducibility manifest for a docking run."""
+    """Build a reproducibility manifest for a docking run.
+
+    ``receptor_prep``, ``ligand_prep`` and ``binding_site`` are the three
+    science-provenance blocks: what was done to the protein, what was done to
+    each ligand, and how the search box was defined. They are what makes a run
+    auditable after the fact, so they are recorded even for failed runs.
+    """
     screening_results = screening_results or {}
     ligand_scores: dict[str, dict[str, float | None]] = {}
     for target_name, df in screening_results.items():
@@ -206,6 +214,10 @@ def build_run_manifest(
         manifest["warnings"] = warnings
     if receptor_prep:
         manifest["receptor_prep"] = receptor_prep
+    if ligand_prep:
+        manifest["ligand_prep"] = ligand_prep
+    if binding_site:
+        manifest["binding_site"] = binding_site
     if not manifest.get("user"):
         manifest.pop("user", None)
     return manifest
@@ -289,6 +301,8 @@ def finalize_run_manifest(
     archived_files: list[str] | None = None,
     receptor_prep: dict[str, Any] | None = None,
     active_ligands: list[str] | None = None,
+    ligand_prep: dict[str, Any] | None = None,
+    binding_site: dict[str, Any] | None = None,
 ) -> Path:
     """Write the terminal manifest for a run (completed, failed, or partial)."""
     manifest = build_run_manifest(
@@ -302,6 +316,8 @@ def finalize_run_manifest(
         completed_at=datetime.now(timezone.utc).isoformat(),
         receptor_prep=receptor_prep,
         active_ligands=active_ligands,
+        ligand_prep=ligand_prep,
+        binding_site=binding_site,
     )
     if workflow_meta:
         manifest["workflow"] = workflow_meta

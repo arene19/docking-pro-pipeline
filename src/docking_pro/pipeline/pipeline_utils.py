@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +45,21 @@ def clean_subprocess_env() -> dict[str, str]:
         path_prefixes.append(str(docker_venv))
     env["PATH"] = ":".join(path_prefixes + ["/usr/local/bin", "/usr/bin", "/bin"])
     return env
+
+
+def resolve_tool_path(name: str) -> str | None:
+    """Resolve an external tool against the same PATH the tools are run with.
+
+    ``subprocess`` resolves a bare program name using the *parent* process's
+    ``PATH``, not the ``env=`` handed to the child, while
+    :func:`clean_subprocess_env` deliberately prepends the virtualenv and
+    ``/opt/venv/bin``. The two can disagree — notably inside the container,
+    where ``docker exec`` may inject a host ``PATH`` — so the same code could
+    find Meeko on one invocation and silently fall back to OpenBabel on the
+    next. Resolving here, against the cleaned PATH, and then invoking the
+    absolute path makes the chosen toolchain deterministic.
+    """
+    return shutil.which(str(name), path=clean_subprocess_env().get("PATH"))
 
 
 def run_external_command(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:

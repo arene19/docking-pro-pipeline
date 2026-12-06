@@ -1,0 +1,19 @@
+# Copy to config/product.yaml and fill in. Every key is optional.
+# Environment variables of the same name in upper case with a DOCKING_PRO_
+# prefix override these (e.g. DOCKING_PRO_UPDATE_MANIFEST_URL).
+
+# Shown as "Help" in the sidebar and on Settings.
+help_url: ""
+support_email: ""
+support_url: ""
+
+# "Check for updates" (Settings) sends one GET to this URL, only when the
+# user clicks it. It never downloads or installs anything. Expected JSON:
+#   {"latest_version": "1.1.0", "released": "2027-01-15",
+#    "notes_url": "https://.../release-notes", "download_url": "https://.../download",
+#    "message": "optional one-line note"}
+update_manifest_url: ""
+
+# Opt-in crash reports (off by default; an admin turns them on in Settings)
+# are POSTed here as JSON. Leave empty to never send anything.
+crash_report_url: ""

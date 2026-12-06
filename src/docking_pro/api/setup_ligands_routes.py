@@ -218,6 +218,15 @@ class GridPatchBody(BaseModel):
     require_cofactors: bool | None = None
     padding: float | None = None
     retain_heterogens: bool | None = None
+    # Explicit receptor-preparation policy (see
+    # docking_pro.pipeline.prep_policy.ReceptorPrepPolicy). Omitted fields fall
+    # back to the workflow defaults, then to the legacy retain_heterogens flag.
+    prep_waters: str | None = None
+    prep_ions: str | None = None
+    prep_cofactors: str | None = None
+    prep_ph: float | None = None
+    prep_rebuild_missing_loops: bool | None = None
+    prep_complete_side_chains: bool | None = None
 
 
 class StructurePreviewBody(BaseModel):
@@ -578,6 +587,25 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
                 entry["require_cofactors"] = bool(body.require_cofactors)
             if body.retain_heterogens is not None:
                 entry["retain_heterogens"] = bool(body.retain_heterogens)
+            for field_name in ("prep_waters", "prep_ions", "prep_cofactors"):
+                value = getattr(body, field_name)
+                if value is None:
+                    continue
+                token = str(value).strip().lower()
+                if token not in {"keep", "remove"}:
+                    raise HTTPException(
+                        status_code=400, detail=f"{field_name} must be 'keep' or 'remove'"
+                    )
+                entry[field_name] = token
+            if body.prep_ph is not None:
+                ph = float(body.prep_ph)
+                if not (0.0 <= ph <= 14.0):
+                    raise HTTPException(status_code=400, detail="prep_ph must be 0–14")
+                entry["prep_ph"] = ph
+            if body.prep_rebuild_missing_loops is not None:
+                entry["prep_rebuild_missing_loops"] = bool(body.prep_rebuild_missing_loops)
+            if body.prep_complete_side_chains is not None:
+                entry["prep_complete_side_chains"] = bool(body.prep_complete_side_chains)
             if body.padding is not None:
                 pad = float(body.padding)
                 if not (1.0 <= pad <= 30.0):

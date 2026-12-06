@@ -29,10 +29,26 @@ DEFAULT_WORKFLOW: dict[str, Any] = {
     "results_policy": DEFAULT_RESULTS_POLICY,
     "physiological_protonation": True,
     "physiological_ph": 7.4,
+    # Receptor-preparation policy defaults. Each receptor may override these
+    # with the same key names (see
+    # docking_pro.pipeline.prep_policy.ReceptorPrepPolicy.from_config).
+    # Defaults reproduce historical prep behaviour: waters, ions and other
+    # heteroatoms removed, missing loops and side chains rebuilt by PDBFixer.
+    "prep_waters": "remove",
+    "prep_ions": "remove",
+    "prep_cofactors": "remove",
+    "prep_rebuild_missing_loops": True,
+    "prep_complete_side_chains": True,
     "max_protonation_states": 2,
     "protonation_dominant_only": False,
     "tautomer_enum": False,
     "max_tautomers": 3,
+    # Stereoisomer enumeration is off by default: it multiplies the docking
+    # cost per compound. When on, only *undefined* centres are expanded, so a
+    # fully specified ligand is docked exactly as drawn.
+    "stereo_enum": False,
+    "max_stereoisomers": 8,
+    "stereo_only_undefined": True,
     "cloud_backend": "local",
     "pre_dock_filter_pains": True,
     "pre_dock_filter_sa": True,

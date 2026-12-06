@@ -34,7 +34,7 @@ def test_prepare_receptor_conformer_invalidates_on_content_change_same_mtime(
     expected_pdbqt.write_text("CACHED_PDBQT", encoding="utf-8")
     meta_path = expected_pdbqt.with_suffix(".prep.meta")
     meta_path.write_text(
-        f"sd=False|rs=False|rh=False|src={file_content_fingerprint(source)}|cache=test|tool=meeko",
+        f"sd=False|rs=False|rh=False|policy=legacy|src={file_content_fingerprint(source)}|cache=test|tool=meeko",
         encoding="utf-8",
     )
 
@@ -89,7 +89,7 @@ def test_prepare_receptor_conformer_cache_hit_reads_prep_tool_sidecar(monkeypatc
     expected_pdbqt.write_text("CACHED_PDBQT", encoding="utf-8")
     meta_path = expected_pdbqt.with_suffix(".prep.meta")
     meta_path.write_text(
-        f"sd=False|rs=False|rh=False|src={file_content_fingerprint(source)}|cache=test|tool=meeko",
+        f"sd=False|rs=False|rh=False|policy=legacy|src={file_content_fingerprint(source)}|cache=test|tool=meeko",
         encoding="utf-8",
     )
     prep_info_path = expected_pdbqt.with_suffix(".prep_tool.json")
@@ -126,7 +126,7 @@ def test_prepare_receptor_conformer_cache_hit_without_sidecar_defaults_to_unknow
     expected_pdbqt.write_text("CACHED_PDBQT", encoding="utf-8")
     meta_path = expected_pdbqt.with_suffix(".prep.meta")
     meta_path.write_text(
-        f"sd=False|rs=False|rh=False|src={file_content_fingerprint(source)}|cache=test|tool=meeko",
+        f"sd=False|rs=False|rh=False|policy=legacy|src={file_content_fingerprint(source)}|cache=test|tool=meeko",
         encoding="utf-8",
     )
     # No .prep_tool.json sidecar written — simulates a pre-existing cache.
@@ -160,7 +160,7 @@ def test_prepare_receptor_conformer_invalidates_when_preferred_tool_improves(
     expected_pdbqt.write_text("CACHED_PDBQT", encoding="utf-8")
     meta_path = expected_pdbqt.with_suffix(".prep.meta")
     meta_path.write_text(
-        f"sd=False|rs=False|rh=False|src={file_content_fingerprint(source)}|cache=test|tool=openbabel",
+        f"sd=False|rs=False|rh=False|policy=legacy|src={file_content_fingerprint(source)}|cache=test|tool=openbabel",
         encoding="utf-8",
     )
 

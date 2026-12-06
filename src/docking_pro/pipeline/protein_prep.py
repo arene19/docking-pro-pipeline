@@ -18,43 +18,20 @@ from docking_pro.logging_config import get_logger
 from docking_pro.paths import rel
 from docking_pro.pipeline.docking_engine import add_run_warning
 from docking_pro.pipeline.pdb_quality import ensure_pdb_quality_cached
-from docking_pro.pipeline.pipeline_utils import clean_subprocess_env, run_external_command
+from docking_pro.pipeline.pipeline_utils import (
+    clean_subprocess_env,
+    resolve_tool_path,
+    run_external_command,
+)
+from docking_pro.pipeline.prep_policy import (
+    SOLVENT_RESNAMES,
+    WATER_RESNAMES,
+    ReceptorPrepPolicy,
+    ReceptorPrepRecord,
+    classify_heteroresidue,
+)
 
 logger = get_logger(__name__)
-
-SOLVENT_RESNAMES = {
-    "HOH",
-    "WAT",
-    "H2O",
-    "DOD",
-    "D2O",
-    "SO4",
-    "PO4",
-    "GOL",
-    "PEG",
-    "EDO",
-    "DMS",
-    "ACT",
-    "MES",
-    "CIT",
-    "OH",
-    "CL",
-    "BR",
-    "IOD",
-    "NA",
-    "K",
-    "CA",
-    "MG",
-    "NH4",
-    "ACE",
-    "EOH",
-    "MOH",
-    "FMT",
-    "NO3",
-    "CO3",
-    "ACY",
-}
-
 
 @dataclass
 class ReceptorPrepResult:
@@ -65,11 +42,17 @@ class ReceptorPrepResult:
     re-parsing pipeline logs. ``heterogens_stripped`` carries any non-water
     HETATM residue names PDBFixer removed upstream (see
     :func:`add_hydrogens_pdbfixer`), merged in by the caller.
+
+    ``preparation`` is the serialised :class:`ReceptorPrepRecord` — the full
+    account of what was done to the structure (pH, heterogen dispositions,
+    modelled loops and side chains) for the run manifest and audit trail. It
+    is empty when prep ran without an explicit policy.
     """
 
     pdbqt_path: str
     tool: str
     heterogens_stripped: list[str] = field(default_factory=list)
+    preparation: dict = field(default_factory=dict)
 
 
 def _crystallographic_heterogen_resnames(pdb_path: Path) -> set[str]:
@@ -114,10 +97,15 @@ def _strip_non_protein_hetatms(pdb_path: Path) -> list[str]:
 
 
 def preferred_receptor_prep_tool() -> str:
-    """Return the highest-fidelity receptor PDBQT tool available on PATH."""
-    if shutil.which("mk_prepare_receptor.py"):
+    """Return the highest-fidelity receptor PDBQT tool that is actually runnable.
+
+    Resolves against the same PATH the tools are invoked with (see
+    :func:`resolve_tool_path`), so the reported preference cannot disagree
+    with what :func:`protein_to_pdbqt` manages to run.
+    """
+    if resolve_tool_path("mk_prepare_receptor.py"):
         return "meeko"
-    if shutil.which("prepare_receptor"):
+    if resolve_tool_path("prepare_receptor"):
         return "adfr"
     return "openbabel"
 
@@ -221,11 +209,41 @@ def download_pdb(pdb_id: str, output_dir: str | Path | None = None) -> str:
     return str(output_path)
 
 
-class ChainSelect(Select):
-    """Filter chains and strip solvent/co-solvents."""
+def _is_hetero_residue(residue) -> bool:
+    """True for HETATM residues (including waters), False for polymer residues.
 
-    def __init__(self, chain_ids: list[str] | None = None) -> None:
+    Biopython encodes this in the residue id's hetero flag: ``" "`` for
+    standard polymer residues, ``"W"`` for water, ``"H_<resname>"`` for other
+    heterogens. Relying on the flag rather than the residue name matters —
+    classifying by name alone would send every amino acid down the heterogen
+    path (``ALA`` is not a known water/ion/buffer, so it would be treated as a
+    cofactor and dropped when cofactors are removed).
+    """
+    try:
+        hetflag = residue.get_id()[0]
+    except (AttributeError, IndexError, TypeError):
+        return False
+    return bool(str(hetflag).strip())
+
+
+class ChainSelect(Select):
+    """Filter chains and apply the heterogen disposition policy.
+
+    With no policy the historical behaviour is reproduced exactly: every
+    water, ion and buffer residue in :data:`SOLVENT_RESNAMES` is dropped and
+    everything else is kept. With a policy, waters, ions and cofactors are
+    decided independently and each decision is tallied into ``record``.
+    """
+
+    def __init__(
+        self,
+        chain_ids: list[str] | None = None,
+        policy: ReceptorPrepPolicy | None = None,
+        record: ReceptorPrepRecord | None = None,
+    ) -> None:
         self.chain_ids = chain_ids
+        self.policy = policy
+        self.record = record
 
     def accept_chain(self, chain) -> bool:
         if self.chain_ids is None:
@@ -233,9 +251,35 @@ class ChainSelect(Select):
         return chain.id in self.chain_ids
 
     def accept_residue(self, residue) -> bool:
-        if residue.get_resname() in SOLVENT_RESNAMES:
-            return False
-        return True
+        resname = residue.get_resname().strip().upper()
+        if self.policy is None:
+            return resname not in SOLVENT_RESNAMES
+
+        if not _is_hetero_residue(residue) and resname not in WATER_RESNAMES:
+            return True
+
+        category = classify_heteroresidue(resname)
+        keep = self.policy.disposition_for(category) == "keep"
+        if self.record is not None:
+            self._tally(category, resname, keep)
+        return keep
+
+    def _tally(self, category: str, resname: str, keep: bool) -> None:
+        record = self.record
+        if record is None:
+            return
+        if category == "water":
+            if keep:
+                record.waters_kept += 1
+            else:
+                record.waters_removed += 1
+        elif category == "ion":
+            (record.ions_kept if keep else record.ions_removed).append(resname)
+        elif category == "buffer":
+            if not keep:
+                record.buffers_removed.append(resname)
+        else:
+            (record.cofactors_kept if keep else record.cofactors_removed).append(resname)
 
 
 def clean_protein(
@@ -243,8 +287,16 @@ def clean_protein(
     chain_ids: list[str] | None = None,
     output_dir: str | Path | None = None,
     output_suffix: str | None = None,
+    *,
+    policy: ReceptorPrepPolicy | None = None,
+    record: ReceptorPrepRecord | None = None,
 ) -> str:
-    """Extract selected chains (or all chains) from a PDB file."""
+    """Extract selected chains (or all chains) from a PDB file.
+
+    When ``policy`` is given, waters/ions/cofactors are kept or dropped per
+    that policy and the decisions are tallied into ``record``; otherwise the
+    historical flat solvent strip is applied.
+    """
     pdb_path = Path(pdb_path)
     target_dir = Path(output_dir) if output_dir else rel("proteins", "clean")
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -264,7 +316,7 @@ def clean_protein(
     structure = parser.get_structure(pdb_path.stem, str(pdb_path))
     io = PDBIO()
     io.set_structure(structure)
-    io.save(str(output_path), ChainSelect(chain_ids))
+    io.save(str(output_path), ChainSelect(chain_ids, policy=policy, record=record))
     return str(output_path)
 
 
@@ -361,23 +413,93 @@ def _fix_implausible_terminal_oxt(pdb_path: str | Path) -> int:
     return fixed
 
 
+def _residue_label(chain_id: Any, resname: Any, resnum: Any) -> str:
+    """Format a residue as ``CHAIN:RESNAME<number>`` for the prep record."""
+    chain = str(chain_id or "?")
+    name = str(resname or "UNK").strip().upper()
+    return f"{chain}:{name}{resnum}"
+
+
+def _record_missing_residues(fixer: Any, record: ReceptorPrepRecord, *, modelled: bool) -> list[str]:
+    """Describe PDBFixer's ``missingResidues`` as ``chain:after-residue`` labels.
+
+    ``fixer.missingResidues`` maps ``(chain_index, insert_position)`` to the
+    list of residue names that are absent from the deposited coordinates. The
+    insert position is an index into the chain's *present* residues, so the
+    label is anchored to the residue the gap follows — which is what a
+    reviewer needs to locate a modelled loop in the structure.
+    """
+    labels: list[str] = []
+    missing = getattr(fixer, "missingResidues", None) or {}
+    try:
+        chains = list(fixer.topology.chains())
+    except Exception:  # pragma: no cover - defensive, topology always present
+        chains = []
+    for (chain_index, insert_at), resnames in sorted(missing.items()):
+        chain_id = "?"
+        anchor = ""
+        if 0 <= chain_index < len(chains):
+            chain = chains[chain_index]
+            chain_id = str(getattr(chain, "id", chain_index))
+            residues = list(chain.residues())
+            if residues:
+                position = min(max(int(insert_at) - 1, 0), len(residues) - 1)
+                anchor_residue = residues[position]
+                anchor = str(getattr(anchor_residue, "id", "") or "")
+        count = len(list(resnames))
+        suffix = f" after {anchor}" if anchor else ""
+        labels.append(f"{chain_id}:{count} residue(s){suffix}")
+    if modelled:
+        record.missing_residues_modelled = labels
+    else:
+        record.missing_residues_left_unmodelled = labels
+    return labels
+
+
+def _record_missing_side_chains(fixer: Any, record: ReceptorPrepRecord) -> None:
+    """Record residues whose absent heavy atoms PDBFixer completed."""
+    labels: list[str] = []
+    for residue, atoms in (getattr(fixer, "missingAtoms", None) or {}).items():
+        if not atoms:
+            continue
+        chain = getattr(getattr(residue, "chain", None), "id", "?")
+        labels.append(_residue_label(chain, getattr(residue, "name", "UNK"), getattr(residue, "id", "")))
+    record.missing_side_chains_completed = sorted(set(labels))
+
+
 def add_hydrogens_pdbfixer(
     input_pdb: str | Path,
     output_pdb: str | Path,
     pH: float = 7.4,
     *,
     retain_heterogens: bool = False,
+    policy: ReceptorPrepPolicy | None = None,
+    record: ReceptorPrepRecord | None = None,
 ) -> tuple[str, list[str]]:
     """Protonate a receptor using PDBFixer or OpenBabel fallback.
 
+    When ``policy`` is supplied it is authoritative: its ``ph`` overrides the
+    ``pH`` argument, its heterogen dispositions replace ``retain_heterogens``,
+    and ``rebuild_missing_loops``/``complete_side_chains`` control whether
+    absent residues and side-chain atoms are modelled. Everything the stage
+    does is tallied into ``record`` (see :class:`ReceptorPrepRecord`).
+
     Returns ``(output_pdb_path, heterogens_stripped)`` where
-    ``heterogens_stripped`` lists any non-water HETATM residue names removed
-    to match PDBFixer defaults (empty when ``retain_heterogens`` is True).
+    ``heterogens_stripped`` lists any non-water, non-buffer HETATM residue
+    names removed at this stage. Note that when a policy is active the
+    categorical strip already happened in :func:`clean_protein`, so this list
+    is normally empty and the authoritative detail lives in ``record``.
     """
     input_pdb = Path(input_pdb)
     output_pdb = Path(output_pdb)
     output_pdb.parent.mkdir(parents=True, exist_ok=True)
     heterogens_stripped: list[str] = []
+
+    if policy is not None:
+        pH = float(policy.ph)
+        retain_heterogens = policy.keeps_any_heterogen
+    if record is not None:
+        record.protonation_engine = "pdbfixer"
 
     try:
         from openmm.app import PDBFile
@@ -387,13 +509,45 @@ def add_hydrogens_pdbfixer(
 
         fixer = PDBFixer(filename=str(input_pdb))
         fixer.findMissingResidues()
+        if policy is not None and not policy.rebuild_missing_loops:
+            if record is not None:
+                _record_missing_residues(fixer, record, modelled=False)
+            fixer.missingResidues = {}
+        elif record is not None:
+            modelled = _record_missing_residues(fixer, record, modelled=True)
+            if modelled:
+                loop_warning = (
+                    f"{input_pdb.name}: {len(modelled)} missing-residue gap(s) were rebuilt by "
+                    f"PDBFixer ({'; '.join(modelled)}). Modelled loops are predictions, not "
+                    "experimental coordinates — if one borders the binding site, treat poses and "
+                    "scores for this target with caution."
+                )
+                logger.warning(loop_warning)
+                add_run_warning(loop_warning)
         fixer.findNonstandardResidues()
+        if record is not None:
+            record.nonstandard_residues_replaced = sorted(
+                {
+                    f"{getattr(residue, 'name', 'UNK')}->{replacement}"
+                    for residue, replacement in (getattr(fixer, "nonstandardResidues", None) or [])
+                }
+            )
         fixer.replaceNonstandardResidues()
         if retain_heterogens:
-            logger.info(
-                "Retaining heterogens in %s (custom receptor / retain_heterogens=True).",
-                input_pdb.name,
-            )
+            if policy is not None:
+                logger.info(
+                    "%s: heterogen removal already applied by the preparation policy "
+                    "(waters=%s, ions=%s, cofactors=%s); leaving PDBFixer's removeHeterogens off.",
+                    input_pdb.name,
+                    policy.waters,
+                    policy.ions,
+                    policy.cofactors,
+                )
+            else:
+                logger.info(
+                    "Retaining heterogens in %s (custom receptor / retain_heterogens=True).",
+                    input_pdb.name,
+                )
         else:
             fixer.removeHeterogens(keepWater=False)
             if heterogen_resnames:
@@ -413,8 +567,22 @@ def add_hydrogens_pdbfixer(
                     input_pdb.name,
                 )
         fixer.findMissingAtoms()
+        if record is not None:
+            _record_missing_side_chains(fixer, record)
+        if policy is not None and not policy.complete_side_chains:
+            fixer.missingAtoms = {}
+            fixer.missingTerminals = {}
+            if record is not None and record.missing_side_chains_completed:
+                record.notes.append(
+                    "complete_side_chains=false: "
+                    f"{len(record.missing_side_chains_completed)} residue(s) were left with "
+                    "incomplete heavy atoms"
+                )
+                record.missing_side_chains_completed = []
         fixer.addMissingAtoms()
         fixer.addMissingHydrogens(pH)
+        if record is not None:
+            record.notes.append(f"hydrogens added by PDBFixer at pH {float(pH):.2f}")
         with open(output_pdb, "w", encoding="utf-8") as handle:
             PDBFile.writeFile(fixer.topology, fixer.positions, handle)
     except ImportError:
@@ -424,6 +592,14 @@ def add_hydrogens_pdbfixer(
         )
         logger.warning(warning)
         add_run_warning(warning)
+        if record is not None:
+            record.protonation_engine = "openbabel"
+            record.notes.append(
+                f"PDBFixer unavailable — hydrogens added by OpenBabel at pH {float(pH):.2f}; "
+                "missing residues and side-chain atoms were NOT rebuilt"
+            )
+            record.missing_residues_modelled = []
+            record.missing_side_chains_completed = []
         if retain_heterogens:
             cmd = ["obabel", str(input_pdb), "-O", str(output_pdb), "-h", "--pH", str(pH)]
             run_system_command(cmd, check=True)
@@ -452,6 +628,8 @@ def add_hydrogens_pdbfixer(
                 pass
 
     oxt_fixed = _fix_implausible_terminal_oxt(output_pdb)
+    if record is not None:
+        record.terminal_oxt_corrected = int(oxt_fixed)
     if oxt_fixed:
         logger.info(
             "%s: corrected %d implausible terminal OXT placement(s) before receptor typing "
@@ -536,7 +714,8 @@ def protein_to_pdbqt(
     output_basename = target_dir / protonated_pdb.stem
 
     def _try_meeko(source: Path) -> ReceptorPrepResult | None:
-        cmd = ["mk_prepare_receptor.py", "-i", str(source), "-o", str(output_basename), "-p"]
+        meeko_exe = resolve_tool_path("mk_prepare_receptor.py") or "mk_prepare_receptor.py"
+        cmd = [meeko_exe, "-i", str(source), "-o", str(output_basename), "-p"]
         result = run_system_command(cmd, capture_output=True, text=True)
         produced = output_path if output_path.exists() else _first_match(str(output_basename))
         if result.returncode == 0 and produced:
@@ -565,7 +744,7 @@ def protein_to_pdbqt(
 
     logger.warning("Trying ADFR prepare_receptor on %s", fallback_pdb.name)
     cmd = [
-        "prepare_receptor",
+        resolve_tool_path("prepare_receptor") or "prepare_receptor",
         "-r",
         str(fallback_pdb),
         "-o",

@@ -108,6 +108,12 @@ COPY web/dist ./web/dist
 # Re-link editable install to /app/src (python-deps stage used /build).
 RUN pip install --no-cache-dir -e . --no-deps
 
+# Release safety: fail the build if a secret-bearing file reached the image
+# (dev .env, .env backups, vendor signing key). See scripts/check_release_secrets.py.
+RUN bad="$(find /app -xdev \( -name '.env' -o -name '.env.backup*' -o -name '.env.pre-upgrade*' \
+        -o -name 'vendor.env*' -o -name '*.pem' \) -print)"; \
+    if [ -n "$bad" ]; then echo "ERROR: secret-bearing file(s) in image: $bad" >&2; exit 1; fi
+
 RUN mkdir -p \
     results/docked_poses results/ligands results/plots results/vina_maps results/archive \
     logs workspaces runs figures \

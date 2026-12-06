@@ -403,3 +403,73 @@ def test_unreadable_master_config_is_not_internal_error(client, tmp_path) -> Non
     assert saved.status_code != 500, saved.text
     assert "Could not load station config" in saved.text
     assert master_path.read_text(encoding="utf-8") == broken
+
+
+def test_grid_patch_persists_receptor_prep_policy(client) -> None:
+    """Setup-tab prep choices must round-trip into the receptor config."""
+    headers = {"X-API-Key": "test-workspace-key"}
+    created = client.post(
+        "/stations", json={"name": "Prep Policy", "description": "t"}, headers=headers
+    )
+    assert created.status_code == 201, created.text
+    station_id = created.json()["id"]
+    client.put(
+        f"/stations/{station_id}/config",
+        headers=headers,
+        json={"receptors": {"TARGET_A": {"pdb_id": "1OYT", "active": True, "padding": 6}}},
+    )
+
+    patched = client.patch(
+        f"/stations/{station_id}/receptors/TARGET_A/grid",
+        headers=headers,
+        json={
+            "prep_waters": "keep",
+            "prep_ions": "keep",
+            "prep_cofactors": "remove",
+            "prep_ph": 6.5,
+            "prep_rebuild_missing_loops": False,
+            "prep_complete_side_chains": True,
+        },
+    )
+    assert patched.status_code == 200, patched.text
+    receptor = patched.json()["receptor"]
+    assert receptor["prep_waters"] == "keep"
+    assert receptor["prep_ions"] == "keep"
+    assert receptor["prep_cofactors"] == "remove"
+    assert receptor["prep_ph"] == 6.5
+    assert receptor["prep_rebuild_missing_loops"] is False
+
+    from docking_pro.pipeline.prep_policy import ReceptorPrepPolicy
+
+    policy = ReceptorPrepPolicy.from_config(receptor, {})
+    assert (policy.waters, policy.ions, policy.cofactors) == ("keep", "keep", "remove")
+    assert policy.ph == 6.5
+    assert policy.rebuild_missing_loops is False
+
+
+def test_grid_patch_rejects_an_invalid_prep_disposition(client) -> None:
+    headers = {"X-API-Key": "test-workspace-key"}
+    created = client.post(
+        "/stations", json={"name": "Prep Policy Bad", "description": "t"}, headers=headers
+    )
+    station_id = created.json()["id"]
+    client.put(
+        f"/stations/{station_id}/config",
+        headers=headers,
+        json={"receptors": {"TARGET_A": {"pdb_id": "1OYT", "active": True}}},
+    )
+
+    bad = client.patch(
+        f"/stations/{station_id}/receptors/TARGET_A/grid",
+        headers=headers,
+        json={"prep_ions": "maybe"},
+    )
+    assert bad.status_code == 400
+    assert "keep" in bad.json()["detail"]
+
+    bad_ph = client.patch(
+        f"/stations/{station_id}/receptors/TARGET_A/grid",
+        headers=headers,
+        json={"prep_ph": 99},
+    )
+    assert bad_ph.status_code == 400

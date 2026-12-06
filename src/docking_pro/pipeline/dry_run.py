@@ -22,6 +22,7 @@ from docking_pro.pipeline.config_utils import (
 from docking_pro.pipeline.covalent_prep import stored_ligand_warhead, validate_covalent_residue
 from docking_pro.workflow.ensemble_io import list_configured_ensemble_members
 from docking_pro.pipeline.grid_box import oversized_grid_error, resolve_docking_box
+from docking_pro.pipeline.prep_policy import ReceptorPrepPolicy
 from docking_pro.pipeline.protein_prep import (
     download_pdb,
     normalize_chain_selection,
@@ -167,24 +168,31 @@ def _report_metal_ions(
     pdb_path: Path,
     chain_ids: list[str] | None,
     target_info: dict,
+    workflow: dict | None = None,
 ) -> None:
-    """Hard-fail metals only when prep will strip them; otherwise warn."""
+    """Hard-fail metals only when the prep policy will strip them; otherwise warn.
+
+    Reads the resolved :class:`~docking_pro.pipeline.prep_policy.ReceptorPrepPolicy`
+    rather than the raw ``retain_heterogens`` flag, so a receptor that keeps
+    ions through the new per-category setting is not rejected here.
+    """
     if not pdb_path.exists():
         return
     metals = detect_metal_ions_in_pdb(pdb_path, chain_ids)
     if not metals:
         return
     metal_list = ", ".join(metals[:5])
-    if bool(target_info.get("retain_heterogens")):
+    policy = ReceptorPrepPolicy.from_config(target_info, workflow)
+    if policy.ions == "keep":
         result.messages.append(
             f"{label}: metalloprotein ions detected ({metal_list}) — "
-            "retain_heterogens is enabled; metals/cofactors will be kept during prep."
+            "the receptor preparation policy keeps ions, so they will be retained during prep."
         )
         return
     result.errors.append(
         f"{label}: metalloprotein ions detected ({metal_list}) — "
-        "receptor prep removes heterogens. Enable retain_heterogens or upload a "
-        "custom prepared receptor for metalloproteins."
+        "the receptor preparation policy removes ions. Set ion handling to 'keep' for "
+        "this target (or upload a custom prepared receptor) before docking a metalloprotein."
     )
 
 
@@ -314,6 +322,7 @@ def validate_pipeline_config(
                 pdb_path=raw_pdb,
                 chain_ids=chain_ids,
                 target_info=target_info,
+                workflow=config.get("workflow"),
             )
 
     dock_cfg = config.get("docking_params") or {}
@@ -437,6 +446,7 @@ def validate_pipeline_config(
                 pdb_path=member_path,
                 chain_ids=member_chain_ids,
                 target_info=target_info,
+                workflow=config.get("workflow"),
             )
 
     workflow_cfg = config.get("workflow") or {}

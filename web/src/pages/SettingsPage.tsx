@@ -5,6 +5,7 @@ import { triggerDownload } from "../download";
 import { useAppState } from "../state";
 import { TIER_ROWS_FALLBACK } from "../tierRows";
 import { NoStationText } from "../components/NoStationNotice";
+import { ProductSettings } from "../components/ProductSettings";
 
 const TZ_KEY = "arene_client_timezone";
 
@@ -270,6 +271,7 @@ export function SettingsPage() {
           </button>
         </div>
       )}
+      <ProductSettings />
     </>
   );
 }

@@ -23,6 +23,32 @@ export function nothingExported(reason: string): string {
   return `Nothing was exported: ${reason} No file was saved.`;
 }
 
+/** What a finished download request should tell the user. */
+export type DownloadOutcome = { kind: "success" | "notice"; text: string };
+
+/**
+ * Save the file, or say why nothing was saved. An empty export (server flag or a
+ * zero-byte body) never produces the saved-file sentence. A partial export keeps
+ * its server note next to the saved sentence.
+ */
+export function finishDownload(
+  res: {
+    blob: Blob;
+    filename: string;
+    exportPath?: string | null;
+    empty?: boolean;
+    emptyReason?: string;
+    note?: string;
+  },
+  fallbackReason: string,
+): DownloadOutcome {
+  if (res.empty || res.blob.size === 0) {
+    return { kind: "notice", text: nothingExported(res.emptyReason || fallbackReason) };
+  }
+  const saved = triggerDownload(res.blob, res.filename, res.exportPath);
+  return { kind: "success", text: res.note ? `${saved} Note: ${res.note}` : saved };
+}
+
 /** Message after generating publication figures; zero files is "nothing exported". */
 export function figuresMessage(count: number, caption?: string | null): string {
   if (count <= 0) {

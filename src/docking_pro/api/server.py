@@ -985,7 +985,11 @@ def _run_job(job_id: str, temp_config: str, enable_plip: bool, station_id: str |
 
 
 def _health_payload() -> dict[str, str]:
+    from docking_pro.install_identity import identity_payload
+
     payload = {"status": "ok"}
+    # app / install_id / ui_bundle let launchers confirm this is *their* API.
+    payload.update(identity_payload())
     show_tier = os.environ.get("DOCKING_PRO_HEALTH_SHOW_TIER", "").strip().lower() in {
         "1",
         "true",
@@ -1000,7 +1004,12 @@ def _log_startup_warnings() -> None:
     from docking_pro.identity import enterprise_unauthenticated_attribution_warnings
     from docking_pro.licensing.license_manager import enforce_production_deploy, validate_deploy_secrets
 
+    from docking_pro.licensing.license_manager import log_license_status
+
     enforce_production_deploy()
+    # Never fall back to Academic silently: say which license state we booted with.
+    # (Logged once per state; main() and create_app() both run this hook.)
+    log_license_status(logger)
     startup_error = _startup_api_security_error()
     if startup_error:
         logger.error(startup_error)

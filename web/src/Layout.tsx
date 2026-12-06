@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { api, apiErrorStatus, type RunPreflight } from "./api";
 import { OnboardingChecklist } from "./components/OnboardingChecklist";
+import { supportHref } from "./components/ProductSettings";
 import { clearDesktopSession, isDesktopShell } from "./desktop";
 import { triggerDownload } from "./download";
 import { liveJobWord, useAppState } from "./state";
@@ -21,7 +22,10 @@ export function Layout() {
     ssoEnabled,
     connectionLost,
     clearConnectionLost,
+    licenseStatus,
   } = useAppState();
+  const showLicenseNotice =
+    !!licenseStatus?.message && licenseStatus.severity !== "ok";
   const tierTitle =
     tierHint === "enterprise" ? "Enterprise" : tierHint === "pro" ? "Pro" : "Academic";
   const [showPlans, setShowPlans] = useState(false);
@@ -30,6 +34,13 @@ export function Layout() {
     "mailto:sales@arenedocking.com?subject=Arene%20Docking%20Pro%20upgrade",
   );
   const [diagMsg, setDiagMsg] = useState<string | null>(null);
+  const [helpHref, setHelpHref] = useState<string | null>(null);
+  useEffect(() => {
+    void api
+      .productInfo()
+      .then((info) => setHelpHref(supportHref(info)))
+      .catch(() => setHelpHref(null));
+  }, []);
   const [authBusy, setAuthBusy] = useState(false);
   const [onboarding, setOnboarding] = useState<RunPreflight["onboarding"] | null>(null);
   /** null: not loaded / not this role's to see. "denied"/"error": the count is unknown, not zero. */
@@ -207,6 +218,13 @@ export function Layout() {
             </div>
           )}
           <NavLink to="/settings">Settings</NavLink>
+          {helpHref ? (
+            <a href={helpHref} target="_blank" rel="noreferrer">
+              Help &amp; support
+            </a>
+          ) : (
+            <NavLink to="/settings" end={false}>Help &amp; support</NavLink>
+          )}
         </nav>
 
         {typeof pendingUsers === "number" && pendingUsers > 0 && tierHint === "enterprise" && (
@@ -282,6 +300,22 @@ export function Layout() {
         </div>
       </aside>
       <main className="main">
+        {showLicenseNotice && licenseStatus && (
+          <div
+            className={`license-banner license-${licenseStatus.severity}`}
+            role={licenseStatus.severity === "error" ? "alert" : "status"}
+            data-testid="license-notice"
+          >
+            <strong>
+              {licenseStatus.severity === "error"
+                ? "License problem: "
+                : licenseStatus.severity === "warning"
+                  ? "License notice: "
+                  : "License: "}
+            </strong>
+            {licenseStatus.message}
+          </div>
+        )}
         {connectionLost && (
           <div className="warn-banner" role="alert" style={{ marginBottom: "0.75rem" }}>
             Connection to the docking API was lost while polling a job. Check that Docker / the API

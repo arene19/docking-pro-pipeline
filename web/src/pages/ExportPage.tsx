@@ -3,7 +3,7 @@ import { api, type ResultsCapabilities } from "../api";
 import { useAppState } from "../state";
 import { Tip, LabelWithTip } from "../Tip";
 import { HELP } from "../helpTips";
-import { nothingExported, triggerDownload } from "../download";
+import { finishDownload } from "../download";
 import { canDownloadMethods, canStationZip } from "../tierRules";
 import { NoStationCard } from "../components/NoStationNotice";
 
@@ -13,6 +13,8 @@ type DownloadResult = {
   exportPath?: string;
   /** Server reported nothing to export; carries the reason sentence. */
   empty?: boolean;
+  emptyReason?: string;
+  note?: string;
 };
 
 const CHOOSE_RUN = "Choose a run to export.";
@@ -34,6 +36,10 @@ export function ExportPage() {
   const [importName, setImportName] = useState("");
   const [rowCount, setRowCount] = useState(0);
   const [gateReasons, setGateReasons] = useState<string[]>([]);
+  const [poseTargets, setPoseTargets] = useState<string[]>([]);
+  const [poseTarget, setPoseTarget] = useState("");
+  const [poseTopN, setPoseTopN] = useState(10);
+  const [posesPerLigand, setPosesPerLigand] = useState(1);
 
   const exportReason =
     caps?.permissions && !caps.permissions.export
@@ -135,6 +141,32 @@ export function ExportPage() {
     };
   }, [viewScope, selectedRunId, stationId, caps, exportReason, methodsTier]);
 
+  // Targets that have poses in this scope (a PyMOL script shows one protein).
+  useEffect(() => {
+    if (!stationId || !caps || exportReason || (viewScope === "selected" && !selectedRunId)) {
+      setPoseTargets([]);
+      return;
+    }
+    let cancelled = false;
+    api
+      .listPoses(stationId, {
+        view_scope: viewScope,
+        selected_run_id: viewScope === "selected" ? selectedRunId : null,
+      })
+      .then((res) => {
+        if (cancelled) return;
+        const names = (res.targets || []).map((t) => t.target);
+        setPoseTargets(names);
+        setPoseTarget((prev) => (prev && names.includes(prev) ? prev : names[0] || ""));
+      })
+      .catch(() => {
+        if (!cancelled) setPoseTargets([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [stationId, caps, exportReason, viewScope, selectedRunId]);
+
   if (!stationId) return <NoStationCard />;
 
   const runId = viewScope === "selected" ? selectedRunId || null : null;
@@ -148,12 +180,9 @@ export function ExportPage() {
     setMsg(null);
     setNotice(null);
     try {
-      const { blob, filename, exportPath, empty } = await fn();
-      if (empty) {
-        setNotice(nothingExported(emptyReason));
-        return;
-      }
-      setMsg(triggerDownload(blob, filename, exportPath));
+      const outcome = finishDownload(await fn(), emptyReason);
+      if (outcome.kind === "notice") setNotice(outcome.text);
+      else setMsg(outcome.text);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -182,7 +211,7 @@ export function ExportPage() {
     <>
       <div className="hero">
         <h2>5. Export</h2>
-        <p>Merged CSV / Excel / PDF, methods paragraph, and project backup.</p>
+        <p>Merged CSV / Excel / PDF, poses as SDF or a PyMOL script, methods paragraph, and project backup.</p>
       </div>
       {error && <div className="error">{error}</div>}
       {notice && <div className="warn-banner">{notice}</div>}
@@ -337,6 +366,101 @@ export function ExportPage() {
             Merged CSV, Excel and PDF need the export_data permission ({exportReason}).
           </p>
         )}
+      </div>
+
+      <div className="card">
+        <h3>
+          Poses for 3D tools{" "}
+          <Tip text="SDF opens in Maestro, MOE, ChimeraX, PyMOL, DataWarrior and RDKit; each record carries the pose's own score plus the results-table columns (prefixed Table_). The PyMOL script embeds the protein and poses, so it opens on its own." />
+        </h3>
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <label>
+            Target
+            <select
+              value={poseTarget}
+              onChange={(e) => setPoseTarget(e.target.value)}
+              disabled={busy || !poseTargets.length}
+            >
+              {!poseTargets.length && <option value="">No poses in this scope</option>}
+              {poseTargets.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Top-ranked ligands
+            <select value={String(poseTopN)} onChange={(e) => setPoseTopN(Number(e.target.value))} disabled={busy}>
+              {[5, 10, 25, 50, 100].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+              <option value="0">All (SDF only)</option>
+            </select>
+          </label>
+          <label>
+            Poses per ligand
+            <select
+              value={String(posesPerLigand)}
+              onChange={(e) => setPosesPerLigand(Number(e.target.value))}
+              disabled={busy}
+            >
+              {[1, 3, 5, 9].map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? "1 (best)" : n}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="row">
+          <button
+            type="button"
+            disabled={busy || Boolean(exportReason) || needsRun || !caps || !poseTargets.length}
+            onClick={() =>
+              void withDownload("this scope has no docked poses.", () =>
+                api.downloadPosesSdf(stationId, {
+                  view_scope: viewScope,
+                  selected_run_id: runId,
+                  target: poseTarget || null,
+                  top_n: poseTopN,
+                  poses_per_ligand: posesPerLigand,
+                }),
+              )
+            }
+          >
+            Download poses (SDF)
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || Boolean(exportReason) || needsRun || !caps || !poseTarget}
+            onClick={() =>
+              void withDownload("this scope has no docked poses for the chosen target.", () =>
+                api.downloadPymolScript(stationId, {
+                  view_scope: viewScope,
+                  selected_run_id: runId,
+                  target: poseTarget,
+                  top_n: poseTopN || 200,
+                  poses_per_ligand: posesPerLigand,
+                }),
+              )
+            }
+          >
+            PyMOL script (.pml)
+          </button>
+        </div>
+        <p className="muted" style={{ marginBottom: 0 }}>
+          {!caps
+            ? "Loading…"
+            : exportReason
+              ? `Pose exports need the export_data permission (${exportReason}).`
+              : poseTargets.length
+                ? "Open the .pml in PyMOL with File › Run Script. Only the best pose is shown at first; the others are listed in the object panel."
+                : "No docked poses in this scope yet."}
+        </p>
       </div>
 
       <div className="card">

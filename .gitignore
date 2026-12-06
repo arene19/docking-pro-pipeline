@@ -92,3 +92,6 @@ New Text Document.txt
 analysis-prompts/
 legacy/
 interview_pose/
+
+# Per-install identity (generated; launchers compare it with /health)
+config/install-id

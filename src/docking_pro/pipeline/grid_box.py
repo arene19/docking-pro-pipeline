@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -195,22 +196,78 @@ def _native_ligand_present(
         return False
 
 
+#: The three ways a search box can be defined, in the order they are tried.
+#: ``detected_pocket`` is the only one that is a *prediction* rather than an
+#: observation, so it is flagged as guessed and warned about loudly.
+BINDING_SITE_SOURCES = ("explicit_coordinates", "cocrystal_ligand", "detected_pocket")
+
+GUESSED_SITE_WARNING = (
+    "{target}: the docking box was placed on a COMPUTATIONALLY PREDICTED pocket "
+    "({method}, pocket {pocket_id}{score}) — not on an observed co-crystal ligand. "
+    "The binding site itself is a guess: if the prediction is wrong, every pose and "
+    "score for this target is meaningless, however good the numbers look. Confirm the "
+    "pocket against known site residues, or define the box from a co-crystal ligand or "
+    "explicit coordinates, before trusting these results."
+)
+
+
+def describe_binding_site(
+    pdb_path: str,
+    receptor_info: dict[str, Any],
+    *,
+    padding: float | None = None,
+    target_name: str = "",
+) -> dict[str, Any]:
+    """Return the provenance of a target's search box without raising.
+
+    Thin wrapper over :func:`resolve_docking_box` so there is exactly one copy
+    of the decision logic. On failure the returned record has
+    ``source="undefined"`` and carries the error, which is what the manifest
+    should say for a run that never got a box.
+    """
+    record: dict[str, Any] = {}
+    try:
+        resolve_docking_box(
+            pdb_path, receptor_info, padding=padding, record=record, target_name=target_name
+        )
+    except Exception as exc:  # noqa: BLE001 - provenance must never raise
+        record.setdefault("source", "undefined")
+        record["error"] = str(exc)
+        record["guessed"] = True
+    return record
+
+
 def resolve_docking_box(
     pdb_path: str,
     receptor_info: dict[str, Any],
     *,
     padding: float | None = None,
+    record: dict[str, Any] | None = None,
+    target_name: str = "",
 ) -> dict[str, tuple[float, float, float]]:
-    """Resolve Vina grid box from manual coords, native ligand, or selected pocket."""
+    """Resolve Vina grid box from manual coords, native ligand, or selected pocket.
+
+    When ``record`` is given it is filled in place with the site's provenance
+    — which of :data:`BINDING_SITE_SOURCES` was used, the identifying detail
+    (ligand resname/chain, or pocket method/id/score), and a ``guessed`` flag.
+    A guessed site also raises a loud run warning, because a wrong pocket
+    invalidates every number a run produces and nothing else in the output
+    would reveal it.
+    """
     pad = float(
         padding if padding is not None else receptor_info.get("padding", DEFAULT_GRID_PADDING)
     )
     force_center = receptor_info.get("force_center")
     force_size = receptor_info.get("force_size")
     native_chain = receptor_info.get("native_ligand_chain")
+    label = str(target_name or receptor_info.get("pdb_id") or Path(str(pdb_path)).stem)
+
+    def _note(**fields: Any) -> None:
+        if record is not None:
+            record.update(fields)
 
     if force_center and force_size:
-        return auto_box_from_native_ligand(
+        box = auto_box_from_native_ligand(
             pdb_path,
             receptor_info.get("native_ligand_resname") or "",
             padding=pad,
@@ -218,19 +275,65 @@ def resolve_docking_box(
             force_size=force_size,
             ligand_chain=native_chain,
         )
+        _note(
+            source="explicit_coordinates",
+            guessed=False,
+            center=list(box["center"]),
+            size=list(box["size"]),
+            detail="box centre and size were supplied explicitly",
+        )
+        return box
 
     native_res = receptor_info.get("native_ligand_resname")
     if native_res and _native_ligand_present(pdb_path, native_res, native_chain):
-        return auto_box_from_native_ligand(pdb_path, native_res, padding=pad, ligand_chain=native_chain)
+        box = auto_box_from_native_ligand(
+            pdb_path, native_res, padding=pad, ligand_chain=native_chain
+        )
+        _note(
+            source="cocrystal_ligand",
+            guessed=False,
+            center=list(box["center"]),
+            size=list(box["size"]),
+            padding_angstrom=pad,
+            native_ligand_resname=str(native_res),
+            native_ligand_chain=str(native_chain) if native_chain else None,
+            detail=f"box derived from co-crystal ligand {native_res} plus {pad:.1f} A padding",
+        )
+        return box
 
     detected = receptor_info.get("detected_pockets") or []
     selected_id = receptor_info.get("selected_pocket")
     if selected_id is not None and detected:
         for pocket in detected:
-            pocket_id = pocket.get("pocket_id") if isinstance(pocket, dict) else getattr(pocket, "pocket_id", None)
-            if pocket_id == selected_id:
-                return pocket_to_box(pocket)
+            as_dict = pocket if isinstance(pocket, dict) else getattr(pocket, "to_dict", dict)()
+            pocket_id = as_dict.get("pocket_id")
+            if pocket_id != selected_id:
+                continue
+            box = pocket_to_box(pocket)
+            method = str(as_dict.get("method") or receptor_info.get("pocket_method") or "pocket detection")
+            score = as_dict.get("score")
+            _note(
+                source="detected_pocket",
+                guessed=True,
+                center=list(box["center"]),
+                size=list(box["size"]),
+                pocket_method=method,
+                pocket_id=pocket_id,
+                pocket_score=score,
+                pocket_residues=list(as_dict.get("residues") or []),
+                detail=f"box derived from predicted pocket {pocket_id} ({method})",
+            )
+            warning = GUESSED_SITE_WARNING.format(
+                target=label,
+                method=method,
+                pocket_id=pocket_id,
+                score=f", score {float(score):.2f}" if isinstance(score, (int, float)) else "",
+            )
+            logger.warning(warning)
+            add_run_warning(warning)
+            return box
 
+    _note(source="undefined", guessed=True)
     raise ValueError(
         "Could not define a docking grid. Detect binding sites with fpocket, provide a co-crystal "
         "ligand resname, or set manual force_center and force_size."

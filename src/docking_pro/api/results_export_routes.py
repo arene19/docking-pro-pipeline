@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
@@ -33,6 +34,8 @@ from docking_pro.workflow.station_io import station_zip_max_bytes
 logger = get_logger(__name__)
 
 MAX_POSE_LIST = 200
+# (pose file, mtime, model, receptor, mtime) -> interactions payload
+_INTERACTION_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
 LARGE_EXPORT_ROW_THRESHOLD = 2000
 
 
@@ -331,10 +334,108 @@ def _pdbqt_model_to_pdb_text(pdbqt_path: Path, model_index: int = 0) -> str | No
                 lines.clear()
                 continue
             if current_model == model_index and line.startswith(("ATOM", "HETATM")):
-                element = line[76:78].strip() if len(line) >= 78 else "C"
-                clean = element[0].upper() if element else "C"
-                lines.append(f"{line[:66]:<76}{clean:>2}\n")
+                # Column 77+ is an AutoDock type (A, OA, HD, Cl ...), not an element.
+                from docking_pro.viz.pose_interactions import pdbqt_line_to_pdb
+
+                lines.append(pdbqt_line_to_pdb(line))
     return "".join(lines) if lines else None
+
+
+def _receptor_for_target(target: str) -> tuple[Path | None, str | None]:
+    """The receptor PDB the viewer, PLIP and pose exports use for ``target``."""
+    from docking_pro.pipeline.receptor_paths import resolve_protonated_receptor
+
+    receptor_path = resolve_protonated_receptor(target)
+    if receptor_path is None:
+        raw = rel("proteins", "raw")
+        receptor_path = next(raw.glob("*.pdb"), None) if raw.is_dir() else None
+    if receptor_path is None or not receptor_path.is_file():
+        return None, None
+    try:
+        return receptor_path, receptor_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return receptor_path, None
+
+
+def _ligand_smiles_hint(station_id: str, ligand: str) -> str | None:
+    try:
+        entry = (_load_master(station_id).get("ligands") or {}).get(ligand)
+    except Exception:
+        return None
+    if isinstance(entry, dict):
+        smiles = entry.get("smiles")
+        return str(smiles) if smiles else None
+    if isinstance(entry, str):
+        return entry or None
+    return None
+
+
+# Run-record fields written by input preparation. Read whatever exists; the
+# producer owns the names, so unknown or missing keys are simply skipped.
+_RUN_CONTEXT_KEYS = (
+    "binding_site_source",
+    "binding_site",
+    "binding_site_method",
+    "grid_source",
+    "prep_steps",
+    "prep_steps_applied",
+    "preparation_steps",
+    "prep_warnings",
+    "preparation_warnings",
+    "validation_warnings",
+    "warnings",
+)
+
+
+def _json_safe(value: Any, depth: int = 0) -> Any:
+    if depth > 4:
+        return str(value)
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v, depth + 1) for v in list(value)[:200]]
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v, depth + 1) for k, v in list(value.items())[:200]}
+    return str(value)
+
+
+def _run_context(run_id: str | None, target: str) -> dict[str, Any]:
+    """Prep / binding-site notes for ``target`` from ``runs/<id>/manifest.json``."""
+    if not run_id:
+        return {}
+    try:
+        safe = sanitize_run_id(run_id)
+    except ValueError:
+        return {}
+    path = rel("runs", safe, "manifest.json")
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(manifest, dict):
+        return {}
+    sources: list[dict[str, Any]] = [manifest]
+    for container in ("targets", "receptors", "preparation", "prep", "binding_sites"):
+        block = manifest.get(container)
+        if isinstance(block, dict):
+            sources.append(block)
+            per_target = block.get(target)
+            if isinstance(per_target, dict):
+                sources.append(per_target)
+    context: dict[str, Any] = {}
+    for source in sources:
+        for key in _RUN_CONTEXT_KEYS:
+            if key in source and key not in context and source[key] not in (None, "", [], {}):
+                context[key] = _json_safe(source[key])
+    warnings = context.get("warnings")
+    if isinstance(warnings, list):
+        # Keep run-level warnings that concern this target (or none in particular).
+        context["warnings"] = [
+            w for w in warnings if not isinstance(w, str) or "Target " not in w or f"Target {target} " in w
+        ]
+        if not context["warnings"]:
+            context.pop("warnings")
+    return context
 
 
 def _count_pdbqt_models(pdbqt_path: Path) -> int:
@@ -1220,18 +1321,26 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                 raise HTTPException(status_code=400, detail="Could not convert pose to PDB")
             receptor_pdb = None
             receptor_path = None
-            if include_receptor:
-                from docking_pro.pipeline.receptor_paths import resolve_protonated_receptor
+            pocket: list[dict[str, Any]] = []
+            ligand_center = None
+            from docking_pro.viz import pose_interactions as pose_tools
 
-                receptor_path = resolve_protonated_receptor(safe_target)
-                if receptor_path is None:
-                    raw = rel("proteins", "raw")
-                    receptor_path = next(raw.glob("*.pdb"), None) if raw.is_dir() else None
-                if receptor_path and receptor_path.is_file():
-                    try:
-                        receptor_pdb = receptor_path.read_text(encoding="utf-8", errors="replace")
-                    except OSError:
-                        receptor_pdb = None
+            try:
+                text = pose_path.read_text(encoding="utf-8", errors="replace")
+                models = pose_tools.split_pdbqt_models(text)
+                model_lines = models[max(0, min(model, len(models) - 1))] if models else []
+                pose_scores = pose_tools.model_scores(model_lines)
+                lig_atoms = pose_tools.parse_receptor_pdb(ligand_pdb)
+                lig_xyz = np.array([a.xyz for a in lig_atoms if a.element != "H"], dtype=float).reshape(-1, 3)
+                if lig_xyz.size:
+                    ligand_center = [round(float(v), 3) for v in lig_xyz.mean(axis=0)]
+            except OSError:
+                pose_scores = {}
+                lig_xyz = np.zeros((0, 3))
+            if include_receptor:
+                receptor_path, receptor_pdb = _receptor_for_target(safe_target)
+                if receptor_pdb and lig_xyz.size:
+                    pocket = pose_tools.pocket_residues(pose_tools.parse_receptor_pdb(receptor_pdb), lig_xyz)
             # Grid box from master config when available
             box_center = None
             box_size = None
@@ -1258,6 +1367,11 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                 "receptor_path": str(receptor_path) if receptor_path else None,
                 "box_center": box_center,
                 "box_size": box_size,
+                "ligand_center": ligand_center,
+                "pocket_residues": pocket,
+                "pocket_cutoff_a": pose_tools.POCKET_CUTOFF,
+                "scores": pose_scores,
+                "run_context": _run_context(run_id, safe_target),
             }
 
     @router.get("/stations/{station_id}/poses/{target}/{stem}/pdbqt")
@@ -1293,6 +1407,355 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                 media_type="chemical/x-pdbqt",
                 filename=pose_path.name,
             )
+
+    @router.get("/stations/{station_id}/poses/{target}/{stem}/interactions")
+    def pose_interactions(
+        station_id: str,
+        target: str,
+        stem: str,
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+        model: int = 0,
+        run_id: str | None = None,
+    ):
+        """Per-pose contacts and 2D layout for the interaction diagram."""
+        caller = auth_fn(x_api_key)
+        station_id = _station_guard(station_id, caller)
+        _require_export_permission(caller)
+        safe_target = Path(target).name
+        safe_stem = Path(stem).name
+        with active_station_context(station_id):
+            clear_paths_cache()
+            pose_path = _pose_pdbqt_path(safe_target, safe_stem, (run_id or "").strip() or None)
+            if pose_path is None:
+                raise HTTPException(status_code=404, detail="Pose not found")
+            receptor_path, receptor_text = _receptor_for_target(safe_target)
+            ligand = _ligand_from_pose_stem(pose_path.stem, safe_target)
+            key = (
+                str(pose_path),
+                pose_path.stat().st_mtime_ns,
+                max(0, model),
+                str(receptor_path),
+                receptor_path.stat().st_mtime_ns if receptor_path else 0,
+            )
+            cached = _INTERACTION_CACHE.get(key)
+            if cached is not None:
+                return cached
+            from docking_pro.viz import pose_interactions as pose_tools
+
+            pose = pose_tools.load_pose(pose_path, max(0, model), _ligand_smiles_hint(station_id, ligand))
+            if pose is None:
+                raise HTTPException(status_code=422, detail="This pose could not be read from its PDBQT file.")
+            warnings = list(pose.warnings)
+            interactions: list[dict[str, Any]] = []
+            engine = "none"
+            if receptor_text is None:
+                warnings.append(
+                    f"No receptor structure was found for target {safe_target}, so contacts cannot be computed."
+                )
+            else:
+                engine, interactions, more = pose_tools.detect_interactions(receptor_text, pose)
+                warnings.extend(more)
+            try:
+                layout = pose_tools.ligand_2d(pose.mol)
+            except Exception as exc:
+                logger.warning("2D layout failed for %s: %s", pose_path, exc)
+                raise HTTPException(status_code=422, detail=f"2D depiction failed: {exc}") from exc
+            result = {
+                "station_id": station_id,
+                "target": safe_target,
+                "stem": pose_path.stem,
+                "ligand": ligand,
+                "model": pose.model_index,
+                "model_count": pose.model_count,
+                "scores": pose.scores,
+                "engine": engine,
+                "bond_source": pose.bond_source,
+                "ligand_2d": layout,
+                "interactions": interactions,
+                "receptor_path": str(receptor_path) if receptor_path else None,
+                "warnings": warnings,
+            }
+            if len(_INTERACTION_CACHE) >= 256:
+                _INTERACTION_CACHE.pop(next(iter(_INTERACTION_CACHE)))
+            _INTERACTION_CACHE[key] = result
+            return result
+
+    def _select_export_poses(
+        station_id: str,
+        *,
+        view_scope: str,
+        selected_run_id: str | None,
+        target: str | None,
+        stem: str | None,
+        models: str | None,
+        run_id: str | None,
+        top_n: int,
+        poses_per_ligand: int,
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """Poses to export: one explicit pose (stem) or the top-ranked ligands of a scope."""
+        notes: list[str] = []
+        poses_per_ligand = max(1, min(int(poses_per_ligand or 1), 50))
+        if stem:
+            if not target:
+                raise HTTPException(status_code=400, detail="target is required with stem.")
+            safe_target = Path(target).name
+            path = _pose_pdbqt_path(safe_target, Path(stem).name, (run_id or "").strip() or None)
+            if path is None:
+                raise HTTPException(status_code=404, detail="Pose not found")
+            wanted: list[int] | None = None
+            if models:
+                try:
+                    wanted = sorted({max(0, int(m)) for m in models.split(",") if m.strip()})
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail="models must be comma-separated pose numbers") from exc
+            return (
+                [
+                    {
+                        "target": safe_target,
+                        "path": path,
+                        "run_id": (run_id or "").strip() or None,
+                        "ligand": _ligand_from_pose_stem(path.stem, safe_target),
+                        "models": wanted,
+                        "row": {},
+                    }
+                ],
+                notes,
+            )
+        scope, selected = _normalize_results_scope(view_scope, selected_run_id)
+        from docking_pro.export.report_export import build_export_dataframe
+
+        frame = build_export_dataframe(view_scope=scope, selected_run_id=selected)
+        records = _df_to_records(frame)
+        picked: list[dict[str, Any]] = []
+        seen: set[tuple[str, str, str]] = set()
+        missing = 0
+        for record in records:
+            ligand = str(record.get("Ligand_ID") or "").strip()
+            row_target = str(record.get("Target") or "").strip()
+            row_run = str(record.get("run_id") or "").strip() or selected
+            if not ligand or not row_target or (target and row_target != Path(target).name):
+                continue
+            key = (row_target, ligand, row_run or "")
+            if key in seen:
+                continue
+            seen.add(key)
+            path = _resolve_pose_file(row_target, ligand, row_run)
+            if path is None:
+                missing += 1
+                continue
+            picked.append(
+                {
+                    "target": row_target,
+                    "path": path,
+                    "run_id": row_run,
+                    "ligand": ligand,
+                    "models": list(range(poses_per_ligand)),
+                    "row": record,
+                }
+            )
+            if top_n and len(picked) >= top_n:
+                break
+        if missing:
+            notes.append(f"{missing} ranked ligand(s) have no pose file on disk and were left out.")
+        return picked, notes
+
+    def _empty_export(reason: str, media_type: str) -> Response:
+        return Response(
+            content=b"",
+            media_type=media_type,
+            headers={
+                "X-Arene-Export-Empty": "1",
+                "X-Arene-Export-Empty-Reason": reason.encode("ascii", "replace").decode("ascii"),
+            },
+        )
+
+    def _pose_records(station_id: str, selection: list[dict[str, Any]]) -> tuple[list[tuple[Any, dict[str, Any], str]], list[str]]:
+        """(PoseMol, properties, label) for every selected pose model; plus skip reasons."""
+        from docking_pro.viz import pose_interactions as pose_tools
+
+        out: list[tuple[Any, dict[str, Any], str]] = []
+        skipped: list[str] = []
+        for item in selection:
+            hint = _ligand_smiles_hint(station_id, item["ligand"])
+            first = pose_tools.load_pose(item["path"], 0, hint)
+            if first is None:
+                skipped.append(f"{item['ligand']}: pose file could not be read")
+                continue
+            models = item["models"] if item["models"] is not None else list(range(first.model_count))
+            for model_index in models:
+                if model_index >= first.model_count:
+                    continue
+                pose = first if model_index == 0 else pose_tools.load_pose(item["path"], model_index, hint)
+                if pose is None:
+                    skipped.append(f"{item['ligand']} pose {model_index + 1}: could not be read")
+                    continue
+                props: dict[str, Any] = {
+                    "Ligand_ID": item["ligand"],
+                    "Target": item["target"],
+                    "Run_ID": item["run_id"] or "",
+                    "Pose_Rank": model_index + 1,
+                    "Pose_Count": pose.model_count,
+                }
+                if "vina_kcal_mol" in pose.scores:
+                    props["Pose_Vina_Score_kcal_mol"] = pose.scores["vina_kcal_mol"]
+                if "minimized_affinity_kcal_mol" in pose.scores:
+                    props["Pose_Minimized_Affinity_kcal_mol"] = pose.scores["minimized_affinity_kcal_mol"]
+                if "cnn_score" in pose.scores:
+                    props["Pose_CNN_Score"] = pose.scores["cnn_score"]
+                if "cnn_affinity" in pose.scores:
+                    props["Pose_CNN_Affinity"] = pose.scores["cnn_affinity"]
+                props["Bond_Orders_From"] = pose.bond_source
+                for col, value in (item["row"] or {}).items():
+                    if col in {"Ligand_ID", "Target", "run_id"}:
+                        continue
+                    props[f"Table_{col}"] = value
+                label = f"{item['ligand']}_{item['target']}_pose{model_index + 1}"
+                out.append((pose, props, label))
+        return out, skipped
+
+    def _pose_export_headers(response: Response, notes: list[str], skipped: list[str]) -> Response:
+        parts = list(notes)
+        if skipped:
+            parts.append(f"{len(skipped)} pose(s) skipped: " + "; ".join(skipped[:5]))
+        if parts:
+            response.headers["X-Arene-Export-Note"] = " ".join(parts).encode("ascii", "replace").decode("ascii")[:900]
+        return response
+
+    @router.get("/stations/{station_id}/exports/poses.sdf")
+    def export_poses_sdf(
+        station_id: str,
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+        view_scope: str = "comparable",
+        selected_run_id: str | None = None,
+        target: str | None = None,
+        stem: str | None = None,
+        models: str | None = None,
+        run_id: str | None = None,
+        top_n: int = 0,
+        poses_per_ligand: int = 1,
+        timezone: str | None = None,
+    ):
+        """Docked poses as SDF with per-pose scores and the results-table columns as properties."""
+        caller = auth_fn(x_api_key)
+        station_id = _station_guard(station_id, caller)
+        _require_export_permission(caller)
+        with active_station_context(station_id):
+            clear_paths_cache()
+            from docking_pro.viz import pose_interactions as pose_tools
+
+            selection, notes = _select_export_poses(
+                station_id,
+                view_scope=view_scope,
+                selected_run_id=selected_run_id,
+                target=target,
+                stem=stem,
+                models=models,
+                run_id=run_id,
+                top_n=max(0, top_n),
+                poses_per_ligand=poses_per_ligand,
+            )
+            if not selection:
+                reason = " ".join(notes) or "this scope has no docked poses."
+                return _empty_export(reason, "chemical/x-mdl-sdfile")
+            records, skipped = _pose_records(station_id, selection)
+            if not records:
+                raise HTTPException(
+                    status_code=422,
+                    detail="No pose could be converted to SDF: " + "; ".join(skipped[:10]),
+                )
+            payload = "".join(pose_tools.pose_sdf_block(pose, label, props) for pose, props, label in records)
+            response = _export_response(
+                station_id=station_id,
+                kind="poses_sdf",
+                payload=payload.encode("utf-8"),
+                media_type="chemical/x-mdl-sdfile",
+                view_scope=view_scope,
+                selected_run_id=selected_run_id or run_id,
+                timezone_name=timezone,
+            )
+            response.headers["X-Arene-Export-Count"] = str(len(records))
+            return _pose_export_headers(response, notes, skipped)
+
+    @router.get("/stations/{station_id}/exports/pymol.pml")
+    def export_pymol_script(
+        station_id: str,
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+        view_scope: str = "comparable",
+        selected_run_id: str | None = None,
+        target: str | None = None,
+        stem: str | None = None,
+        models: str | None = None,
+        run_id: str | None = None,
+        top_n: int = 10,
+        poses_per_ligand: int = 1,
+        timezone: str | None = None,
+    ):
+        """Self-contained PyMOL script: the receptor plus the chosen poses, focused on the pocket."""
+        caller = auth_fn(x_api_key)
+        station_id = _station_guard(station_id, caller)
+        _require_export_permission(caller)
+        with active_station_context(station_id):
+            clear_paths_cache()
+            from docking_pro.viz import pose_interactions as pose_tools
+
+            selection, notes = _select_export_poses(
+                station_id,
+                view_scope=view_scope,
+                selected_run_id=selected_run_id,
+                target=target,
+                stem=stem,
+                models=models,
+                run_id=run_id,
+                top_n=max(0, min(top_n or 10, 200)),
+                poses_per_ligand=poses_per_ligand,
+            )
+            if not selection:
+                reason = " ".join(notes) or "this scope has no docked poses."
+                return _empty_export(reason, "text/plain")
+            targets = sorted({item["target"] for item in selection})
+            if len(targets) > 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "A PyMOL session shows one protein. These poses span targets "
+                        f"{', '.join(targets)}; choose one target."
+                    ),
+                )
+            chosen_target = targets[0]
+            receptor_path, receptor_text = _receptor_for_target(chosen_target)
+            if receptor_text is None:
+                notes.append(f"No receptor structure was found for {chosen_target}; the script has poses only.")
+            records, skipped = _pose_records(station_id, selection)
+            if not records:
+                raise HTTPException(
+                    status_code=422,
+                    detail="No pose could be converted for PyMOL: " + "; ".join(skipped[:10]),
+                )
+            from rdkit import Chem
+
+            pose_blocks = [(label, Chem.MolToMolBlock(pose.mol)) for pose, _props, label in records]
+            pocket: list[dict[str, Any]] = []
+            if receptor_text:
+                lig_xyz = np.vstack([pose.heavy_coords() for pose, _p, _l in records])
+                pocket = pose_tools.pocket_residues(pose_tools.parse_receptor_pdb(receptor_text), lig_xyz)
+            script = pose_tools.pymol_script(
+                receptor_name=chosen_target,
+                receptor_pdb=receptor_text,
+                poses=pose_blocks,
+                pocket_selection=pocket,
+                title=f"Arene Docking - {station_id} - {chosen_target} - {len(pose_blocks)} pose(s)",
+            )
+            response = _export_response(
+                station_id=station_id,
+                kind="pymol_pml",
+                payload=script.encode("utf-8"),
+                media_type="text/plain",
+                view_scope=view_scope,
+                selected_run_id=selected_run_id or run_id,
+                timezone_name=timezone,
+            )
+            response.headers["X-Arene-Export-Count"] = str(len(pose_blocks))
+            return _pose_export_headers(response, notes, skipped)
 
     @router.get("/stations/{station_id}/results/plip/shared-pocket")
     def plip_shared_pocket(
@@ -1439,6 +1902,8 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
             "methods": "txt",
             "summary": "txt",
             "screening_csv": "csv",
+            "poses_sdf": "sdf",
+            "pymol_pml": "pml",
         }.get(kind, "bin")
         filename = f"{basename}.{ext}"
         saved = save_export_copy(payload, filename)
@@ -1463,10 +1928,17 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
         kwargs = _export_kwargs(view_scope, selected_run_id, timezone)
         with active_station_context(station_id):
             clear_paths_cache()
-            from docking_pro.export.report_export import export_csv_bytes
+            from docking_pro.export.report_export import build_export_dataframe, export_csv_bytes
 
             try:
-                payload = export_csv_bytes(**kwargs)
+                frame = build_export_dataframe(
+                    view_scope=kwargs["view_scope"], selected_run_id=kwargs["selected_run_id"]
+                )
+                if getattr(frame, "empty", True):
+                    return _empty_export("this scope has no result rows.", "text/csv")
+                payload = export_csv_bytes(df=frame, **kwargs)
+            except HTTPException:
+                raise
             except Exception as exc:
                 raise HTTPException(status_code=500, detail=str(exc)) from exc
             return _export_response(

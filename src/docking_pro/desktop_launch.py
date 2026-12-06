@@ -1,8 +1,14 @@
 """Point Desktop shortcuts at a live API.
 
-Prefer the server whose ``/app`` HTML contains this repo's ``web/dist`` bundle.
-If none of the healthy servers do, still return a healthy URL so a double-click
-opens the window. A bundle mismatch is not "API unreachable".
+Only servers that prove they are *this* install count: ``/health`` must report
+``app == "arene-docking"`` and the id in this repo's ``config/install-id``
+(see :mod:`docking_pro.install_identity`). A foreign or stale server on one of
+the probed ports (another folder, a leftover ``/tmp`` test server) is never
+picked; ``foreign_servers()`` describes it so launchers can say so.
+
+Among this install's servers, prefer the one whose ``/app`` HTML contains this
+repo's ``web/dist`` bundle; otherwise still return one so a double-click opens
+the window. A bundle mismatch is not "API unreachable".
 """
 
 from __future__ import annotations
@@ -13,6 +19,7 @@ import re
 import sys
 from pathlib import Path
 from urllib.error import URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 _BUNDLE_RE = re.compile(r"index-[A-Za-z0-9_-]+\.js")
@@ -119,18 +126,72 @@ def _http_text(url: str, timeout: float = 2.0) -> tuple[int, str]:
         return int(getattr(resp, "status", 200) or 200), body
 
 
+def identity_url_for(app_url: str) -> str:
+    """``scheme://host:port/health`` (Vite on :5173 proxies /health to its API)."""
+    parts = urlsplit((app_url or "").strip())
+    if not parts.scheme or not parts.netloc:
+        return ""
+    return f"{parts.scheme}://{parts.netloc}/health"
+
+
+def local_install_id() -> str | None:
+    try:
+        from docking_pro.install_identity import read_install_id
+
+        return read_install_id()
+    except Exception:
+        return None
+
+
+def server_identity(app_url: str) -> dict | None:
+    """Parsed ``/health`` JSON for ``app_url``, or None if it does not answer JSON."""
+    probe = identity_url_for(app_url)
+    if not probe:
+        return None
+    try:
+        status, body = _http_text(probe)
+    except (URLError, TimeoutError, OSError, ValueError):
+        return None
+    if not 200 <= status < 300:
+        return None
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return {"_non_json": True}
+    return data if isinstance(data, dict) else {"_non_json": True}
+
+
 def url_is_healthy(app_url: str) -> bool:
-    url = (app_url or "").strip()
-    if not url:
+    """True only when ``app_url`` is a live Arene Docking API of THIS install."""
+    expected = local_install_id()
+    if not expected:
         return False
-    for probe in (health_url_for(url), url if url.rstrip("/").endswith("app") else f"{url.rstrip('/')}/app"):
-        try:
-            status, _ = _http_text(probe)
-            if 200 <= status < 500:
-                return True
-        except (URLError, TimeoutError, OSError, ValueError):
+    ident = server_identity(app_url)
+    return bool(
+        ident
+        and ident.get("app") == "arene-docking"
+        and ident.get("install_id") == expected
+    )
+
+
+def foreign_servers(stamped: str | None = None) -> list[tuple[str, str]]:
+    """``(url, why)`` for probed servers that answer but are not this install."""
+    expected = local_install_id()
+    out: list[tuple[str, str]] = []
+    for url in _preference_urls(stamped):
+        ident = server_identity(url)
+        if ident is None:
             continue
-    return False
+        if ident.get("app") == "arene-docking" and ident.get("install_id") == expected and expected:
+            continue
+        if ident.get("app") == "arene-docking":
+            why = "Arene Docking server from a different install, folder or test run"
+        elif ident.get("status") == "ok":
+            why = "older Arene Docking server that does not report its install id"
+        else:
+            why = "not an Arene Docking server"
+        out.append((url, why))
+    return out
 
 
 def spa_bundle_for_url(app_url: str) -> str | None:
@@ -176,10 +237,11 @@ def _preference_urls(stamped: str | None) -> list[str]:
 
 
 def pick_newest_ui_url() -> str | None:
-    """Return a healthy UI, preferring the server that has the current bundle.
+    """Return this install's live UI, preferring the server with the current bundle.
 
-    A missing or mismatched ``web/dist`` hash is not a reason to return None.
-    Launchers open whichever listed server is already answering.
+    Servers that are not this install (``url_is_healthy`` is False) are never
+    returned. A missing or mismatched ``web/dist`` hash is not a reason to
+    return None when this install's server is answering.
     """
     stamped = read_active_ui_url()
     current = current_spa_bundle_id()
@@ -222,6 +284,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     url = pick_newest_ui_url()
     if not url:
+        for bad_url, why in foreign_servers(read_active_ui_url()):
+            print(f"[desktop_launch] not this install: {bad_url} ({why})", file=sys.stderr)
         return 1
     print(url)
     return 0

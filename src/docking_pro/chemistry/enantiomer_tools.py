@@ -221,10 +221,36 @@ def enumerate_undefined_stereoisomers(
     return enumerate_stereoisomers(base_name, smiles, max_isomers=max_isomers)
 
 
+def count_undefined_chiral_centers(smiles: str) -> int:
+    """Count tetrahedral stereocenters with no assigned configuration.
+
+    An undefined center means the library does not say which isomer to dock —
+    the case where enumeration is scientifically necessary rather than merely
+    expensive.
+    """
+    mol = Chem.MolFromSmiles(str(smiles).strip())
+    if mol is None:
+        return 0
+    Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
+    centers = Chem.FindMolChiralCenters(
+        mol, includeUnassigned=True, useLegacyImplementation=False
+    )
+    return sum(1 for _idx, label in centers if str(label) == "?")
+
+
 def enumerate_stereoisomers(
-    base_name: str, smiles: str, max_isomers: int = 32
+    base_name: str,
+    smiles: str,
+    max_isomers: int = 32,
+    *,
+    only_unassigned: bool = False,
 ) -> list[tuple[str, str]]:
-    """Enumerate all tetrahedral stereoisomers for a SMILES string."""
+    """Enumerate tetrahedral stereoisomers for a SMILES string.
+
+    With ``only_unassigned=True`` the centers the library already specifies are
+    left alone and only undefined ones are expanded, so docking never silently
+    substitutes an isomer the chemist did specify.
+    """
     base_name = _strip_suffix(base_name.strip())
     if not base_name:
         raise ValueError("Base name is required.")
@@ -238,7 +264,7 @@ def enumerate_stereoisomers(
         raise ValueError("No stereocenters — SMILES has nothing to expand.")
 
     opts = StereoEnumerationOptions(
-        onlyUnassigned=False,
+        onlyUnassigned=bool(only_unassigned),
         tryEmbedding=False,
         maxIsomers=max(1, int(max_isomers)),
     )
@@ -276,3 +302,77 @@ def enumerate_stereoisomers(
         used_names.add(name)
         entries.append((name, _canon_smiles(iso)))
     return entries
+
+
+def expand_ligands_with_stereoisomers(
+    ligands: dict[str, str],
+    *,
+    max_isomers: int = 8,
+    only_undefined: bool = True,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Expand a ligand dict with explicit stereoisomers.
+
+    Mirrors :func:`docking_pro.chemistry.tautomer_tools.expand_ligands_with_tautomers`:
+    returns ``(expanded, variant_to_base_map)`` so screening results can be
+    collapsed back to one row per parent compound.
+
+    With ``only_undefined`` (the default) a ligand whose stereochemistry is
+    fully specified passes through untouched — docking what the chemist drew —
+    and only undefined centers are enumerated. A ligand with no stereocenters
+    at all, or one whose enumeration fails, also passes through unchanged with
+    a run warning rather than being dropped.
+    """
+    expanded: dict[str, str] = {}
+    base_map: dict[str, str] = {}
+    for base_name, smiles in ligands.items():
+        if only_undefined and count_undefined_chiral_centers(smiles) == 0:
+            expanded[base_name] = smiles
+            base_map[base_name] = base_name
+            continue
+        try:
+            entries = enumerate_stereoisomers(
+                base_name,
+                smiles,
+                max_isomers=max_isomers,
+                only_unassigned=bool(only_undefined),
+            )
+        except ValueError as exc:
+            _emit_stereo_warning(f"Stereoisomer enumeration skipped for {base_name}: {exc}")
+            expanded[base_name] = smiles
+            base_map[base_name] = base_name
+            continue
+        if len(entries) <= 1:
+            expanded[base_name] = entries[0][1] if entries else smiles
+            base_map[base_name] = base_name
+            continue
+        _emit_stereo_warning(
+            f"{base_name}: stereochemistry was undefined at "
+            f"{count_undefined_chiral_centers(smiles)} center(s); docked {len(entries)} "
+            "explicit stereoisomer(s) and reported the best-scoring one. The crystal "
+            "pose and activity may belong to a different isomer."
+        )
+        for variant_name, variant_smiles in entries:
+            expanded[variant_name] = variant_smiles
+            base_map[variant_name] = base_name
+    return expanded, base_map
+
+
+def _emit_stereo_warning(message: str) -> None:
+    """Surface a stereo-expansion note as a run warning (best effort)."""
+    try:
+        from docking_pro.pipeline.docking_engine import add_run_warning
+
+        add_run_warning(message)
+    except Exception:  # noqa: BLE001 - warnings must never break a run
+        pass
+
+
+def collapse_stereoisomer_screening_results(df, base_map: dict[str, str] | None = None):
+    """Keep the best-scoring stereoisomer row per parent ligand.
+
+    Delegates to the tautomer collapse, which is generic once an explicit
+    variant->base map is supplied.
+    """
+    from docking_pro.chemistry.tautomer_tools import collapse_tautomer_screening_results
+
+    return collapse_tautomer_screening_results(df, base_map)

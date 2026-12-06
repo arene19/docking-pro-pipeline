@@ -17,6 +17,7 @@ import {
   PENDING_APPROVAL_DETAIL,
   setApiKey,
   USER_LOGGED_OUT_KEY,
+  type LicenseStatus,
 } from "./api";
 import { isDesktopShell } from "./desktop";
 
@@ -72,6 +73,8 @@ type AppState = {
   /** Record the tier a server response reported (client-config, capabilities, ...). */
   noteServerTier: (raw: string | null | undefined) => void;
   productVersion: string;
+  /** License state from client-config; never null-silently Academic on customer builds. */
+  licenseStatus: LicenseStatus | null;
   bootstrapped: boolean;
   ssoEnabled: boolean;
   ssoProviders: string[];
@@ -180,6 +183,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTierKnown(true);
   }, []);
   const [productVersion, setProductVersion] = useState("");
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
   const [bootstrapped, setBootstrapped] = useState(false);
   const [ssoEnabled, setSsoEnabled] = useState(false);
   const [ssoProviders, setSsoProviders] = useState<string[]>([]);
@@ -690,6 +694,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         noteServerTier(cfg.tier || "academic");
         setProductVersion((cfg.version || "").trim());
+        setLicenseStatus(cfg.license ?? null);
         setSsoEnabled(Boolean(cfg.sso_enabled));
         setSsoProviders(cfg.sso_providers || []);
         setApiKeyRequired(Boolean(cfg.api_key_required));
@@ -750,6 +755,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tierKnown,
       noteServerTier,
       productVersion,
+      licenseStatus,
       bootstrapped,
       ssoEnabled,
       ssoProviders,
@@ -786,6 +792,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tierKnown,
       noteServerTier,
       productVersion,
+      licenseStatus,
       bootstrapped,
       ssoEnabled,
       ssoProviders,

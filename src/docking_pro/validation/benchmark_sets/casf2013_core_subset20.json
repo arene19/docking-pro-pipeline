@@ -1,0 +1,29 @@
+{
+  "name": "casf2013_core_subset20",
+  "description": "20 protein-ligand complexes drawn from the PDBbind v2013 core set (the CASF-2013 docking-power benchmark set). Chosen to run in a sensible wall-clock time on one workstation while spanning different protein families and ligand sizes; one complex per cluster where the source list contains near-duplicates (e.g. 1f8b/1f8c/1f8d, 1lol/1loq/1lor, 4de1/4de2/4des/4dew). Structures are fetched from RCSB at run time, so no registered PDBbind download is needed and the set is reproducible by anyone. The co-crystal ligand is NOT hard-coded: it is discovered from the deposited structure at run time and recorded in the results, so the published numbers always say which residue was redocked.",
+  "source": "PDBbind v2013 core set / CASF-2013, as mirrored in the public gmmsb-lncc/dockthor_coreset repository (v2013-coreset directory listing).",
+  "source_url": "https://api.github.com/repos/gmmsb-lncc/dockthor_coreset/contents/v2013-coreset?ref=main",
+  "citation": "Li, Y. et al. Comparative assessment of scoring functions on an updated benchmark (CASF-2013). J. Chem. Inf. Model. 2014. Success criterion (top-ranked pose RMSD < 2.0 A) follows the CASF docking-power protocol; see also Su, M. et al. Comparative Assessment of Scoring Functions: The CASF-2016 Update, J. Chem. Inf. Model. 2019, 59, 895-913.",
+  "complexes": [
+    { "pdb_id": "10GS" },
+    { "pdb_id": "1A30", "notes": "small, highly polar peptidic ligand - historically hard to redock" },
+    { "pdb_id": "1BCU" },
+    { "pdb_id": "1E66" },
+    { "pdb_id": "1F8D" },
+    { "pdb_id": "1GPK" },
+    { "pdb_id": "1H23" },
+    { "pdb_id": "1HFS" },
+    { "pdb_id": "1HNN" },
+    { "pdb_id": "1LOL" },
+    { "pdb_id": "1NVQ" },
+    { "pdb_id": "1O3F" },
+    { "pdb_id": "1OYT" },
+    { "pdb_id": "1PS3" },
+    { "pdb_id": "1Q8T" },
+    { "pdb_id": "1SLN" },
+    { "pdb_id": "1YC1" },
+    { "pdb_id": "2BRB" },
+    { "pdb_id": "2GSS" },
+    { "pdb_id": "4TMN" }
+  ]
+}

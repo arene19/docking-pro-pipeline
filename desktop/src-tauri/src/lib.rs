@@ -1405,11 +1405,15 @@ fn docker_compose_down() -> Result<(), String> {
     if streamlit_profile {
         cmd.arg("--profile").arg("streamlit");
     }
-    cmd.arg("down");
+    // `stop`, not `down`: "Stop services & quit" must not delete the
+    // docking-pro-api container. `down` removed it, so a dev/attach session
+    // (or a customer) found the API gone with no explanation; with `stop` the
+    // container stays and the next `docker compose up -d` simply restarts it.
+    cmd.arg("stop");
     apply_docker_workdir(&mut cmd, &app_state.install_root)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    run_command(cmd, "docker compose down")
+    run_command(cmd, "docker compose stop")
 }
 
 fn docker_not_installed_message() -> String {

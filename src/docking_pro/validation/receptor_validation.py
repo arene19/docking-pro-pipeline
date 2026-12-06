@@ -27,6 +27,7 @@ from docking_pro.pipeline.analysis import (
 )
 from docking_pro.pipeline.config_utils import get_smiles, load_config, receptor_prep_flags
 from docking_pro.pipeline.grid_box import DEFAULT_GRID_PADDING, auto_box_from_native_ligand, resolve_docking_box
+from docking_pro.pipeline.prep_policy import ReceptorPrepPolicy
 from docking_pro.pipeline.receptor_paths import resolve_custom_receptor_pdb
 from docking_pro.pipeline.protein_prep import (
     SOLVENT_RESNAMES,
@@ -604,6 +605,24 @@ def _allow_flex_fallback_for_redock(
     return True
 
 
+def _workflow_defaults() -> dict[str, Any]:
+    """Workflow block to resolve the receptor-prep policy against.
+
+    Redocking is often invoked from the API with an empty body, so fall back
+    to the saved project config and then to the shipped defaults rather than
+    silently preparing the receptor under a different policy than a real run.
+    """
+    try:
+        workflow = load_config().get("workflow")
+    except Exception:
+        workflow = None
+    if workflow:
+        return dict(workflow)
+    from docking_pro.pipeline.run_defaults import DEFAULT_WORKFLOW
+
+    return dict(DEFAULT_WORKFLOW)
+
+
 def validate_target_redocking(
     target_name: str,
     receptor_info: dict,
@@ -777,6 +796,11 @@ def validate_target_redocking(
             relax_sterics=relax_sterics,
             cache_identity=cache_identity,
             retain_heterogens=bool(receptor_info.get("retain_heterogens")),
+            # Redocking must use the same preparation policy as a real run,
+            # or a "pass" would validate a receptor the pipeline never builds.
+            prep_policy=ReceptorPrepPolicy.from_config(
+                receptor_info, workflow or _workflow_defaults()
+            ),
         )
     except Exception as exc:
         return _error(

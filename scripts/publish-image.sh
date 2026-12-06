@@ -43,6 +43,11 @@ fi
 
 echo "Saving offline bundle: ${TAR_NAME}"
 docker save "${IMAGE}" -o "${TAR_NAME}"
+# Release gate: refuse to continue if the saved image carries a secret file or value.
+python3 scripts/check_release_secrets.py "${TAR_NAME}" || {
+  echo "[publish-image] ERROR: ${TAR_NAME} failed the secret check — do not ship it." >&2
+  exit 1
+}
 # Fail loud if the tagged image is still an older build missing current features.
 # Prefer `python` from PATH (venv); avoid `bash -lc` which drops Docker ENV PATH.
 if ! docker run --rm "${IMAGE}" python -c "from docking_pro.licensing.tier_manager import Feature; assert hasattr(Feature, 'LIBRARY_PRESETS')"; then

@@ -8,7 +8,7 @@ import {
   type RunNotes,
   type StationRunSummary,
 } from "../api";
-import { nothingExported, triggerDownload } from "../download";
+import { finishDownload, type DownloadOutcome } from "../download";
 import { canStationZip } from "../tierRules";
 import { ResultsAnalyticsPanel } from "../components/ResultsAnalyticsPanel";
 import { ResultsOverviewPanel } from "../components/ResultsOverviewPanel";
@@ -119,6 +119,8 @@ export function ResultsPage() {
   >([]);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  /** Result of the last download: saved, or the reason nothing was saved. */
+  const [dlOutcome, setDlOutcome] = useState<DownloadOutcome | null>(null);
   const [filter, setFilter] = useState("");
   const [viewScope, setViewScope] = useState<"comparable" | "all" | "latest" | "selected">(
     beginnerMode || requestedRunId ? "selected" : "comparable",
@@ -661,12 +663,8 @@ export function ResultsPage() {
     setBusy(true);
     setError(null);
     try {
-      const { blob, filename } = await api.downloadReportPdf(
-        stationId,
-        "selected",
-        selectedRunId,
-      );
-      setMsg(triggerDownload(blob, filename));
+      const res = await api.downloadReportPdf(stationId, "selected", selectedRunId);
+      setDlOutcome(finishDownload(res, "this run has no report to export."));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -679,8 +677,8 @@ export function ResultsPage() {
     setBusy(true);
     setError(null);
     try {
-      const { blob, filename, empty } = await api.downloadStationZip(stationId);
-      setMsg(empty ? nothingExported("the project backup was empty.") : triggerDownload(blob, filename));
+      const res = await api.downloadStationZip(stationId);
+      setDlOutcome(finishDownload(res, "the project backup was empty."));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -693,12 +691,36 @@ export function ResultsPage() {
     setBusy(true);
     setError(null);
     try {
-      const { blob, filename } = await api.downloadReportCsv(
-        stationId,
-        "selected",
-        selectedRunId,
+      const res = await api.downloadReportCsv(stationId, "selected", selectedRunId);
+      setDlOutcome(finishDownload(res, "this run has no result rows."));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function downloadScope(kind: "csv" | "sdf") {
+    if (!stationId) return;
+    const runId = viewScope === "selected" ? selectedRunId || null : null;
+    if (viewScope === "selected" && !runId) {
+      setDlOutcome({ kind: "notice", text: "Choose a run to export." });
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setDlOutcome(null);
+    try {
+      const res =
+        kind === "csv"
+          ? await api.downloadReportCsv(stationId, viewScope, runId)
+          : await api.downloadPosesSdf(stationId, { view_scope: viewScope, selected_run_id: runId });
+      setDlOutcome(
+        finishDownload(
+          res,
+          kind === "csv" ? "this scope has no result rows." : "this scope has no docked poses.",
+        ),
       );
-      setMsg(triggerDownload(blob, filename));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -755,6 +777,9 @@ export function ResultsPage() {
         </div>
         {error && <div className="error">{error}</div>}
         {msg && <div className="success">{msg}</div>}
+        {dlOutcome && (
+          <div className={dlOutcome.kind === "success" ? "success" : "warn-banner"}>{dlOutcome.text}</div>
+        )}
 
         <div className="card">
           <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
@@ -908,6 +933,9 @@ export function ResultsPage() {
       </div>
       {error && <div className="error">{error}</div>}
       {msg && <div className="success">{msg}</div>}
+      {dlOutcome && (
+        <div className={dlOutcome.kind === "success" ? "success" : "warn-banner"}>{dlOutcome.text}</div>
+      )}
 
       <div className="card">
         <div className="row" style={{ justifyContent: "space-between" }}>
@@ -923,6 +951,16 @@ export function ResultsPage() {
           >
             {busy ? "Refreshing…" : "Refresh"}
           </button>
+        </div>
+        <div className="row" style={{ marginTop: "0.6rem", flexWrap: "wrap" }}>
+          <span className="muted">Export this scope:</span>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void downloadScope("csv")}>
+            Results table (CSV)
+          </button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void downloadScope("sdf")}>
+            Best poses with scores (SDF)
+          </button>
+          <Link to="/export">More exports…</Link>
         </div>
         <div className="row" style={{ marginTop: "0.6rem" }}>
           <select

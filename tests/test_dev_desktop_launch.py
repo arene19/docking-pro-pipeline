@@ -258,3 +258,117 @@ def test_tier_launcher_copies_match_and_template() -> None:
     script = (ROOT / "scripts" / "generate-tier-launchers.sh").read_text(encoding="utf-8")
     rendered = _vbs_heredoc(script).replace("${title}", "Pro")
     assert rendered == (ROOT / "start-desktop-pro-dev.vbs").read_text(encoding="utf-8")
+
+
+# ── Install identity: never attach to a foreign or stale server ──────────────
+
+def _identity_world(monkeypatch, *, local_id, answers):
+    """answers: url-substring -> /health JSON dict (or None for no answer)."""
+    from docking_pro import desktop_launch
+
+    monkeypatch.setattr(desktop_launch, "local_install_id", lambda: local_id)
+
+    def fake_identity(url):
+        for token, body in answers.items():
+            if token in url:
+                return body
+        return None
+
+    monkeypatch.setattr(desktop_launch, "server_identity", fake_identity)
+    monkeypatch.setattr(desktop_launch, "read_active_ui_url", lambda: None)
+    monkeypatch.setattr(desktop_launch, "current_spa_bundle_id", lambda dist=None: None)
+    monkeypatch.setattr(desktop_launch, "write_active_ui_url", lambda url, port=None: Path("."))
+    return desktop_launch
+
+
+def test_foreign_install_on_8000_is_never_picked(monkeypatch) -> None:
+    dl = _identity_world(
+        monkeypatch,
+        local_id="ours-1234",
+        answers={":8000": {"status": "ok", "app": "arene-docking", "install_id": "tmp-test-server"}},
+    )
+    assert dl.pick_newest_ui_url() is None
+    [(url, why)] = dl.foreign_servers()
+    assert ":8000" in url and "different install" in why
+
+
+def test_old_server_without_install_id_is_not_ours(monkeypatch) -> None:
+    dl = _identity_world(monkeypatch, local_id="ours-1234", answers={":8000": {"status": "ok"}})
+    assert dl.url_is_healthy("http://127.0.0.1:8000/app") is False
+    assert "does not report its install id" in dl.foreign_servers()[0][1]
+
+
+def test_own_install_is_picked_over_foreign(monkeypatch) -> None:
+    dl = _identity_world(
+        monkeypatch,
+        local_id="ours-1234",
+        answers={
+            ":8001": {"status": "ok", "app": "arene-docking", "install_id": "someone-else"},
+            ":8000": {"status": "ok", "app": "arene-docking", "install_id": "ours-1234"},
+        },
+    )
+    assert dl.pick_newest_ui_url() == "http://127.0.0.1:8000/app"
+
+
+def test_no_local_install_id_means_nothing_is_trusted(monkeypatch) -> None:
+    dl = _identity_world(
+        monkeypatch,
+        local_id=None,
+        answers={":8000": {"status": "ok", "app": "arene-docking", "install_id": "x"}},
+    )
+    assert dl.pick_newest_ui_url() is None
+
+
+def test_identity_url_uses_origin_health_even_for_vite() -> None:
+    from docking_pro.desktop_launch import identity_url_for
+
+    assert identity_url_for("http://127.0.0.1:5173/app/") == "http://127.0.0.1:5173/health"
+    assert identity_url_for("http://127.0.0.1:8000/app") == "http://127.0.0.1:8000/health"
+
+
+def test_health_reports_install_identity(monkeypatch, tmp_path) -> None:
+    from fastapi.testclient import TestClient
+
+    from docking_pro.api import server
+    from docking_pro.paths import clear_paths_cache
+
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
+    monkeypatch.setenv("DOCKING_PRO_API_KEY", "secret-key")
+    clear_paths_cache()
+    try:
+        server._reset_job_runtime()
+        res = TestClient(server.create_app(), headers={"X-API-Key": "secret-key"}).get("/health")
+        assert res.status_code == 200, res.text
+        body = res.json()
+        stored = (tmp_path / "config" / "install-id").read_text().strip()
+        assert body["app"] == "arene-docking"
+        assert body["install_id"] == stored
+        # Stable across calls (created once).
+        again = TestClient(server.create_app(), headers={"X-API-Key": "secret-key"}).get("/health")
+        assert again.json()["install_id"] == stored
+    finally:
+        clear_paths_cache()
+
+
+@pytest.mark.parametrize("name,text", _LAUNCHERS, ids=[name for name, _text in _LAUNCHERS])
+def test_launcher_requires_install_identity(name: str, text: str) -> None:
+    del name
+    health = _function(text, "HealthOk")
+    assert "LocalInstallId()" in health
+    assert '"app"":""arene-docking"' in health
+    assert '"install_id"":"""' in health
+    assert "http.Status >= 200 And http.Status < 500" not in health
+    main = _mainline(text)
+    fail = main[main.find('If attachUrl = "" Then\n  foreign'):]
+    assert "ForeignServers()" in fail
+    assert fail.find("ForeignServers()") < fail.find("WScript.Quit 1")
+    assert r"config\install-id" in _function(text, "LocalInstallId")
+
+
+def test_ensure_live_ui_checks_identity_and_never_kills() -> None:
+    text = (ROOT / "scripts" / "ensure-live-ui.sh").read_text(encoding="utf-8")
+    assert '"install_id\\":\\"${INSTALL_ID}\\"' in text
+    assert "docker rm" not in text.replace("remove it yourself:  docker rm -f", "")
+    assert "compose -f docker-compose.yml down" not in text
+    assert "kill " not in text

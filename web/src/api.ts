@@ -271,6 +271,20 @@ export type ClientConfig = {
   sso_enabled?: boolean;
   sso_providers?: string[];
   rbac_active?: boolean;
+  /** Plain-language license state; the Layout shows `message` as a banner. */
+  license?: LicenseStatus;
+};
+
+export type LicenseStatus = {
+  state: "valid" | "missing" | "invalid" | "expired" | "not_required" | "downgraded";
+  severity: "ok" | "info" | "warning" | "error";
+  message: string;
+  reason_code?: string;
+  requested_tier?: string;
+  effective_tier?: string;
+  licensed_tier?: string | null;
+  expiry?: string | null;
+  customer_build?: boolean;
 };
 
 export type DesktopExchangeResult = {
@@ -297,6 +311,11 @@ async function downloadBlob(path: string, fallbackName: string) {
     exportPath,
     /** Server said there was nothing to export (header-only CSV, missing report). */
     empty: res.headers.get("X-Arene-Export-Empty") === "1",
+    /** Server's own sentence for an empty export, when it gave one. */
+    emptyReason: res.headers.get("X-Arene-Export-Empty-Reason") || undefined,
+    /** Partial-export note (e.g. poses skipped); shown next to the saved message. */
+    note: res.headers.get("X-Arene-Export-Note") || undefined,
+    count: Number(res.headers.get("X-Arene-Export-Count") || "") || undefined,
   };
 }
 
@@ -310,6 +329,19 @@ function clientTimezone(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function poseExportQuery(sel: PoseExportQuery): string {
+  const q = withTimezone(new URLSearchParams());
+  if (sel.view_scope) q.set("view_scope", sel.view_scope);
+  if (sel.selected_run_id) q.set("selected_run_id", sel.selected_run_id);
+  if (sel.target) q.set("target", sel.target);
+  if (sel.stem) q.set("stem", sel.stem);
+  if (sel.models?.length) q.set("models", sel.models.join(","));
+  if (sel.run_id) q.set("run_id", sel.run_id);
+  if (sel.top_n != null) q.set("top_n", String(sel.top_n));
+  if (sel.poses_per_ligand != null) q.set("poses_per_ligand", String(sel.poses_per_ligand));
+  return q.toString();
 }
 
 function withTimezone(q: URLSearchParams) {
@@ -977,6 +1009,59 @@ export const api = {
     );
   },
 
+  productInfo: () => request<ProductInfo>("/ui/product/info"),
+  productLegal: () => request<LegalState>("/ui/product/legal"),
+  acceptLegal: (eula_version: string, privacy_version: string) =>
+    request<{ accepted_current: boolean }>("/ui/product/legal/accept", {
+      method: "POST",
+      body: JSON.stringify({ eula_version, privacy_version }),
+    }),
+  checkForUpdates: () => request<UpdateCheckResult>("/ui/product/update-check", { method: "POST" }),
+  setCrashReports: (enabled: boolean) =>
+    request<{ crash_reports_enabled: boolean }>("/ui/product/crash-reports", {
+      method: "PUT",
+      body: JSON.stringify({ enabled }),
+    }),
+  previewCrashReport: (report: CrashReportInput) =>
+    request<{ payload: Record<string, unknown>; endpoint: string | null; crash_reports_enabled: boolean }>(
+      "/ui/product/crash-reports/preview",
+      { method: "POST", body: JSON.stringify(report) },
+    ),
+  sendCrashReport: (report: CrashReportInput) =>
+    request<{ sent: boolean; reason?: string }>("/ui/product/crash-reports", {
+      method: "POST",
+      body: JSON.stringify(report),
+    }),
+
+  poseInteractions: (
+    stationId: string,
+    target: string,
+    stem: string,
+    opts: { model?: number; run_id?: string | null } = {},
+  ) => {
+    const q = new URLSearchParams();
+    if (opts.model != null) q.set("model", String(opts.model));
+    if (opts.run_id) q.set("run_id", opts.run_id);
+    const qs = q.toString();
+    return request<PoseInteractionsResponse>(
+      `/stations/${stationId}/poses/${encodeURIComponent(target)}/${encodeURIComponent(stem)}/interactions${
+        qs ? `?${qs}` : ""
+      }`,
+    );
+  },
+
+  downloadPosesSdf: (stationId: string, sel: PoseExportQuery) =>
+    downloadBlob(
+      `/stations/${stationId}/exports/poses.sdf?${poseExportQuery(sel)}`,
+      `${stationId}_poses.sdf`,
+    ),
+
+  downloadPymolScript: (stationId: string, sel: PoseExportQuery) =>
+    downloadBlob(
+      `/stations/${stationId}/exports/pymol.pml?${poseExportQuery(sel)}`,
+      `${stationId}_pymol.pml`,
+    ),
+
   downloadPosePdbqt: async (stationId: string, target: string, stem: string) => {
     const { blob, filename } = await downloadBlob(
       `/stations/${stationId}/poses/${encodeURIComponent(target)}/${encodeURIComponent(stem)}/pdbqt`,
@@ -1494,6 +1579,128 @@ export type PosePdbResponse = {
   receptor_pdb?: string | null;
   box_center?: number[] | null;
   box_size?: number[] | null;
+  /** Heavy-atom centroid of this pose (binding-site focus). */
+  ligand_center?: number[] | null;
+  /** Receptor residues within pocket_cutoff_a of the pose. */
+  pocket_residues?: PocketResidue[];
+  pocket_cutoff_a?: number;
+  /** Scores from this pose's REMARK lines (vina_kcal_mol, cnn_score, ...). */
+  scores?: Record<string, number>;
+  /** Prep / binding-site notes from the run record, when the run wrote any. */
+  run_context?: Record<string, unknown>;
+};
+
+export type PocketResidue = {
+  chain: string;
+  resnr: number;
+  icode?: string;
+  resname: string;
+  label: string;
+  min_distance: number;
+};
+
+export type PoseInteractionType = "hbond" | "hydrophobic" | "pi_stacking" | "salt_bridge" | "halogen";
+
+export type PoseInteraction = {
+  type: PoseInteractionType;
+  residue: string;
+  resname: string;
+  resnr: number;
+  chain: string;
+  distance: number;
+  /** Atom ids (same ids as ligand_2d.atoms[].id). */
+  ligand_atoms: number[];
+  ligand_point: number[];
+  protein_point: number[];
+  ligand_role?: string;
+  ligand_charge?: string;
+  stacking?: string;
+  sidechain?: boolean;
+};
+
+export type PoseInteractionsResponse = {
+  target: string;
+  stem: string;
+  ligand: string;
+  model: number;
+  model_count: number;
+  scores: Record<string, number>;
+  engine: "plip" | "geometric" | "none";
+  bond_source: "pdbqt_smiles" | "smiles_template" | "connectivity_only";
+  ligand_2d: {
+    atoms: Array<{
+      id: number;
+      element: string;
+      x: number;
+      y: number;
+      charge: number;
+      hs: number;
+      aromatic: boolean;
+    }>;
+    bonds: Array<{ a: number; b: number; order: number }>;
+    smiles: string;
+  };
+  interactions: PoseInteraction[];
+  warnings: string[];
+};
+
+/** Which poses a pose export covers: one pose (stem + models) or a scope's top ligands. */
+export type PoseExportQuery = {
+  view_scope?: string;
+  selected_run_id?: string | null;
+  target?: string | null;
+  stem?: string | null;
+  models?: number[] | null;
+  run_id?: string | null;
+  top_n?: number;
+  poses_per_ligand?: number;
+};
+
+export type ProductInfo = {
+  version: string;
+  help_url: string | null;
+  support_url: string | null;
+  support_email: string | null;
+  update_manifest_url: string | null;
+  crash_report_url: string | null;
+  crash_reports_enabled: boolean;
+  changed_at?: string | null;
+};
+
+export type LegalDoc = {
+  kind: "eula" | "privacy";
+  version: string;
+  draft: boolean;
+  text: string;
+  available: boolean;
+  source?: string | null;
+};
+
+export type LegalState = {
+  documents: { eula: LegalDoc; privacy: LegalDoc };
+  acceptance: { eula_version?: string; privacy_version?: string; accepted_at?: string } | null;
+  accepted_current: boolean;
+};
+
+export type UpdateCheckResult = {
+  status: "ok" | "not_configured" | "error";
+  current_version: string;
+  latest_version?: string;
+  released?: string | null;
+  notes_url?: string | null;
+  download_url?: string | null;
+  update_available: boolean;
+  manifest_url?: string | null;
+  message?: string | null;
+};
+
+export type CrashReportInput = {
+  kind: string;
+  message: string;
+  stack: string;
+  route: string;
+  user_agent: string;
+  occurred_at: string;
 };
 
 export type SetupCapabilities = {
@@ -1586,6 +1793,13 @@ export type GridPatch = {
   chain?: string;
   require_cofactors?: boolean;
   retain_heterogens?: boolean;
+  /** Explicit receptor-preparation policy; omit a field to inherit the project default. */
+  prep_waters?: "keep" | "remove";
+  prep_ions?: "keep" | "remove";
+  prep_cofactors?: "keep" | "remove";
+  prep_ph?: number;
+  prep_rebuild_missing_loops?: boolean;
+  prep_complete_side_chains?: boolean;
   padding?: number;
 };
 

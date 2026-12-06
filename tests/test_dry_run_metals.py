@@ -59,7 +59,12 @@ def test_dry_run_metals_hard_fail_when_prep_strips(monkeypatch, tmp_path) -> Non
 
 
 def test_dry_run_metals_warn_when_retain_heterogens(monkeypatch, tmp_path) -> None:
-    """BETA-SCI-002: retain_heterogens downgrades metals to a non-blocking message."""
+    """BETA-SCI-002: keeping ions downgrades metals to a non-blocking message.
+
+    The legacy ``retain_heterogens`` flag now resolves through
+    ``ReceptorPrepPolicy`` (ions=keep), so the message names the policy rather
+    than the flag.
+    """
     _configure(monkeypatch, tmp_path)
     result = validate_pipeline_config(
         _metal_config(retain_heterogens=True),
@@ -67,7 +72,19 @@ def test_dry_run_metals_warn_when_retain_heterogens(monkeypatch, tmp_path) -> No
     )
     assert result.ok
     assert not any("metalloprotein" in err for err in result.errors)
-    assert any("retain_heterogens is enabled" in msg for msg in result.messages)
+    assert any("policy keeps ions" in msg for msg in result.messages)
+
+
+def test_dry_run_metals_warn_when_prep_ions_kept(monkeypatch, tmp_path) -> None:
+    """The new per-category setting must satisfy the metal gate on its own."""
+    _configure(monkeypatch, tmp_path)
+    config = _metal_config()
+    for entry in config["receptors"].values():
+        entry["prep_ions"] = "keep"
+    result = validate_pipeline_config(config, download_missing_pdb=False)
+    assert result.ok
+    assert not any("metalloprotein" in err for err in result.errors)
+    assert any("policy keeps ions" in msg for msg in result.messages)
 
 
 def test_dry_run_ensemble_metals_checked_per_member(monkeypatch, tmp_path) -> None:

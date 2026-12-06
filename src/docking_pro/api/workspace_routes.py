@@ -25,6 +25,7 @@ from docking_pro.api.auth import (
     verify_and_resolve_api_caller,
     visible_station_ids,
 )
+from docking_pro.licensing.license_manager import log_license_status
 from docking_pro.licensing.rbac import Permission, has_permission
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
@@ -203,6 +204,9 @@ def create_workspace_router() -> APIRouter:
             "sso_enabled": sso_on,
             "sso_providers": providers,
             "rbac_active": api_rbac_active(),
+            # Plain-language license state (no secrets) so the UI can explain an
+            # Academic fallback instead of silently showing it.
+            "license": log_license_status(),
         }
         # Never hand out the shared env key when Enterprise SSO/RBAC is on.
         # Locality uses the loopback TCP peer only (not Host) — NEW-015.
@@ -1061,6 +1065,9 @@ def create_workspace_router() -> APIRouter:
     register_admin_routes(router, auth_fn=_auth)
     register_eln_station_routes(router, auth_fn=_auth)
     register_backup_routes(router, auth_fn=_auth)
+    from docking_pro.api.product_routes import register_product_routes
+
+    register_product_routes(router, auth_fn=_auth)
 
     return router
 

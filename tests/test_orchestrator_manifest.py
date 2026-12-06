@@ -241,3 +241,93 @@ def test_run_pipeline_skip_pre_dock_filter_no_unbound_local(
         enable_flexible=False,
         skip_pre_dock_filter=True,
     )
+
+
+# ---------------------------------------------------------------------------
+# Science-provenance blocks: what was done to the protein, the ligands, and
+# how the binding site was chosen. These are what makes a run auditable.
+# ---------------------------------------------------------------------------
+
+
+def _provenance_config() -> dict:
+    return {
+        "project_name": "Provenance",
+        "ligands": {"lig_a": {"active": True}},
+        "receptors": {"TargetA": {"active": True}},
+        "docking_params": {"scoring_engine": "vina"},
+    }
+
+
+def test_manifest_records_receptor_preparation(tmp_path) -> None:
+    from docking_pro.workflow.run_manager import build_run_manifest
+
+    run_dir = tmp_path / "run_prep"
+    run_dir.mkdir()
+    receptor_prep = {
+        "TargetA": {
+            "tool": "meeko",
+            "heterogens_stripped": ["ZN"],
+            "preparation": {
+                "ph": 6.5,
+                "policy": {"waters": "remove", "ions": "remove", "cofactors": "keep"},
+                "waters_removed": 112,
+                "missing_residues_modelled": ["A:3 residue(s) after 128"],
+            },
+        }
+    }
+    manifest = build_run_manifest(run_dir, _provenance_config(), receptor_prep=receptor_prep)
+    recorded = manifest["receptor_prep"]["TargetA"]["preparation"]
+    assert recorded["ph"] == 6.5
+    assert recorded["policy"]["cofactors"] == "keep"
+    assert recorded["waters_removed"] == 112
+    assert recorded["missing_residues_modelled"] == ["A:3 residue(s) after 128"]
+
+
+def test_manifest_records_ligand_preparation(tmp_path) -> None:
+    from docking_pro.workflow.run_manager import build_run_manifest
+
+    run_dir = tmp_path / "run_lig"
+    run_dir.mkdir()
+    ligand_prep = {
+        "policy": {"ph": 7.4, "stereoisomers": True, "embedding": "ETKDGv3"},
+        "n_library_compounds": 1,
+        "n_docked_structures": 2,
+        "ligands": [
+            {"name": "lig_a_R", "parent": "lig_a", "variant_of": ["stereoisomer"]},
+            {"name": "lig_a_S", "parent": "lig_a", "variant_of": ["stereoisomer"]},
+        ],
+    }
+    manifest = build_run_manifest(run_dir, _provenance_config(), ligand_prep=ligand_prep)
+    assert manifest["ligand_prep"]["policy"]["embedding"] == "ETKDGv3"
+    assert manifest["ligand_prep"]["n_docked_structures"] == 2
+    assert {entry["parent"] for entry in manifest["ligand_prep"]["ligands"]} == {"lig_a"}
+
+
+def test_manifest_records_binding_site_and_flags_a_guess(tmp_path) -> None:
+    from docking_pro.workflow.run_manager import build_run_manifest
+
+    run_dir = tmp_path / "run_site"
+    run_dir.mkdir()
+    binding_site = {
+        "TargetA": {
+            "source": "detected_pocket",
+            "guessed": True,
+            "pocket_method": "fpocket",
+            "pocket_id": 1,
+        }
+    }
+    manifest = build_run_manifest(run_dir, _provenance_config(), binding_site=binding_site)
+    assert manifest["binding_site"]["TargetA"]["source"] == "detected_pocket"
+    assert manifest["binding_site"]["TargetA"]["guessed"] is True
+
+
+def test_provenance_blocks_are_absent_rather_than_empty(tmp_path) -> None:
+    """A manifest must not imply provenance it does not have."""
+    from docking_pro.workflow.run_manager import build_run_manifest
+
+    run_dir = tmp_path / "run_bare"
+    run_dir.mkdir()
+    manifest = build_run_manifest(run_dir, _provenance_config())
+    assert "receptor_prep" not in manifest
+    assert "ligand_prep" not in manifest
+    assert "binding_site" not in manifest

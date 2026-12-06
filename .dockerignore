@@ -19,3 +19,13 @@ release/
 *.tar
 docking-pro-image.tar
 docking-pro-gpu-image.tar
+# Release safety: secrets must never enter the build context (any depth)
+**/.env
+**/.env.*
+!.env.example
+**/.env.backup*
+**/vendor.env*
+**/*.pem
+secrets-archive
+# Per-install identity: generated at first start, never baked into an image
+config/install-id

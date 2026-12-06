@@ -82,6 +82,16 @@ export function SetupPage() {
   const [chainsText, setChainsText] = useState("A");
   const [requireCofactors, setRequireCofactors] = useState(false);
   const [retainHeterogens, setRetainHeterogens] = useState(false);
+  // Explicit receptor-preparation policy. "" means "inherit the project
+  // default", which keeps older projects (and the legacy retain-heterogens
+  // switch) behaving exactly as before.
+  type PrepDisposition = "" | "keep" | "remove";
+  const [prepWaters, setPrepWaters] = useState<PrepDisposition>("");
+  const [prepIons, setPrepIons] = useState<PrepDisposition>("");
+  const [prepCofactors, setPrepCofactors] = useState<PrepDisposition>("");
+  const [prepPh, setPrepPh] = useState("");
+  const [prepLoops, setPrepLoops] = useState(true);
+  const [prepSideChains, setPrepSideChains] = useState(true);
   const [checklist, setChecklist] = useState<ValidationChecklistResult | null>(null);
   const [refLigand, setRefLigand] = useState("");
 
@@ -161,6 +171,12 @@ export function SetupPage() {
     setChainsText(chains || "A");
     setRequireCofactors(Boolean(focusEntry.require_cofactors));
     setRetainHeterogens(Boolean(focusEntry.retain_heterogens));
+    setPrepWaters((focusEntry.prep_waters as PrepDisposition) || "");
+    setPrepIons((focusEntry.prep_ions as PrepDisposition) || "");
+    setPrepCofactors((focusEntry.prep_cofactors as PrepDisposition) || "");
+    setPrepPh(focusEntry.prep_ph == null ? "" : String(focusEntry.prep_ph));
+    setPrepLoops(focusEntry.prep_rebuild_missing_loops !== false);
+    setPrepSideChains(focusEntry.prep_complete_side_chains !== false);
     const detected = Array.isArray(focusEntry.detected_pockets)
       ? (focusEntry.detected_pockets as DetectedPocket[])
       : [];
@@ -374,6 +390,12 @@ export function SetupPage() {
               : undefined,
           require_cofactors: requireCofactors,
           retain_heterogens: retainHeterogens,
+          prep_waters: prepWaters || undefined,
+          prep_ions: prepIons || undefined,
+          prep_cofactors: prepCofactors || undefined,
+          prep_ph: prepPh.trim() === "" ? undefined : Number(prepPh),
+          prep_rebuild_missing_loops: prepLoops,
+          prep_complete_side_chains: prepSideChains,
           padding: Number(focusEntry?.padding ?? padding) || undefined,
         });
         setMsg(`Updated grid & advanced receptor fields for ${focusTarget}.`);
@@ -833,7 +855,80 @@ export function SetupPage() {
               onChange={(e) => setRetainHeterogens(e.target.checked)}
             />
             Retain heterogens / cofactors during prep
-            <Tip text="Keeps non-protein atoms (metals, cofactors, crystallographic ligands) when preparing the receptor. On by default for custom PDB uploads. Click Save grid / advanced fields after changing." />
+            <Tip text="Legacy all-or-nothing switch, kept for existing projects. The three dropdowns below override it per category. Click Save grid / advanced fields after changing." />
+          </label>
+
+          <h4 style={{ marginTop: "1.25rem" }}>
+            Structure preparation{" "}
+            <Tip text="Exactly what is done to the protein before docking. Every choice here is written into the run manifest, so a result can always be traced back to the structure it came from. Leave a dropdown on 'Project default' to inherit the project setting." />
+          </h4>
+          <div className="row">
+            <label className="field">
+              <span>
+                Waters{" "}
+                <Tip text="Crystallographic water. Removed by default. Keeping them can matter for a site with a conserved bridging water, but docking engines treat them as rigid obstacles." />
+              </span>
+              <select value={prepWaters} onChange={(e) => setPrepWaters(e.target.value as PrepDisposition)}>
+                <option value="">Project default</option>
+                <option value="remove">Remove</option>
+                <option value="keep">Keep</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>
+                Ions / metals{" "}
+                <Tip text="Monatomic ions such as Zn, Mg, Ca, Mn, Fe and halides. Keep these for metalloproteins — removing a catalytic metal changes the pocket the ligand sees." />
+              </span>
+              <select value={prepIons} onChange={(e) => setPrepIons(e.target.value as PrepDisposition)}>
+                <option value="">Project default</option>
+                <option value="remove">Remove</option>
+                <option value="keep">Keep</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>
+                Other heteroatoms{" "}
+                <Tip text="Cofactors, prosthetic groups and co-crystal ligands (e.g. HEM, NAD, FAD). Keep these when the pocket depends on them. Buffer and cryoprotectant residues (glycerol, PEG, sulfate) are always removed and are listed in the manifest." />
+              </span>
+              <select value={prepCofactors} onChange={(e) => setPrepCofactors(e.target.value as PrepDisposition)}>
+                <option value="">Project default</option>
+                <option value="remove">Remove</option>
+                <option value="keep">Keep</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>
+                Protonation pH{" "}
+                <Tip text="pH used when adding hydrogens to the receptor. Blank uses the project's physiological pH (7.4 by default)." />
+              </span>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max="14"
+                placeholder="project default"
+                value={prepPh}
+                onChange={(e) => setPrepPh(e.target.value)}
+              />
+            </label>
+          </div>
+          <label className="check-row" style={{ marginTop: "0.35rem" }}>
+            <input
+              type="checkbox"
+              checked={prepLoops}
+              onChange={(e) => setPrepLoops(e.target.checked)}
+            />
+            Rebuild missing residues (loops)
+            <Tip text="Models residues absent from the deposited coordinates. Modelled loops are predictions, not experimental data — every rebuilt gap is listed in the run manifest and raises a run warning. Turn this off to dock the deposited structure as-is." />
+          </label>
+          <label className="check-row" style={{ marginTop: "0.35rem" }}>
+            <input
+              type="checkbox"
+              checked={prepSideChains}
+              onChange={(e) => setPrepSideChains(e.target.checked)}
+            />
+            Complete missing side-chain atoms
+            <Tip text="Adds heavy atoms missing from otherwise-present residues. Usually safe and recommended; the affected residues are recorded in the manifest." />
           </label>
 
           {caps?.features.ensemble && (

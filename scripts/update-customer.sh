@@ -484,6 +484,12 @@ EOF
     info "Asserting ${release_dir} ..."
     bash scripts/assert-customer-pack.sh "${release_dir}"
   fi
+
+  # Vendor-side gate (BETA-SEC-001): no dev/vendor .env, backups, signing key or
+  # dev secret values anywhere in the pack, including the image tar and binaries.
+  info "Scanning ${release_dir} for vendor/dev secrets ..."
+  python3 scripts/check_release_secrets.py --pack "${release_dir}" \
+    || { echo "[update-customer] ERROR: secret check failed for ${release_dir}" >&2; return 1; }
 }
 
 if [[ "${ALL_TIERS}" -eq 1 ]]; then

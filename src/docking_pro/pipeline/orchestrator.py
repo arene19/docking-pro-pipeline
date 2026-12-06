@@ -24,7 +24,16 @@ from docking_pro.licensing.tier_manager import (
 )
 from docking_pro.logging_config import configure_logging, get_logger, set_run_context
 from docking_pro.paths import get_active_station, rel, setup_runtime_directories
-from docking_pro.chemistry.protonation import collapse_protonation_screening_results, expand_ligands_with_protonation
+from docking_pro.chemistry.protonation import (
+    base_ligand_id_from_protonation,
+    collapse_protonation_screening_results,
+    expand_ligands_with_protonation,
+)
+from docking_pro.chemistry.enantiomer_tools import (
+    collapse_stereoisomer_screening_results,
+    count_undefined_chiral_centers,
+    expand_ligands_with_stereoisomers,
+)
 from docking_pro.chemistry.tautomer_tools import collapse_tautomer_screening_results, expand_ligands_with_tautomers
 from docking_pro.chemistry.ensemble_tools import collapse_ensemble_screening_results
 from docking_pro.compliance.audit_events import record_audit_event
@@ -102,6 +111,12 @@ from docking_pro.workflow.run_manager import (
     update_receptor_prep_sidecar,
     write_run_manifest,
 )
+from docking_pro.pipeline.prep_policy import (
+    LigandPrepPolicy,
+    LigandPrepRecord,
+    ReceptorPrepPolicy,
+    ReceptorPrepRecord,
+)
 from docking_pro.pipeline.protein_prep import (
     ReceptorPrepResult,
     add_hydrogens_pdbfixer,
@@ -134,7 +149,80 @@ def _summarize_receptor_prep(results: list[ReceptorPrepResult]) -> dict[str, Any
     heterogens: set[str] = set()
     for result in results:
         heterogens.update(result.heterogens_stripped)
-    return {"tool": worst.tool, "heterogens_stripped": sorted(heterogens)}
+    summary: dict[str, Any] = {"tool": worst.tool, "heterogens_stripped": sorted(heterogens)}
+    # Ensemble members share one receptor-prep policy, so the first recorded
+    # preparation describes them all; report it rather than duplicating it per
+    # member.
+    preparation = next((r.preparation for r in results if r.preparation), None)
+    if preparation:
+        summary["preparation"] = preparation
+    return summary
+
+
+def _build_ligand_prep_summary(
+    *,
+    policy: LigandPrepPolicy,
+    docked_ligands: dict[str, str],
+    parent_smiles: dict[str, str],
+    stereo_base_map: dict[str, str],
+    tautomer_base_map: dict[str, str],
+    embed_records: dict[str, dict[str, Any]],
+    pdbqt_dir: Path,
+) -> dict[str, Any]:
+    """Assemble the manifest's ``ligand_prep`` block.
+
+    One entry per *docked* structure, resolved back to the library compound it
+    came from through the stereoisomer and tautomer maps plus the protonation
+    suffix convention, so a reviewer can see which protomer / tautomer /
+    stereoisomer actually produced a score.
+    """
+    entries: list[dict[str, Any]] = []
+    for name, smiles in docked_ligands.items():
+        record = LigandPrepRecord(name=str(name), smiles=str(smiles))
+        variant_of: list[str] = []
+
+        parent = tautomer_base_map.get(name, name)
+        if parent != name:
+            variant_of.append("tautomer")
+        protomer_parent = base_ligand_id_from_protonation(parent)
+        if protomer_parent != parent:
+            variant_of.append("protomer")
+        stereo_parent = stereo_base_map.get(protomer_parent, protomer_parent)
+        if stereo_parent != protomer_parent:
+            variant_of.append("stereoisomer")
+
+        record.parent = stereo_parent
+        record.variant_of = variant_of
+        record.input_smiles = parent_smiles.get(stereo_parent, str(smiles))
+        record.desalted = record.input_smiles != str(smiles) and not variant_of
+        try:
+            record.undefined_stereocenters = count_undefined_chiral_centers(str(smiles))
+        except Exception:  # noqa: BLE001 - never fail a run over a manifest field
+            record.undefined_stereocenters = 0
+
+        embed = embed_records.get(str(name)) or {}
+        record.embedding = str(embed.get("embedding", "ETKDGv3"))
+        record.forcefield = str(embed.get("forcefield", "MMFF94s"))
+        record.conformers_requested = int(embed.get("conformers_requested", policy.num_conformers))
+        record.conformers_embedded = int(embed.get("conformers_embedded", 0))
+        record.mmff_optimized = bool(embed.get("mmff_optimized", False))
+        record.selected_conformer_energy_kcal_mol = embed.get("selected_conformer_energy_kcal_mol")
+        record.notes = list(embed.get("notes") or [])
+
+        tool_sidecar = pdbqt_dir / f"{name}.prep_tool"
+        if tool_sidecar.is_file():
+            try:
+                record.pdbqt_tool = tool_sidecar.read_text(encoding="utf-8").strip() or "unknown"
+            except OSError:
+                record.pdbqt_tool = "unknown"
+        entries.append(record.as_dict())
+
+    return {
+        "policy": policy.as_dict(),
+        "n_library_compounds": len(parent_smiles),
+        "n_docked_structures": len(entries),
+        "ligands": entries,
+    }
 
 
 def _manifest_status(
@@ -157,9 +245,36 @@ def _manifest_status(
     return "completed"
 
 
+def _warn_on_removed_cofactors(target_name: str, record: ReceptorPrepRecord) -> None:
+    """Raise a loud run warning when the prep policy dropped ions or cofactors.
+
+    The policy makes these choices explicit, but an explicit choice that was
+    inherited from a default still deserves a warning — a stripped catalytic
+    metal changes pocket geometry, and the user may not have looked at the
+    prep settings at all.
+    """
+    removed = record.heterogens_stripped
+    if not removed:
+        return
+    warning = (
+        f"{target_name}: receptor preparation removed heterogen(s) "
+        f"({', '.join(removed)}) under the current preparation policy "
+        f"(ions={record.policy.ions}, cofactors={record.policy.cofactors}). "
+        "If any of these is a catalytic metal or a cofactor required for ligand binding, "
+        "set that category to 'keep' on the Setup tab and re-run — scores from this "
+        "receptor otherwise reflect a structure the crystal does not support."
+    )
+    logger.warning(warning)
+    add_run_warning(warning)
+
+
 def _write_prep_result_cache(path: Path, prep_result: ReceptorPrepResult) -> None:
     """Persist prep-tool metadata alongside the cached PDBQT (see ``.prep.meta``)."""
-    payload = {"tool": prep_result.tool, "heterogens_stripped": prep_result.heterogens_stripped}
+    payload = {
+        "tool": prep_result.tool,
+        "heterogens_stripped": prep_result.heterogens_stripped,
+        "preparation": prep_result.preparation,
+    }
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
@@ -177,6 +292,7 @@ def _read_prep_result_cache(path: Path, pdbqt_path: str) -> ReceptorPrepResult:
                 pdbqt_path=pdbqt_path,
                 tool=str(data.get("tool", "unknown")),
                 heterogens_stripped=list(data.get("heterogens_stripped") or []),
+                preparation=dict(data.get("preparation") or {}),
             )
         except (json.JSONDecodeError, OSError):
             pass
@@ -194,8 +310,17 @@ def _prepare_receptor_conformer(
     relax_sterics: bool = False,
     cache_identity: str = "",
     retain_heterogens: bool = False,
+    prep_policy: ReceptorPrepPolicy | None = None,
 ) -> tuple[str, Path, Path, ReceptorPrepResult]:
-    """Prepare receptor PDBQT artifacts for one conformer source PDB."""
+    """Prepare receptor PDBQT artifacts for one conformer source PDB.
+
+    ``prep_policy`` carries the explicit waters/ions/cofactors, pH and
+    missing-atom choices (see
+    :class:`docking_pro.pipeline.prep_policy.ReceptorPrepPolicy`). It is part
+    of the prep cache key, so changing a prep choice re-prepares the receptor
+    instead of silently reusing a PDBQT built under the old policy. When it is
+    ``None`` the legacy ``retain_heterogens`` behaviour applies unchanged.
+    """
     receptor_base = receptor_basename(
         target_name,
         chain_mode,
@@ -210,9 +335,12 @@ def _prepare_receptor_conformer(
     prep_info_path = expected_pdbqt.with_suffix(".prep_tool.json")
     source_fp = file_content_fingerprint(source_pdb)
     preferred_tool = preferred_receptor_prep_tool()
+    policy_meta = (
+        json.dumps(prep_policy.as_dict(), sort_keys=True) if prep_policy is not None else "legacy"
+    )
     input_meta = (
         f"sd={strip_disulfides}|rs={relax_sterics}|rh={retain_heterogens}|"
-        f"src={source_fp}|cache={cache_identity}"
+        f"policy={policy_meta}|src={source_fp}|cache={cache_identity}"
     )
 
     if expected_pdbqt.exists() and meta_path.is_file():
@@ -233,10 +361,13 @@ def _prepare_receptor_conformer(
     clean_suffix = chain_suffix(chain_mode, chains)
     if member_suffix:
         clean_suffix = f"{clean_suffix}_{member_suffix}"
+    prep_record = ReceptorPrepRecord(policy=prep_policy) if prep_policy is not None else None
     clean_pdb = clean_protein(
         raw_pdb,
         chain_ids=chain_ids,
         output_suffix=clean_suffix,
+        policy=prep_policy,
+        record=prep_record,
     )
     if strip_disulfides:
         strip_disulfide_bonds(clean_pdb)
@@ -246,8 +377,16 @@ def _prepare_receptor_conformer(
         clean_pdb,
         protonated_pdb,
         retain_heterogens=retain_heterogens,
+        policy=prep_policy,
+        record=prep_record,
     )
     prep_result = protein_to_pdbqt(protonated_pdb)
+    if prep_record is not None:
+        _warn_on_removed_cofactors(target_name, prep_record)
+        prep_result.preparation = prep_record.as_dict()
+        heterogens_stripped = sorted(
+            set(heterogens_stripped) | set(prep_record.heterogens_stripped)
+        )
     prep_result.heterogens_stripped = heterogens_stripped
     meta_value = f"{input_meta}|tool={prep_result.tool}"
     meta_path.write_text(meta_value, encoding="utf-8")
@@ -555,6 +694,19 @@ def _run_pipeline_locked(
         for message in pre_dock_skips:
             logger.warning("Pre-dock filter skipped ligand: %s", message)
 
+    # Stereoisomer expansion runs first so protonation and tautomer variants
+    # are generated per stereoisomer; the collapse order at scoring time is the
+    # reverse (tautomer -> protomer -> stereoisomer).
+    stereo_base_map: dict[str, str] = {}
+    ligand_policy = LigandPrepPolicy.from_config(workflow_cfg, config.get("docking_params") or {})
+    smiles_before_expansion = dict(flat_ligands)
+    if ligand_policy.stereoisomers:
+        flat_ligands, stereo_base_map = expand_ligands_with_stereoisomers(
+            flat_ligands,
+            max_isomers=ligand_policy.max_stereoisomers,
+            only_undefined=ligand_policy.stereo_only_undefined,
+        )
+
     if workflow_cfg.get("physiological_protonation", True):
         flat_ligands = expand_ligands_with_protonation(
             flat_ligands,
@@ -609,6 +761,10 @@ def _run_pipeline_locked(
     pipeline_error: str | None = None
     screening_results: dict[str, pd.DataFrame] = {}
     receptor_prep_summary: dict[str, dict[str, Any]] = {}
+    binding_site_summary: dict[str, dict[str, Any]] = {}
+    # Populated once ligand prep finishes; failure paths still report the
+    # policy so a failed run records the settings it ran under.
+    ligand_prep_summary: dict[str, Any] = {"policy": ligand_policy.as_dict()}
     run_started_at = begin_run_tracking(run_dir, config)
     manifest_path = str(run_dir / "manifest.json")
     _upsert_run_status(
@@ -689,6 +845,7 @@ def _run_pipeline_locked(
                 logger.warning("Could not remove stale ADMET profile %s: %s", admet_csv, exc)
 
         ligand_cache_keys: dict[str, str] = {}
+        ligand_embed_records: dict[str, dict[str, Any]] = {}
         preferred_lig_tool = preferred_ligand_prep_tool()
         for name, smi in flat_ligands.items():
             ligand_identity = docking_param_fingerprint(
@@ -727,13 +884,16 @@ def _run_pipeline_locked(
             if sdf_path.exists():
                 continue
             try:
+                embed_record: dict[str, Any] = {}
                 generate_3d_conformers(
                     row["Mol"],
                     name,
                     output_dir=ligand_sdf_dir,
                     num_confs=num_confs,
                     random_seed=random_seed,
+                    record=embed_record,
                 )
+                ligand_embed_records[str(name)] = embed_record
                 # Free RDKit Mol after SDF write to bound memory on large libraries.
                 df_ligands.at[row.name, "Mol"] = None
             except Exception as exc:
@@ -743,6 +903,15 @@ def _run_pipeline_locked(
             df_ligands = df_ligands.drop(columns=["Mol"])
 
         batch_convert_ligands(sdf_dir=ligand_sdf_dir, pdbqt_dir=ligand_pdbqt_dir)
+        ligand_prep_summary = _build_ligand_prep_summary(
+            policy=ligand_policy,
+            docked_ligands=flat_ligands,
+            parent_smiles=smiles_before_expansion,
+            stereo_base_map=stereo_base_map,
+            tautomer_base_map=tautomer_base_map,
+            embed_records=ligand_embed_records,
+            pdbqt_dir=ligand_pdbqt_dir,
+        )
         for name, cache_key in ligand_cache_keys.items():
             pdbqt_path = ligand_pdbqt_dir / f"{name}.pdbqt"
             if not pdbqt_path.exists():
@@ -866,7 +1035,15 @@ def _run_pipeline_locked(
                 )
                 for frame_label, source_pdb in member_sources:
                     member_suffix = "" if frame_label == "primary" else frame_label
-                    box_params = resolve_docking_box(str(source_pdb), target_info)
+                    site_record: dict[str, Any] = {}
+                    box_params = resolve_docking_box(
+                        str(source_pdb),
+                        target_info,
+                        record=site_record,
+                        target_name=target_name,
+                    )
+                    if frame_label == "primary":
+                        binding_site_summary[target_name] = site_record
                     box_params["exhaustiveness"] = dock_cfg.get("exhaustiveness", 16)
                     box_params["num_modes"] = dock_cfg.get("num_modes", 9)
                     cache_identity = docking_param_fingerprint(
@@ -892,6 +1069,7 @@ def _run_pipeline_locked(
                         relax_sterics=relax_sterics,
                         cache_identity=cache_identity,
                         retain_heterogens=bool(target_info.get("retain_heterogens")),
+                        prep_policy=ReceptorPrepPolicy.from_config(target_info, workflow_cfg),
                     )
                     target_prep_results.append(prep_result)
 
@@ -1051,6 +1229,8 @@ def _run_pipeline_locked(
                     if not df_target.empty:
                         df_target.to_csv(enumerant_path, index=False)
                 df_target = collapse_protonation_screening_results(df_target)
+                if stereo_base_map:
+                    df_target = collapse_stereoisomer_screening_results(df_target, stereo_base_map)
                 # Rewrite campaign CSV after H-bond filter + tautomer/protonation
                 # collapse so on-disk matches in-memory winners (BETA-S-001).
                 if df_target is not None:
@@ -1148,6 +1328,8 @@ def _run_pipeline_locked(
             screening_results,
             status=manifest_status,
             started_at=run_started_at,
+            ligand_prep=ligand_prep_summary,
+            binding_site=binding_site_summary or None,
             error=pipeline_error,
             warnings=run_warnings or None,
             workflow_meta={
@@ -1199,6 +1381,8 @@ def _run_pipeline_locked(
                 screening_results,
                 status="cancelled",
                 started_at=run_started_at,
+                ligand_prep=ligand_prep_summary,
+                binding_site=binding_site_summary or None,
                 error=str(exc),
                 warnings=consume_run_warnings() or None,
                 receptor_prep=receptor_prep_summary or None,
@@ -1227,6 +1411,8 @@ def _run_pipeline_locked(
                 screening_results,
                 status="failed",
                 started_at=run_started_at,
+                ligand_prep=ligand_prep_summary,
+                binding_site=binding_site_summary or None,
                 error=str(exc),
                 warnings=consume_run_warnings() or None,
                 receptor_prep=receptor_prep_summary or None,
@@ -1262,6 +1448,8 @@ def _run_pipeline_locked(
                         screening_results,
                         status="failed",
                         started_at=run_started_at,
+                        ligand_prep=ligand_prep_summary,
+                        binding_site=binding_site_summary or None,
                         error=pipeline_error or "Run interrupted before completion",
                         warnings=consume_run_warnings() or None,
                         receptor_prep=receptor_prep_summary or None,

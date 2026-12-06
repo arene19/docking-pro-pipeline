@@ -121,7 +121,7 @@ Academic packs use React by default and therefore ship `DOCKING_PRO_API_REQUIRE_
 
 ## Enterprise tier (team workspace, audit trail, SSO)
 
-Enterprise installations include team workspaces, GLP-grade audit certificates, and run history across users. Enterprise installations optionally support single sign-on (Okta, Azure AD, Google). See `docs/SSO_SETUP.md` for configuration. For the Compliance & validation pack (e-sign, legal hold, IQ/OQ), see `docs/COMPLIANCE_PACK.md` and `docs/IQOQ_RUNBOOK.md`. For Identity & metering (SAML→OIDC bridge readiness, SCIM, seat/job quotas), see `docs/IDENTITY_METERING.md`.
+Enterprise installations include team workspaces, tamper-evident audit certificates, and run history across users. These features support GLP and 21 CFR Part 11 workflows; validating the system for regulated use is the customer's responsibility. Enterprise installations optionally support single sign-on (Okta, Azure AD, Google). See `docs/SSO_SETUP.md` for configuration. For the Compliance & validation pack (e-sign, legal hold, IQ/OQ), see `docs/COMPLIANCE_PACK.md` and `docs/IQOQ_RUNBOOK.md`. For Identity & metering (SAML→OIDC bridge readiness, SCIM, seat/job quotas), see `docs/IDENTITY_METERING.md`.
 
 Production Enterprise `.env` should include (your vendor may pre-fill these in `.env.customer.enterprise`):
 

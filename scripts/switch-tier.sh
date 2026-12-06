@@ -67,9 +67,13 @@ fi
 if [[ -f .env ]]; then
   SSO_PRESERVE="$(grep -E '^DOCKING_PRO_SSO_' .env || true)"
   AUDIT_HMAC_PRESERVE="$(grep -E '^DOCKING_PRO_AUDIT_HMAC_KEY=' .env || true)"
-  cp .env ".env.backup.$(date +%Y%m%d_%H%M%S)"
-  info "Backed up current .env"
-  warn "Backup files (.env.backup*) contain secrets — do not commit them"
+  # Keep secret-bearing backups OUTSIDE the repo so they can never be packed,
+  # committed or copied into an image. Override with DOCKING_PRO_ENV_BACKUP_DIR.
+  ENV_BACKUP_DIR="${DOCKING_PRO_ENV_BACKUP_DIR:-$(cd .. && pwd)/secrets-archive/env-backups}"
+  mkdir -p "${ENV_BACKUP_DIR}"
+  chmod 700 "${ENV_BACKUP_DIR}" 2>/dev/null || true
+  cp .env "${ENV_BACKUP_DIR}/.env.backup.$(date +%Y%m%d_%H%M%S)"
+  info "Backed up current .env to ${ENV_BACKUP_DIR}"
 else
   SSO_PRESERVE=""
   AUDIT_HMAC_PRESERVE=""

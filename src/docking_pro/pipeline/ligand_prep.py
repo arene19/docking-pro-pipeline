@@ -118,8 +118,15 @@ def generate_3d_conformers(
     output_dir: str | Path | None = None,
     num_confs: int = 50,
     random_seed: int = 42,
+    record: dict | None = None,
 ) -> str:
-    """Generate ETKDGv3 3D conformers and write the lowest-energy pose to SDF."""
+    """Generate ETKDGv3 3D conformers and write the lowest-energy pose to SDF.
+
+    When ``record`` is given it is filled in place with the embedding detail
+    (conformers requested/embedded, whether MMFF94s optimisation succeeded,
+    and the selected conformer's energy) for the run manifest's ligand-prep
+    block.
+    """
     target_dir = Path(output_dir) if output_dir else rel("results", "ligands")
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -130,6 +137,16 @@ def generate_3d_conformers(
     params.numThreads = n_threads
 
     conf_ids = AllChem.EmbedMultipleConfs(mol_h, numConfs=num_confs, params=params)
+    if record is not None:
+        record.update(
+            {
+                "embedding": "ETKDGv3",
+                "forcefield": "MMFF94s",
+                "conformers_requested": int(num_confs),
+                "conformers_embedded": int(len(conf_ids)),
+                "random_seed": int(random_seed),
+            }
+        )
     if len(conf_ids) == 0:
         raise ValueError(f"No 3D conformer could be embedded for {mol_name}")
 
@@ -139,9 +156,18 @@ def generate_3d_conformers(
     if success_energies:
         best_conf_id, best_energy = min(success_energies, key=lambda item: item[1])
         logger.info("[%s] Selected conformer %s (energy %.4f kcal/mol)", mol_name, best_conf_id, best_energy)
+        if record is not None:
+            record["mmff_optimized"] = True
+            record["selected_conformer_energy_kcal_mol"] = round(float(best_energy), 4)
     else:
         best_conf_id = 0
         logger.warning("[%s] MMFF optimization failed; using conformer 0", mol_name)
+        if record is not None:
+            record["mmff_optimized"] = False
+            record.setdefault("notes", []).append(
+                f"MMFF94s optimization failed for all {num_confs} embedded conformer(s); "
+                "docked an un-optimized geometry"
+            )
         add_run_warning(
             f"{mol_name}: MMFF94s conformer optimization failed for all {num_confs} embedded "
             "conformers — docking used an un-optimized (higher-energy) 3D geometry, which may "

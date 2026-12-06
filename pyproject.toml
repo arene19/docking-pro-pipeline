@@ -9,6 +9,7 @@ requires-python = ">=3.10"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"docking_pro" = ["legal/*.md"]
 "docking_pro.chemistry.sa_score" = ["fpscores.pkl.gz"]
 "docking_pro.benchmark" = ["data/*.csv"]
 "docking_pro.library_presets" = ["data/*.csv"]

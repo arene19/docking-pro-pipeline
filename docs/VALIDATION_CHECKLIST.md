@@ -2,7 +2,9 @@
 
 A one-page decision guide for what to do with a docking run's results. For the full
 detail behind each point, see [SCIENTIFIC_LIMITATIONS.md](SCIENTIFIC_LIMITATIONS.md) —
-this page is the quick version, not a replacement.
+this page is the quick version, not a replacement. For measured redocking accuracy on
+a standard benchmark set, and the command that reproduces it, see
+[VALIDATION.md](VALIDATION.md).
 
 If the Run/Results tab shows a receptor prep badge (🟢 Meeko / 🟡 ADFR / 🟠 OpenBabel),
 use it as your entry point into this checklist: green means proceed as usual, yellow or
