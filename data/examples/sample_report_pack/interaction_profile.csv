@@ -1,0 +1,3 @@
+Ligand,Receptor,Key_Interactions,Hbond_Donors_Residues,Hbond_Acceptors_Residues,Hydrophobic_Residues,Pi_Stacking_Residues,Salt_Bridges_Residues,Water_Bridges_Residues,Halogen_Residues,Metal_Complexes_Residues
+warfarin_S,VKORC1_Human,"A:217,A:269",A:217,A:269,A:276,None,None,None,None,None
+aspirin,VKORC1_Human,A:272,A:272,None,A:217,None,None,None,None,None

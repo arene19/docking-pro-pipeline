@@ -1,0 +1,3 @@
+Name,SMILES,MW,LogP,QED,Lipinski,HBD,HBA,TPSA
+warfarin_S,CC(=O)O[C@H]1CC(=O)c2ccccc2C1=O,308.3,2.8,0.55,True,0,4,63.6
+aspirin,CC(=C)OC(=O)C1=CC=CC=C1C(=O)O,180.2,1.2,0.70,True,1,4,63.6

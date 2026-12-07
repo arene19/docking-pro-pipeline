@@ -59,8 +59,12 @@ vendor.env
 *.key
 .claude/settings.local.json
 
-# Runtime data
-data/
+# Runtime data at the repo root. Anchored with "/": an unanchored "data/" also
+# ignored package data under src/ (library presets, benchmark demo, CCD seed).
+# The image COPYs data/, so its seed files (examples, templates) are tracked.
+/data/*
+!/data/examples/
+!/data/templates/
 runs/
 results/
 workspaces/
