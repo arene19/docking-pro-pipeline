@@ -42,7 +42,14 @@ def _launcher_texts() -> list[tuple[str, str]]:
     return items
 
 
-_LAUNCHERS = _launcher_texts()
+# The launchers and scripts live at the repo root, which the image does not
+# copy, so the tests that read them skip when CI runs pytest in the container.
+HAS_REPO_ROOT_FILES = all(p.is_file() for p in _VBS_PATHS) and (ROOT / "scripts").is_dir()
+needs_repo_files = pytest.mark.skipif(
+    not HAS_REPO_ROOT_FILES, reason="repo root files not mounted in container"
+)
+
+_LAUNCHERS = _launcher_texts() if HAS_REPO_ROOT_FILES else []
 
 
 def _mainline(text: str) -> str:
@@ -177,6 +184,7 @@ def test_pick_newest_uses_8002_when_it_is_the_only_healthy_server(monkeypatch) -
     assert pick_newest_ui_url() == "http://127.0.0.1:8002/app"
 
 
+@needs_repo_files
 def test_ensure_react_dev_does_not_sed_dotenv() -> None:
     text = (ROOT / "scripts" / "ensure-react-dev.sh").read_text(encoding="utf-8")
     code = "\n".join(
@@ -186,6 +194,7 @@ def test_ensure_react_dev_does_not_sed_dotenv() -> None:
     assert ".env" not in code
 
 
+@needs_repo_files
 @pytest.mark.parametrize("name,text", _LAUNCHERS, ids=[name for name, _text in _LAUNCHERS])
 def test_bundle_mismatch_does_not_quit_before_launch(name: str, text: str) -> None:
     del name
@@ -220,6 +229,7 @@ def test_bundle_mismatch_does_not_quit_before_launch(name: str, text: str) -> No
     assert "setTimeouts 2000, 2000, 2000, 2000" in text
 
 
+@needs_repo_files
 @pytest.mark.parametrize("name,text", _LAUNCHERS, ids=[name for name, _text in _LAUNCHERS])
 def test_pick_newest_readall_only_after_exit(name: str, text: str) -> None:
     del name
@@ -250,6 +260,7 @@ def test_pick_newest_readall_only_after_exit(name: str, text: str) -> None:
     assert fn.find("Terminate") < fn.find("StdOut.ReadAll")
 
 
+@needs_repo_files
 def test_tier_launcher_copies_match_and_template() -> None:
     for tier in ("academic", "pro", "enterprise"):
         root_text = (ROOT / f"start-desktop-{tier}-dev.vbs").read_text(encoding="utf-8")
@@ -351,6 +362,7 @@ def test_health_reports_install_identity(monkeypatch, tmp_path) -> None:
         clear_paths_cache()
 
 
+@needs_repo_files
 @pytest.mark.parametrize("name,text", _LAUNCHERS, ids=[name for name, _text in _LAUNCHERS])
 def test_launcher_requires_install_identity(name: str, text: str) -> None:
     del name
@@ -366,6 +378,7 @@ def test_launcher_requires_install_identity(name: str, text: str) -> None:
     assert r"config\install-id" in _function(text, "LocalInstallId")
 
 
+@needs_repo_files
 def test_ensure_live_ui_checks_identity_and_never_kills() -> None:
     text = (ROOT / "scripts" / "ensure-live-ui.sh").read_text(encoding="utf-8")
     assert '"install_id\\":\\"${INSTALL_ID}\\"' in text
