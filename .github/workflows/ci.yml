@@ -92,10 +92,17 @@ jobs:
 
       - name: Run pipeline E2E verification
         env:
-          DOCKING_PRO_TIER: academic
+          # The script asserts ADMET and PLIP outputs, which are Pro features
+          # (Academic runs skip ADMET, so its check always failed).
+          DOCKING_PRO_TIER: pro
           MPLBACKEND: Agg
+        # Pre-create the bind-mount dirs (else Docker makes them root-owned) and
+        # run as the runner's uid so the script can create workspaces/<station>.
         run: |
+          mkdir -p workspaces runs results
           docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
             -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
             -e MPLBACKEND="${MPLBACKEND}" \
             docking-pro \
@@ -231,7 +238,14 @@ jobs:
         uses: ./.github/actions/build-image
 
       - name: Verify compose + Streamlit health (no GUI)
-        run: bash scripts/verify_desktop_launch.sh
+        env:
+          # React mode requires an API key; without one the API answers 503 on
+          # every path, /health included (see start.sh). Throwaway CI key.
+          DOCKING_PRO_API_KEY: ci-smoke-${{ github.run_id }}
+        run: |
+          mkdir -p workspaces runs results
+          export DOCKING_PRO_UID="$(id -u)" DOCKING_PRO_GID="$(id -g)"
+          bash scripts/verify_desktop_launch.sh
 
   # P12-009: build GPU Dockerfile on CPU runners (no NVIDIA required) + import smoke.
   gpu-image-smoke:
