@@ -13,7 +13,17 @@ def test_upgrade_contact_url_is_a_real_destination() -> None:
 
 
 @patch("docking_pro.ui.components.upgrade_panel.st")
-def test_render_upgrade_panel_renders_link_button_with_destination(mock_st) -> None:
+def test_render_upgrade_panel_renders_link_button_with_destination(mock_st, monkeypatch) -> None:
+    # Enterprise installs show no CTA; pin a non-Enterprise tier so the result
+    # doesn't depend on DOCKING_PRO_TIER (CI runs the suite per tier).
+    from types import SimpleNamespace
+
+    from docking_pro.licensing.tier_manager import ProductTier
+    from docking_pro.ui.components import upgrade_panel
+
+    monkeypatch.setattr(
+        upgrade_panel, "get_tier_manager", lambda: SimpleNamespace(tier=ProductTier.ACADEMIC)
+    )
     render_upgrade_panel("Run comparison", "Compare two runs.")
     mock_st.info.assert_called_once()
     mock_st.link_button.assert_called_once()

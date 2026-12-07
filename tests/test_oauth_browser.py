@@ -141,5 +141,8 @@ def test_oauth_login_redirect_uri_follows_host_and_is_kept_for_callback(monkeypa
     assert resp.status_code == 302
     q = parse_qs(urlparse(resp.headers["location"]).query)
     assert q["redirect_uri"] == ["http://127.0.0.1:8001/oauth/callback"]
-    pending = oauth_browser._unsign_pending(client.cookies.get(oauth_browser._PENDING_COOKIE))
+    # base64 '=' padding makes Set-Cookie quote the value (only for some payload
+    # lengths, so this was flaky); the server unquotes on read, so do the same here.
+    raw = client.cookies.get(oauth_browser._PENDING_COOKIE) or ""
+    pending = oauth_browser._unsign_pending(raw.strip('"'))
     assert pending["redirect_uri"] == "http://127.0.0.1:8001/oauth/callback"

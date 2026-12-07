@@ -414,6 +414,10 @@ def test_all_release_tiers_default_fail_closed_flex() -> None:
         root / "release" / "docking-pro-pro-v1.0.2" / "config" / "default.yaml",
         root / "release" / "docking-pro-academic-v1.0.2" / "config" / "default.yaml",
     ]
+    missing = [p for p in tier_paths if not p.is_file()]
+    if missing:
+        # release/ packs are local build outputs, never in git (absent in CI).
+        pytest.skip(f"release packs not present: {missing[0]}")
     for p in tier_paths:
         text = p.read_text(encoding="utf-8")
         assert "allow_flexible_rigid_fallback: false" in text, f"Missing in {p}"

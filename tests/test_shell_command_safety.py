@@ -112,7 +112,8 @@ def test_protein_to_pdbqt_meeko_path_uses_argument_list(tmp_path) -> None:
         result = protein_prep.protein_to_pdbqt(protonated, output_dir=out_dir)
 
     cmd = _assert_no_shell(mock_run)
-    assert cmd[0] == "mk_prepare_receptor.py"
+    # The code may resolve the tool to its full path when it is on PATH (e.g. the image).
+    assert Path(cmd[0]).name == "mk_prepare_receptor.py"
     assert str(protonated) in cmd
     assert Path(result.pdbqt_path).is_file()
     assert result.tool == "meeko"
@@ -144,9 +145,9 @@ def test_protein_to_pdbqt_adfr_fallback_surfaces_run_warning(tmp_path) -> None:
 
     def fake_run(cmd, **kwargs):
         call_count["n"] += 1
-        if cmd[0] == "mk_prepare_receptor.py":
+        if Path(cmd[0]).name == "mk_prepare_receptor.py":
             return MagicMock(returncode=1)
-        if cmd[0] == "prepare_receptor":
+        if Path(cmd[0]).name == "prepare_receptor":
             (out_dir / f"{protonated.stem}.pdbqt").write_text("REMARK", encoding="utf-8")
             return MagicMock(returncode=0)
         raise AssertionError(f"unexpected command {cmd}")

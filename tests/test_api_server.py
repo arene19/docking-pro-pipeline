@@ -1057,7 +1057,15 @@ def test_key_a_cannot_read_job_submitted_by_key_b(mock_execute, monkeypatch) -> 
         def is_feature_enabled(self, feature) -> bool:
             return feature == Feature.REST_API
 
+        def is_enterprise_accessible(self) -> bool:
+            return False
+
     monkeypatch.setattr(server, "get_tier_manager", lambda: _FakeTierManager())
+    # auth.py imports get_tier_manager itself; without this the real tier from
+    # DOCKING_PRO_TIER (pro/enterprise in CI) makes the API demand a key -> 503.
+    from docking_pro.api import auth as api_auth
+
+    monkeypatch.setattr(api_auth, "get_tier_manager", lambda: _FakeTierManager())
     server._reset_job_runtime()
 
     client_a = TestClient(server.create_app(), headers={"X-API-Key": "key-a"})

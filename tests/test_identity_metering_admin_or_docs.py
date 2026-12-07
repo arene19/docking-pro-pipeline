@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from docking_pro.licensing.tier_manager import Feature
 from docking_pro.ui.components.upgrade_panel import TIER_COMPARISON_ROWS
 
@@ -38,7 +40,11 @@ def test_identity_metering_doc_has_admin_paths_and_env_vars() -> None:
 
 
 def test_enterprise_env_template_has_identity_metering_placeholders() -> None:
-    text = (ROOT / ".env.customer.enterprise").read_text(encoding="utf-8")
+    env_file = ROOT / ".env.customer.enterprise"
+    if not env_file.is_file():
+        # .env.customer.* are local, gitignored templates: absent on a clean checkout (CI).
+        pytest.skip(".env.customer.enterprise not present (gitignored local template)")
+    text = env_file.read_text(encoding="utf-8")
     assert "DOCKING_PRO_SCIM_TOKEN" in text
     assert "DOCKING_PRO_LICENSE_SEATS" in text
     assert "DOCKING_PRO_LICENSE_JOBS_PER_MONTH" in text
