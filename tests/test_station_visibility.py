@@ -71,16 +71,87 @@ def test_manager_list_and_zip_agree(install) -> None:
             export_station_zip("Beta", caller_email="mgr@example.com", caller_role=Role.MANAGER)
 
 
-def test_open_install_zip_matches_list(install) -> None:
-    """No grant rows anywhere: every approved login sees and exports every station."""
+def test_install_without_grants_denies_chemist_list_and_zip(install) -> None:
+    """No grant rows anywhere: an approved Chemist still sees and exports nothing."""
+    from docking_pro.db.workspace_db import list_station_grants
     from docking_pro.workflow.station_io import export_station_zip
 
+    assert list_station_grants() == []
     chem = _caller("chem@example.com", Role.CHEMIST, set())
     listed = _list(chem)
-    assert [s["id"] for s in listed["stations"]] == ["Alpha", "Beta"]
+    assert listed["stations"] == []
+    assert listed["hidden_count"] == 2
     with patch("docking_pro.workflow.station_io.get_tier_manager") as tm:
         tm.return_value.is_feature_enabled.return_value = True
-        assert export_station_zip("Beta", caller_email="chem@example.com", caller_role=Role.CHEMIST)
+        for sid in ("Alpha", "Beta"):
+            with pytest.raises(PermissionError):
+                export_station_zip(sid, caller_email="chem@example.com", caller_role=Role.CHEMIST)
+
+
+def test_install_without_grants_denies_manager_list(install) -> None:
+    mgr = _caller("mgr@example.com", Role.MANAGER, set())
+    assert _list(mgr)["stations"] == []
+
+
+def test_admin_without_grant_rows_sees_every_station(install) -> None:
+    """Admins ignore station_access: no rows for anyone, every station listed and exportable."""
+    from docking_pro.api.auth import assert_station_access
+    from docking_pro.db.workspace_db import list_station_grants
+    from docking_pro.workflow.station_io import export_station_zip
+
+    assert list_station_grants() == []
+    admin = _caller("admin@example.com", Role.ADMIN, set())
+    listed = _list(admin)
+    assert [s["id"] for s in listed["stations"]] == ["Alpha", "Beta"]
+    assert listed["hidden_count"] == 0
+    for sid in ("Alpha", "Beta"):
+        assert_station_access(admin, sid)
+    with patch("docking_pro.workflow.station_io.get_tier_manager") as tm:
+        tm.return_value.is_feature_enabled.return_value = True
+        for sid in ("Alpha", "Beta"):
+            assert export_station_zip(sid, caller_email="admin@example.com", caller_role=Role.ADMIN)
+
+
+def test_api_create_station_auto_grants_creator(install) -> None:
+    """POST /stations writes a station_access row for the creator."""
+    from unittest.mock import MagicMock
+
+    from docking_pro.api import workspace_routes as wr
+    from docking_pro.db.workspace_db import list_granted_station_ids, list_station_grants
+
+    creator = _caller("creator@example.com", Role.ADMIN, set())
+    body = MagicMock()
+    body.name = "Gamma"
+    body.description = ""
+    create_fn = _route(wr.create_workspace_router(), "/stations", "POST")
+    with patch.object(wr, "_auth", return_value=creator):
+        out = create_fn(body=body, x_api_key="k")
+    new_id = out["id"]
+    assert new_id in list_granted_station_ids("creator@example.com")
+    assert [g["email"] for g in list_station_grants(station_id=new_id)] == ["creator@example.com"]
+
+
+def test_ui_created_station_is_visible_to_its_chemist_creator_only(install) -> None:
+    """A Chemist who creates a station in the UI gets a grant for it and nothing else."""
+    from docking_pro.db.workspace_db import list_granted_station_ids
+    from docking_pro.licensing.rbac import UserIdentity
+    from docking_pro.ui.components import station_selector
+    from docking_pro.workflow.station_io import export_station_zip
+    from docking_pro.workspace.manager import create_station
+
+    new_id = create_station("Gamma")
+    identity = UserIdentity(email="chem@example.com", role=Role.CHEMIST)
+    with patch.object(station_selector, "current_identity", return_value=identity):
+        station_selector._auto_grant_own_station(new_id)
+
+    granted = set(list_granted_station_ids("chem@example.com"))
+    assert granted == {new_id}
+    listed = _list(_caller("chem@example.com", Role.CHEMIST, granted))
+    assert [s["id"] for s in listed["stations"]] == [new_id]
+    assert _list(_caller("other@example.com", Role.CHEMIST, set()))["stations"] == []
+    with patch("docking_pro.workflow.station_io.get_tier_manager") as tm:
+        tm.return_value.is_feature_enabled.return_value = True
+        assert export_station_zip(new_id, caller_email="chem@example.com", caller_role=Role.CHEMIST)
 
 
 def test_chemist_without_grant_gets_reason_not_empty_disk(install) -> None:

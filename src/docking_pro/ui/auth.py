@@ -157,9 +157,7 @@ def accessible_station_ids(all_station_ids: list[str]) -> list[str]:
     if identity is None:
         return list(all_station_ids)
     granted = list_granted_station_ids(identity.email)
-    return _rbac_filter_accessible_stations(
-        identity.role, all_station_ids, granted, install_has_grants=_install_has_grants()
-    )
+    return _rbac_filter_accessible_stations(identity.role, all_station_ids, granted)
 
 
 def can_access_station(station_id: str) -> bool:
@@ -172,16 +170,7 @@ def can_access_station(station_id: str) -> bool:
     if identity is None:
         return True
     granted = list_granted_station_ids(identity.email)
-    return _rbac_can_access_station(
-        identity.role, station_id, granted, install_has_grants=_install_has_grants()
-    )
-
-
-def _install_has_grants() -> bool:
-    """True once any ``station_access`` row exists (same input the REST list uses)."""
-    from docking_pro.db.workspace_db import list_station_grants
-
-    return bool(list_station_grants())
+    return _rbac_can_access_station(identity.role, station_id, granted)
 
 
 def _is_desktop_webview() -> bool:

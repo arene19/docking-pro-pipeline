@@ -72,7 +72,6 @@ def test_render_station_selector_filters_for_restricted_chemist(
     assert station_b not in rendered_options
 
 
-@pytest.mark.xfail(strict=False, reason="Known pre-existing failure (also fails locally, not yet fixed): a chemist with no station grant still gets access.")
 @patch("docking_pro.ui.auth.st")
 @patch("docking_pro.ui.components.station_selector.st")
 def test_render_station_selector_chemist_without_any_grant_sees_no_stations(
@@ -193,7 +192,6 @@ def test_delete_station_blocked_when_job_active(
     assert "_confirm_delete_station" not in session_state
 
 
-@pytest.mark.xfail(strict=False, reason="Known pre-existing failure (also fails locally, not yet fixed): a chemist with no station grant still gets access.")
 @patch("docking_pro.ui.auth.st")
 @patch("docking_pro.ui.components.station_selector.st")
 def test_load_station_into_session_blocks_ungranted_station(mock_ss_st, mock_auth_st, two_stations) -> None:

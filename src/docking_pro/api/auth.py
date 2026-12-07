@@ -20,9 +20,8 @@ any key holder bypass per-station RBAC. This module connects the two models:
   to avoid leaking job existence). Managers/Admins may read any job on stations
   they can access — team workspace semantics for oversight roles.
 * **Station submit/dry-run:** ``assert_station_access`` returns 403 when the
-  caller lacks a grant; skipped when RBAC is inactive, when ``station_id`` is
-  omitted, or when this install has no station grants yet so a normal local
-  login can still open the projects on disk.
+  caller lacks a grant; skipped when RBAC is inactive or when ``station_id`` is
+  omitted (``assert_station_id_required`` rejects that case under RBAC).
 
 This module mirrors SSO/RBAC for the REST layer — pure gate checks use
 ``docking_pro.shared.sso``; permission decisions delegate to
@@ -308,30 +307,18 @@ def assert_api_caller_can_export(caller: ApiCaller | None) -> None:
         )
 
 
-def _install_has_station_grants() -> bool:
-    """True when any user has been given an explicit station allowlist row."""
-    from docking_pro.db.workspace_db import list_station_grants
-
-    return bool(list_station_grants())
-
-
 def visible_station_ids(caller: ApiCaller | None, station_ids: list[str]) -> list[str]:
     """Station ids this caller may see in Projects and open.
 
     Delegates to :func:`docking_pro.licensing.rbac.filter_accessible_stations`
     (the same rule station ZIP export and Streamlit use): Admins see every
-    station; Managers and Chemists see their grants; while the install has
-    no grant rows at all, every approved login sees every station.
+    station; Managers and Chemists see only their grants (deny by default,
+    including on an install with no grant rows at all).
     """
     ids = [sid for sid in station_ids if sid]
     if caller is None or not caller.rbac_enforced:
         return ids
-    return filter_accessible_stations(
-        caller.role,
-        ids,
-        caller.granted_station_ids,
-        install_has_grants=_install_has_station_grants(),
-    )
+    return filter_accessible_stations(caller.role, ids, caller.granted_station_ids)
 
 
 def assert_station_access(caller: ApiCaller | None, station_id: str | None) -> None:

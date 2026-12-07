@@ -57,8 +57,8 @@ def test_stations_delete_chemist_forbidden_admin_ok() -> None:
         delete_mock.assert_called_once_with("demo")
 
 
-def test_local_login_sees_projects_until_a_grant_exists(tmp_path, monkeypatch) -> None:
-    """An empty allowlist must not hide every project from the local owner."""
+def test_chemist_without_grant_is_denied_with_or_without_other_grants(tmp_path, monkeypatch) -> None:
+    """Deny by default: no grant means no access, whether or not the install has grant rows."""
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
     from docking_pro.paths import clear_paths_cache
 
@@ -76,8 +76,10 @@ def test_local_login_sees_projects_until_a_grant_exists(tmp_path, monkeypatch) -
         api_key="k",
         rbac_enforced=True,
     )
-    assert visible_station_ids(owner, ["Coumarin_CA_FXI"]) == ["Coumarin_CA_FXI"]
-    assert_station_access(owner, "Coumarin_CA_FXI")
+    assert visible_station_ids(owner, ["Coumarin_CA_FXI"]) == []
+    with pytest.raises(HTTPException) as exc:
+        assert_station_access(owner, "Coumarin_CA_FXI")
+    assert exc.value.status_code == 403
 
     upsert_user(email="other@example.com", role="chemist", touch_login=True)
     grant_station_access("other@example.com", "OtherStation", granted_by="other@example.com")

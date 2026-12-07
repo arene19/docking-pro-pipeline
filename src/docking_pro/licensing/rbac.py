@@ -153,26 +153,22 @@ def can_access_station(
     role: Role,
     station_id: str,
     granted_station_ids: Iterable[str],
-    *,
-    install_has_grants: bool = True,
 ) -> bool:
     """Per-station access decision — the one rule shared by the station list,
     station routes, station ZIP export and the Streamlit selector.
 
+    Deny by default:
+
     * ``Role.ADMIN`` always sees every station (grant rows are ignored).
-    * ``Role.MANAGER`` and ``Role.CHEMIST`` see the stations in
-      ``granted_station_ids``.
-    * Open install: while no ``station_access`` row exists anywhere
-      (``install_has_grants`` is False), every approved (non-pending) user
-      sees every station, so an empty allowlist does not hide all projects.
+    * ``Role.MANAGER`` and ``Role.CHEMIST`` see only the stations in
+      ``granted_station_ids``. With no grant rows they see nothing, even on
+      an install that has no ``station_access`` rows at all.
     * ``Role.PENDING`` sees nothing unless explicitly granted.
 
-    ``install_has_grants`` defaults to True (the strict reading) so callers
-    that do not know the install state fail closed.
+    Grants come from ``station_access`` (Admin → User Management → Station
+    access); creating a station auto-grants its creator.
     """
     if role == Role.ADMIN:
-        return True
-    if role != Role.PENDING and not install_has_grants:
         return True
     return station_id in set(granted_station_ids)
 
@@ -181,16 +177,10 @@ def filter_accessible_stations(
     role: Role,
     all_station_ids: Iterable[str],
     granted_station_ids: Iterable[str],
-    *,
-    install_has_grants: bool = True,
 ) -> list[str]:
     """Order-preserving filter built on :func:`can_access_station`."""
     granted = frozenset(granted_station_ids)
-    return [
-        sid
-        for sid in all_station_ids
-        if can_access_station(role, sid, granted, install_has_grants=install_has_grants)
-    ]
+    return [sid for sid in all_station_ids if can_access_station(role, sid, granted)]
 
 
 def resolve_login_role(

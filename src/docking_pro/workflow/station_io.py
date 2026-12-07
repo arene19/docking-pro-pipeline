@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from docking_pro.db.workspace_db import list_granted_station_ids, list_station_grants
+from docking_pro.db.workspace_db import list_granted_station_ids
 from docking_pro.licensing.rbac import Permission, Role, can_access_station, has_permission
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
@@ -107,9 +107,7 @@ def _check_export_permission(
         return
     granted = list_granted_station_ids(caller_email)
     # Same rule as GET /stations (api.auth.visible_station_ids).
-    if not can_access_station(
-        caller_role, station_id, granted, install_has_grants=bool(list_station_grants())
-    ):
+    if not can_access_station(caller_role, station_id, granted):
         raise PermissionError(f"You don't have access to station '{station_id}'.")
     if not has_permission(caller_role, Permission.EXPORT_DATA):
         raise PermissionError("Station zip export requires the 'export_data' permission.")

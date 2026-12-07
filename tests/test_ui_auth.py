@@ -849,7 +849,6 @@ def test_accessible_station_ids_admin_sees_everything(mock_st) -> None:
     assert ui_auth.accessible_station_ids(all_ids) == all_ids
 
 
-@pytest.mark.xfail(strict=False, reason="Known pre-existing failure (also fails locally, not yet fixed): a chemist with no station grant still gets access.")
 @patch("docking_pro.ui.auth.st")
 def test_accessible_station_ids_chemist_without_grant_sees_nothing(mock_st, tmp_path, monkeypatch) -> None:
     _init_users_db(tmp_path, monkeypatch)
@@ -871,7 +870,6 @@ def test_accessible_station_ids_chemist_with_grant_sees_only_granted(mock_st, tm
     assert ui_auth.accessible_station_ids(["StationA", "StationB"]) == ["StationA"]
 
 
-@pytest.mark.xfail(strict=False, reason="Known pre-existing failure (also fails locally, not yet fixed): a chemist with no station grant still gets access.")
 @patch("docking_pro.ui.auth.st")
 def test_can_access_station_chemist_without_grant_is_false(mock_st, tmp_path, monkeypatch) -> None:
     _init_users_db(tmp_path, monkeypatch)
