@@ -8,8 +8,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     && rm -rf /var/lib/apt/lists/*
 
-RUN git clone --depth 1 https://github.com/Discngine/fpocket.git /tmp/fpocket && \
-    make -C /tmp/fpocket && \
+# Slow links drop GitHub's HTTP/2 streams mid-clone ("RPC failed; curl 92").
+# Clone over HTTP/1.1 with retries, in its own layer so a good clone is cached.
+RUN git config --global http.version HTTP/1.1 && \
+    git config --global http.postBuffer 524288000 && \
+    for i in 1 2 3 4 5; do \
+        rm -rf /tmp/fpocket; \
+        git clone --depth 1 https://github.com/Discngine/fpocket.git /tmp/fpocket && break; \
+        echo "fpocket clone attempt $i failed; retrying" >&2; sleep 10; \
+    done && \
+    test -f /tmp/fpocket/makefile -o -f /tmp/fpocket/Makefile
+
+RUN make -C /tmp/fpocket && \
     make -C /tmp/fpocket install
 
 # ── Stage 1b: ADFR suite (prepare_receptor, the middle receptor-prep tier) ─────
