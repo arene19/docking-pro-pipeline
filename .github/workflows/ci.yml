@@ -24,8 +24,17 @@ jobs:
       - name: Run pytest (tier=${{ matrix.tier }})
         env:
           DOCKING_PRO_TIER: ${{ matrix.tier }}
+        # The docking-pro service only mounts src/tests/config/...; many tests
+        # read repo files (docs, launchers, Dockerfiles, test_data). Mount the
+        # whole checkout over /app (the venv lives in /opt/venv, so this is
+        # safe) and run as the runner's uid so tests can write results/ etc.
+        # Pre-create the bind-mount dirs so Docker doesn't make them root-owned.
         run: |
+          mkdir -p workspaces runs results
           docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/app" \
+            -e HOME=/tmp \
             -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
             docking-pro \
             python -m pytest tests/ -q --tb=line -p no:cacheprovider
