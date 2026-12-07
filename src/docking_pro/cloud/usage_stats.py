@@ -6,6 +6,7 @@ import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from collections.abc import Iterable
 from typing import Any
 
 from docking_pro.db.workspace_db import aggregate_runs_by_station, aggregate_runs_by_user, query_team_runs_unscoped
@@ -57,14 +58,21 @@ def _is_stale_cloud_job(record: dict[str, Any]) -> bool:
     return age > _STALE_POLL_SECONDS
 
 
-def collect_cloud_queue_stats() -> dict[str, Any]:
-    """Scan every station's ``results/cloud_jobs`` metadata for queue depth."""
+def collect_cloud_queue_stats(station_ids: Iterable[str] | None = None) -> dict[str, Any]:
+    """Scan stations' ``results/cloud_jobs`` metadata for queue depth.
+
+    ``station_ids=None`` scans every station; otherwise only those stations,
+    and job rows that name any other station are dropped.
+    """
+    allowed = None if station_ids is None else frozenset(station_ids)
     by_station: dict[str, dict[str, int]] = {}
     job_details: list[dict[str, Any]] = []
     totals = {"queued": 0, "running": 0, "completed": 0, "failed": 0, "stale": 0, "other": 0}
 
     for station in list_stations():
         station_id = station["id"]
+        if allowed is not None and station_id not in allowed:
+            continue
         with active_station_context(station_id):
             jobs_dir = rel("results", "cloud_jobs")
             if not jobs_dir.is_dir():
@@ -91,12 +99,15 @@ def collect_cloud_queue_stats() -> dict[str, Any]:
                         bucket = "queued"
                     else:
                         bucket = "other"
+                job_station = record.get("station_id") or station_id
+                if allowed is not None and job_station not in allowed:
+                    continue
                 station_counts[bucket] += 1
                 totals[bucket] += 1
                 job_details.append(
                     {
                         "job_id": record.get("job_id", path.stem),
-                        "station_id": record.get("station_id") or station_id,
+                        "station_id": job_station,
                         "backend": record.get("backend", "slurm"),
                         "status": _cloud_job_queue_state(record) or record.get("status"),
                         "last_polled_at": record.get("last_polled_at"),
@@ -142,15 +153,47 @@ def compute_average_run_duration_seconds(
     return sum(durations) / len(durations)
 
 
+def _aggregate_runs(runs: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    """In-memory twin of ``aggregate_runs_by_user`` / ``aggregate_runs_by_station``."""
+    groups: dict[Any, dict[str, Any]] = {}
+    for row in runs:
+        group_key = row.get(key)
+        entry = groups.setdefault(
+            group_key, {key: group_key, "job_count": 0, "completed_count": 0, "failed_count": 0}
+        )
+        entry["job_count"] += 1
+        if row.get("status") == "completed":
+            entry["completed_count"] += 1
+        elif row.get("status") == "failed":
+            entry["failed_count"] += 1
+    return sorted(groups.values(), key=lambda entry: entry["job_count"], reverse=True)
+
+
 def build_usage_dashboard(
     *,
     start: str | None = None,
     end: str | None = None,
+    station_ids: Iterable[str] | None = None,
 ) -> dict[str, Any]:
-    """Aggregate admin usage metrics for the selected time window."""
+    """Aggregate admin usage metrics for the selected time window.
+
+    ``station_ids=None`` covers the whole install (Admins, RBAC off). Otherwise
+    run counts, per-user / per-station aggregates and the cloud queue cover
+    only those stations, so a Manager sees nothing from stations they are not
+    granted.
+    """
     runs = query_team_runs_unscoped(start=start, end=end)
+    if station_ids is not None:
+        allowed = frozenset(station_ids)
+        runs = [row for row in runs if row.get("station_id") in allowed]
+        runs_by_user = _aggregate_runs(runs, "user_id")
+        runs_by_station = _aggregate_runs(runs, "station_id")
+        queue_stats = collect_cloud_queue_stats(allowed)
+    else:
+        runs_by_user = aggregate_runs_by_user(start=start, end=end)
+        runs_by_station = aggregate_runs_by_station(start=start, end=end)
+        queue_stats = collect_cloud_queue_stats()
     avg_duration = compute_average_run_duration_seconds(runs)
-    queue_stats = collect_cloud_queue_stats()
     metering: dict[str, Any] = {}
     try:
         from docking_pro.identity_gov.metering import metering_summary
@@ -161,8 +204,8 @@ def build_usage_dashboard(
     return {
         "window": {"start": start, "end": end},
         "total_runs": len(runs),
-        "runs_by_user": aggregate_runs_by_user(start=start, end=end),
-        "runs_by_station": aggregate_runs_by_station(start=start, end=end),
+        "runs_by_user": runs_by_user,
+        "runs_by_station": runs_by_station,
         "average_duration_seconds": avg_duration,
         "cloud_queue": queue_stats,
         "cost_estimate_available": False,

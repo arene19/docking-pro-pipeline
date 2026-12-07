@@ -149,6 +149,16 @@ def parse_bootstrap_admin_emails(raw: str | None) -> frozenset[str]:
     return frozenset(email.strip().lower() for email in raw.split(",") if email.strip())
 
 
+def sees_all_stations(role: Role) -> bool:
+    """True when ``role`` sees every station regardless of grants (Admins only).
+
+    The single place that decides who bypasses ``station_access`` grants; used
+    by :func:`can_access_station` and by listings that must not filter at all
+    for such a role (so rows for deleted or unassigned stations stay visible).
+    """
+    return role == Role.ADMIN
+
+
 def can_access_station(
     role: Role,
     station_id: str,
@@ -168,7 +178,7 @@ def can_access_station(
     Grants come from ``station_access`` (Admin → User Management → Station
     access); creating a station auto-grants its creator.
     """
-    if role == Role.ADMIN:
+    if sees_all_stations(role):
         return True
     return station_id in set(granted_station_ids)
 

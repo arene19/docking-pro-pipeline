@@ -15,8 +15,8 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from docking_pro.api.auth import ApiCaller, api_rbac_active
-from docking_pro.licensing.rbac import Permission, Role, UserIdentity, has_permission
+from docking_pro.api.auth import ApiCaller, api_rbac_active, assert_station_access, visible_station_ids
+from docking_pro.licensing.rbac import Permission, Role, UserIdentity, has_permission, sees_all_stations
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
 
@@ -70,6 +70,38 @@ def _openable_dry_run_station(caller: ApiCaller | None, station_id: str | None) 
     except HTTPException:
         return None
     return safe
+
+
+def _checked_station(caller: ApiCaller | None, station_id: str | None) -> str | None:
+    """Validated station id the caller may open, or None when none was given.
+
+    400 on a malformed id; 403 (via :func:`assert_station_access`, i.e.
+    ``rbac.can_access_station``) when the caller has no grant for it.
+    """
+    raw = (station_id or "").strip()
+    if not raw:
+        return None
+    from docking_pro.paths import validate_station_id
+
+    try:
+        safe = validate_station_id(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    assert_station_access(caller, safe)
+    return safe
+
+
+def _station_scope(caller: ApiCaller | None) -> frozenset[str] | None:
+    """Stations an unscoped listing may show this caller.
+
+    ``None`` means no filtering (RBAC off, or a role that sees every station);
+    otherwise the set of station ids the caller is granted.
+    """
+    if caller is None or not getattr(caller, "rbac_enforced", False):
+        return None
+    if sees_all_stations(caller.role):
+        return None
+    return frozenset(visible_station_ids(caller, sorted(caller.granted_station_ids)))
 
 
 def _require_permission(caller: ApiCaller | None, permission: Permission, label: str) -> None:
@@ -211,11 +243,20 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         _require_permission(caller, Permission.VIEW_AUDIT_TRAIL, "View team runs")
         from docking_pro.db.workspace_db import list_team_runs, query_team_runs_unscoped
 
+        station = _checked_station(caller, station_id)
+        scope = _station_scope(caller)
         try:
-            if station_id:
-                runs = list_team_runs(station_id=station_id, limit=limit)
-            else:
+            if station:
+                runs = list_team_runs(station_id=station, limit=limit)
+            elif scope is None:
                 runs = query_team_runs_unscoped(limit=limit)
+            else:
+                # Filter before applying the limit so granted rows are not crowded out.
+                runs = [
+                    row
+                    for row in query_team_runs_unscoped()
+                    if row.get("station_id") in scope
+                ][: max(limit, 0)]
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"runs": runs}
@@ -227,13 +268,17 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         limit: int = 30,
     ):
         caller = auth_fn(x_api_key)
-        from docking_pro.paths import active_station_context, clear_paths_cache
+        _require_permission(caller, Permission.VIEW_REPORTS, "View run history")
+        from docking_pro.paths import active_station_context, clear_paths_cache, rel
         from docking_pro.workflow.run_manager import list_run_history
 
-        from docking_pro.paths import rel
-
-        if station_id:
-            with active_station_context(station_id):
+        station = _checked_station(caller, station_id)
+        if station is None and _station_scope(caller) is not None:
+            # Unscoped history reads the install's default runs folder, which
+            # belongs to no granted station: only roles that see everything get it.
+            raise HTTPException(status_code=400, detail="station_id is required")
+        if station:
+            with active_station_context(station):
                 clear_paths_cache()
                 history = list_run_history(limit=limit)
                 runs_dir_found = rel("runs").is_dir()
@@ -254,33 +299,20 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         from docking_pro.compliance.audit_trail import load_audit_trail
         from docking_pro.paths import active_station_context, clear_paths_cache
 
-        ctx = active_station_context(station_id) if station_id else None
+        station = _checked_station(caller, station_id)
+        ctx = active_station_context(station) if station else None
         try:
             if ctx:
                 with ctx:
                     clear_paths_cache()
-                    trail = load_audit_trail(run_id, station_id=station_id)
+                    trail = load_audit_trail(run_id, station_id=station)
             else:
-                trail = load_audit_trail(run_id, station_id=station_id)
+                trail = load_audit_trail(run_id, station_id=station)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not trail:
             raise HTTPException(status_code=404, detail="Audit trail not found")
         return {"trail": trail}
-
-    def _certificate_station(caller: ApiCaller | None, station_id: str | None) -> str | None:
-        raw = (station_id or "").strip()
-        if not raw:
-            return None
-        from docking_pro.api.auth import assert_station_access
-        from docking_pro.paths import validate_station_id
-
-        try:
-            safe = validate_station_id(raw)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        assert_station_access(caller, safe)
-        return safe
 
     def _certificate_response(
         caller: ApiCaller | None, run_id: str, station_id: str | None, fmt: str
@@ -291,7 +323,7 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
             export_audit_certificate_pdf_bytes,
         )
 
-        station = _certificate_station(caller, station_id)
+        station = _checked_station(caller, station_id)
         reason = audit_certificate_unavailable_reason(run_id, station_id=station)
         if reason is not None:
             # Never send an empty PDF or a "certificate unavailable" text file as a download.
@@ -398,6 +430,7 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         _require_permission(caller, Permission.VIEW_AUDIT_TRAIL, "E-sign audit certificate")
         from docking_pro.compliance.pack.esign import sign_audit_certificate
 
+        station = _checked_station(caller, body.station_id)
         email = _caller_email(caller)
         role = getattr(caller, "role", Role.ADMIN) if caller else Role.ADMIN
         if not isinstance(role, Role):
@@ -412,7 +445,7 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
                 identity=identity,
                 meaning=body.meaning,
                 password_or_reauth_token=body.password_or_reauth_token,
-                station_id=body.station_id,
+                station_id=station,
                 fmt=body.fmt,
             )
         except Exception as exc:
@@ -518,7 +551,11 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         _require_permission(caller, Permission.VIEW_AUDIT_TRAIL, "View legal holds")
         from docking_pro.compliance.pack.retention_policy import list_holds
 
-        holds = list_holds(station_id=station_id)
+        station = _checked_station(caller, station_id)
+        holds = list_holds(station_id=station)
+        scope = _station_scope(caller)
+        if station is None and scope is not None:
+            holds = [h for h in holds if h.station_id in scope]
         return {"holds": [_as_dict(h) for h in holds]}
 
     @router.post("/admin/compliance/legal-holds")
@@ -531,8 +568,11 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         _require_permission(caller, Permission.VIEW_AUDIT_TRAIL, "Set legal hold")
         from docking_pro.compliance.pack.retention_policy import set_legal_hold
 
+        station = _checked_station(caller, body.station_id)
+        if station is None:
+            raise HTTPException(status_code=400, detail="station_id is required")
         hold = set_legal_hold(
-            body.station_id,
+            station,
             body.run_id,
             reason=body.reason or "legal hold",
             user_id=_caller_email(caller),
@@ -550,7 +590,10 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         _require_permission(caller, Permission.VIEW_AUDIT_TRAIL, "Clear legal hold")
         from docking_pro.compliance.pack.retention_policy import clear_legal_hold
 
-        cleared = clear_legal_hold(station_id, run_id, user_id=_caller_email(caller))
+        station = _checked_station(caller, station_id)
+        if station is None:
+            raise HTTPException(status_code=400, detail="station_id is required")
+        cleared = clear_legal_hold(station, run_id, user_id=_caller_email(caller))
         return {"cleared": bool(cleared)}
 
     @router.post("/admin/compliance/iq")
@@ -612,7 +655,7 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         _require_permission(caller, Permission.VIEW_AUDIT_TRAIL, "View usage dashboard")
         from docking_pro.cloud.usage_stats import build_usage_dashboard
 
-        return build_usage_dashboard(start=start, end=end)
+        return build_usage_dashboard(start=start, end=end, station_ids=_station_scope(caller))
 
     @router.post("/admin/cloud/refresh")
     def refresh_cloud(

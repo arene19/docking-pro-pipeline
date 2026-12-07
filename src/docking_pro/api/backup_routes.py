@@ -89,15 +89,25 @@ def _explicit_granted_station_ids(caller: Any) -> frozenset[str]:
 
 
 def filter_stations_for_caller(stations: list[Any], caller: Any) -> list[Any]:
-    """Same visibility rule as GET /stations (Admin/Manager see all)."""
-    if caller is None:
-        return list(stations)
-    from docking_pro.licensing.rbac import Role
+    """Stations this caller may see, by the same rule as GET /stations.
 
-    if getattr(caller, "role", None) in {Role.ADMIN, Role.MANAGER}:
+    Delegates to :func:`docking_pro.licensing.rbac.filter_accessible_stations`:
+    Admins see every station; Managers, Chemists and Pending users see only
+    their explicit ``station_access`` grants (read fresh from the database).
+    Without RBAC enforcement every station is visible.
+    """
+    if caller is None or not getattr(caller, "rbac_enforced", False):
         return list(stations)
-    granted = set(_explicit_granted_station_ids(caller))
-    return [station for station in stations if _station_record_id(station) in granted]
+    from docking_pro.licensing.rbac import filter_accessible_stations
+
+    role = getattr(caller, "role", None)
+    if role is None:
+        return []
+    ids = [_station_record_id(station) for station in stations]
+    allowed = set(
+        filter_accessible_stations(role, [sid for sid in ids if sid], _explicit_granted_station_ids(caller))
+    )
+    return [station for station, sid in zip(stations, ids) if sid in allowed]
 
 
 def caller_may_backup_all_projects(caller: Any, station_ids: Iterable[str]) -> bool:
