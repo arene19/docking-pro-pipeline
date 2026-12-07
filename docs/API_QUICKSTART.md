@@ -279,6 +279,7 @@ curl -s -X POST http://localhost:8000/jobs \
 | Chemist | Granted stations only | Own jobs on granted stations only |
 | Pending | **403** on all job endpoints | **403** |
 
+- **Station list and station routes** (`GET /stations`, `/stations/{id}/...`, station ZIP export) follow the same rule: Admins see every station; Managers and Chemists see only granted stations. There is no exception for an install with no grants yet: an ungranted caller gets an empty list and **403** on station routes.
 - **`station_id` is required** on `POST /jobs` and `POST /jobs/dry-run` (400 if missing).
 - **403** when submitting to a station the caller was not granted.
 - **403** for users with role **Pending** (awaiting admin approval).

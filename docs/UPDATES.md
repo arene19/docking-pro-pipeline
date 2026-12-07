@@ -6,6 +6,16 @@ Most updates are a **new Docker image only**. The desktop launcher (`.exe` / `.a
 
 ---
 
+## Unreleased
+
+| Change | Academic | Pro | Enterprise |
+|--------|----------|-----|------------|
+| Station access is deny-by-default with SSO: Managers and Chemists see only stations granted to them, even before any grant exists (UI, REST API, station ZIP export). Admins unchanged. | N/A | N/A | Yes |
+
+Enterprise upgrade note: on an install whose stations existed before SSO was enabled, Managers and Chemists see no stations after the update until an Admin grants access in **User Management → Station access**. Images 1.0.2 and 1.0.3 instead showed every station to approved users until the first grant existed. See `SSO_SETUP.md` §9.
+
+---
+
 ## v1.0.3
 
 | Change | Academic | Pro | Enterprise |

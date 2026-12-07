@@ -428,7 +428,7 @@ configure (or expect) a SAML ACS URL on the Arene Docking server.
 | "SSO identity token did not include an 'email' claim" error | Your IdP app registration isn't requesting/returning the `email` scope. Check the app's requested scopes include `email` (and `openid profile` are typically bundled by default). |
 | Stuck on "Access pending admin approval" as the person who should be the first Admin | Check `DOCKING_PRO_SSO_BOOTSTRAP_ADMINS` contains the *exact* email your IdP returns (check for typos/aliases) and restart after editing `.env`. |
 | Need to revoke someone's access | Sign in as Admin → **User Management** → set their role to **Pending approval** (or remove access at the IdP level too, for defense in depth). |
-| REST API (port 8000) | Unaffected by SSO — it keeps its existing `X-API-Key` header scheme regardless of SSO configuration. |
+| REST API (port 8000) | With SSO enabled, use a per-user API key from **User Management**; the shared `DOCKING_PRO_API_KEY` is rejected (403). Each key inherits its user's role and station grants. See `API_QUICKSTART.md`. |
 | Desktop login button opens a Google (or Okta/Azure) **block page** inside the app window saying "This browser or app may not be secure" | The embedded WebView is being used for OAuth instead of the system browser. This means the Tauri navigation interceptor is not running — check that you launched the **desktop** app (not `start.sh` in a browser), that `DOCKING_PRO_TIER=enterprise` and `DOCKING_PRO_SSO_ENABLED=1` are set, and that the desktop binary matches the current source (rebuild with `./start-desktop-dev.sh` if in doubt). The interceptor fires on `/_stcore/auth/login`; if you see this path in browser devtools but no system browser opens, file a bug with the desktop version. |
 | Desktop: system browser opens but this window stays on "Opening your browser…" indefinitely | The loopback callback server timed out (default 5 minutes). Ensure your IdP redirect URI includes `http://127.0.0.1` (Google) or `http://localhost` (Okta/Azure) — see the table above. If the IdP rejected the redirect, it will show an error in the system browser. |
 | Desktop: "Sign-in failed — No SSO credentials configured for provider 'google'" | The desktop `.env` (or the server `.env` in thin-client mode) is missing `DOCKING_PRO_SSO_GOOGLE_CLIENT_ID` / `_CLIENT_SECRET` / `_SERVER_METADATA_URL`. |
@@ -443,6 +443,10 @@ Enterprise SSO adds a second layer of access control on top of global roles:
 
 - **Admins** see every station — no explicit grant is required.
 - **Managers and Chemists** only see stations listed in the `station_access` table.
+  With no grant they see nothing, even on an install where nobody has been granted
+  anything yet. This applies to the station list, opening a station, station ZIP
+  export, and the REST API alike.
+- **Pending** users see nothing.
 - When a user **creates** a new station (sidebar or zip import), they are **auto-granted**
   access to that station only. Other team members do **not** gain visibility automatically.
 - To let a colleague use an existing station, an **Admin** must grant access in
@@ -450,6 +454,13 @@ Enterprise SSO adds a second layer of access control on top of global roles:
 
 This default-deny model prevents a new login from inheriting another user's project
 folders. It is intentional: team visibility always requires an explicit Admin grant.
+
+> **Upgrading an install whose stations existed before SSO was enabled:** those
+> stations have no `station_access` rows, so after this update Managers and
+> Chemists see **no stations** until an Admin grants access in
+> **User Management → Station access**. Admins still see everything. Earlier
+> images (1.0.2 and 1.0.3) showed every station to approved users until the
+> first grant existed; that exception has been removed.
 
 ---
 
