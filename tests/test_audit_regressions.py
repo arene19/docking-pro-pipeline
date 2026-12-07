@@ -54,7 +54,6 @@ def test_trim_pdbqt_models_keeps_selected_poses(tmp_path: Path) -> None:
     assert "ATOM      2" not in text
 
 
-@pytest.mark.xfail(strict=False, reason="Known pre-existing failure (also fails locally, not yet fixed): FileNotFoundError on the docked pdbqt the GNINA energy-filter test expects.")
 def test_gnina_energy_filter_reindexes_cnn_scores(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
     log = """
@@ -64,10 +63,9 @@ mode |  affinity  |  intramol  |  CNNscore  |  CNNaffinity
    2       -8.00        -0.08       0.701         -8.20
 """
     out_file = tmp_path / "lig_target_docked.pdbqt"
-    out_file.write_text(
-        "MODEL     1\nATOM      1\nENDMDL\nMODEL     2\nATOM      2\nENDMDL\n",
-        encoding="utf-8",
-    )
+    # run_gnina_docking deletes any stale pose before launching GNINA, so the fake
+    # process writes the pose file when it is started, as the real binary does.
+    pose_text = "MODEL     1\nATOM      1\nENDMDL\nMODEL     2\nATOM      2\nENDMDL\n"
     mock_proc = type(
         "P",
         (),
@@ -77,11 +75,16 @@ mode |  affinity  |  intramol  |  CNNscore  |  CNNaffinity
             "communicate": lambda self: (log, ""),
         },
     )()
+
+    def fake_popen(*_args, **_kwargs):
+        out_file.write_text(pose_text, encoding="utf-8")
+        return mock_proc
+
     with patch.object(gnina_engine, "gnina_binary", return_value="/gnina"), patch.object(
         gnina_engine, "require_gnina_available", return_value=None
     ), patch.object(
         gnina_engine, "prepare_flexible_receptor", return_value=("/rec.pdbqt", None)
-    ), patch.object(gnina_engine.subprocess, "Popen", return_value=mock_proc):
+    ), patch.object(gnina_engine.subprocess, "Popen", side_effect=fake_popen):
         result = gnina_engine.run_gnina_docking(
             receptor_pdbqt="/rec.pdbqt",
             ligand_pdbqt="/lig.pdbqt",
@@ -91,7 +94,10 @@ mode |  affinity  |  intramol  |  CNNscore  |  CNNaffinity
         )
     assert result.best_affinity == -8.0
     assert result.best_cnn_score == 0.701
-    assert "ATOM      2" in out_file.read_text(encoding="utf-8")
+    # Pose 1 (-4.0) is outside the 3 kcal/mol window of the best pose and is trimmed.
+    trimmed = out_file.read_text(encoding="utf-8")
+    assert "ATOM      2" in trimmed
+    assert "ATOM      1" not in trimmed
 
 
 def test_meeko_rec_residue_includes_chain() -> None:

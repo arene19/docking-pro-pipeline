@@ -52,8 +52,7 @@ def test_archive_moves_summary(station):
     assert (archive_dir / "results" / "docking_summary_report.txt").exists()
 
 
-@pytest.mark.xfail(strict=False, reason="Known pre-existing failure (also fails locally, not yet fixed): FileNotFoundError on the blocked.meta fixture the sweep test expects.")
-def test_sweep_removes_orphan_ligand_meta_and_reports_leftovers(station):
+def test_sweep_removes_orphan_ligand_meta_and_reports_leftovers(station, monkeypatch):
     cache = rel("results", "ligands", ".cache")
     cache.mkdir(parents=True, exist_ok=True)
     keep = cache / "keep_me.meta"
@@ -72,21 +71,28 @@ def test_sweep_removes_orphan_ligand_meta_and_reports_leftovers(station):
     assert any("gone_ligand.meta" in item["path"] for item in manifest)
 
     # A meta that cannot be removed is reported instead of looking like an empty cache.
+    # File modes can't simulate this portably (POSIX unlink only needs write access
+    # to the directory, and root ignores modes), so make unlink fail directly.
     blocked = cache / "blocked.meta"
     blocked.write_text("stuck", encoding="utf-8")
-    blocked.chmod(0o444)
-    try:
-        _manifest, _errors, still = sweep_ligand_meta_files(
-            library_names=set(),
-            clear_names=set(),
-        )
-    finally:
-        blocked.chmod(0o644)
-        blocked.unlink(missing_ok=True)
-    # On Windows a read-only file can still be deleted; either outcome is acceptable
-    # as long as a surviving file is listed.
-    if blocked.exists():
-        assert str(blocked) in still
+    real_unlink = Path.unlink
+
+    def failing_unlink(self, *args, **kwargs):
+        if self.name == "blocked.meta":
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
+    manifest2, errors2, still = sweep_ligand_meta_files(
+        library_names=set(),
+        clear_names=set(),
+    )
+    monkeypatch.setattr(Path, "unlink", real_unlink)
+
+    assert blocked.is_file()
+    assert still == [str(blocked)]
+    assert len(errors2) == 1 and "blocked.meta" in errors2[0]
+    assert not any("blocked.meta" in item["path"] for item in manifest2)
 
 
 def test_clear_ligand_cache_deletes_sdf(station):
