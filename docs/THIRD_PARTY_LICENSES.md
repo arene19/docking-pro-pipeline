@@ -66,7 +66,7 @@ attribution — see the full tables below.
 |-----------|---------|--------|---------|-------|
 | AutoDock Vina (`autodock-vina` apt) | Debian bookworm | apt | Apache-2.0 | subprocess |
 | Vina Python bindings (`vina`) | 1.2.7 | pip | Apache-2.0 | in-process |
-| GNINA | 1.3.2 | GitHub release binary | GPL-2.0 / Apache-2.0 dual; binary links Open Babel → GPL-2.0 | flagged #3 |
+| GNINA (**GPU image only**; not in the CPU image since 1.0.3) | 1.3.2 | GitHub release binary | GPL-2.0 / Apache-2.0 dual; binary links Open Babel → GPL-2.0 | flagged #3; listed in THIRD_PARTY_NOTICES.txt only when generated from an image that contains `/usr/local/bin/gnina` |
 | Open Babel (`openbabel`, `libopenbabel-dev`) | 3.1.1 | apt | GPL-2.0 | flagged #2 |
 | ADFR suite (`/opt/adfrsuite`, `prepare_receptor` on PATH) | 1.0 (sha256 b7754d34…) | sannerlab GitHub release tarball | Sannerlab MIT-like Source-Available 1.0 (Schrödinger excluded) | flagged #11; MSMS/MSLIB and UTpackages removed |
 | fpocket | git HEAD (unpinned) | built from github.com/Discngine/fpocket | MIT | pin a commit for reproducible builds |

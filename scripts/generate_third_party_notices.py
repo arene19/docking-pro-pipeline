@@ -39,6 +39,11 @@ APT_DOCS = {
     "netcdf": "libnetcdf19",
     "curl": "curl",
 }
+# Programs only the GPU edition ships (Dockerfile.gpu). Listed in the notices
+# only when the scanned image actually contains them.
+GPU_ONLY_PROGRAMS = {
+    "gnina": "/usr/local/bin/gnina",
+}
 
 
 def collect() -> None:
@@ -83,6 +88,7 @@ def collect() -> None:
     }.items():
         if Path(path).is_file():
             out["files"][key] = Path(path).read_text(encoding="utf-8", errors="replace")
+    out["programs"] = {key: Path(path).is_file() for key, path in GPU_ONLY_PROGRAMS.items()}
     json.dump(out, sys.stdout)
 
 
@@ -148,7 +154,7 @@ COMMON_TEXTS = [
 BUNDLED = [
     # name, version, license, source, apt/file key
     ("AutoDock Vina (program)", "Debian bookworm package", "Apache-2.0", "https://github.com/ccsb-scripps/AutoDock-Vina", "autodock-vina"),
-    ("GNINA (program)", "1.3.2", "GPL-2.0 (binary links Open Babel; upstream dual GPL-2.0/Apache-2.0)", "https://github.com/gnina/gnina", None),
+    ("GNINA (program; GPU edition only)", "1.3.2", "GPL-2.0 (binary links Open Babel; upstream dual GPL-2.0/Apache-2.0)", "https://github.com/gnina/gnina", "gnina"),
     ("ADFR suite (prepare_receptor and its bundled Python 2.7 runtime)", "1.0 (Linux x86_64 tarball, MSMS/MSLIB and UTpackages removed)", "Sannerlab MIT-like Source-Available License 1.0 (no rights for Schrodinger, Inc. and affiliates); bundles GPL-2.0 components (Open Babel 2, PDB2PQR) and the LGPL-2.0 ADCP engine; full texts in Part 6", "https://sannerlab.github.io/software/adfr/", "adfr"),
     ("Open Babel (program and libraries)", "3.1.1", "GPL-2.0", "https://github.com/openbabel/openbabel", "openbabel"),
     ("fpocket (program)", "git HEAD", "MIT", "https://github.com/Discngine/fpocket", None),
@@ -217,7 +223,10 @@ def assemble(data: dict, image: str) -> str:
     w(GPU_NOTE)
 
     w(section("PART 1. BUNDLED PROGRAMS, SYSTEM LIBRARIES AND USER INTERFACE"))
+    programs = data.get("programs", {})
     for name, ver, lic, src, key in BUNDLED:
+        if key in GPU_ONLY_PROGRAMS and not programs.get(key):
+            continue
         tag = " [GPL]" if "GPL-2.0" in lic else ""
         w(f"{name}{tag}")
         w(f"  Version:   {ver}")
