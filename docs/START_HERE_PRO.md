@@ -54,8 +54,9 @@ professor PC without sitting in front of it the whole time:
    desktop file copy).
 3. On the professor PC, drag the new folder onto **`update-from-pack.bat`**.
 
-That reloads the program image and keeps `.env`, proteins, ligands, and
-results. It is a patch, not a wipe. True one-click online updates would need
+That loads the new program image, switches `.env` to it (keeping the license
+and API key), and keeps proteins, ligands, and results. Then double-click
+**`open.bat`**. It is a patch, not a wipe. True one-click online updates would need
 a private Docker registry plus a later small updater — not required for this
 handoff.
 
@@ -74,7 +75,8 @@ Toolkit. Linux operators can follow the GPU section in `CUSTOMER_INSTALL.md`.
 ## Preserve `.env`
 
 The Pro license and API key are already in `.env`. On an upgrade, keep your
-existing `.env` and change only `DOCKING_PRO_IMAGE` if instructed. Never copy a
+existing `.env`: `update-from-pack.bat` and `open.bat` update its
+`DOCKING_PRO_IMAGE` line for you. Never copy a
 new pack's `.env` over the working one: that replaces
 `DOCKING_PRO_LICENSE_KEY` and `DOCKING_PRO_API_KEY`.
 

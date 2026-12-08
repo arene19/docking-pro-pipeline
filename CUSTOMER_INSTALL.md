@@ -224,7 +224,14 @@ docker load -i docking-pro-image.tar
 
 Pre-built images do **not** mount source code. To upgrade, load a new image tar from your vendor — `./refresh.sh` only applies to developer installs with live source mounts.
 
-**When upgrading:** edit only `DOCKING_PRO_IMAGE` in your existing `.env`. Do **not** copy the new bundle's `.env` over yours — that replaces your `DOCKING_PRO_API_KEY` and license secrets and can lock Pro features.
+**When upgrading:** run the update script from your existing install folder, pointing it at the new pack folder:
+
+- Windows: drag the new pack folder onto **`update-from-pack.bat`** in your install, then double-click **`open.bat`**.
+- Linux: `./update-from-pack.sh /path/to/new-pack`, then `./start-desktop.sh`. Installs older than 1.0.4 have no `./update-from-pack.sh` yet: `cd` into your install and run `/path/to/new-pack/update-from-pack.sh /path/to/new-pack`.
+
+The script loads the new image first (if that fails, nothing changes), copies the new files without touching your `.env`, `workspaces/`, `runs/`, `results/` or `backups/`, and sets `DOCKING_PRO_IMAGE` in `.env` to the new version (backup: `.env.pre-upgrade.<old tag>.<time>`). It ends with `Updated <old> -> <new>. Image: docking-pro:<new>.` The launchers also do this on every start, and replace a still-running older version, so a manual copy of the new files is picked up too. Do **not** copy the new bundle's `.env` over yours — that replaces your `DOCKING_PRO_API_KEY` and license secrets and can lock Pro features. Check with `curl -sf http://localhost:8000/health`.
+
+**Rolling back:** copy the backup over `.env` (`cp .env.pre-upgrade.<old tag>.<time> .env`), add the line `DOCKING_PRO_IMAGE_PIN=1` to `.env` (otherwise the launcher upgrades it again), run `docker compose -f docker-compose.customer.yml down`, then start as usual. Delete the `DOCKING_PRO_IMAGE_PIN=1` line to undo.
 
 **Protein structures offline:** RCSB download requires network access. Before docking in an air-gapped lab, copy PDB files into each station's `proteins/raw/` folder (e.g. `workspaces/<station>/proteins/raw/6WV3.pdb`). Use **Dry-run validation** on the Run tab to confirm structures are cached.
 

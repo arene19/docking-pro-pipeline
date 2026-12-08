@@ -13,10 +13,11 @@ Most updates are a **new Docker image only**. The desktop launcher (`.exe` / `.a
 | Station access is deny-by-default with SSO: Managers and Chemists see only stations granted to them, even before any grant exists (UI, REST API, station ZIP export). Admins unchanged. | N/A | N/A | Yes |
 | Admin API routes follow the same station rule: run history, team runs, audit trail, e-sign and legal holds return 403 for a station the caller isn't granted. Unscoped team runs, legal holds and the usage dashboard (run counts, cloud queue) show only granted stations. Run history needs the view-reports permission, and non-admins must name a station. | N/A | N/A | Yes |
 | Desktop Linux (.deb/AppImage) + Windows `.exe` rebuilt to 1.0.4 | Yes | Yes | Yes |
+| Upgrades run the new image: `update-from-pack.bat` (fixed) and the new `update-from-pack.sh` set `DOCKING_PRO_IMAGE` in `.env` to the pack's version (backup kept, keys untouched). `open.bat`, `start.sh` and `start-desktop.sh` do the same on start and replace a still-running older container. `DOCKING_PRO_IMAGE_PIN=1` keeps a rolled-back install pinned. | Yes | Yes | Yes |
 
 Enterprise upgrade note: on an install whose stations existed before SSO was enabled, Managers and Chemists see no stations after the update until an Admin grants access in **User Management → Station access**. Images 1.0.2 and 1.0.3 instead showed every station to approved users until the first grant existed. See `SSO_SETUP.md` §9.
 
-Customer upgrade: load new image tar, edit **only** `DOCKING_PRO_IMAGE=docking-pro:1.0.4` in existing `.env`, restart. Do **not** overwrite `.env`. Academic and Pro installs gain nothing functional from 1.0.4 and may stay on 1.0.3.
+Customer upgrade: from your existing install, run `update-from-pack.bat <new pack folder>` (Windows: drag the folder onto it) or `./update-from-pack.sh <new pack folder>` (Linux; from 1.0.3 run the new pack's copy from inside your install, see below), then open the app. It loads `docking-pro:1.0.4`, keeps `.env`, and sets `DOCKING_PRO_IMAGE=docking-pro:1.0.4` for you. Do **not** overwrite `.env`. The 1.0.4 launchers (`open.bat`, `start.sh`, `start-desktop.sh`) also update an older `DOCKING_PRO_IMAGE` tag and replace a still-running 1.0.3 container. Academic and Pro installs gain nothing functional from 1.0.4 and may stay on 1.0.3.
 
 ---
 
@@ -152,24 +153,36 @@ Dev installs with `./start.sh` (bind-mounted `src/`) already include these fixes
 
 ## For customers (upgrade)
 
-```bash
-docker compose down
-docker load -i docking-pro-image.tar
-```
-
-Edit `.env` (keep your existing secrets — do **not** overwrite `.env`):
+Snapshot first (`cp .env .env.pre-upgrade.$(date +%Y%m%d)`), then run the
+update from your **existing** install folder, pointing it at the new pack:
 
 ```bash
-DOCKING_PRO_IMAGE=docking-pro:1.0.3
-DOCKING_PRO_USE_PREBUILT=true
+./update-from-pack.sh /path/to/docking-pro-enterprise-v1.0.4
+# Installs older than 1.0.4 have no ./update-from-pack.sh yet: from inside
+# your install, run the new pack's copy instead:
+#   /path/to/docking-pro-enterprise-v1.0.4/update-from-pack.sh /path/to/docking-pro-enterprise-v1.0.4
+# Windows: drag the new pack folder onto update-from-pack.bat in your install.
 ```
 
-Restart:
+It loads the new image (if that fails, nothing changes and the old version
+keeps running), copies the new files without touching `.env`, `workspaces/`,
+`runs/`, `results/` or `backups/`, and sets `DOCKING_PRO_IMAGE` in `.env` to
+the new version, keeping a backup (`.env.pre-upgrade.<old tag>.<time>`). Your
+API and license keys are kept. Then open the app and check health:
 
 ```bash
 ./start-desktop.sh    # Windows: double-click open.bat
 # Mac: use ./start.sh then open http://127.0.0.1:8000/app (no native .dmg yet)
+curl -sf http://localhost:8000/health
 ```
+
+The launchers apply the same rule on every start: an older
+`docking-pro:<tag>` (or `docking-pro-gpu:<tag>`) in `.env` is moved to the
+pack's `VERSION`; newer tags, custom images and pinned installs are left alone.
+They also recreate this install's API container when it still runs another
+image. **Manual upgrade (fallback):** `docker compose -f docker-compose.customer.yml down`,
+`docker load -i docking-pro-image.tar`, copy the new files over your install
+except `.env`, then start the launcher; it updates `DOCKING_PRO_IMAGE` for you.
 
 **No new desktop binary needed** if only the Python/Docker stack changed.
 
@@ -180,11 +193,14 @@ Restart:
 Keep the previous image tar. To roll back:
 
 ```bash
-docker compose down
-docker load -i docking-pro-image.tar   # previous vendor tar
-# Revert DOCKING_PRO_IMAGE in .env to the previous tag (e.g. docking-pro:1.0.1)
-./start-desktop.sh
+cp .env.pre-upgrade.<old tag>.<time> .env   # restore the backup
+echo 'DOCKING_PRO_IMAGE_PIN=1' >> .env       # or the launcher upgrades it again
+docker compose -f docker-compose.customer.yml down
+docker load -i docking-pro-image.tar   # previous vendor tar, if the image was removed
+./start-desktop.sh                     # Windows: double-click open.bat
 ```
+
+To undo the rollback later, delete the `DOCKING_PRO_IMAGE_PIN=1` line.
 
 Data in `workspaces/`, `runs/`, and `results/` is on host volumes — upgrades do not wipe projects.
 

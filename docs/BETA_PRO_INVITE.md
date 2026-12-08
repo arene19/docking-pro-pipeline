@@ -66,7 +66,7 @@ Full detail: pack `START_HERE.md` and `CUSTOMER_INSTALL.md`.
 - **Mac = browser only** for this release (`./start.sh` → `:8000/app`).
 - First **`docker load`** of the ~2G CPU tar can take several minutes — that is normal.
 - Default ports: React/API on **8000**. Streamlit `:8501` is optional rollback only — ignore unless we ask you to use it.
-- On upgrade later: edit only `DOCKING_PRO_IMAGE` in your **existing** `.env`. **Do not** copy a new pack’s `.env` over yours (that replaces `DOCKING_PRO_LICENSE_KEY` / `DOCKING_PRO_API_KEY`).
+- On upgrade later: drag the new pack folder onto `update-from-pack.bat` in your install (Linux: `./update-from-pack.sh <new pack>`); it keeps your **existing** `.env` and sets `DOCKING_PRO_IMAGE` for you. **Do not** copy a new pack’s `.env` over yours (that replaces `DOCKING_PRO_LICENSE_KEY` / `DOCKING_PRO_API_KEY`).
 - Pack `.env` is sensitive — keep the zip on a private share/USB; don’t forward freely.
 
 ### How to get help
