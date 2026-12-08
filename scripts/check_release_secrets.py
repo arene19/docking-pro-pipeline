@@ -20,7 +20,7 @@ values may equal a vendor/dev secret.
 Do NOT ship this script in customer packs (it reads vendor.env).
 
 Usage:
-  python3 scripts/check_release_secrets.py --pack release/docking-pro-pro-v1.0.3
+  python3 scripts/check_release_secrets.py --pack release/docking-pro-pro-v1.0.4
   python3 scripts/check_release_secrets.py docking-pro-image.tar
   python3 scripts/check_release_secrets.py "bin/Arene Docking.exe"
 Exit status: 0 clean, 1 findings, 2 usage error.

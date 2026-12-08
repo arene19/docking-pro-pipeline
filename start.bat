@@ -54,14 +54,14 @@ if not defined COMPOSE_FILE (
   exit /b 1
 )
 
-set DOCKING_PRO_IMAGE=docking-pro:1.0.3
+set DOCKING_PRO_IMAGE=docking-pro:1.0.4
 if exist ".env" (
   for /f "usebackq eol=# tokens=1,* delims==" %%A in (".env") do (
     if /I "%%A"=="DOCKING_PRO_IMAGE" set "DOCKING_PRO_IMAGE=%%B"
   )
 )
 REM Force GPU image after .env load when --gpu was requested.
-set APP_VERSION=1.0.3
+set APP_VERSION=1.0.4
 if exist VERSION (
   set /p APP_VERSION=<VERSION
 )

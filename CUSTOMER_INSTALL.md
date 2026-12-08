@@ -188,7 +188,7 @@ docker load -i docking-pro-gpu-image.tar
 # Edit .env (keep your existing secrets). --gpu forces the GPU image tag
 # automatically even if DOCKING_PRO_IMAGE still points at the CPU image:
 #   DOCKING_PRO_USE_PREBUILT=true
-#   DOCKING_PRO_IMAGE=docking-pro-gpu:1.0.3   # optional explicit set
+#   DOCKING_PRO_IMAGE=docking-pro-gpu:1.0.4   # optional explicit set
 #   DOCKING_PRO_TIER=pro
 #   GNINA_GPU=1
 ./start.sh --gpu

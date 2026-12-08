@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.gpu
-    image: ${DOCKING_PRO_IMAGE:-docking-pro-gpu:1.0.3}
+    image: ${DOCKING_PRO_IMAGE:-docking-pro-gpu:1.0.4}
     container_name: docking-pro-api-gpu
     user: "${DOCKING_PRO_UID:-1000}:${DOCKING_PRO_GID:-1000}"
     ports:
@@ -62,7 +62,7 @@ services:
   # Optional Streamlit UI rollback. Not started by default.
   docking-pro:
     profiles: ["streamlit"]
-    image: ${DOCKING_PRO_IMAGE:-docking-pro-gpu:1.0.3}
+    image: ${DOCKING_PRO_IMAGE:-docking-pro-gpu:1.0.4}
     container_name: docking-pro-gpu
     user: "${DOCKING_PRO_UID:-1000}:${DOCKING_PRO_GID:-1000}"
     ports:

@@ -1,6 +1,6 @@
 [project]
 name = "docking-pro"
-version = "1.0.3"
+version = "1.0.4"
 description = "Commercial-grade molecular docking pipeline for wet-lab researchers"
 readme = "README.md"
 requires-python = ">=3.10"

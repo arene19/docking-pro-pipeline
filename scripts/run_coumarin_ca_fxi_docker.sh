@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-export DOCKING_PRO_IMAGE="${DOCKING_PRO_IMAGE:-docking-pro-gpu:1.0.3}"
+export DOCKING_PRO_IMAGE="${DOCKING_PRO_IMAGE:-docking-pro-gpu:1.0.4}"
 export DOCKING_PRO_STATION=Coumarin_CA_FXI
 export GNINA_GPU=0
 export DOCKING_PRO_TIER="${DOCKING_PRO_TIER:-pro}"

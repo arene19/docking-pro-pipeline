@@ -33,4 +33,4 @@ def test_start_bat_forces_gpu_after_env_load() -> None:
 def test_customer_install_documents_gpu_auto_switch() -> None:
     text = (ROOT / "CUSTOMER_INSTALL.md").read_text(encoding="utf-8")
     assert "forces the GPU image tag" in text
-    assert "docking-pro-gpu:1.0.3" in text
+    assert "docking-pro-gpu:1.0.4" in text
