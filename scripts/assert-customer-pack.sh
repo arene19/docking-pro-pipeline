@@ -25,6 +25,16 @@ case "${base}" in
   docking-pro-pro-*) tier=pro ;;
 esac
 
+# Image-pin upgrade guard (update-from-pack.{bat,sh}, set-env-image, launcher
+# image checks) is required from v1.0.4 on. Packs shipped before it (v1.0.1 -
+# v1.0.3) are frozen and are not re-checked for it.
+NEEDS_IMAGE_GUARD=1
+pack_version="$(printf '%s' "${base}" | sed -n 's/.*-v\([0-9][0-9.]*\)$/\1/p')"
+if [[ -n "${pack_version}" ]] \
+  && [[ "$(printf '%s\n%s\n' "${pack_version}" "1.0.4" | sort -V | head -n 1)" != "1.0.4" ]]; then
+  NEEDS_IMAGE_GUARD=0
+fi
+
 [[ ! -f "${PACK}/scripts/generate-customer-license.sh" ]] \
   || fail "must not ship generate-customer-license.sh"
 pass "no license mint script"
@@ -213,7 +223,13 @@ if [[ -f "${PACK}/open.bat" ]]; then
     || fail "open.bat must write readable diagnostics to launch.log"
   ! grep -qiE '(^|[[:space:]])python(3|\.exe)?([[:space:]]|$)' "${PACK}/open.bat" \
     || fail "open.bat must not require Python"
-  pass "open.bat safe ports + dynamic image + no Python"
+  if [[ "${NEEDS_IMAGE_GUARD}" -eq 1 ]]; then
+    grep -q 'scripts\\set-env-image.ps1' "${PACK}/open.bat" \
+      || fail "open.bat must call scripts\\set-env-image.ps1 (self-heal DOCKING_PRO_IMAGE after a manual upgrade)"
+    grep -qF '{{.Config.Image}}' "${PACK}/open.bat" \
+      || fail "open.bat must check the running container's .Config.Image before attaching on :8000"
+  fi
+  pass "open.bat safe ports + dynamic image + no Python + image self-heal"
 else
   fail "open.bat missing (Windows one-click launcher)"
 fi
@@ -258,9 +274,28 @@ if [[ -f "${PACK}/update-from-pack.bat" ]]; then
     || fail "update-from-pack.bat must skip workspaces/runs/results"
   grep -q '/XF .env' "${PACK}/update-from-pack.bat" \
     || fail "update-from-pack.bat must keep the existing .env"
+  if [[ "${NEEDS_IMAGE_GUARD}" -eq 1 ]]; then
+    grep -q 'set-env-image.ps1' "${PACK}/update-from-pack.bat" \
+      || fail "update-from-pack.bat must run set-env-image.ps1 so .env names the new image"
+  fi
   pass "update-from-pack.bat preserves projects and .env"
 else
   fail "update-from-pack.bat missing (patch updater)"
+fi
+# Upgrades must switch .env to the new image (1.0.4: customers kept running 1.0.3).
+if [[ "${NEEDS_IMAGE_GUARD}" -eq 1 ]]; then
+  [[ -f "${PACK}/update-from-pack.sh" ]] \
+    || fail "update-from-pack.sh missing (Linux patch updater)"
+  grep -q 'set-env-image.sh' "${PACK}/update-from-pack.sh" \
+    || fail "update-from-pack.sh must run set-env-image.sh so .env names the new image"
+  for f in scripts/set-env-image.ps1 scripts/set-env-image.sh; do
+    [[ -f "${PACK}/${f}" ]] || fail "pack missing ${f} (keeps DOCKING_PRO_IMAGE in step with VERSION)"
+  done
+  grep -q 'set-env-image.sh' "${PACK}/start.sh" \
+    || fail "start.sh must call scripts/set-env-image.sh before reading .env"
+  pass "update scripts + set-env-image present"
+else
+  pass "image-pin upgrade guard not required for pre-1.0.4 pack ${pack_version}"
 fi
 if [[ -f "${PACK}/backup-projects.bat" ]]; then
   grep -q 'backups\\arene-projects-' "${PACK}/backup-projects.bat" \

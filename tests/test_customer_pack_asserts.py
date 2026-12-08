@@ -91,7 +91,7 @@ def _write_fake_image_tar(path: Path, *, with_ed25519: bool) -> None:
 
 
 def _minimal_start_sh(*, with_banner: bool) -> str:
-    body = "#!/usr/bin/env bash\necho starting\n"
+    body = "#!/usr/bin/env bash\nsh scripts/set-env-image.sh \"$(pwd)\"\necho starting\n"
     if with_banner:
         body += 'echo "  DOCKING PRO FAILED TO START"\n'
     return body
@@ -132,6 +132,8 @@ def _make_pack(
         (REPO_ROOT / "backup-projects.bat").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
+    for rel in ("update-from-pack.sh", "scripts/set-env-image.sh", "scripts/set-env-image.ps1"):
+        (pack / rel).write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
     return pack
 
 
@@ -247,6 +249,53 @@ def test_assert_fails_on_license_mint_script(tmp_path: Path) -> None:
     result = _run_assert(pack)
     assert result.returncode == 1
     assert "generate-customer-license" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "update-from-pack.bat",
+        "update-from-pack.sh",
+        "scripts/set-env-image.ps1",
+        "scripts/set-env-image.sh",
+    ],
+)
+def test_assert_fails_without_upgrade_scripts(tmp_path: Path, rel: str) -> None:
+    pack = _make_pack(tmp_path)
+    (pack / rel).unlink()
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert Path(rel).name in result.stderr
+
+
+def test_shipped_pre_1_0_4_packs_are_not_rechecked_for_image_guard(tmp_path: Path) -> None:
+    """v1.0.1-v1.0.3 packs predate the upgrade scripts and are frozen."""
+    pack = _make_pack(tmp_path)
+    for rel in ("update-from-pack.sh", "scripts/set-env-image.sh", "scripts/set-env-image.ps1"):
+        (pack / rel).unlink()
+    old = pack.rename(pack.with_name("docking-pro-pro-v1.0.3"))
+    result = _run_assert(old)
+    assert result.returncode == 0, result.stderr
+    assert "not required for pre-1.0.4 pack 1.0.3" in result.stdout
+    # The same pack named v1.0.10 must still fail (numeric version compare).
+    newer = old.rename(old.with_name("docking-pro-pro-v1.0.10"))
+    assert _run_assert(newer).returncode == 1
+
+
+@pytest.mark.parametrize(
+    "needle,message",
+    [
+        ('scripts\\set-env-image.ps1', "set-env-image"),
+        ("{{.Config.Image}}", ".Config.Image"),
+    ],
+)
+def test_assert_fails_when_open_bat_lacks_image_guard(tmp_path: Path, needle: str, message: str) -> None:
+    pack = _make_pack(tmp_path)
+    bat = pack / "open.bat"
+    bat.write_text(bat.read_text(encoding="utf-8").replace(needle, "REMOVED"), encoding="utf-8")
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert message in result.stderr
 
 
 def test_fake_image_tar_scan_helpers(tmp_path: Path) -> None:

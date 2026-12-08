@@ -235,9 +235,13 @@ EOF
   if [[ -f launch-silent.vbs ]]; then
     cp launch-silent.vbs "${release_dir}/"
   fi
-  if [[ -f update-from-pack.bat ]]; then
-    cp update-from-pack.bat "${release_dir}/"
-  fi
+  # One-step upgrade: update-from-pack.{bat,sh} load the new image, copy the
+  # pack over an install (keeping .env), and run set-env-image so .env names
+  # the new image. The launchers run set-env-image too (manual upgrades).
+  cp update-from-pack.bat update-from-pack.sh "${release_dir}/"
+  chmod +x "${release_dir}/update-from-pack.sh"
+  cp scripts/set-env-image.ps1 scripts/set-env-image.sh "${release_dir}/scripts/"
+  chmod +x "${release_dir}/scripts/set-env-image.sh"
   if [[ -f backup-projects.bat ]]; then
     cp backup-projects.bat "${release_dir}/"
   fi
@@ -461,38 +465,56 @@ the source of truth for pipeline/API fixes.
 GPU: ./start.sh --gpu forces docking-pro-gpu:${VERSION} even if .env still
 lists the CPU image. The professor-facing Windows open.bat path stays CPU-first.
 
-Customer upgrade:
+Customer upgrade (keeps your .env: API key, license key, settings):
   0. BEFORE upgrading — snapshot your working install:
      cp .env .env.pre-upgrade.\$(date +%Y%m%d)
      grep DOCKING_PRO_IMAGE .env   # note current image tag for rollback
+     (The update script also writes .env.pre-upgrade.<old tag>.<time>.)
 
-  1. docker compose -f docker-compose.customer.yml down
+  1. Run the update from your EXISTING install folder, pointing it at this
+     new pack folder:
+     Windows: drag this folder onto update-from-pack.bat in your install, or
+              update-from-pack.bat "C:\path\to\docking-pro-${tier}-v${VERSION}"
+     Linux:   ./update-from-pack.sh /path/to/docking-pro-${tier}-v${VERSION}
+              (installs older than 1.0.4 have no ./update-from-pack.sh yet:
+              cd into your install, then run
+              /path/to/docking-pro-${tier}-v${VERSION}/update-from-pack.sh /path/to/docking-pro-${tier}-v${VERSION})
+     It loads ${IMAGE}, copies the new files (never your .env, workspaces,
+     runs, results or backups), and sets DOCKING_PRO_IMAGE=${IMAGE} in .env.
+     It ends with: Updated <old> -> ${VERSION}. Image: ${IMAGE}.
+     If the image fails to load, nothing is changed and the old version keeps
+     running.
 
-  2. docker load -i docking-pro-image.tar
+  2. Open the app:
+     Windows: double-click open.bat
+     Linux: ./start-desktop.sh   (Mac / browser only: ./start.sh)
+     The launcher replaces a still-running older version automatically.
 
-  3. Edit your EXISTING .env — change ONLY DOCKING_PRO_IMAGE:
-     DOCKING_PRO_IMAGE=${IMAGE}
-     DO NOT copy this bundle's .env over yours — that replaces your
-     DOCKING_PRO_API_KEY and DOCKING_PRO_LICENSE_KEY with new
-     random values and breaks Pro tier / REST API access.
-
-  4. Windows: double-click open.bat
-     Linux: ./start-desktop.sh
-
-  5. Verify health before considering the upgrade complete:
+  3. Verify health before considering the upgrade complete:
      curl -sf http://localhost:8000/health
      (must return {"status":"ok"}; if not, roll back below)
+     docker ps --format '{{.Image}}' should list ${IMAGE}.
      If DOCKING_PRO_UI=streamlit, also check:
      curl -sf http://localhost:8501/_stcore/health
 
+  Manual upgrade (fallback): docker compose -f docker-compose.customer.yml down,
+  docker load -i docking-pro-image.tar, copy the new pack files over your
+  install EXCEPT .env (DO NOT copy this bundle's .env over yours — that
+  replaces your DOCKING_PRO_API_KEY and DOCKING_PRO_LICENSE_KEY with new
+  random values and breaks Pro tier / REST API access), then start the
+  launcher; it updates DOCKING_PRO_IMAGE for you.
+
 Rollback (if the new version fails):
-  1. docker compose -f docker-compose.customer.yml down
-  2. cp .env.pre-upgrade.YYYYMMDD .env
-  3. docker load -i <previous docking-pro-image.tar>  (if image was removed)
-  4. Windows: double-click open.bat
+  1. Restore the .env backup: cp .env.pre-upgrade.<old tag>.<time> .env
+  2. Pin it, or the launcher upgrades it again: add this line to .env
+     DOCKING_PRO_IMAGE_PIN=1
+  3. docker compose -f docker-compose.customer.yml down
+  4. docker load -i <previous docking-pro-image.tar>  (if image was removed)
+  5. Windows: double-click open.bat
      Linux: ./start-desktop.sh
-  5. curl -sf http://localhost:8000/health
+  6. curl -sf http://localhost:8000/health
      (Streamlit rollback: also curl -sf http://localhost:8501/_stcore/health)
+  Undo the rollback later by deleting the DOCKING_PRO_IMAGE_PIN=1 line.
 
 See docs/UPDATES.md for additional rollback notes.
 EOF

@@ -1,3 +1,6 @@
 *.env text eol=lf
 .env.* text eol=lf
 *.sh text eol=lf
+# update-from-pack.bat: byte offsets matter (pre-1.0.4 copies resume reading it
+# mid-run); keep it LF everywhere so packs ship the tested layout.
+update-from-pack.bat text eol=lf

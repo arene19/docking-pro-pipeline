@@ -71,6 +71,20 @@ fi
 # Best effort: drvfs (/mnt/c) and some mounts can't store modes, so never fatal.
 chmod 600 .env 2>/dev/null || true
 
+# Customer installs: point DOCKING_PRO_IMAGE in .env at this pack's VERSION
+# before it is read (older docking-pro tags only; pins, custom images and newer
+# tags are left alone, and a backup is kept). This heals manual upgrades where
+# the new files were copied in but .env still names the old image. Dev
+# checkouts (docker-compose.yml) keep their .env as is.
+case "$(compose_file_resolve "$(pwd)" 0 2>/dev/null || true)" in
+  docker-compose.customer.yml|docker-compose.customer.gpu.yml)
+    if [[ -f scripts/set-env-image.sh ]]; then
+      sh scripts/set-env-image.sh "$(pwd)" \
+        || warn "Could not check DOCKING_PRO_IMAGE in .env (see above); using .env as is."
+    fi
+    ;;
+esac
+
 # Preserve shell/prefix overrides (e.g. DOCKING_PRO_UI=streamlit ./start.sh).
 # `source .env` would otherwise overwrite them with the file value.
 _UI_OVERRIDE="${DOCKING_PRO_UI-}"
@@ -279,7 +293,42 @@ open_app_in_browser() {
   fi
 }
 
-preflight_ports
+# GET URL → sets PROBE_CODE (000 when unreachable) and PROBE_DETAIL (JSON "detail").
+probe_url() {
+  local body
+  body="$(curl -s --max-time 3 -w $'\n%{http_code}' "$1" 2>/dev/null)" || true
+  PROBE_CODE="${body##*$'\n'}"
+  [[ "${PROBE_CODE}" =~ ^[0-9]{3}$ ]] || PROBE_CODE="000"
+  body="${body%$'\n'*}"
+  PROBE_DETAIL="$(printf '%s' "${body}" | sed -n 's/.*"detail"[[:space:]]*:[[:space:]]*"\(\([^"\\]\|\\.\)*\)".*/\1/p' | head -n 1)"
+}
+
+# Never attach to a stale container: the image tag on this install's API
+# container is the version signal (/health reports none). Same image and
+# healthy -> attach without restarting it. Different image -> compose recreates
+# it below (an older version is still running).
+ATTACH_RUNNING=0
+if [[ ${#DETACH[@]} -gt 0 && ${#BUILD_FLAG[@]} -eq 0 && "${DOCKING_PRO_UI}" == "react" ]]; then
+  OWN_API="$(docker compose -f "${COMPOSE_FILE}" ps -q docking-pro-api 2>/dev/null | head -n 1 || true)"
+  if [[ -n "${OWN_API}" ]]; then
+    OWN_IMAGE="$(docker inspect --format '{{.Config.Image}}' "${OWN_API}" 2>/dev/null || true)"
+    if [[ "${OWN_IMAGE}" == "${IMAGE}" ]]; then
+      probe_url "${API_URL}/health"
+      if [[ "${PROBE_CODE}" =~ ^2 ]]; then
+        info "Arene Docking (${IMAGE}) is already running and healthy; attaching."
+        ATTACH_RUNNING=1
+      else
+        info "Arene Docking (${IMAGE}) is running but not healthy yet; compose will reconcile it."
+      fi
+    else
+      warn "Running API container uses ${OWN_IMAGE:-an unknown image}, expected ${IMAGE}; recreating it with docker compose up -d."
+    fi
+  fi
+fi
+
+if [[ "${ATTACH_RUNNING}" -eq 0 ]]; then
+  preflight_ports
+fi
 
 COMPOSE_PROFILES=()
 # API is always the default compose service. Streamlit is optional rollback only.
@@ -302,17 +351,9 @@ else
 fi
 echo ""
 
-docker compose ${COMPOSE_PROFILES[@]+"${COMPOSE_PROFILES[@]}"} -f "${COMPOSE_FILE}" up "${DETACH[@]}" "${BUILD_FLAG[@]}"
-
-# GET URL → sets PROBE_CODE (000 when unreachable) and PROBE_DETAIL (JSON "detail").
-probe_url() {
-  local body
-  body="$(curl -s --max-time 3 -w $'\n%{http_code}' "$1" 2>/dev/null)" || true
-  PROBE_CODE="${body##*$'\n'}"
-  [[ "${PROBE_CODE}" =~ ^[0-9]{3}$ ]] || PROBE_CODE="000"
-  body="${body%$'\n'*}"
-  PROBE_DETAIL="$(printf '%s' "${body}" | sed -n 's/.*"detail"[[:space:]]*:[[:space:]]*"\(\([^"\\]\|\\.\)*\)".*/\1/p' | head -n 1)"
-}
+if [[ "${ATTACH_RUNNING}" -eq 0 ]]; then
+  docker compose ${COMPOSE_PROFILES[@]+"${COMPOSE_PROFILES[@]}"} -f "${COMPOSE_FILE}" up "${DETACH[@]}" "${BUILD_FLAG[@]}"
+fi
 
 if [[ ${#DETACH[@]} -gt 0 ]]; then
   info "Waiting for REST API health (port 8000)..."

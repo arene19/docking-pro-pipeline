@@ -150,15 +150,44 @@ def test_customer_install_warns_against_overwriting_env() -> None:
     text = (ROOT / "CUSTOMER_INSTALL.md").read_text(encoding="utf-8")
     assert "copy the new bundle's `.env`" in text
     assert "DOCKING_PRO_API_KEY" in text
+    # Upgrades go through the update script, which keeps .env and switches the image.
+    assert "update-from-pack.bat" in text
+    assert "./update-from-pack.sh" in text
+    assert "DOCKING_PRO_IMAGE_PIN=1" in text
+    assert "edit only `DOCKING_PRO_IMAGE`" not in text
 
 
 @pytest.mark.skipif(not HAS_REPO_ROOT_FILES, reason="repo root files not mounted in container")
 def test_update_customer_release_notes_snapshot_and_rollback() -> None:
     text = (ROOT / "scripts" / "update-customer.sh").read_text(encoding="utf-8")
-    assert ".env.pre-upgrade" in text
-    assert "curl -sf http://localhost:8000/health" in text
-    assert "DO NOT copy this bundle's .env" in text
-    assert "Rollback" in text
+    notes = text[text.index('cat > "${release_dir}/RELEASE_NOTES.txt"') :]
+    assert ".env.pre-upgrade" in notes
+    assert "curl -sf http://localhost:8000/health" in notes
+    assert "DO NOT copy this bundle's .env" in notes
+    assert "Rollback" in notes
+    # One script, then open the app; no manual .env edit step.
+    upgrade = notes[notes.index("Customer upgrade") : notes.index("Rollback (if")]
+    assert "update-from-pack.bat" in upgrade
+    assert "./update-from-pack.sh" in upgrade
+    assert "it updates DOCKING_PRO_IMAGE for you" in upgrade
+    assert "change ONLY DOCKING_PRO_IMAGE" not in notes
+    # Rollback restores the backup and pins it, or the launcher re-upgrades.
+    rollback = notes[notes.index("Rollback (if") :]
+    assert "cp .env.pre-upgrade." in rollback
+    assert "DOCKING_PRO_IMAGE_PIN=1" in rollback
+    assert "docker compose -f docker-compose.customer.yml down" in rollback
+
+
+@pytest.mark.skipif(not HAS_REPO_ROOT_FILES, reason="repo root files not mounted in container")
+def test_update_customer_ships_update_scripts_and_set_env_image() -> None:
+    text = (ROOT / "scripts" / "update-customer.sh").read_text(encoding="utf-8")
+    assert 'cp update-from-pack.bat update-from-pack.sh "${release_dir}/"' in text
+    assert 'chmod +x "${release_dir}/update-from-pack.sh"' in text
+    assert 'cp scripts/set-env-image.ps1 scripts/set-env-image.sh "${release_dir}/scripts/"' in text
+    docs = (ROOT / "docs" / "UPDATES.md").read_text(encoding="utf-8")
+    v104 = docs[docs.index("## v1.0.4") : docs.index("## v1.0.3")]
+    assert "update-from-pack.bat" in v104 and "update-from-pack.sh" in v104
+    assert "edit **only** `DOCKING_PRO_IMAGE" not in v104
 
 
 @pytest.mark.skipif(not HAS_REPO_ROOT_FILES, reason="repo root files not mounted in container")
@@ -268,7 +297,7 @@ def test_open_bat_attaches_after_health_never_double_composes_blindly() -> None:
 @pytest.mark.skipif(not HAS_REPO_ROOT_FILES, reason="repo root files not mounted in container")
 def test_open_bat_attaches_when_api_already_healthy() -> None:
     text = (ROOT / "open.bat").read_text(encoding="utf-8")
-    pick_idx = text.find("call :pick_ui")
+    pick_idx = text.find("call :pick_ui dev")
     docker_idx = text.find("DOCKER_MISSING")
     compose_idx = text.find("if not exist \"%COMPOSE%\"")
     assert pick_idx != -1

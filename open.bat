@@ -14,32 +14,41 @@ set "HEALTH_URL=http://127.0.0.1:8000/health"
 
 > "%LOG%" echo [%DATE% %TIME%] Starting Arene Docking
 
-REM Already serving the newest UI? Open it. Never attach to leftover :8000 first.
-call :pick_ui
+REM Already serving a newer dev UI (:8001 / :5173)? Open it. A healthy :8000 is
+REM only attached once its container is this install's and runs the expected
+REM image (see "Refuse to disrupt" below), so a leftover old version is never reused.
+call :pick_ui dev
 if not errorlevel 1 (
   >>"%LOG%" echo [%DATE% %TIME%] API already healthy at !UI_URL!; opening without Docker/Vite.
   goto open_app
 )
+set "API_8000_HEALTHY="
+call :health_check
+if not errorlevel 1 set "API_8000_HEALTHY=1"
 
 if not exist "%COMPOSE%" (
+  if defined API_8000_HEALTHY goto attach_unchecked
   call :fail "MISSING_COMPOSE" "The customer compose file is missing: %COMPOSE%"
   exit /b 1
 )
 
 where docker.exe >nul 2>&1
 if errorlevel 1 (
+  if defined API_8000_HEALTHY goto attach_unchecked
   call :fail "DOCKER_MISSING" "Docker is not installed or its command is not on PATH. Install Docker Desktop, then restart Windows."
   exit /b 1
 )
 
 docker compose version >>"%LOG%" 2>&1
 if errorlevel 1 (
+  if defined API_8000_HEALTHY goto attach_unchecked
   call :fail "COMPOSE_MISSING" "Docker Compose is unavailable. Update Docker Desktop, then try again."
   exit /b 1
 )
 
 docker info >nul 2>&1
 if not errorlevel 1 goto docker_ready
+if defined API_8000_HEALTHY goto attach_unchecked
 
 >>"%LOG%" echo [%DATE% %TIME%] Docker is installed but not running; starting Docker Desktop.
 if exist "%ProgramFiles%\Docker\Docker\Docker Desktop.exe" (
@@ -78,6 +87,14 @@ if defined FREE_BYTES if !FREE_BYTES! LSS 5368709120 (
 )
 
 for %%D in (workspaces runs results data config) do if not exist "%%D" mkdir "%%D"
+
+REM Self-heal after a manual upgrade: point DOCKING_PRO_IMAGE in .env at this
+REM pack's VERSION (older docking-pro tags only; pins, custom images and newer
+REM tags are left alone, and a backup is kept). Older layouts lack the script.
+if exist "scripts\set-env-image.ps1" (
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\set-env-image.ps1" "%CD%\." >>"%LOG%" 2>&1
+  if errorlevel 1 >>"%LOG%" echo [%DATE% %TIME%] WARNING: set-env-image.ps1 failed; using .env as is.
+)
 
 REM Resolve the CPU image from the preserved customer .env, then VERSION.
 set "APP_VERSION="
@@ -132,7 +149,16 @@ if not defined PORT_CONTAINER (
   if defined PORT_PID goto process_port_conflict
 )
 
+REM The image tag on this install's API container is the version signal
+REM (/health reports none). A different tag means an older version is still
+REM running: compose recreates the container because the image changed.
 if defined OWN_API (
+  set "OWN_IMAGE="
+  for /f "delims=" %%G in ('docker inspect --format "{{.Config.Image}}" "!OWN_API!" 2^>nul') do set "OWN_IMAGE=%%G"
+  if /I not "!OWN_IMAGE!"=="!IMAGE!" (
+    >>"%LOG%" echo [%DATE% %TIME%] STALE_CONTAINER running=!OWN_IMAGE! expected=!IMAGE!; recreating with docker compose up -d.
+    goto compose_up
+  )
   call :health_check
   if not errorlevel 1 (
     set "UI_URL=http://127.0.0.1:8000/app"
@@ -141,6 +167,7 @@ if defined OWN_API (
   >>"%LOG%" echo [%DATE% %TIME%] Existing Arene API is unhealthy; compose will reconcile it.
 )
 
+:compose_up
 if /I not "%ARENE_SILENT%"=="1" echo Starting Arene Docking services...
 >>"%LOG%" echo [%DATE% %TIME%] Running docker compose up.
 docker compose -f docker-compose.customer.yml up -d >>"%LOG%" 2>&1
@@ -172,6 +199,11 @@ for /f "delims=" %%N in ('docker inspect --format "{{.Name}}" "!PORT_CONTAINER!"
 call :fail "PORT_8000_IN_USE" "Port 8000 belongs to another Docker container: !PORT_CONTAINER_NAME! (!PORT_CONTAINER!). Stop that container yourself, then try again."
 exit /b 1
 
+:attach_unchecked
+>>"%LOG%" echo [%DATE% %TIME%] WARNING: Docker is not reachable, but an API is healthy at :8000; attaching without checking its image version.
+set "UI_URL=http://127.0.0.1:8000/app"
+goto open_app
+
 :process_port_conflict
 >>"%LOG%" echo [%DATE% %TIME%] PORT_8000_PROCESS_CONFLICT pid=!PORT_PID!
 tasklist /FI "PID eq !PORT_PID!" >>"%LOG%" 2>&1
@@ -196,6 +228,7 @@ endlocal
 exit /b 0
 
 :pick_ui
+REM "call :pick_ui dev" probes only the dev UIs (:8001, :5173), never :8000.
 set "UI_URL="
 call :http_ok "http://127.0.0.1:8001/health"
 if not errorlevel 1 (
@@ -207,6 +240,7 @@ if not errorlevel 1 (
   set "UI_URL=http://127.0.0.1:5173/app/"
   exit /b 0
 )
+if /I "%~1"=="dev" exit /b 1
 call :http_ok "http://127.0.0.1:8000/health"
 if not errorlevel 1 (
   set "UI_URL=http://127.0.0.1:8000/app"
