@@ -395,13 +395,13 @@ OLD_BAT_RESUME_OFFSETS = (1052, 1083)
 
 def test_update_from_pack_bat_legacy_resume_offsets() -> None:
     data = (ROOT / "update-from-pack.bat").read_bytes()
-    assert b"\r" not in data, "keep update-from-pack.bat LF (see .gitattributes)"
+    assert data.count(b"\n") == data.count(b"\r\n"), "keep update-from-pack.bat CRLF (see .gitattributes)"
     for offset in OLD_BAT_RESUME_OFFSETS:
-        assert data[offset - 1 : offset] == b"\n", offset
-        line = data[offset:].split(b"\n", 1)[0]
+        assert data[offset - 2 : offset] == b"\r\n", offset
+        line = data[offset:].split(b"\r\n", 1)[0]
         assert line.startswith(b"goto :legacy_resume"), (offset, line)
-    text = data.decode("utf-8")
-    assert "\n:legacy_resume\n:legacy_resume_lf_endings\n" in text
+    text = data.decode("utf-8").replace("\r\n", "\n")
+    assert "\n:legacy_resume\n:legacy_resume_lf_ending\n" in text
     legacy = text[text.index("\n:legacy_resume\n") : text.index("\n:apply_image\n")]
     load = legacy.index('docker load -i "%CD%\\docking-pro-image.tar"')
     inspect = legacy.index('docker image inspect "!NEW_IMAGE!"')
@@ -417,6 +417,16 @@ def test_old_bat_offset_matches_shipped_1_0_3_copy() -> None:
     old = (ROOT / "release" / "docking-pro-enterprise-v1.0.3" / "update-from-pack.bat").read_bytes()
     end = old.index(b"\n", old.index(b"robocopy ")) + 1
     assert end == OLD_BAT_RESUME_OFFSETS[0]
+
+
+def test_customer_bats_are_crlf() -> None:
+    """cmd could not find :http_ok in an LF-only open.bat (1.0.4 rehearsal)."""
+    for name in ("open.bat", "update-from-pack.bat"):
+        data = (ROOT / name).read_bytes()
+        assert data.count(b"\n") == data.count(b"\r\n") > 0, name
+    attrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert "open.bat text eol=crlf" in attrs
+    assert "update-from-pack.bat text eol=crlf" in attrs
 
 
 def test_open_bat_heals_env_before_resolving_image() -> None:

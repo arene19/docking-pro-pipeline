@@ -11,9 +11,10 @@ REM which robocopy overwrites while it runs. cmd then resumes reading THIS file
 REM at byte 1052 (old copy with LF endings) or 1083 (CRLF). The two
 REM "goto :legacy_resume..." lines below must start exactly at those offsets;
 REM tests/test_update_from_pack.py checks it. Edit only below ":main".
-REM -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+REM CRLF on purpose: cmd label lookup is unreliable in LF-only batch files.
+REM ---------------------------------------------------------------------------------------------------------------------
 goto :main
-goto :legacy_resume_lf_endings
+goto :legacy_resume_lf_ending
 goto :legacy_resume
 :main
 setlocal EnableExtensions EnableDelayedExpansion
@@ -99,7 +100,7 @@ if errorlevel 8 goto copy_failed
 goto apply_image
 
 :legacy_resume
-:legacy_resume_lf_endings
+:legacy_resume_lf_ending
 REM Reached only from a pre-1.0.4 copy of this file, right after its robocopy
 REM replaced this file: SRC is set, services are stopped, the new files are in
 REM place, and the working folder is the install. Load the image from here.
