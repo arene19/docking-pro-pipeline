@@ -1,8 +1,13 @@
-# Handoff: the review fix order, and what is unclaimed
+# Handoff: the review fix order — what is done, in flight, and next
 
-Written 2026-12-14. State of play verified against GitHub and the local branches at the
-time of writing — **re-check it before you start**, because several sessions have been
-working in parallel and this file has already gone stale once.
+Written 2026-12-14, evening. Replaces the earlier version of this file (`44a950a`), whose
+state of play went stale within hours. Several sessions work in parallel, so **re-check
+section 1 against GitHub before you start**:
+
+```
+gh pr list --repo arene19/docking-pro-pipeline --state all --limit 20
+git worktree list
+```
 
 **To start the next chat, paste this:**
 
@@ -13,172 +18,167 @@ working in parallel and this file has already gone stale once.
 
 ## 1. Where things stand
 
-A 16-area bug review of this repo is finished and committed. `docs/reviews/00-summary.md`
-holds 159 verified findings (7 critical, 70 high, 82 medium), nine merged duplicate
-clusters, and a fix order in 24 PR-sized groups. Read that summary first; the per-area
-files `01-*.md` … `16-*.md` carry the full write-up for any finding, each with
-`file:line`, a concrete trigger, quoted evidence and a confidence rating.
+The 16-area bug review is in `docs/reviews/`. `00-summary.md` has 159 findings, nine
+duplicate clusters (D1–D9) and a fix order of 24 PR-sized groups. The per-area files
+`01-*.md` … `16-*.md` have the full write-up for each finding.
 
-`main` is at the review docs plus this file. **Nothing has merged yet.**
+**Naming trap:** "PR N" in `00-summary.md` is a *fix-order slot*. GitHub numbers differ,
+for example summary PR 6 is GitHub #10. The table maps them.
 
-### Open PRs — do not touch, merge, or duplicate these
+**Nothing from the review has merged.** `main` is at `44a950a` (docs only since
+`ca2bb6e`).
 
-| PR | Branch | Covers | Fix-order slot |
-|---|---|---|---|
-| [#5](https://github.com/arene19/docking-pro-pipeline/pull/5) | `claude/fix-station-isolation-f66557` | Station isolation, cluster **D1** | PR 1 |
-| [#6](https://github.com/arene19/docking-pro-pipeline/pull/6) | `claude/gnina-score-direction` | GNINA score direction, cluster **D2** | PR 2 |
-| [#7](https://github.com/arene19/docking-pro-pipeline/pull/7) | `claude/fix-compliance-data-loss` | Compliance data loss, 10#1–10#3 | PR 3 |
-| [#8](https://github.com/arene19/docking-pro-pipeline/pull/8) | `claude/docking-hangs-stale-conjugates` | Docking hangs and stale conjugates, 07#1, 07#3, 07#4, 07#7, 07#11, 07#12 | PR 4 |
+### Open on GitHub — do not touch, merge or duplicate
 
-### Branches with work but no PR
+| GitHub | Summary slot | Branch | Covers | CI (at writing) |
+|---|---|---|---|---|
+| [#5](https://github.com/arene19/docking-pro-pipeline/pull/5) | PR 1 | `claude/fix-station-isolation-f66557` | Station isolation, **D1** | green |
+| [#6](https://github.com/arene19/docking-pro-pipeline/pull/6) | PR 2 | `claude/gnina-score-direction` | GNINA score direction, **D2** (08#1, 08#2, 03#6, 03#8) | green |
+| [#7](https://github.com/arene19/docking-pro-pipeline/pull/7) | PR 3 | `claude/fix-compliance-data-loss` | Compliance data loss, 10#1–10#3 | green |
+| [#8](https://github.com/arene19/docking-pro-pipeline/pull/8) | PR 4 | `claude/docking-hangs-stale-conjugates` | Docking hangs and stale conjugates, 07#1, 07#3, 07#4, 07#7, 07#11, 07#12 | green |
+| [#9](https://github.com/arene19/docking-pro-pipeline/pull/9) | PR 5 | `claude/upgrade-safety-7c1505` | Upgrade safety, 16#1–16#4 | green |
+| [#10](https://github.com/arene19/docking-pro-pipeline/pull/10) | PR 6 | `claude/path-containment-f6fa4b` | Path containment, **D3** + **D7** | tests green, smoke jobs pending |
 
-- `claude/upgrade-safety-7c1505` — `0f4bfd0 Upgrade safety: keep customer config, load GPU
-  image, gate what ships`. That is PR 5 (16#1–16#4). Someone is mid-task; leave it alone.
-- `claude/gracious-shamir-28594b` — `f6b9a2f Desktop: never attach to a stale container on
-  the already-healthy path`. Predates the review; unrelated to the fix order.
+Auto-fix (the app's CI watcher) is on for #6, #7, #8 and #10. For #9 it may be off: check
+the switch on its row in the app.
 
-So **all of Wave 1 is in flight or done.** The first unclaimed work is Wave 2.
+### In flight in other sessions (no PR yet when this was written)
 
-### One scope overlap to know about
+| Summary slot | Worktree branch | Covers |
+|---|---|---|
+| PR 7 | `claude/run-lock-cancel-ab0129` | Run lock and cancel, **D5** (06#7–06#10, 15#2) + **D4** (02#4, 04#4, 04#8, 06#11) |
+| PR 8 | `claude/ssrf-credentials-d9e567` | SSRF and credential forwarding, 11#1–11#4 |
+| PR 9 | `claude/export-correctness-*` | Export correctness, 03#2, 03#3, 03#4, **D8** (03#5, 14#6) |
 
-PR #8's branch carries `3c93984 Cancel: report a killed worker as cancelled, not as a
-finished job`. That is cluster **D4** (the process-global cancel flag), which
-`00-summary.md` had assigned to PR 7, not PR 4. Before starting any cancel work, read that
-commit and re-scope: part of D4 may already be fixed, and the run-lock half (D5) may now be
-all that is left of PR 7.
+If one of these has no PR by the time you read this, look at its worktree under
+`.claude/worktrees/` before assuming it was abandoned. Never pick up another session's
+branch without asking the user.
 
----
+**Correction to the previous version of this file:** it said `3c93984` on #8 was cluster
+D4. It is not. `3c93984` fixes #8's own new subprocess runner, so a worker killed by a
+cancel is reported as cancelled. D4 (one process-wide cancel flag and tracked process
+shared by all jobs) is untouched by #8 and is fully in PR 7's scope.
 
-## 2. Your task: PR 6 — path containment (cluster D3)
+### Overlaps between open PRs (expect small merge conflicts)
 
-The largest remaining cluster: unsanitised names used as file paths, found independently by
-six areas. A sanitiser already exists at `api/setup_ligands_routes.py:43-52` and is called
-at exactly one of the many sinks.
+- `pipeline/cancel.py`: #8 adds `run_cancellable_subprocess()`. PR 7 makes cancel state per
+  job. PR 7 was told to keep the public names #8 calls (`check_cancelled`, `is_cancelled`,
+  `register_subprocess`, `clear_subprocess`, `terminate_subprocess_tree`).
+- `paths.py`: #5 changes `get_active_station` / `active_station_context`. #10 adds
+  `validate_path_component` and a containment check in `rel()`.
+- `api/results_export_routes.py` and `export/report_export.py`: #6 and PR 9 (and possibly
+  #10, for `run_id`).
+- `db/workspace_db.py`: #7 adds `delete_audit_events_by_ids`. PR 10 (below) will touch the
+  last-Admin guard at `:386-409`, a different function.
 
-### Findings to close
-
-| ID | Severity | Where | What |
-|---|---|---|---|
-| 04#2 | high | `api/setup_ligands_routes.py:1388-1401` → `workflow/cache_manager.py:91-103, 140-151` | `ligand_ids` go unvalidated into paths and globs: `../` deletes files outside the station, `*` deletes every docked pose. |
-| 11#6 | high | `workflow/cache_manager.py:68-125, 128-170` | Same sink from the second area's pass; the route never checks names against `library_ids`. |
-| 04#3 | high | `api/setup_ligands_routes.py:924, 988, 1232-1236`; `pipeline/orchestrator.py:866-875` | Names stored unsanitised by validate-add, CSV import, enantiomer/stereo expansion and batch start. |
-| 06#6 | high | `pipeline/orchestrator.py:866-875, 941` | The orchestrator then unlinks and writes `.sdf` / `.pdbqt` / `.meta` at those paths. |
-| 15#4 | high | `ui/components/library_tables.py:357-367`, `receptor_input.py:95` → `pipeline/protein_prep.py:885-889` | A target name writes `<name>.pdb` outside `proteins/custom/`, including into another station. |
-| 05#1 | high | `workspace/transfer.py:148-166, 187-210` | Station transfer uses receptor and ligand names, and stored file paths, unchecked. |
-| 04#9 / 11#11 | medium | `workflow/ensemble_io.py:85-101`, written at `api/setup_ligands_routes.py:562-563` | Cluster **D7**: `ensemble_members` accepts absolute paths and `..`. Same fix; fold it in. |
-
-Full text: findings 2, 3 and 9 in `04-setup-ligands-batch.md`, 6 and 11 in
-`11-integrations-workflow.md`, 6 in `06-pipeline-orchestration.md`, 4 in
-`15-streamlit-ui.md`, 1 in `05-workspace-db.md`.
-
-### Do this first — it decides the size of the fix
-
-Four of these are rated **plausible**, each missing one reachability step, and §3c of
-`00-summary.md` lists them. They need reading, not running:
-
-- Does an unsanitised ligand name survive pre-dock filtering and tautomer/protomer
-  expansion to reach `orchestrator.py:866`? (04#3, 06#6 — expansion appends suffixes, which
-  would preserve a leading `../`.)
-- Does a planted `ensemble_members` path reach an output file? (04#9, 11#11)
-- Which route hands a file copied by `workspace/transfer.py` back to the caller? (05#1)
-
-Settle those before choosing the fix's shape. They change the severity, not the design.
-
-### Shape of the fix
-
-Two layers, and the review was explicit that the second is the one that matters:
-
-1. A single shared sanitiser for user-supplied names, replacing the one-off at
-   `setup_ligands_routes.py:43-52`, applied at every sink above.
-2. **A containment check inside `rel()`** (`paths.py:117-122`), which today is a plain
-   `joinpath` with no check at all. That is the backstop which makes the whole class
-   unreachable rather than fixed one caller at a time.
-
-Note the collision risk: **PR #5 also changes `paths.py`**, in `get_active_station` and
-`active_station_context`. `rel()` is a different function in the same file, so a conflict
-is likely but small. Read #5's diff before you touch that file, and say in your PR that it
-is expected to land after #5.
-
-### Out of scope
-
-Everything else in `docs/reviews/`. One cluster per PR.
+Suggested merge order: #5 → #10 → the rest in any order, resolving the overlaps above as
+they come.
 
 ---
 
-## 3. Standing context — true regardless of which task you take
+## 2. Your task: summary PR 10 — Auth and SCIM
 
-### Testing: do not trust a green suite here
+First unclaimed group in Wave 2. All five findings reach either a lockout or a missing
+permission check.
 
-A recurring pattern in this codebase is a test that hides the bug it covers. PR 1 found the
-station-isolation regression test marked **xfail**; the Vina batch test patches out the
-very function that deadlocks; the covalent-prep test writes the output file itself, so the
-real `-o` argument is never exercised; the pocket-detection test encodes the same wrong
-fpocket layout the code assumes. Check the tests over your paths for the same thing, and
-write regression tests that **fail against the current code** — prove it by stashing your
-fix and re-running.
+| ID | Conf. | Where | What |
+|---|---|---|---|
+| 01#2 | confirmed | `api/scim_router.py:233-239`, `identity_gov/scim.py:152-154`, `db/workspace_db.py:357-363` | A SCIM role PATCH bypasses the last-Admin guard and demotes Admins to the default role (**D9**) |
+| 01#4 | confirmed | `api/scim_router.py:94-96`, `db/workspace_db.py:393-400` | SCIM deactivate/DELETE of the last Admin returns 500 and leaves the departed user as Admin (**D9**) |
+| 05#5 | plausible | `db/workspace_db.py:386-409` | The last-Admin guard is check-then-act, so two concurrent demotions leave zero Admins (**D9**) |
+| 15#6 | plausible | `db/workspace_db.py:386-407` | Same bug from the Streamlit side: two admins demoting each other (**D9**) |
+| 01#3 | confirmed | `api/admin_routes.py:302-310, 326-335, 433-449` | Station-restricted Managers read audit trails and certificates, and e-sign runs, by omitting `station_id` |
+| 01#6 | confirmed | `api/admin_routes.py:161-163, 903-907` | `expires_days` on API-key minting is accepted and ignored, so every minted key is permanent |
 
-### Local environment (Windows)
+**D9 reopens backlog item N-006.** Update that `AUDIT_BACKLOG.md` row rather than adding
+a new one. 05#5 and 15#6 need the concurrency repro from §3a of the summary: two
+overlapping demotions in threads. Make the guard atomic in one transaction (for example a
+conditional `UPDATE … WHERE (SELECT COUNT(*) …) > 1`, or `BEGIN IMMEDIATE`), and route
+SCIM PATCH, deactivate and DELETE through the same guard.
 
-Fine for pure-Python logic, which covers most of Wave 2. Baseline on `main` after a
-dependency repair on 2026-12-14:
+**Testing the API side needs CI.** The SCIM and admin API tests import `fcntl`, so they
+error on Windows. Write the DB-level guard tests so they run locally, and say in the PR
+which tests only CI exercises.
 
-```
-2060 collected — 1808 passed, 63 failed, 89 skipped, 1 xpassed, 102 errors
-```
+After PR 10, the next unclaimed groups are PR 11 (desktop trust, 12#1, 12#2, 12#5, 12#6),
+then Wave 3 (PR 12–18) and Wave 4 (PR 19–24), all listed in `00-summary.md` §4.
 
-```
-python -m pytest tests -q --continue-on-collection-errors
-```
+---
 
-Compare the FAILED/ERROR **name sets**, not the counts. Two cautions:
+## 3. How every PR so far was done (keep doing this)
 
-- Nobody has examined that 63/102 baseline — it is not known whether all of it is
-  environmental. Establish a baseline on an untouched tree before comparing. (An attempt to
-  group it by file had its output mangled by a binary byte in pytest's output; use
-  `grep -a`.)
-- The `1 xpassed` deserves a minute: an xfail-marked test now passes on `main`, and a
-  silently-passing xfail is exactly how P3-019 came to be mis-tagged as fixed.
+- Branch from a freshly fetched `origin/main`, in your own worktree. This main checkout is
+  usually on someone else's PR branch, and Auto-fix sessions switch it. Check
+  `git rev-parse --abbrev-ref HEAD` before any commit.
+- Re-read every cited `file:line` and confirm each finding before fixing. Leave out any
+  that don't reproduce, and say why.
+- Fix at the root, then grep for other callers with the same defect.
+- **Regression tests that fail on the old code.** Prove it in a throwaway detached
+  worktree: `git worktree add --detach <tmp> origin/main`, copy the new test file in, run
+  it, then remove the worktree. **Do not use `git stash`**: the stash stack is shared by
+  every session in this repo. Report "N of M fail on old code" and explain the ones that
+  pass on both (usually guards against over-blocking).
+- Full suite, compare **name sets**, not counts:
+  ```
+  python -m pytest -q -p no:cacheprovider --continue-on-collection-errors tests -rfE > out.txt
+  grep -aE "^(FAILED|ERROR) tests/" out.txt | sed -E 's/ - .*//' | sort -u
+  ```
+  `-a` matters, because pytest's output contains binary bytes. Without
+  `--continue-on-collection-errors` the run stops after 20 s on three modules that can't
+  import on Windows. Baseline name list from `main`:
+  `C:\Users\Admin\AppData\Local\Temp\claude\s\817174173414\scratchpad\baseline.names`
+  (62 failed, 102 errors). Filter it with the same `grep`, because it also holds four
+  captured log lines that start `ERROR    docking_pro`. A scratchpad can be wiped; if it's
+  gone, rebuild the baseline from a clean `main` worktree.
+- Known differences that are not yours:
+  - `test_beta_gate_fixes.py::test_assert_customer_pack_script_passes_scrubbed_release`
+    fails whenever WSL `bash.exe` times out (`HCS_E_CONNECTION_TIMEOUT`), and always in a
+    worktree, which lacks the gitignored `release/` packs.
+  - The Windows-only failures in `test_cancel_workspace_validation.py`
+    (`os.getpgid`/`killpg`) leave the process-wide cancel flag set, so later tests can fail
+    or pass depending on order.
+- PR description: say which summary slot it is, list the finding IDs, and give the trigger
+  and fix per finding with `file:line`. Then cover test coverage with the old-code count,
+  the suite diff, what was not verified here, and the `AUDIT_BACKLOG.md` rows needed on
+  merge. Do not merge. One review group per PR. Keep docs out of code PRs.
 
-### Docker, for anything the engines touch
+### Environment (Windows 11)
 
-Local Windows cannot run the full suite and never will: 14 of the 26 packages in
-`requirements.txt` are not installed — including `vina`, `meeko`, `openbabel-wheel`,
-`prody`, `scipy`, `openmm`, `pdbfixer` — and two test modules import `fcntl`, which is
-Unix-only. Do not try to fix that locally; it is a day of yak-shaving with a poor success
-rate. The image has all of it (`requirements-docker.txt`), and CI runs the main suite
-inside it:
+- Python 3.12 at `python`. Not installed: `fcntl` (Unix-only), `vina`, `meeko`,
+  `openpyxl`, `ruff`, and about a dozen scientific packages. Docker Desktop's engine has
+  been unresponsive all day, so API, engine and image checks run only in CI. CI runs the
+  suite in the Docker image for three tiers, plus image smoke jobs.
+- To import `covalent_engine` without Vina, put a stub `vina.py` on `PYTHONPATH`. The new
+  #8 tests do this through a fixture.
+- Linux-only shell tests can run under Git Bash through a pytest plugin that sends `bash` to
+  Git's `bash.exe` (otherwise Windows picks WSL's, which times out). The PR 5 session left
+  one at `C:\Users\Admin\AppData\Local\Temp\claude\s\274901952339\scratchpad\plug\force_posix.py`
+  (scratch, not committed).
+- `tests/conftest.py` puts the checkout's own `src/` on `sys.path`, so a worktree tests its
+  own code. Git has `core.autocrlf=true`.
 
-```
-docker compose run --rm --no-deps docking-pro python -m pytest tests/ -q --tb=line -p no:cacheprovider
-```
+---
 
-That is also the only way to test the run lock (`fcntl`), which matters for whatever is
-left of PR 7. `fpdf2`, `cryptography`, `seaborn` and `Authlib` were installed locally on
-2026-12-14 and are fine.
+## 4. Loose ends found along the way (nobody owns these yet)
 
-### House conventions
+| Where it came up | What | Belongs to |
+|---|---|---|
+| #6 | 07#6, the GNINA pose-table regex, was left out deliberately. The obvious `[ \t]+` fix would drop `best_affinity` under `--cnn_scoring none`, and it can't be tested without a GNINA binary. | §3b script / PR 21 |
+| #8 | PLIP's subprocess runner (`pipeline/analysis.py:601`) has the same unread-pipe pattern as 07#1. Switch it to #8's `run_cancellable_subprocess` once #8 merges. | PR 17 (08#4) |
+| #8 | `cancel._signal_process_tree` calls `os.getpgid`, which doesn't exist on Windows, so cancel/timeout raises `AttributeError` there. Matters only if Windows runs docking natively. | unassigned |
+| #9 | 10#4 is still "plausible". The user doesn't know whether the AWS Batch job-definition image wraps the command with its own S3 upload. Settle this before PR 22. | PR 22 |
+| #9 | `AUDIT_BACKLOG.md` P10-10 is tagged FIXED, but 16#4 shows `verify-release.sh` never tested a running stack. Update that row. | #9 on merge |
+| #10 | `custom_pdb_path` is still unconfined (`pipeline/receptor_paths.py:23-26`). `PUT /config` can point it at another station's PDB. It needs a write-side check with grandfathering, because the IQ/OQ dry run (`compliance/pack/iqoq.py:337`) uses a temp file outside any station. | unassigned |
+| #10 | The pose glob `{ligand}_*_docked.pdbqt` prefix-matches longer names (`foo` matches `foo_bar`) in cache clear and `ligand_detail`. This is the same class as D8, so check whether PR 9 covered it. | PR 9 or follow-up |
+| review §3b | Five findings wait on tools present only in the Docker image (07#3 Meeko, 07#6 GNINA, 07#8 Open Babel, 03#7 and 10#8 fpdf2). One script in the container would settle all five. | unassigned |
 
-- Findings and PR descriptions cite `file:line`, and explain the trigger, not only the
-  change.
-- `AUDIT_BACKLOG.md` tags items `[FIXED]`, `[ALREADY OK]` or `[WONTFIX]`. Untagged does not
-  mean open. Do not re-litigate a tagged item without regression evidence — but a tag is not
-  proof either: the review reopened eight of them with evidence (P3-019, P3-001, N-006,
-  N-017, N-009, N-015, H-06/P4-001, P1-010).
-- One cluster per PR. Branch from `main`. Do not merge your own PR.
-- **Keep docs out of code PRs.** Two separate incidents already: PR #5 initially carried the
-  whole review because `main` was unpushed when its worktree was cut, and this file was
-  briefly committed onto PR #8's branch. Check `git rev-parse --abbrev-ref HEAD` before
-  committing — this checkout is not always on `main`.
+### `AUDIT_BACKLOG.md` on merge
 
-### Loose ends nobody owns
+- No rows exist yet for D2, 10#1–10#3, 07#1/#3/#4/#7/#11/#12, 16#1–16#4, D3, D7, or the
+  PR 7–9 findings. Add them as each PR merges.
+- Re-tag the reopened rows as their fixes land: P3-019 (#5), P3-001 (PR 7), N-006
+  (PR 10), N-017, N-009, N-015, H-06/P4-001, P1-010, and P10-10 (#9).
 
-- `AUDIT_BACKLOG.md` still tags **P3-019** `[FIXED v2026-07-07 — re-verified Batch 20]`.
-  Re-tag when #5 merges. The same applies to the other seven reopened items as their fixes
-  land, and D2 has no row at all — add one.
-- The review's **§3b** parks five findings on tools that are absent locally but present in
-  the Docker image (07#3 Meeko, 07#6 GNINA, 07#8 Open Babel, 03#7 and 10#8 fpdf2). One short
-  script in the container would settle all five.
-- Wave 2 after this task: PR 7 (run lock, D5, plus whatever D4 survives #8), PR 8 (SSRF,
-  11#1–11#4), PR 9 (export correctness — note **03#2**, both med-chem endpoints returning
-  HTTP 500, is a dead-endpoint bug and the cheapest confirmed fix in the whole review),
-  PR 10 (auth and SCIM), PR 11 (desktop trust).
+Each side session also left hand-over notes, with deployment answers and follow-ups, in
+the app's shared notes folder:
+`C:\Users\Admin\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_9b31b765-457d-4f48-8664-a77b39cf87c9\`
