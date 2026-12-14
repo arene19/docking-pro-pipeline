@@ -104,7 +104,7 @@ def test_push_hits_unconfigured_returns_ok_false(
     monkeypatch.delenv(BENCHLING_API_KEY_ENV, raising=False)
     monkeypatch.delenv(BENCHLING_SCHEMA_ID_ENV, raising=False)
     monkeypatch.delenv(BENCHLING_ASSAY_ID_ENV, raising=False)
-    with patch("docking_pro.integrations.eln.benchling.requests.post") as post:
+    with patch("docking_pro.integrations.eln.benchling.safe_post") as post:
         result = connector.push_hits(sample_payload)
     assert result.ok is False
     assert "not configured" in (result.error or "")
@@ -119,7 +119,7 @@ def test_push_hits_success(connector: BenchlingConnector, monkeypatch, sample_pa
         "assayResults": [{"id": "asr_abc"}, {"id": "asr_def"}],
     }
     with patch(
-        "docking_pro.integrations.eln.benchling.requests.post",
+        "docking_pro.integrations.eln.benchling.safe_post",
         return_value=mock_response,
     ) as post:
         result = connector.push_hits(sample_payload)
@@ -151,7 +151,7 @@ def test_push_hits_http_4xx_returns_ok_false(
     mock_response.reason = "Bad Request"
     mock_response.text = '{"error": "invalid schema"}'
     with patch(
-        "docking_pro.integrations.eln.benchling.requests.post",
+        "docking_pro.integrations.eln.benchling.safe_post",
         return_value=mock_response,
     ):
         result = connector.push_hits(sample_payload)
@@ -167,7 +167,7 @@ def test_push_hits_network_error_does_not_raise(
 
     _configure(monkeypatch)
     with patch(
-        "docking_pro.integrations.eln.benchling.requests.post",
+        "docking_pro.integrations.eln.benchling.safe_post",
         side_effect=_requests.Timeout("timed out"),
     ):
         result = connector.push_hits(sample_payload)
@@ -188,7 +188,7 @@ def test_push_hits_empty_ligands_still_posts_metadata(
     mock_response.status_code = 201
     mock_response.json.return_value = {"assayResults": [{"id": "asr_meta"}]}
     with patch(
-        "docking_pro.integrations.eln.benchling.requests.post",
+        "docking_pro.integrations.eln.benchling.safe_post",
         return_value=mock_response,
     ) as post:
         result = connector.push_hits(payload)
@@ -205,7 +205,7 @@ def test_ping_success_gets_schema(connector: BenchlingConnector, monkeypatch) ->
     mock_response.status_code = 200
     mock_response.json.return_value = {"id": "assaysch_test123", "name": "Docking Hits"}
     with patch(
-        "docking_pro.integrations.eln.benchling.requests.get",
+        "docking_pro.integrations.eln.benchling.safe_get",
         return_value=mock_response,
     ) as get:
         ok, message = connector.ping()
@@ -228,7 +228,7 @@ def test_ping_http_error(connector: BenchlingConnector, monkeypatch) -> None:
     mock_response.reason = "Not Found"
     mock_response.text = '{"error": "schema missing"}'
     with patch(
-        "docking_pro.integrations.eln.benchling.requests.get",
+        "docking_pro.integrations.eln.benchling.safe_get",
         return_value=mock_response,
     ):
         ok, message = connector.ping()
@@ -241,7 +241,7 @@ def test_ping_unconfigured(connector: BenchlingConnector, monkeypatch) -> None:
     monkeypatch.delenv(BENCHLING_API_KEY_ENV, raising=False)
     monkeypatch.delenv(BENCHLING_SCHEMA_ID_ENV, raising=False)
     monkeypatch.delenv(BENCHLING_ASSAY_ID_ENV, raising=False)
-    with patch("docking_pro.integrations.eln.benchling.requests.get") as get:
+    with patch("docking_pro.integrations.eln.benchling.safe_get") as get:
         ok, message = connector.ping()
     assert ok is False
     assert "not configured" in message
@@ -278,7 +278,7 @@ def test_push_hits_accepts_dry_run_payload(
     mock_response.status_code = 200
     mock_response.json.return_value = {"assayResults": [{"id": "asr_dryrun"}]}
     with patch(
-        "docking_pro.integrations.eln.benchling.requests.post",
+        "docking_pro.integrations.eln.benchling.safe_post",
         return_value=mock_response,
     ) as post:
         result = connector.push_hits(payload)

@@ -165,7 +165,7 @@ def test_probe_uses_real_benchling_ping_when_configured(
     mock_response.status_code = 200
     mock_response.json.return_value = {"id": "assaysch_test123", "name": "Hits"}
     with patch(
-        "docking_pro.integrations.eln.benchling.requests.get",
+        "docking_pro.integrations.eln.benchling.safe_get",
         return_value=mock_response,
     ):
         result = probe_connector_connection("benchling")

@@ -24,11 +24,10 @@ import os
 from typing import Any
 from urllib.parse import urljoin
 
-import requests
-
 from docking_pro.integrations.eln.base import ElnConnector, ElnPushResult
 from docking_pro.integrations.eln.dispatch import register_connector
 from docking_pro.integrations.eln.payload import HitExportPayload
+from docking_pro.integrations.safe_http import safe_post
 from docking_pro.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -181,12 +180,15 @@ class DotmaticsConnector(ElnConnector):
             headers, auth = _auth_headers_and_tuple()
             body = _build_request_body(payload)
 
-            response = requests.post(
+            # safe_post: every redirect hop re-checked, IP pinned, bearer or
+            # Basic auth dropped on a cross-host hop (11#2).
+            response = safe_post(
                 url,
                 json=body,
                 headers=headers,
                 auth=auth,
                 timeout=_POST_TIMEOUT_S,
+                allow_localhost_http=True,
             )
             if response.status_code >= 400:
                 detail = (response.text or "").strip()[:500]

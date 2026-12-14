@@ -45,10 +45,9 @@ def test_webhook_post_fails_closed_on_empty_dns(monkeypatch) -> None:
     monkeypatch.delenv("DOCKING_PRO_DEPLOY", raising=False)
     monkeypatch.setenv("DOCKING_PRO_WEBHOOK_SECRET", "unit-test-secret")
 
-    with patch.object(webhooks, "_resolve_host_ips", return_value=[]):
-        with patch.object(webhooks, "_safe_ips_for_host", return_value=[]):
-            with pytest.raises(ValueError, match="did not resolve"):
-                webhooks._post_webhook(
-                    "https://hooks.example.com/hook",
-                    {"text": "hi", "run_id": "r1", "status": "completed"},
-                )
+    with patch("docking_pro.integrations.url_safety.resolve_host_ips", return_value=[]):
+        with pytest.raises(ValueError, match="did not resolve"):
+            webhooks._post_webhook(
+                "https://hooks.example.com/hook",
+                {"text": "hi", "run_id": "r1", "status": "completed"},
+            )

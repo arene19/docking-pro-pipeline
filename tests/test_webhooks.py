@@ -105,21 +105,17 @@ def test_resolve_webhook_url_falls_back_to_env(tmp_path, monkeypatch) -> None:
 
 
 @patch("docking_pro.integrations.webhooks.time.sleep")
-@patch("docking_pro.integrations.webhooks._requests.Session")
+@patch("docking_pro.integrations.safe_http.requests.Session")
 @patch(
-    "docking_pro.integrations.webhooks._resolve_host_ips",
-    return_value=[__import__("ipaddress").ip_address("93.184.216.34")],
-)
-@patch(
-    "docking_pro.integrations.webhooks._safe_ips_for_host",
+    "docking_pro.integrations.url_safety.resolve_host_ips",
     return_value=[__import__("ipaddress").ip_address("93.184.216.34")],
 )
 def test_notify_run_webhook_async_does_not_raise_on_failure(
-    mock_safe_ips, mock_resolve, mock_session_cls, mock_sleep
+    mock_resolve, mock_session_cls, mock_sleep
 ) -> None:
     mock_session = MagicMock()
     mock_session_cls.return_value = mock_session
-    mock_session.post.side_effect = requests.exceptions.Timeout
+    mock_session.request.side_effect = requests.exceptions.Timeout
     notify_run_webhook_async({"text": "hello", "run_id": "run_1"}, "https://example.com/hook")
     # Join the daemon thread so the mocked post is exercised before the test ends.
     import threading
@@ -127,7 +123,7 @@ def test_notify_run_webhook_async_does_not_raise_on_failure(
     for thread in threading.enumerate():
         if thread.name == "docking-pro-webhook":
             thread.join(timeout=5)
-    assert mock_session.post.call_count == 3
+    assert mock_session.request.call_count == 3
     assert mock_sleep.call_count == 2
 
 
@@ -142,27 +138,24 @@ def test_sign_webhook_payload_stable_hmac(monkeypatch) -> None:
     assert sig1.startswith("sha256=")
 
 
-@patch("docking_pro.integrations.webhooks._requests.Session")
+@patch("docking_pro.integrations.safe_http.requests.Session")
 @patch(
-    "docking_pro.integrations.webhooks._resolve_host_ips",
-    return_value=[__import__("ipaddress").ip_address("93.184.216.34")],
-)
-@patch(
-    "docking_pro.integrations.webhooks._safe_ips_for_host",
+    "docking_pro.integrations.url_safety.resolve_host_ips",
     return_value=[__import__("ipaddress").ip_address("93.184.216.34")],
 )
 def test_post_webhook_includes_signature_when_secret_set(
-    mock_safe_ips, mock_resolve, mock_session_cls, monkeypatch
+    mock_resolve, mock_session_cls, monkeypatch
 ) -> None:
     monkeypatch.setenv("DOCKING_PRO_WEBHOOK_SECRET", "unit-test-secret")
     mock_session = MagicMock()
     mock_session_cls.return_value = mock_session
-    mock_session.post.return_value.raise_for_status.return_value = None
+    mock_session.request.return_value.status_code = 200
+    mock_session.request.return_value.raise_for_status.return_value = None
     from docking_pro.integrations.webhooks import _post_webhook
 
     _post_webhook("https://example.com/hook", {"run_id": "r1", "status": "completed", "text": "ok"})
-    assert mock_session.post.called
-    kwargs = mock_session.post.call_args.kwargs
+    assert mock_session.request.called
+    kwargs = mock_session.request.call_args.kwargs
     headers = kwargs.get("headers") or {}
     assert "X-Arene-Signature" in headers
     assert headers["X-Arene-Signature"].startswith("sha256=")
@@ -210,13 +203,13 @@ def enterprise_station(tmp_path, monkeypatch):
     delete_station(station_id)
 
 
-@patch("docking_pro.integrations.webhooks._requests.Session")
+@patch("docking_pro.integrations.safe_http.requests.Session")
 def test_mark_run_failed_completes_when_webhook_unreachable(
     mock_session_cls, enterprise_station, monkeypatch
 ) -> None:
     mock_session = MagicMock()
     mock_session_cls.return_value = mock_session
-    mock_session.post.side_effect = requests.exceptions.ConnectionError("down")
+    mock_session.request.side_effect = requests.exceptions.ConnectionError("down")
     config = {"project_name": "Webhook Fail Test", "ligands": {}, "receptors": {}}
     run_dir = create_run_folder("Webhook Fail Test", config)
     begin_run_tracking(run_dir, config)
@@ -316,7 +309,7 @@ def test_resolve_webhook_url_invalid_returns_none(monkeypatch, caplog) -> None:
     assert "Webhook URL rejected" in caplog.text
 
 
-@patch("docking_pro.integrations.webhooks._requests.Session")
+@patch("docking_pro.integrations.safe_http.requests.Session")
 def test_post_webhook_refuses_unsigned_when_secret_required(mock_session_cls, monkeypatch) -> None:
     """N-008: production / webhooks-in-use must not deliver without a signing secret."""
     monkeypatch.setenv(WEBHOOK_URL_ENV, "https://example.com/hook")
@@ -328,7 +321,7 @@ def test_post_webhook_refuses_unsigned_when_secret_required(mock_session_cls, mo
 
     with pytest.raises(ValueError, match="DOCKING_PRO_WEBHOOK_SECRET"):
         _post_webhook("https://example.com/hook", {"run_id": "r1", "status": "completed", "text": "ok"})
-    mock_session.post.assert_not_called()
+    mock_session.request.assert_not_called()
 
 
 def test_maybe_notify_skips_when_secret_missing_and_required(monkeypatch) -> None:
