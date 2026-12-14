@@ -749,6 +749,30 @@ def delete_audit_events_before(cutoff_iso: str) -> int:
         return int(cursor.rowcount)
 
 
+def delete_audit_events_by_ids(ids: list[int], *, chunk_size: int = 500) -> int:
+    """Delete exactly the audit_events rows whose ``id`` is in ``ids``.
+
+    Used by the compliance-pack purge, which deletes only rows it has already
+    written to an archive, never "everything before a date". All chunks run in
+    one transaction. Returns the number of rows deleted.
+    """
+    init_team_db()
+    unique = sorted({int(item) for item in ids})
+    if not unique:
+        return 0
+    deleted = 0
+    with _connect() as conn:
+        for start in range(0, len(unique), chunk_size):
+            chunk = unique[start : start + chunk_size]
+            placeholders = ",".join("?" for _ in chunk)
+            cursor = conn.execute(
+                f"DELETE FROM audit_events WHERE id IN ({placeholders})",
+                chunk,
+            )
+            deleted += int(cursor.rowcount)
+    return deleted
+
+
 # ── Desktop OAuth auth-code store (ADR-001 Model C) ───────────────────────────
 
 import json as _json

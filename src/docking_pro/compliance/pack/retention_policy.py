@@ -37,7 +37,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from docking_pro.compliance.audit_events import export_audit_events_bytes, record_audit_event
+from docking_pro.compliance.audit_events import record_audit_event, verify_audit_event
+from docking_pro.compliance.audit_trail import AuditIntegrityError
 from docking_pro.compliance.audit_trail import _safe_run_id
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
@@ -51,6 +52,14 @@ _HOLDS_REL = ("workspaces", "_compliance", "legal_holds.json")
 _ARCHIVE_REL = ("workspaces", "_compliance", "audit_events_archive")
 
 _holds_lock = threading.Lock()
+
+
+class LegalHoldStoreError(RuntimeError):
+    """The legal-hold store exists but cannot be read, so no hold can be ruled out.
+
+    Raised instead of treating the store as empty: a purge must not run, and a
+    hold must not be written, while existing holds are unknown (fail closed).
+    """
 
 
 @dataclass(frozen=True)
@@ -76,6 +85,9 @@ class AuditEventPurgeResult:
     archive_path: str | None = None
     skipped_reason: str | None = None
     deleted_ids: list[int] = field(default_factory=list)
+    # Rows whose HMAC no longer verifies. They are archived verbatim (with
+    # their stored signature, so the archive still shows the mismatch).
+    integrity_failures: int = 0
 
 
 def _require_compliance_pack(action: str) -> None:
@@ -119,16 +131,26 @@ def _hold_key(station_id: str, run_id: str | None) -> tuple[str, str | None]:
 
 
 def _load_holds_unlocked(path: Path) -> list[dict[str, Any]]:
-    if not path.is_file():
-        return []
+    """Return the stored hold rows; ``[]`` only when no hold file exists.
+
+    Raises :class:`LegalHoldStoreError` when the file exists but is unreadable
+    (locked, permission denied), half-written or malformed. Treating that as
+    "no holds" would let retention purge held runs, and would let the next
+    set/clear overwrite the file and drop every existing hold.
+    """
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        logger.warning("Could not read legal holds file %s: %s", path, exc)
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return []
+    except OSError as exc:
+        raise LegalHoldStoreError(f"Legal-hold store {path} could not be read: {exc}") from exc
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise LegalHoldStoreError(f"Legal-hold store {path} is not valid JSON: {exc}") from exc
     holds = payload.get("holds") if isinstance(payload, dict) else None
     if not isinstance(holds, list):
-        return []
+        raise LegalHoldStoreError(f"Legal-hold store {path} has no 'holds' list")
     return [item for item in holds if isinstance(item, dict)]
 
 
@@ -175,15 +197,19 @@ def is_on_hold(station_id: str, run_id: str) -> bool:
     """Return True when a station-wide or run-specific legal hold applies.
 
     Always consults the hold file (even if ``COMPLIANCE_PACK`` is off) so a
-    previously placed hold continues to block purge.
+    previously placed hold continues to block purge. Raises
+    :class:`LegalHoldStoreError` when the hold file cannot be read.
     """
     try:
         sid = validate_station_id(station_id)
-        rid = _safe_run_id(run_id)
     except ValueError:
-        return False
+        return False  # holds are only ever stored under a valid station id
+    try:
+        rid: str | None = _safe_run_id(run_id)
+    except ValueError:
+        rid = None  # no run-specific hold can match, but a station-wide one still does
     for hold in list_holds(station_id=sid):
-        if hold.run_id is None or hold.run_id == rid:
+        if hold.run_id is None or (rid is not None and hold.run_id == rid):
             return True
     return False
 
@@ -308,8 +334,10 @@ def purge_old_audit_events(
     pass ``days`` explicitly, or use :func:`apply_audit_event_retention` which
     no-ops when ``DOCKING_PRO_AUDIT_EVENT_RETENTION_DAYS`` is unset.
 
-    Before delete, writes a JSONL snapshot under
-    ``workspaces/_compliance/audit_events_archive/``. Schedule this callable
+    Before delete, writes every matching row verbatim (signature included) to
+    a JSONL archive under ``workspaces/_compliance/audit_events_archive/``,
+    re-reads it, and deletes only the row ids found in it. If the archive does
+    not hold every matched row, nothing is deleted. Schedule this callable
     externally; the app does not auto-purge on a timer.
     """
     _require_compliance_pack("Audit-event retention purge")
@@ -322,17 +350,15 @@ def purge_old_audit_events(
 
     reference = now or datetime.now(timezone.utc)
     cutoff = reference - timedelta(days=days)
-    # Exclusive upper bound for "older than N days": created_at < cutoff
-    # query_audit_events uses created_at <= end, so use cutoff - 1µs via
-    # ISO string just under cutoff by using end = cutoff.isoformat() with
-    # a strict delete of created_at < cutoff in SQL.
+    # "Older than N days" is strictly created_at < cutoff.
     cutoff_iso = cutoff.isoformat()
 
     from docking_pro.db.workspace_db import (
-        delete_audit_events_before,
+        delete_audit_events_by_ids,
         query_audit_events_before,
     )
 
+    # Every matching row, unpaged: the archive must hold exactly what is deleted.
     rows = query_audit_events_before(cutoff_iso)
     matched = len(rows)
     if matched == 0:
@@ -344,45 +370,33 @@ def purge_old_audit_events(
             events_deleted=0,
         )
 
-    archive_path: str | None = None
-    if not dry_run:
-        archive_dir = audit_events_archive_dir()
-        archive_dir.mkdir(parents=True, exist_ok=True)
-        stamp = reference.strftime("%Y%m%dT%H%M%SZ")
-        archive_file = archive_dir / f"audit_events_before_{stamp}.jsonl"
-        # Prefer verified export when possible; fall back to raw row dump.
+    row_ids = [int(row["id"]) for row in rows]
+    integrity_failures = 0
+    for row in rows:
         try:
-            # end exclusive-ish: export everything up to cutoff
-            payload = export_audit_events_bytes(end=cutoff_iso, fmt="jsonl")
-            # export uses <= end; filter to strictly older than cutoff
-            lines = []
-            for line in payload.decode("utf-8").splitlines():
-                if not line.strip():
-                    continue
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                recorded = str(record.get("recorded_at") or "")
-                if recorded and recorded < cutoff_iso:
-                    lines.append(line)
-            archive_file.write_text(
-                ("\n".join(lines) + ("\n" if lines else "")),
-                encoding="utf-8",
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "Verified export failed (%s); writing raw audit_events snapshot",
-                exc,
-            )
-            raw_lines = [json.dumps(dict(row), sort_keys=True) for row in rows]
-            archive_file.write_text(
-                ("\n".join(raw_lines) + ("\n" if raw_lines else "")),
-                encoding="utf-8",
-            )
-        archive_path = str(archive_file)
+            verify_audit_event(row)
+        except AuditIntegrityError:
+            integrity_failures += 1
+    if integrity_failures:
+        logger.warning(
+            "%d of %d audit events before %s fail HMAC verification; archiving them verbatim",
+            integrity_failures,
+            matched,
+            cutoff_iso,
+        )
 
-        deleted = delete_audit_events_before(cutoff_iso)
+    if not dry_run:
+        archive_file = _write_audit_archive(rows, reference)
+        archive_path = str(archive_file)
+        archived_ids = _archived_row_ids(archive_file)
+        if archived_ids != row_ids:
+            raise RuntimeError(
+                f"Audit-event archive {archive_file} holds {len(archived_ids)} rows, "
+                f"expected {matched}; nothing was deleted."
+            )
+
+        # Delete only the rows that are in the archive.
+        deleted = delete_audit_events_by_ids(archived_ids)
         try:
             record_audit_event(
                 "audit_events_purged",
@@ -392,6 +406,7 @@ def purge_old_audit_events(
                     "cutoff": cutoff_iso,
                     "events_deleted": deleted,
                     "archive_path": archive_path,
+                    "integrity_failures": integrity_failures,
                 },
             )
         except Exception as exc:  # noqa: BLE001 — best-effort audit
@@ -404,7 +419,8 @@ def purge_old_audit_events(
             events_matched=matched,
             events_deleted=deleted,
             archive_path=archive_path,
-            deleted_ids=[int(row["id"]) for row in rows if "id" in row],
+            deleted_ids=archived_ids,
+            integrity_failures=integrity_failures,
         )
 
     return AuditEventPurgeResult(
@@ -413,8 +429,50 @@ def purge_old_audit_events(
         cutoff_iso=cutoff_iso,
         events_matched=matched,
         events_deleted=0,
-        deleted_ids=[int(row["id"]) for row in rows if "id" in row],
+        deleted_ids=row_ids,
+        integrity_failures=integrity_failures,
     )
+
+
+def _write_audit_archive(rows: list[dict[str, Any]], reference: datetime) -> Path:
+    """Write ``rows`` verbatim (signature included) to a new archive file.
+
+    One JSON object per line, holding the stored columns (``id``,
+    ``detail_json``, ``hmac``, ...), so each line can be re-verified with
+    :func:`docking_pro.compliance.audit_events.verify_audit_event` after the
+    database rows are gone. Created exclusively, so a second purge in the same
+    second gets a new name instead of overwriting an earlier archive. A crash
+    mid-write leaves a partial file but deletes nothing: the caller re-reads
+    the archive and deletes only the rows it finds there.
+    """
+    archive_dir = audit_events_archive_dir()
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    stamp = reference.strftime("%Y%m%dT%H%M%SZ")
+    payload = "".join(json.dumps(dict(row), sort_keys=True) + "\n" for row in rows)
+    suffix = 0
+    while True:
+        name = f"audit_events_before_{stamp}" + (f"_{suffix}" if suffix else "") + ".jsonl"
+        target = archive_dir / name
+        try:
+            handle = open(target, "x", encoding="utf-8")
+        except FileExistsError:
+            suffix += 1
+            continue
+        with handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return target
+
+
+def _archived_row_ids(archive_file: Path) -> list[int]:
+    """Re-read an archive and return the row ids it holds, in order."""
+    ids: list[int] = []
+    with open(archive_file, encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                ids.append(int(json.loads(line)["id"]))
+    return ids
 
 
 def apply_audit_event_retention(
@@ -441,6 +499,7 @@ def apply_audit_event_retention(
 # Re-export for discoverability next to the new env var docs.
 __all__ = [
     "AuditEventPurgeResult",
+    "LegalHoldStoreError",
     "LegalHold",
     "apply_audit_event_retention",
     "audit_events_archive_dir",

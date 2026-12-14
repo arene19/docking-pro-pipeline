@@ -1,11 +1,14 @@
 """Enterprise data-retention policy — purge bulk run artifacts, preserve audit tombstones.
 
-Per-run ``audit.jsonl`` (HMAC-signed fingerprints), ``manifest.json`` (run
-metadata), and ``config_snapshot.yaml`` (immutable inputs) survive a purge so
-GLP-style provenance remains even after docked poses and logs are reclaimed.
+Per-run ``audit.jsonl`` (HMAC-signed fingerprints), ``esign.jsonl`` (Part 11
+e-signature records), ``manifest.json`` (run metadata), and
+``config_snapshot.yaml`` (immutable inputs) survive a purge so GLP-style
+provenance remains even after docked poses and logs are reclaimed.
 
 Legal holds (``compliance.pack.retention_policy``) exclude held station/run
-pairs from :func:`preview_retention` / :func:`apply_retention_policy`.
+pairs from :func:`preview_retention` / :func:`apply_retention_policy`. The
+hold check fails closed: if the hold store cannot be read, discovery and
+purge raise :class:`LegalHoldCheckError` and nothing is deleted.
 """
 
 from __future__ import annotations
@@ -18,6 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from docking_pro.compliance.audit_trail import _AUDIT_JSONL
+from docking_pro.compliance.pack.esign import _ESIGN_JSONL
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import active_station_context, rel
 from docking_pro.workflow.run_manager import write_run_manifest
@@ -25,19 +30,35 @@ from docking_pro.workspace.manager import list_stations
 
 logger = get_logger(__name__)
 
-_PRESERVED_FILENAMES = frozenset({"manifest.json", "config_snapshot.yaml", "audit.jsonl"})
+# Compliance records that must outlive a purge. The names are the writers'
+# own constants, so a rename there cannot silently drop a file from this list.
+_PRESERVED_FILENAMES = frozenset(
+    {"manifest.json", "config_snapshot.yaml", _AUDIT_JSONL, _ESIGN_JSONL}
+)
 _RETENTION_ENV = "DOCKING_PRO_RETENTION_DAYS"
 
 
+class LegalHoldCheckError(RuntimeError):
+    """Whether a run is on legal hold could not be determined; nothing was purged."""
+
+
 def _is_on_legal_hold(station_id: str, run_id: str) -> bool:
-    """Best-effort legal-hold check; never blocks purge discovery on import errors."""
+    """Legal-hold check that fails closed.
+
+    Any failure (an unreadable or corrupt hold store, an import error) raises
+    :class:`LegalHoldCheckError` instead of answering "not held": a hold that
+    cannot be read must block the purge, not wave it through.
+    """
     try:
         from docking_pro.compliance.pack.retention_policy import is_on_hold
 
         return is_on_hold(station_id, run_id)
-    except Exception as exc:  # noqa: BLE001 — hold check must not break retention
-        logger.warning("Legal-hold check failed for %s/%s: %s", station_id, run_id, exc)
-        return False
+    except Exception as exc:  # noqa: BLE001 — any failure blocks the purge
+        logger.error("Legal-hold check failed for %s/%s: %s", station_id, run_id, exc)
+        raise LegalHoldCheckError(
+            f"Retention purge stopped: could not check legal holds for {station_id}/{run_id} "
+            f"({exc}). Fix or restore workspaces/_compliance/legal_holds.json and retry."
+        ) from exc
 
 
 @dataclass(frozen=True)
