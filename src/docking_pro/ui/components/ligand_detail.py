@@ -16,6 +16,8 @@ from docking_pro.ui.session_keys import station_key
 def _find_pose_file(ligand_id: str, target: str | None = None) -> Path | None:
     pattern = rel("results", "docked_poses", "*", f"{ligand_id}_*_docked.pdbqt")
     matches = sorted(glob.glob(str(pattern)))
+    # Exact pose names only: the glob is a prefix match ("foo_*" also finds foo_bar's poses).
+    matches = [m for m in matches if Path(m).name == f"{ligand_id}_{Path(m).parent.name}_docked.pdbqt"]
     if target:
         for match in matches:
             if Path(match).parent.name == target:

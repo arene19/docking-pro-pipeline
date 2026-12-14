@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import glob
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -44,6 +45,19 @@ def _docked_ligand_targets(
         .sort_values(["Ligand_ID", "Target"])
     )
     return list(zip(pairs["Ligand_ID"], pairs["Target"], strict=False))
+
+
+def _exact_pose(pose_paths: list[str], ligand: str) -> str:
+    """First path that is ``ligand``'s own pose (``{ligand}_{target}_docked.pdbqt``).
+
+    The callers glob ``{ligand}_*_docked.pdbqt``, which also matches longer
+    names (``foo`` finds ``foo_bar``'s pose); never analyse another ligand.
+    """
+    for path in pose_paths:
+        p = Path(path)
+        if p.name == f"{ligand}_{p.parent.name}_docked.pdbqt":
+            return path
+    raise ValueError(f"no docked pose named exactly for ligand {ligand!r}")
 
 
 def _ligand_target_label(ligand_id: str, target: str) -> str:
@@ -141,7 +155,7 @@ def render_plip_panel(
                 try:
                     run_plip_analysis(
                         str(receptor_pdb),
-                        pose_glob[0],
+                        _exact_pose(pose_glob, selected_ligand),
                         target_display_name=receptor_name,
                         ligand_display_name=selected_ligand,
                     )

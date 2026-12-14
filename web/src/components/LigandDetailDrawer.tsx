@@ -84,7 +84,9 @@ export function LigandDetailDrawer({
     try {
       const stem = selected.lig;
       const target = selected.target || "unknown";
-      const { blob, filename } = await api.downloadPosePdbqt(stationId, target, stem);
+      // The row's own run: without it the server reads only the latest run's poses.
+      const runId = String(selected.row.run_id || selected.row.Run_ID || "").trim() || null;
+      const { blob, filename } = await api.downloadPosePdbqt(stationId, target, stem, runId);
       setMsg(triggerDownload(blob, filename || `${stem}_docked.pdbqt`));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

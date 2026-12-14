@@ -1062,9 +1062,10 @@ export const api = {
       `${stationId}_pymol.pml`,
     ),
 
-  downloadPosePdbqt: async (stationId: string, target: string, stem: string) => {
+  downloadPosePdbqt: async (stationId: string, target: string, stem: string, runId?: string | null) => {
+    const qs = runId ? `?${new URLSearchParams({ run_id: runId }).toString()}` : "";
     const { blob, filename } = await downloadBlob(
-      `/stations/${stationId}/poses/${encodeURIComponent(target)}/${encodeURIComponent(stem)}/pdbqt`,
+      `/stations/${stationId}/poses/${encodeURIComponent(target)}/${encodeURIComponent(stem)}/pdbqt${qs}`,
       `${stem}.pdbqt`,
     );
     return { blob, filename };
