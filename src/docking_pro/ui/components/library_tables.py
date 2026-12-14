@@ -11,7 +11,7 @@ from docking_pro.chemistry.warhead_presets import WARHEAD_CHOICES
 from docking_pro.licensing.tier import pro_feature_label
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.pipeline.config_utils import MasterConfigSaveBlockedError, save_library_config
-from docking_pro.paths import rel
+from docking_pro.paths import UnsafePathError, is_safe_path_component, rel
 from docking_pro.ui.components.help_text import HELP
 from docking_pro.ui.session_keys import station_key
 
@@ -265,7 +265,7 @@ def render_receptor_library_editor(
         if save_clicked and station_id:
             try:
                 save_library_config(master, station_id)
-            except MasterConfigSaveBlockedError as exc:
+            except (MasterConfigSaveBlockedError, UnsafePathError) as exc:
                 st.error(str(exc))
             else:
                 st.success("Target library saved to disk.")
@@ -321,7 +321,7 @@ def render_ligand_library_editor(
         if save_clicked and station_id:
             try:
                 save_library_config(master, station_id)
-            except MasterConfigSaveBlockedError as exc:
+            except (MasterConfigSaveBlockedError, UnsafePathError) as exc:
                 st.error(str(exc))
             else:
                 st.success("Ligand library saved to disk.")
@@ -357,6 +357,8 @@ def render_quick_add_target(master: dict[str, Any], *, station_id: str | None = 
         if st.button("Add target (inactive)", key=station_key(station_id, "quick_add_target_btn")):
             if not name.strip():
                 st.error("Target name is required.")
+            elif not is_safe_path_component(name.strip()):
+                st.error("Target name cannot contain '/' or '\\', a drive prefix such as 'C:', or be '.' / '..'.")
             elif len(pdb_id.strip()) != 4:
                 st.error("PDB ID must be exactly 4 characters (e.g. 6WV3).")
             elif len(native.strip()) != 3:

@@ -33,7 +33,7 @@ from docking_pro.chemistry.enantiomer_tools import (
 )
 from docking_pro.chemistry.tautomer_tools import enumerate_tautomers
 from docking_pro.logging_config import configure_logging
-from docking_pro.paths import rel, set_active_station
+from docking_pro.paths import UnsafePathError, rel, set_active_station
 from docking_pro.pipeline.config_utils import (
     active_ligand_names,
     active_receptor_names,
@@ -255,7 +255,7 @@ def _save_master_safe(station_id: str, master: dict[str, Any]) -> None:
         return
     try:
         save_master_config(master, station_id)
-    except MasterConfigSaveBlockedError as exc:
+    except (MasterConfigSaveBlockedError, UnsafePathError) as exc:
         st.error(str(exc))
         return
     path = master_config_path(station_id)

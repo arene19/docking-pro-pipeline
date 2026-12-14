@@ -136,17 +136,113 @@ def get_workspace_root() -> Path | None:
     return station_root(station_id)
 
 
+class UnsafePathError(ValueError):
+    """A user-supplied name or path would leave the directory it belongs in."""
+
+
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def validate_path_component(name: object, *, kind: str = "name") -> str:
+    """Return ``name`` unchanged if it is safe to use as one file-name component.
+
+    This is the one check for every user-controlled name that ends up in a
+    file path: ligand ids, target / receptor names, uploaded filenames. It
+    rejects only what can move a path out of its directory or is unusable as
+    a file name on any platform the product ships on:
+
+    * empty / whitespace-only names;
+    * ``/`` or ``\\`` (POSIX and Windows separators);
+    * a Windows drive prefix such as ``C:`` (``Path(d) / "C:x"`` drops ``d``);
+    * names made only of dots (``.``, ``..``, ``...``);
+    * NUL and other control characters.
+
+    Spaces, inner dots, Unicode, brackets and the like are left alone, so
+    names that worked before keep working. Glob metacharacters are allowed:
+    callers that glob on a name must ``glob.escape`` it.
+    """
+    if not isinstance(name, str):
+        raise UnsafePathError(f"Invalid {kind}: expected text, got {type(name).__name__}")
+    stripped = name.strip()
+    if not stripped:
+        raise UnsafePathError(f"Invalid {kind}: name cannot be empty")
+    if "/" in name or "\\" in name:
+        raise UnsafePathError(f"Invalid {kind} {name!r}: path separators are not allowed")
+    if _WINDOWS_DRIVE_RE.match(stripped):
+        raise UnsafePathError(f"Invalid {kind} {name!r}: a drive prefix is not allowed")
+    if set(stripped) == {"."}:
+        raise UnsafePathError(f"Invalid {kind} {name!r}: not a file name")
+    if _CONTROL_CHAR_RE.search(name):
+        raise UnsafePathError(f"Invalid {kind} {name!r}: control characters are not allowed")
+    return name
+
+
+def is_safe_path_component(name: object) -> bool:
+    """Return True when :func:`validate_path_component` would accept ``name``."""
+    try:
+        validate_path_component(name)
+    except UnsafePathError:
+        return False
+    return True
+
+
+def _normalised(path: str | Path) -> str:
+    return os.path.normcase(os.path.normpath(os.path.abspath(str(path))))
+
+
+def is_within(path: str | Path, root: str | Path) -> bool:
+    """Return True when ``path`` is ``root`` or lies under it, compared lexically.
+
+    The comparison normalises ``..`` and case (on Windows) but does not follow
+    symlinks, so a workspace that is itself a symlink keeps working. Paths on
+    different drives are never contained.
+    """
+    target = _normalised(path)
+    base = _normalised(root)
+    try:
+        return os.path.commonpath([target, base]) == base
+    except ValueError:
+        return False
+
+
+def ensure_within(path: str | Path, root: str | Path, *, what: str = "path") -> Path:
+    """Return ``Path(path)`` if it lies under ``root``; raise :class:`UnsafePathError` otherwise."""
+    if not is_within(path, root):
+        raise UnsafePathError(f"{what} escapes {root}: {path}")
+    return Path(path)
+
+
+def contained_join(root: str | Path, *parts: str | Path) -> Path:
+    """Join ``parts`` onto ``root`` and refuse a result outside ``root``.
+
+    Catches ``..`` segments, absolute parts (POSIX ``/x`` and Windows
+    ``C:\\x`` / ``\\\\server\\x``) and drive-relative parts (``C:x``), all of
+    which ``Path.joinpath`` would otherwise follow.
+    """
+    base = Path(root)
+    joined = base.joinpath(*parts)
+    if not is_within(joined, base):
+        raise UnsafePathError(f"Path escapes {base}: {joined}")
+    return joined
+
+
 def rel(*parts: str) -> Path:
-    """Build a path relative to the active station or project root."""
+    """Build a path relative to the active station or project root.
+
+    The result must stay inside that root: a part carrying ``..``, an absolute
+    path or a drive raises :class:`UnsafePathError` instead of silently
+    resolving into another station or anywhere on disk.
+    """
     workspace = get_workspace_root()
     if workspace is not None:
-        return workspace.joinpath(*parts)
-    return get_project_root().joinpath(*parts)
+        return contained_join(workspace, *parts)
+    return contained_join(get_project_root(), *parts)
 
 
 def rel_global(*parts: str) -> Path:
-    """Build a path relative to the project root (never station-scoped)."""
-    return get_project_root().joinpath(*parts)
+    """Build a path relative to the project root (never station-scoped), contained like :func:`rel`."""
+    return contained_join(get_project_root(), *parts)
 
 
 def ensure_dirs(paths: Iterable[str | Path]) -> None:

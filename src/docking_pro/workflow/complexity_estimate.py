@@ -54,7 +54,7 @@ def _resolve_target_frame_count(target_name: str, target_info: dict[str, Any]) -
         return 1
     try:
         return max(1, len(list_configured_ensemble_members(target_info)))
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError):
         return max(1, len(members))
 
 

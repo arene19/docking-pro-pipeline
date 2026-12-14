@@ -12,7 +12,7 @@ from Bio.PDB import PDBParser
 from docking_pro.chemistry.warhead_presets import validate_warhead_name
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
-from docking_pro.paths import rel
+from docking_pro.paths import is_safe_path_component, rel
 from docking_pro.pipeline.config_utils import (
     active_ligand_names,
     active_receptor_names,
@@ -248,6 +248,13 @@ def validate_pipeline_config(
                     f"Ligand {name}: salt SMILES will be reduced to the largest organic fragment."
                 )
 
+    for name in [*flat_ligands, *active_receptors]:
+        if not is_safe_path_component(name):
+            result.errors.append(
+                f"{name!r}: name cannot be used as a file name "
+                "(no '/', '\\', drive prefix, control characters, '.' or '..')."
+            )
+
     if not active_receptors:
         result.errors.append("No active receptors defined in configuration.")
     else:
@@ -403,7 +410,7 @@ def validate_pipeline_config(
             continue
         try:
             resolved = list_configured_ensemble_members(target_info)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ValueError) as exc:
             result.errors.append(f"{target_name}: {exc}")
             continue
         if len(resolved) < 2:

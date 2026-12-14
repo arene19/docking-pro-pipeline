@@ -17,7 +17,7 @@ import requests
 from Bio.PDB import PDBIO, PDBParser, Select
 
 from docking_pro.logging_config import get_logger
-from docking_pro.paths import rel
+from docking_pro.paths import contained_join, rel, validate_path_component
 from docking_pro.pipeline.docking_engine import add_run_warning
 from docking_pro.pipeline.pdb_quality import ensure_pdb_quality_cached
 from docking_pro.pipeline.pipeline_utils import (
@@ -880,11 +880,16 @@ def save_uploaded_receptor(
             f"PDB file is too large ({len(upload_bytes) // (1024 * 1024)} MB). "
             f"Limit is {MAX_PDB_BYTES // (1024 * 1024)} MB."
         )
+    if target_name:
+        file_name = f"{validate_path_component(target_name, kind='target name')}.pdb"
+    else:
+        # Browsers may send a full client path; keep only its last component
+        # whichever separator it uses.
+        file_name = validate_path_component(
+            str(filename or "").replace("\\", "/").rsplit("/", 1)[-1], kind="uploaded filename"
+        )
     custom_dir = rel("proteins", "custom")
     custom_dir.mkdir(parents=True, exist_ok=True)
-    if target_name:
-        target = custom_dir / f"{target_name}.pdb"
-    else:
-        target = custom_dir / Path(filename).name
+    target = contained_join(custom_dir, file_name)
     target.write_bytes(upload_bytes)
     return str(target)

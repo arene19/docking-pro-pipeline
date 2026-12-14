@@ -14,7 +14,7 @@ from docking_pro.ui.session_keys import station_key
 
 
 def _find_pose_file(ligand_id: str, target: str | None = None) -> Path | None:
-    pattern = rel("results", "docked_poses", "*", f"{ligand_id}_*_docked.pdbqt")
+    pattern = rel("results", "docked_poses", "*", f"{glob.escape(str(ligand_id))}_*_docked.pdbqt")
     matches = sorted(glob.glob(str(pattern)))
     if target:
         for match in matches:

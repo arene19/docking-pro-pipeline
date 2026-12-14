@@ -35,7 +35,7 @@ from docking_pro.batch.queue_runner import (
 from docking_pro.licensing.rbac import Permission, has_permission
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
-from docking_pro.paths import active_station_context, clear_paths_cache, rel
+from docking_pro.paths import active_station_context, clear_paths_cache, is_safe_path_component, rel
 from docking_pro.pipeline.cancel import PipelineCancelledError, request_batch_cancel
 from docking_pro.pipeline.run_lock import PipelineLockError
 from docking_pro.pipeline.config_utils import active_receptor_names
@@ -401,6 +401,14 @@ def register_batch_routes(router: APIRouter, *, auth_fn) -> None:
                 )
             if not ligands:
                 raise HTTPException(status_code=400, detail="All ligands were filtered out before docking")
+
+        unsafe_ids = sorted(str(name) for name in ligands if not is_safe_path_component(name))
+        if unsafe_ids:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid ligand id(s) — names cannot contain '/' or '\\', a drive prefix, "
+                "control characters, or be '.' / '..': " + ", ".join(repr(n) for n in unsafe_ids[:20]),
+            )
 
         max_ligands = get_tier_manager().limits.max_batch_ligands
         if max_ligands and len(ligands) > max_ligands:
