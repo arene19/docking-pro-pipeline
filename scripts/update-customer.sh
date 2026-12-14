@@ -498,11 +498,13 @@ Customer upgrade (keeps your .env: API key, license key, settings):
      curl -sf http://localhost:8501/_stcore/health
 
   Manual upgrade (fallback): docker compose -f docker-compose.customer.yml down,
-  docker load -i docking-pro-image.tar, copy the new pack files over your
-  install EXCEPT .env (DO NOT copy this bundle's .env over yours — that
-  replaces your DOCKING_PRO_API_KEY and DOCKING_PRO_LICENSE_KEY with new
-  random values and breaks Pro tier / REST API access), then start the
-  launcher; it updates DOCKING_PRO_IMAGE for you.
+  docker load -i docking-pro-image.tar (GPU installs: also
+  docker load -i docking-pro-gpu-image.tar), copy the new pack files over your
+  install EXCEPT .env, config/ and data/ (DO NOT copy this bundle's .env over
+  yours — that replaces your DOCKING_PRO_API_KEY and DOCKING_PRO_LICENSE_KEY
+  with new random values and breaks Pro tier / REST API access; config/ and
+  data/ may hold your own edits: add only files you do not have), then start
+  the launcher; it updates DOCKING_PRO_IMAGE for you.
 
 Rollback (if the new version fails):
   1. Restore the .env backup: cp .env.pre-upgrade.<old tag>.<time> .env
