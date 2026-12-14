@@ -158,6 +158,12 @@ def run_cancellable_subprocess(
             except subprocess.TimeoutExpired:
                 pass
             else:
+                # request_cancel() kills the registered process itself, so a
+                # cancelled worker usually shows up here as a non-zero exit.
+                # Report that as a cancel, not as a failed job. A clean exit
+                # is finished work and is returned even if a cancel arrived.
+                if proc.returncode != 0 and is_cancelled():
+                    raise PipelineCancelledError("Docking run cancelled by user")
                 return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
             if is_cancelled():
                 _stop_and_drain(proc)

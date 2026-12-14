@@ -96,6 +96,29 @@ def test_timeout_still_raises_and_keeps_partial_output() -> None:
     assert "started" in (info.value.output or "")
 
 
+def test_cancel_that_kills_the_worker_raises_cancelled(monkeypatch) -> None:
+    """request_cancel() kills the worker itself; the runner must report a cancel.
+
+    Portable version of the test below: process-tree termination is replaced
+    by a plain kill, so this also runs on Windows.
+    """
+
+    def kill(proc, **_kwargs):
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+    monkeypatch.setattr(cancel_mod, "terminate_subprocess_tree", kill)
+    cmd = [sys.executable, "-c", "import time; time.sleep(60)"]
+    timer = threading.Timer(0.5, cancel_mod.request_cancel)
+    timer.start()
+    try:
+        with pytest.raises(cancel_mod.PipelineCancelledError):
+            _run_with_deadline(lambda: cancel_mod.run_cancellable_subprocess(cmd, timeout=60), 30)
+    finally:
+        timer.cancel()
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="process-group termination is POSIX-only")
 def test_cancel_still_stops_a_running_worker() -> None:
     cmd = [sys.executable, "-c", "import time; time.sleep(60)"]
