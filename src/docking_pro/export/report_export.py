@@ -304,6 +304,24 @@ def docking_score_column_label(df: pd.DataFrame) -> str:
     return "Docking score — Vina (kcal/mol)"
 
 
+def _export_rank_key(df: pd.DataFrame) -> pd.Series:
+    """Docking score as a key where ascending means best-first.
+
+    ``Docking_Score_kcal_mol`` holds GNINA CNN affinity (higher is better) on
+    GNINA rows that have one, and Vina kcal/mol (lower is better) otherwise
+    (see ``_row_primary_score``), so CNN rows are negated before sorting.
+    """
+    from docking_pro.shared.score_direction import CNN_SCORE_COLUMN, lower_is_better_key
+
+    score = pd.to_numeric(df["Docking_Score_kcal_mol"], errors="coerce")
+    if "CNN_Affinity_kcal_mol" not in df.columns or "Scoring_Engine" not in df.columns:
+        return score
+    cnn = pd.to_numeric(df["CNN_Affinity_kcal_mol"], errors="coerce")
+    engine = df["Scoring_Engine"].astype(str).str.lower().str.strip()
+    is_cnn = engine.eq("gnina") & cnn.notna() & cnn.eq(score)
+    return score.where(~is_cnn, lower_is_better_key(score, CNN_SCORE_COLUMN))
+
+
 def sort_export_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     """Sort export rows by the primary docking score used for ranking.
 
@@ -313,7 +331,7 @@ def sort_export_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     """
     if df.empty or "Docking_Score_kcal_mol" not in df.columns:
         return df
-    scored = df.assign(_sort_score=pd.to_numeric(df["Docking_Score_kcal_mol"], errors="coerce"))
+    scored = df.assign(_sort_score=_export_rank_key(df))
     if "Scoring_Engine" in scored.columns:
         engines = {str(value).lower().strip() for value in scored["Scoring_Engine"].dropna().unique()}
         if len(engines) > 1:

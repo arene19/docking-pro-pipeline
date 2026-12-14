@@ -25,6 +25,7 @@ from docking_pro.pipeline.docking_engine import (
     trim_pdbqt_models,
 )
 from docking_pro.pipeline.pipeline_utils import clean_subprocess_env, resolve_cpu_count
+from docking_pro.shared.score_direction import sort_best_first
 from docking_pro.workflow.results_policy import (
     additive_param_fingerprint_warning,
     drop_old_rows_sharing_parent,
@@ -632,10 +633,8 @@ def _persist_gnina_screening_csv(
     df_new = pd.DataFrame(results)
     if df_new.empty:
         df_new = empty_screening_dataframe()
-    elif "best_cnn_affinity" in df_new.columns and df_new["best_cnn_affinity"].notna().any():
-        df_new = df_new.sort_values("best_cnn_affinity", ascending=False)
-    elif "best_affinity" in df_new.columns:
-        df_new = df_new.sort_values("best_affinity")
+    else:
+        df_new = sort_best_first(df_new, "gnina")
     if run_id:
         df_new["run_id"] = run_id
     if run_timestamp:
@@ -677,10 +676,7 @@ def _persist_gnina_screening_csv(
             ):
                 df_for_return = df_new
             else:
-                if "best_cnn_affinity" in df.columns and df["best_cnn_affinity"].notna().any():
-                    df = df.sort_values("best_cnn_affinity", ascending=False)
-                elif "best_affinity" in df.columns:
-                    df = df.sort_values("best_affinity")
+                df = sort_best_first(df, "gnina")
                 df_for_return = df
         else:
             df = df_new

@@ -50,11 +50,14 @@ def test_base_ligand_id_suffix() -> None:
 
 
 def test_collapse_tautomer_cnn_only_sorts_before_dedup() -> None:
-    """P2-002: GNINA-only tautomer rows must sort on best_cnn_affinity, not keep input order."""
+    """P2-002: GNINA-only tautomer rows must sort on best_cnn_affinity, not keep input order.
+
+    CNN affinity is a pK: the higher value is the better tautomer (D2).
+    """
     df = pd.DataFrame(
         [
-            {"ligand_name": "probe_taut_1", "best_cnn_affinity": -6.0},
-            {"ligand_name": "probe_taut_2", "best_cnn_affinity": -7.5},
+            {"ligand_name": "probe_taut_1", "best_cnn_affinity": 6.0},
+            {"ligand_name": "probe_taut_2", "best_cnn_affinity": 7.5},
         ]
     )
     collapsed = collapse_tautomer_screening_results(
@@ -63,23 +66,25 @@ def test_collapse_tautomer_cnn_only_sorts_before_dedup() -> None:
     )
     assert len(collapsed) == 1
     assert collapsed.iloc[0]["ligand_name"] == "probe"
-    assert collapsed.iloc[0]["best_cnn_affinity"] == -7.5
+    assert collapsed.iloc[0]["best_cnn_affinity"] == 7.5
 
 
 def test_collapse_tautomer_prefers_best_cnn_affinity() -> None:
+    """With GNINA the highest CNN affinity wins, even against a better Vina score (D2)."""
     df = pd.DataFrame(
         [
-            {"ligand_name": "probe_taut_1", "best_affinity": -9.0, "best_cnn_affinity": -6.0},
-            {"ligand_name": "probe_taut_2", "best_affinity": -8.0, "best_cnn_affinity": -7.5},
+            {"ligand_name": "probe_taut_1", "best_affinity": -9.0, "best_cnn_affinity": 6.0},
+            {"ligand_name": "probe_taut_2", "best_affinity": -8.0, "best_cnn_affinity": 7.5},
         ]
     )
     collapsed = collapse_tautomer_screening_results(
         df,
         {"probe_taut_1": "probe", "probe_taut_2": "probe"},
+        scoring_engine="gnina",
     )
     assert len(collapsed) == 1
     assert collapsed.iloc[0]["ligand_name"] == "probe"
-    assert collapsed.iloc[0]["best_cnn_affinity"] == -7.5
+    assert collapsed.iloc[0]["best_cnn_affinity"] == 7.5
 
 
 def test_expand_ligands_with_tautomers_warns_on_value_error(monkeypatch, caplog) -> None:

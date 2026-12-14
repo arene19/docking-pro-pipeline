@@ -145,6 +145,7 @@ export function ResultsPage() {
     }>
   >([]);
   const [compareWarnings, setCompareWarnings] = useState<string[]>([]);
+  const [compareScoreLabel, setCompareScoreLabel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [previewTarget, setPreviewTarget] = useState("");
   const [showAllHits, setShowAllHits] = useState(false);
@@ -596,6 +597,7 @@ export function ResultsPage() {
       const data = await api.runsCompare(stationId, compareA, compareB);
       setCompareRows(data.rows || []);
       setCompareWarnings(data.warnings || []);
+      setCompareScoreLabel(data.score_label ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1549,7 +1551,9 @@ export function ResultsPage() {
                 </button>
               </div>
               <p className="muted" style={{ marginTop: "0.5rem", marginBottom: 0 }}>
-                Delta = Compare − Baseline (kcal/mol), rounded to 3 decimals. Exact{" "}
+                Delta = Compare − Baseline ({compareScoreLabel || "kcal/mol"}), rounded to 3 decimals;
+                best improvements first
+                {compareScoreLabel?.startsWith("CNN") ? " (higher CNN affinity is better)" : ""}. Exact{" "}
                 <code>0</code> is common when both runs used the same receptor, ligands, and seed
                 (Vina is deterministic) — not a bug. Ligands only in one run show —.
               </p>

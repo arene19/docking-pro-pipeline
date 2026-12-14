@@ -213,26 +213,27 @@ def base_ligand_id_from_protonation(ligand_name: str) -> str:
     return match.group("base") if match else ligand_name
 
 
-def collapse_protonation_screening_results(df: pd.DataFrame | None) -> pd.DataFrame:
-    """Keep the best-scoring protomer row per parent ligand."""
+def collapse_protonation_screening_results(
+    df: pd.DataFrame | None,
+    *,
+    scoring_engine: str = "vina",
+) -> pd.DataFrame:
+    """Keep the best-scoring protomer row per parent ligand.
+
+    "Best" follows the run's scoring engine: highest CNN affinity for GNINA,
+    lowest Vina affinity otherwise (see ``shared.score_direction``).
+    """
+    from docking_pro.shared.score_direction import primary_score_column, sort_best_first
+
     if df is None or df.empty or "ligand_name" not in df.columns:
         return df if df is not None else pd.DataFrame()
     working = df.copy()
-    has_best_affinity = "best_affinity" in working.columns
-    has_best_cnn_affinity = (
-        "best_cnn_affinity" in working.columns and working["best_cnn_affinity"].notna().any()
-    )
-    if not has_best_affinity and not has_best_cnn_affinity:
+    score_col = primary_score_column(working, scoring_engine)
+    if score_col is None:
         raise ValueError(
             "Protonation collapse requires best_cnn_affinity and/or best_affinity columns."
         )
-
-    sort_cols: list[str] = []
-    if has_best_cnn_affinity:
-        sort_cols.append("best_cnn_affinity")
-    if has_best_affinity:
-        sort_cols.append("best_affinity")
-    working = working.sort_values(sort_cols, na_position="last")
+    working = sort_best_first(working, score_column=score_col)
     working["_base_ligand"] = working["ligand_name"].astype(str).map(base_ligand_id_from_protonation)
     collapsed = working.drop_duplicates("_base_ligand", keep="first").copy()
     collapsed["ligand_name"] = collapsed["_base_ligand"]

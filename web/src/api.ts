@@ -1097,6 +1097,10 @@ export const api = {
         Compare_kcal_mol: number | null;
         Delta_kcal_mol: number | null;
       }>;
+      /** Null when the two runs use different score scales (deltas withheld). */
+      score_column?: string | null;
+      score_label?: string | null;
+      higher_is_better?: boolean | null;
     }>(
       `/stations/${stationId}/runs/compare?run_a=${encodeURIComponent(runA)}&run_b=${encodeURIComponent(runB)}`,
     ),
@@ -1547,6 +1551,11 @@ export type ResultsOverview = {
   affinity_assets: Array<{ target: string; kind: string; filename: string; url: string }>;
   heatmap_assets: Array<{ target: string; kind: string; filename: string; url: string }>;
   scoped_affinity_series: Record<string, Array<{ ligand: string; score: number }>>;
+  /** Per target: which score the series holds and which direction wins. */
+  scoped_affinity_series_meta?: Record<
+    string,
+    { score_column: string; score_label: string; higher_is_better: boolean }
+  >;
   matrix: {
     targets: string[];
     rows: Array<{ ligand: string; scores: Record<string, number | null> }>;

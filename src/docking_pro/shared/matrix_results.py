@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from docking_pro.paths import rel
+from docking_pro.shared.score_direction import lower_is_better_key, primary_score_column
 
 
 def _finite_affinities(values: pd.Series) -> pd.Series:
@@ -35,17 +36,17 @@ def build_multi_target_long_table(view_scope: str = "all", selected_run_id: str 
         engine = ""
         if "scoring_engine" in df.columns:
             engine = str(df["scoring_engine"].dropna().astype(str).iloc[0]).lower() if df["scoring_engine"].notna().any() else ""
-        if engine == "gnina" and "best_cnn_affinity" in df.columns and df["best_cnn_affinity"].notna().any():
-            affinities = _finite_affinities(df["best_cnn_affinity"])
-        elif "best_affinity" in df.columns:
-            affinities = _finite_affinities(df["best_affinity"])
-        else:
+        score_col = primary_score_column(df, engine)
+        if score_col is None:
             continue
+        affinities = _finite_affinities(df[score_col])
         chunk = pd.DataFrame(
             {
                 "Ligand": df["ligand_name"].astype(str),
                 "Target": target.astype(str),
                 "Best_Affinity_kcal_mol": affinities,
+                # Ascending = best for either engine (CNN affinity negated).
+                "_rank_key": lower_is_better_key(affinities, score_col).to_numpy(),
             }
         )
         if "run_id" in df.columns:
@@ -64,7 +65,11 @@ def build_multi_target_long_table(view_scope: str = "all", selected_run_id: str 
     merged = filter_dataframe_by_scope(merged, view_scope, selected_run_id)
     if merged.empty:
         return pd.DataFrame()
-    return merged.sort_values("Best_Affinity_kcal_mol").drop_duplicates(["Ligand", "Target"], keep="first")
+    return (
+        merged.sort_values("_rank_key", kind="mergesort")
+        .drop_duplicates(["Ligand", "Target"], keep="first")
+        .drop(columns="_rank_key")
+    )
 
 
 def build_multi_target_matrix(view_scope: str = "all", selected_run_id: str | None = None) -> pd.DataFrame:

@@ -900,10 +900,17 @@ def calculate_docking_rmsd(
 
 
 def _primary_score_column(df: pd.DataFrame, scoring_engine: str = "vina") -> tuple[str, str]:
-    engine = (scoring_engine or "vina").lower().strip()
-    if engine == "gnina" and "best_cnn_affinity" in df.columns and df["best_cnn_affinity"].notna().any():
-        return "best_cnn_affinity", "Ranking score (kcal/mol)"
-    return "best_affinity", "Docking score (kcal/mol)"
+    """Return ``(column, label)`` for the score a run is ranked on.
+
+    Direction differs by column (CNN affinity: higher is better); sort with
+    ``shared.score_direction.sort_best_first``, never a bare ``sort_values``.
+    """
+    from docking_pro.shared.score_direction import CNN_SCORE_COLUMN, primary_score_column, score_label
+
+    column = primary_score_column(df, scoring_engine)
+    if column != CNN_SCORE_COLUMN:
+        column = "best_affinity"
+    return column, score_label(column)
 
 
 def plot_binding_affinities(
@@ -934,7 +941,10 @@ def plot_binding_affinities(
     if df.empty:
         return
 
-    df = df.assign(_score=scores).sort_values("_score").drop(columns="_score")
+    # Best binder on the left for both engines (CNN affinity sorts descending).
+    from docking_pro.shared.score_direction import sort_best_first
+
+    df = sort_best_first(df, score_column=score_col, tiebreak=False)
     scores = pd.to_numeric(df[score_col], errors="coerce")
 
     n = len(df)
@@ -996,7 +1006,8 @@ def plot_binding_affinities(
     span = max(0.5, score_max - score_min)
     pad_low = max(0.45, span * 0.12, abs(score_min) * 0.06)
     pad_high = max(0.35, span * 0.08)
-    ax.set_ylim(score_min - pad_low, max(0.5, score_max + pad_high))
+    # Bars grow from zero: keep zero in view for positive (CNN pK) scores too.
+    ax.set_ylim(min(0.0, score_min - pad_low), max(0.5, score_max + pad_high))
 
     fig.tight_layout(pad=1.2)
     plt.savefig(output_path, dpi=300, bbox_inches="tight", pad_inches=0.35, facecolor="white")
@@ -1057,7 +1068,10 @@ def generate_summary_report(
         if score_col not in df.columns:
             score_col = "best_affinity"
             score_label = "Vina Score (kcal/mol)"
-        df_sorted = df.sort_values(score_col)
+        # Best first, so iloc[0] below is the best binder for either engine.
+        from docking_pro.shared.score_direction import sort_best_first
+
+        df_sorted = sort_best_first(df, score_column=score_col)
         for _, row in df_sorted.iterrows():
             ligand_name = row["ligand_name"]
             affinity = row.get(score_col, row.get("best_affinity"))

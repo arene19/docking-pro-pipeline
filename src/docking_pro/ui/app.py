@@ -2410,6 +2410,7 @@ def _render_status_dots() -> None:
 def _load_affinity_ranking() -> list[str]:
     """Rank ligands by primary docking score (GNINA CNN affinity when present)."""
     from docking_pro.pipeline.analysis import _primary_score_column
+    from docking_pro.shared.score_direction import lower_is_better_key
 
     frames: list[pd.DataFrame] = []
     for csv_path in glob.glob(str(rel("results", "docked_poses", "*", "*_screening_results.csv"))):
@@ -2427,8 +2428,9 @@ def _load_affinity_ranking() -> list[str]:
             score_col, _ = _primary_score_column(df, engine)
             if score_col not in df.columns:
                 continue
-            chunk = df[["ligand_name", score_col]].copy()
-            chunk = chunk.rename(columns={score_col: "_rank_score"})
+            chunk = df[["ligand_name"]].copy()
+            # Ascending = best for either engine (CNN affinity is negated).
+            chunk["_rank_score"] = lower_is_better_key(df[score_col], score_col).to_numpy()
             frames.append(chunk)
         except Exception:
             continue
@@ -2437,7 +2439,7 @@ def _load_affinity_ranking() -> list[str]:
     merged = pd.concat(frames, ignore_index=True)
     merged["_rank_score"] = pd.to_numeric(merged["_rank_score"], errors="coerce")
     merged = merged.dropna(subset=["_rank_score"])
-    merged = merged.sort_values("_rank_score").drop_duplicates("ligand_name")
+    merged = merged.sort_values("_rank_score", kind="mergesort").drop_duplicates("ligand_name")
     return merged["ligand_name"].astype(str).tolist()
 
 
