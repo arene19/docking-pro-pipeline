@@ -297,10 +297,13 @@ def test_batch_cancel_lock_and_download_do_not_reuse_old_csv(client, monkeypatch
     again = client.get(f"/stations/{station_id}/batch/results/download", headers=HEADERS)
     assert again.status_code == 404
 
-    request_batch_cancel()
-    assert is_batch_cancelled()
+    # No batch is running on the station any more: cancel state is per run
+    # (D4), so a late cancel reaches nothing and does not linger.
+    assert request_batch_cancel(station_id) is False
+    assert not is_batch_cancelled()
     assert not is_cancelled()
-    with batch_cancel_scope():
+    with batch_cancel_scope(station_id):
+        assert not is_cancelled()
         clear_cancel()
     assert not is_batch_cancelled()
 

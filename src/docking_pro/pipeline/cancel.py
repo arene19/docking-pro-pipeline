@@ -9,12 +9,25 @@ Two cancellation paths exist:
    inside the orchestrator session. The UI also calls ``release_lock()`` for
    the holder pid after termination.
 
-2. **In-process cooperative cancel** — ``request_cancel()`` sets a threading
-   event and terminates the tracked Python worker subprocess registered by
-   ``docking_engine._run_python_worker``. This only works inside the same OS
-   process (batch queue thread, API worker thread). It does not cross the UI
-   parent/subprocess boundary; tracked workers are terminated via process-group
-   signals when possible so GNINA CLI children in the same group are included.
+2. **In-process cooperative cancel** — ``request_job_cancel()`` /
+   ``request_batch_cancel()`` set the cancel flag of one run and terminate the
+   worker subprocess that run registered (``docking_engine._run_python_worker``
+   and the other engines call ``register_subprocess``). This only works inside
+   the same OS process (batch queue thread, API worker thread). It does not
+   cross the UI parent/subprocess boundary; tracked workers are terminated via
+   process-group signals when possible so GNINA CLI children in the same group
+   are included.
+
+Cancel state is **per run, not per process** (review cluster D4). Each API
+docking job, batch queue and redock validation runs inside its own cancel
+scope (``job_cancel_scope`` / ``batch_cancel_scope``), bound to the current
+execution context with a ``ContextVar`` (a new thread starts unbound).
+``is_cancelled``, ``check_cancelled``, ``clear_cancel``, ``register_subprocess``
+and ``clear_subprocess`` act only on the scope bound to the caller, so one
+run's cancel, clear or subprocess never reaches another run. Code that runs
+outside any scope — the CLI/UI orchestrator subprocess, which is one run per
+process, and tests — uses one process-default scope, which behaves like the
+old module-level flag.
 """
 
 from __future__ import annotations
@@ -27,17 +40,42 @@ import time
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+from collections.abc import Iterator
+from contextvars import ContextVar
+from typing import Any
+
 if TYPE_CHECKING:
     from subprocess import Popen
 
-# Docking jobs and batch queues do not share a cancel flag. Each flag is
-# process-wide for its own kind of work: cancelling a dock does not cancel a
-# batch, and starting a batch does not clear a dock cancel.
-_cancel_event = threading.Event()
-_batch_cancel_event = threading.Event()
-_scope = threading.local()
-_active_proc: Popen | None = None
-_batch_proc: Popen | None = None
+_JOB = "job"
+_BATCH = "batch"
+
+# Sentinel for "any station": request_batch_cancel() with no argument cancels
+# every running batch queue (graceful shutdown), while
+# request_batch_cancel(station_id) cancels only that station's queue.
+_ANY: Any = object()
+
+
+class _CancelScope:
+    """Cancel flag and tracked worker subprocess of one run."""
+
+    __slots__ = ("kind", "key", "event", "proc")
+
+    def __init__(self, kind: str, key: Any) -> None:
+        self.kind = kind
+        self.key = key
+        self.event = threading.Event()
+        self.proc: Popen | None = None
+
+
+# Used when no scope is bound: the CLI/UI orchestrator subprocess (one run per
+# process) and direct callers such as tests. Same behaviour as the old
+# module-level flag and subprocess slot.
+_default_scope = _CancelScope(_JOB, None)
+_current_scope: ContextVar[_CancelScope | None] = ContextVar("docking_pro_cancel_scope", default=None)
+# Every scope opened by job_cancel_scope / batch_cancel_scope and not yet closed.
+_open_scopes: list[_CancelScope] = []
+# Guards _open_scopes and every scope's ``proc`` slot.
 _proc_lock = threading.Lock()
 
 
@@ -45,42 +83,95 @@ class PipelineCancelledError(Exception):
     """Raised when a docking run is cancelled by the user."""
 
 
-def _in_batch_scope() -> bool:
-    return bool(getattr(_scope, "batch", False))
+def _scope() -> _CancelScope:
+    return _current_scope.get() or _default_scope
 
 
 @contextmanager
-def batch_cancel_scope():
-    """Bind this thread to the batch cancel flag.
-
-    ``run_pipeline`` and the docking engines use ``is_cancelled`` /
-    ``clear_cancel`` / ``register_subprocess``. On a batch worker those follow
-    the batch flag and the batch subprocess, so they do not clear or observe
-    a docking-job cancel.
-    """
-    previous = bool(getattr(_scope, "batch", False))
-    _scope.batch = True
+def _bind_scope(kind: str, key: Any, *, reuse: bool) -> Iterator[None]:
+    if reuse:
+        yield
+        return
+    scope = _CancelScope(kind, key)
+    with _proc_lock:
+        _open_scopes.append(scope)
+    token = _current_scope.set(scope)
     try:
         yield
     finally:
-        _scope.batch = previous
+        _current_scope.reset(token)
+        with _proc_lock:
+            _open_scopes[:] = [s for s in _open_scopes if s is not scope]
+
+
+@contextmanager
+def job_cancel_scope(job_id: str) -> Iterator[None]:
+    """Give one docking job its own cancel flag and subprocess slot.
+
+    Inside the block, ``is_cancelled`` / ``check_cancelled`` / ``clear_cancel``
+    / ``register_subprocess`` / ``clear_subprocess`` act on this job only, and
+    ``request_job_cancel(job_id)`` reaches it. The scope starts uncancelled, so
+    a cancel left over from an earlier job can never abort it.
+    """
+    current = _current_scope.get()
+    reuse = current is not None and current.kind == _JOB and current.key == job_id
+    with _bind_scope(_JOB, job_id, reuse=reuse):
+        yield
+
+
+@contextmanager
+def batch_cancel_scope(station_id: Any = _ANY) -> Iterator[None]:
+    """Give one batch queue its own cancel flag and subprocess slot.
+
+    ``run_pipeline`` and the docking engines use ``is_cancelled`` /
+    ``clear_cancel`` / ``register_subprocess``. On a batch worker those follow
+    this batch's flag and subprocess, so they do not clear or observe a
+    docking-job cancel or another station's batch cancel.
+
+    ``station_id`` keys the scope for ``request_batch_cancel(station_id)``.
+    Without it, an enclosing batch scope is reused (``run_batch_queue`` nests
+    inside the worker's keyed scope); otherwise a new unkeyed scope is opened.
+    """
+    current = _current_scope.get()
+    reuse = (
+        current is not None
+        and current.kind == _BATCH
+        and (station_id is _ANY or current.key == station_id)
+    )
+    key = None if station_id is _ANY else station_id
+    with _bind_scope(_BATCH, key, reuse=reuse):
+        yield
 
 
 def clear_cancel() -> None:
-    """Reset cancellation state before starting a new run.
+    """Reset the caller's cancellation state before starting a new run.
 
-    On a batch worker thread this clears only the batch flag. Docking-job
-    callers still clear only the docking flag.
+    Clears only the scope bound to the caller: a batch worker clears its own
+    batch, a docking job its own job, and code outside any scope the process
+    default. It never clears another run's pending cancel.
     """
-    global _active_proc, _batch_proc
-    if _in_batch_scope():
-        _batch_cancel_event.clear()
-        with _proc_lock:
-            _batch_proc = None
-        return
-    _cancel_event.clear()
+    scope = _scope()
+    scope.event.clear()
     with _proc_lock:
-        _active_proc = None
+        scope.proc = None
+
+
+def _matching_scopes(kind: str, key: Any) -> list[_CancelScope]:
+    with _proc_lock:
+        return [s for s in _open_scopes if s.kind == kind and (key is _ANY or s.key == key)]
+
+
+def _cancel_scopes(scopes: list[_CancelScope]) -> bool:
+    procs: list[Popen] = []
+    with _proc_lock:
+        for scope in scopes:
+            scope.event.set()
+            if scope.proc is not None:
+                procs.append(scope.proc)
+    for proc in procs:
+        if proc.poll() is None:
+            terminate_subprocess_tree(proc)
+    return bool(scopes)
 
 
 def _signal_process_tree(pid: int, sig: int) -> None:
@@ -193,34 +284,36 @@ def request_cancel() -> None:
     Does not set the batch-queue flag and does not terminate a batch worker's
     subprocess.
     """
-    _cancel_event.set()
-    with _proc_lock:
-        proc = _active_proc
-    if proc is not None and proc.poll() is None:
-        terminate_subprocess_tree(proc)
+    _cancel_scopes([_default_scope, *_matching_scopes(_JOB, _ANY)])
 
 
-def request_batch_cancel() -> None:
+def request_job_cancel(job_id: str) -> bool:
+    """Cancel one docking job and terminate only that job's worker subprocess.
+
+    Returns False when no scope for ``job_id`` is open (the job has not started
+    or has already finished); nothing else is touched in that case.
+    """
+    return _cancel_scopes(_matching_scopes(_JOB, job_id))
+
+
+def request_batch_cancel(station_id: Any = _ANY) -> bool:
     """Signal batch-queue cancellation and terminate the batch subprocess.
 
-    Does not set the docking-job flag and does not terminate a docking job's
-    subprocess.
+    With ``station_id``, only that station's batch queue is cancelled. With no
+    argument, every running batch queue is (graceful shutdown). Does not set a
+    docking-job flag and does not terminate a docking job's subprocess. Returns
+    False when no matching batch queue is running.
     """
-    _batch_cancel_event.set()
-    with _proc_lock:
-        proc = _batch_proc
-    if proc is not None and proc.poll() is None:
-        terminate_subprocess_tree(proc)
+    return _cancel_scopes(_matching_scopes(_BATCH, station_id))
 
 
 def is_cancelled() -> bool:
-    if _in_batch_scope():
-        return _batch_cancel_event.is_set()
-    return _cancel_event.is_set()
+    return _scope().event.is_set()
 
 
-def is_batch_cancelled() -> bool:
-    return _batch_cancel_event.is_set()
+def is_batch_cancelled(station_id: Any = _ANY) -> bool:
+    """True if a running batch queue (on ``station_id``, if given) was cancelled."""
+    return any(s.event.is_set() for s in _matching_scopes(_BATCH, station_id))
 
 
 def check_cancelled() -> None:
@@ -229,18 +322,12 @@ def check_cancelled() -> None:
 
 
 def register_subprocess(proc: Popen) -> None:
-    global _active_proc, _batch_proc
+    scope = _scope()
     with _proc_lock:
-        if _in_batch_scope():
-            _batch_proc = proc
-        else:
-            _active_proc = proc
+        scope.proc = proc
 
 
 def clear_subprocess() -> None:
-    global _active_proc, _batch_proc
+    scope = _scope()
     with _proc_lock:
-        if _in_batch_scope():
-            _batch_proc = None
-        else:
-            _active_proc = None
+        scope.proc = None

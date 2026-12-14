@@ -13,23 +13,52 @@ All pipeline entry points — the CLI/UI subprocess, the REST API worker, and
 the batch queue runner — funnel through :func:`docking_pro.pipeline.orchestrator.run_pipeline`,
 which acquires this lock at entry and releases it on exit (P3-001). This
 module is the single shared guard used by all of them.
+
+Ownership is a per-run **owner token**, not the pid (review 06#7 / 15#2). The
+API worker thread, batch queue threads and Streamlit batch threads all run in
+one process with one pid, so a pid cannot tell two runs apart. Each
+``acquire_lock`` call gets a fresh token unless the caller passes the token of
+a lock it already holds; a re-acquire succeeds only with that exact token. The
+UI parent, which acquires the lock for its orchestrator subprocess, hands the
+token to the child in ``DOCKING_PRO_RUN_LOCK_OWNER`` so the child adopts it.
+
+The lock file is only ever published whole (``os.link`` of a complete temp
+file) or replaced whole (``os.replace``), so a reader never sees it empty
+(06#8). Deleting a lock someone else wrote — stale-lock reclaim and
+``clear_stale_lock`` — happens under a short OS file lock and only when the
+file still holds the exact stale payload that was judged dead (06#9, 06#10).
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import subprocess
+import time
+import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from docking_pro.identity import authenticated_user_from_env, resolve_run_user
 from docking_pro.paths import rel
 
+logger = logging.getLogger(__name__)
+
 _LOCK_NAME = ".active_pipeline.lock"
+_GUARD_NAME = ".active_pipeline.lock.guard"
 _MAX_RECLAIM_ATTEMPTS = 5
+# An unparseable lock file is treated as busy for this long before it is
+# considered corrupt and reclaimed. Our own writers never expose a partial
+# file, so this only matters for a foreign or truncated file.
+_UNPARSEABLE_GRACE_S = 0.5
+_UNPARSEABLE_POLL_S = 0.05
+# Environment variable the UI parent uses to hand its lock token to the
+# orchestrator subprocess it started (see ``ui/app.py``).
+LOCK_OWNER_ENV = "DOCKING_PRO_RUN_LOCK_OWNER"
 
 
 def lock_path() -> Path:
@@ -116,17 +145,137 @@ def _container_boot_token() -> str:
     return "|".join(parts)
 
 
-def read_lock() -> dict[str, Any] | None:
-    path = lock_path()
-    if not path.is_file():
+def new_lock_owner() -> str:
+    """A fresh owner token for one pipeline run."""
+    return uuid.uuid4().hex
+
+
+def _read_lock_bytes() -> bytes | None:
+    """Raw lock file bytes, ``None`` if there is no lock file.
+
+    Any other read error (e.g. a Windows sharing violation while the file is
+    being replaced) returns ``b""``, which callers treat as unparseable/busy.
+    """
+    try:
+        return lock_path().read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return b""
+
+
+def _parse_lock(raw: bytes | None) -> dict[str, Any] | None:
+    if not raw:
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
         return None
-    if not isinstance(data, dict):
-        return None
-    return data
+    return data if isinstance(data, dict) else None
+
+
+def read_lock() -> dict[str, Any] | None:
+    return _parse_lock(_read_lock_bytes())
+
+
+_guard_thread_lock = threading.Lock()
+
+
+def _os_lock_fd(fd: int) -> None:
+    try:
+        import fcntl
+    except ImportError:  # Windows (dev checkouts only; the backend ships on Linux)
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+
+
+def _os_unlock_fd(fd: int) -> None:
+    try:
+        import fcntl
+    except ImportError:
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+@contextmanager
+def _lock_file_guard() -> Iterator[None]:
+    """Serialise every rewrite or delete of the station's lock file.
+
+    Held only for a read-compare-write, never for a run. An OS file lock
+    (``flock`` on Linux) covers other processes and is dropped by the kernel
+    if the holder dies; the thread lock covers threads of this process.
+    """
+    guard = lock_path().with_name(_GUARD_NAME)
+    guard.parent.mkdir(parents=True, exist_ok=True)
+    with _guard_thread_lock:
+        fd = os.open(str(guard), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            _os_lock_fd(fd)
+            try:
+                yield
+            finally:
+                _os_unlock_fd(fd)
+        finally:
+            os.close(fd)
+
+
+def _replace_lock_payload(payload: dict[str, Any]) -> None:
+    """Rewrite the lock file atomically (temp file + ``os.replace``), so a
+    concurrent reader sees either the old payload or the new one, never an
+    empty file (06#8). Call only under :func:`_lock_file_guard`."""
+    path = lock_path()
+    tmp_path = path.with_name(f"{path.name}.rewrite-{os.getpid()}-{uuid.uuid4().hex}")
+    tmp_path.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+    try:
+        for attempt in range(20):
+            try:
+                os.replace(str(tmp_path), str(path))
+                return
+            except PermissionError:
+                # Windows refuses to replace a file another handle has open.
+                if attempt == 19:
+                    raise
+                time.sleep(0.01)
+    finally:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+
+
+def _unlink_if_unchanged(expected: bytes) -> bool:
+    """Delete the lock file only if it still holds exactly ``expected``.
+
+    Used to reclaim a lock judged stale. Between the judgement and the delete
+    another caller may already have reclaimed it and published its own live
+    lock; comparing the bytes under the guard keeps that new lock (06#9).
+    """
+    with _lock_file_guard():
+        if _read_lock_bytes() != expected:
+            return False
+        try:
+            lock_path().unlink()
+        except FileNotFoundError:
+            return False
+        return True
+
+
+def _wait_while_unchanged(raw: bytes) -> bool:
+    """Poll a lock file that could not be parsed. True once it changes."""
+    deadline = time.monotonic() + _UNPARSEABLE_GRACE_S
+    while time.monotonic() < deadline:
+        time.sleep(_UNPARSEABLE_POLL_S)
+        if _read_lock_bytes() != raw:
+            return True
+    return False
 
 
 def _is_lock_owner_alive(lock: dict[str, Any]) -> bool:
@@ -179,8 +328,13 @@ def _resolve_lock_user(user: str | None = None) -> str | None:
     return resolved if resolved and resolved != "local" else None
 
 
-def _write_lock_payload(payload: dict[str, Any]) -> None:
-    lock_path().write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+def _refresh_lock_user(owner: str, user: str) -> None:
+    with _lock_file_guard():
+        current = read_lock()
+        if not current or current.get("owner") != owner or current.get("user") == user:
+            return
+        current["user"] = user
+        _replace_lock_payload(current)
 
 
 def acquire_lock(
@@ -189,19 +343,29 @@ def acquire_lock(
     run_id: str | None = None,
     *,
     user: str | None = None,
-) -> None:
-    """Atomically acquire the exclusive pipeline lock (P3-001).
+    owner: str | None = None,
+) -> str:
+    """Atomically acquire the exclusive pipeline lock (P3-001) and return its owner token.
 
     Raises :class:`PipelineLockError` immediately — with no blocking or
-    retry — if another live process already holds the lock. A stale lock
-    (dead pid, reused pid, or one left behind by a previous container boot)
-    is reclaimed automatically.
+    retry — if a live owner already holds the lock. A stale lock (dead pid,
+    reused pid, or one left behind by a previous container boot) is reclaimed
+    automatically.
+
+    ``owner`` is the token of a lock the caller already holds (the UI parent
+    acquires for its subprocess and hands the token over); with it the call is
+    an idempotent re-acquire. Without it a fresh token is minted, so a second
+    run in the same process — same pid — is refused like any other (06#7).
+    Pass the returned token to :func:`release_lock` and
+    :func:`update_lock_run_id`.
     """
     path = lock_path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    owner = owner or new_lock_owner()
     resolved_user = _resolve_lock_user(user)
     payload: dict[str, Any] = {
         "pid": int(pid),
+        "owner": owner,
         "station_id": station_id,
         "run_id": run_id,
         "boot_token": _container_boot_token(),
@@ -220,32 +384,38 @@ def acquire_lock(
         # afterward: a concurrent caller could observe the empty/unparseable
         # file in between, mistake it for a stale lock, delete it, and create
         # its own — letting two callers both "win" the same lock.
-        tmp_path = path.with_name(f"{path.name}.tmp-{os.getpid()}-{threading.get_ident()}")
+        tmp_path = path.with_name(f"{path.name}.tmp-{os.getpid()}-{threading.get_ident()}-{uuid.uuid4().hex[:8]}")
         try:
             fd = os.open(str(tmp_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             with os.fdopen(fd, "wb") as handle:
                 handle.write(data)
             os.link(str(tmp_path), str(path))
         except FileExistsError:
-            current = read_lock()
-            if current and int(current.get("pid", -1)) == int(pid) and _is_lock_owner_alive(current):
-                # Idempotent re-acquire by the same process (e.g. UI parent + subprocess).
-                # Refresh optional metadata when it becomes available in the child env.
+            raw = _read_lock_bytes()
+            if raw is None:
+                # Released between our link attempt and the read: retry.
+                continue
+            current = _parse_lock(raw)
+            if current is None:
+                # Unparseable. Our writers never expose a partial file, so treat
+                # it as busy (06#8) and reclaim it only if it stays unchanged.
+                if not _wait_while_unchanged(raw):
+                    _unlink_if_unchanged(raw)
+                continue
+            if current.get("owner") == owner and _is_lock_owner_alive(current):
+                # Idempotent re-acquire with the holder's own token (UI parent
+                # + subprocess). Refresh optional metadata from the child env.
                 if resolved_user and current.get("user") != resolved_user:
-                    current["user"] = resolved_user
-                    _write_lock_payload(current)
-                return
-            if current and _is_lock_owner_alive(current):
+                    _refresh_lock_user(owner, resolved_user)
+                return owner
+            if _is_lock_owner_alive(current):
                 raise PipelineLockError(current) from None
-            # Stale lock (or the momentarily-invisible target of another
-            # in-flight publish) — reclaim it and retry the atomic create.
-            try:
-                path.unlink()
-            except OSError:
-                pass
+            # Stale lock: delete exactly this payload, never a lock another
+            # caller published after we read it (06#9), then retry the create.
+            _unlink_if_unchanged(raw)
             continue
         else:
-            return
+            return owner
         finally:
             try:
                 tmp_path.unlink()
@@ -255,31 +425,56 @@ def acquire_lock(
     raise PipelineLockError(read_lock())
 
 
-def update_lock_run_id(pid: int, run_id: str | None) -> None:
+def _lock_matches(current: dict[str, Any], pid: int | None, owner: str | None) -> bool:
+    if owner is not None:
+        return current.get("owner") == owner
+    try:
+        return int(current.get("pid", -1)) == int(pid)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+
+
+def update_lock_run_id(pid: int | None, run_id: str | None, *, owner: str | None = None) -> None:
     """Attach the run_id to an already-held lock once it becomes known.
 
-    No-ops if the current lock is not held by ``pid`` (should not normally
-    happen — defensive only).
+    Matches the lock by ``owner`` token when given, else by ``pid``. No-ops if
+    the current lock is not this holder's (should not normally happen —
+    defensive only). The file is replaced atomically (06#8).
     """
-    current = read_lock()
-    if not current or int(current.get("pid", -1)) != int(pid):
+    if (pid is None and owner is None) or _read_lock_bytes() is None:
         return
-    current["run_id"] = run_id
-    lock_path().write_text(json.dumps(current, sort_keys=True), encoding="utf-8")
-
-
-def release_lock(pid: int | None = None) -> None:
-    path = lock_path()
-    if not path.is_file():
-        return
-    if pid is not None:
+    with _lock_file_guard():
         current = read_lock()
-        if current and int(current.get("pid", -1)) != int(pid):
+        if not current or not _lock_matches(current, pid, owner):
             return
-    try:
-        path.unlink()
-    except OSError:
-        pass
+        current["run_id"] = run_id
+        _replace_lock_payload(current)
+
+
+def release_lock(pid: int | None = None, *, owner: str | None = None, force: bool = False) -> None:
+    """Release the lock if it is held by ``owner`` (token) or, failing that, ``pid``.
+
+    With neither, nothing is released unless ``force=True``: an unconditional
+    delete would remove a lock acquired by another run in the meantime (06#10).
+    """
+    if pid is None and owner is None and not force:
+        logger.warning("release_lock called without pid or owner; not releasing")
+        return
+    if _read_lock_bytes() is None:
+        # Nothing to release; do not create runs/ or the guard file for it.
+        return
+    with _lock_file_guard():
+        current = read_lock()
+        if not force:
+            if current is None:
+                # No lock, or one we cannot read: it is not provably ours.
+                return
+            if not _lock_matches(current, pid, owner):
+                return
+        try:
+            lock_path().unlink()
+        except OSError:
+            pass
 
 
 class PipelineHandle:
@@ -327,16 +522,24 @@ def sync_session_pipeline_from_lock(station_id: str | None) -> Any | None:
         return None
     pid = int(lock.get("pid", 0))
     if not _is_lock_owner_alive(lock):
-        release_lock(pid)
+        clear_stale_lock()
         return None
     handle = PipelineHandle(pid)
     st.session_state["pipeline_proc"] = handle
     return handle
 
 
-def clear_stale_lock() -> None:
-    current = read_lock()
-    if not current:
-        return
-    if not _is_lock_owner_alive(current):
-        release_lock()
+def clear_stale_lock() -> bool:
+    """Delete the lock if its owner is dead. Returns True if it was deleted.
+
+    The delete happens under the lock-file guard and only if the file still
+    holds the exact payload that was found dead, so a lock acquired after the
+    check survives (06#10).
+    """
+    raw = _read_lock_bytes()
+    current = _parse_lock(raw)
+    if raw is None or not current:
+        return False
+    if _is_lock_owner_alive(current):
+        return False
+    return _unlink_if_unchanged(raw)

@@ -19,7 +19,7 @@ from docking_pro.batch.queue_runner import (
 from docking_pro.licensing.rbac import Permission
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.paths import rel
-from docking_pro.pipeline.cancel import PipelineCancelledError, request_batch_cancel
+from docking_pro.pipeline.cancel import PipelineCancelledError, batch_cancel_scope, request_batch_cancel
 from docking_pro.pipeline.config_utils import active_receptor_names
 from docking_pro.ui.auth import can
 from docking_pro.ui.components.ligand_input import render_csv_batch_upload
@@ -161,6 +161,7 @@ def _render_cloud_job_panel(cloud_job: dict[str, Any], *, station_id: str | None
 
 def _run_batch_worker(
     *,
+    station_id: str | None = None,
     ligands: dict[str, str],
     receptor_name: str,
     receptor_info: dict[str, Any],
@@ -176,17 +177,20 @@ def _run_batch_worker(
         progress_updates.append((current, total, ligand_id, status))
 
     try:
-        df = run_batch_queue(
-            ligands,
-            receptor_name=receptor_name,
-            receptor_info=receptor_info,
-            enable_plip=enable_plip,
-            docking_params=docking_params,
-            workflow=workflow_cfg,
-            progress_callback=_callback,
-            resume=resume,
-            skip_pre_dock_filter=skip_pre_dock_filter,
-        )
+        # This station's own batch cancel scope (04#4): the Cancel button of
+        # another station's session never reaches this queue.
+        with batch_cancel_scope(station_id):
+            df = run_batch_queue(
+                ligands,
+                receptor_name=receptor_name,
+                receptor_info=receptor_info,
+                enable_plip=enable_plip,
+                docking_params=docking_params,
+                workflow=workflow_cfg,
+                progress_callback=_callback,
+                resume=resume,
+                skip_pre_dock_filter=skip_pre_dock_filter,
+            )
         result_holder["df"] = df
         result_holder["error"] = None
     except Exception as exc:
@@ -216,6 +220,7 @@ def _launch_local_batch(
     thread = threading.Thread(
         target=_run_batch_worker,
         kwargs={
+            "station_id": station_id,
             "ligands": ligands,
             "receptor_name": receptor_name,
             "receptor_info": receptor_info,
@@ -265,7 +270,7 @@ def _batch_progress_fragment(
 
     if thread.is_alive():
         if st.button("Cancel batch", key=station_key(station_id, "batch_cancel_btn")):
-            request_batch_cancel()
+            request_batch_cancel(station_id)
             st.warning("Cancellation requested — finishing current ligand, then stopping.")
         return
 

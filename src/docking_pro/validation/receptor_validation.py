@@ -632,6 +632,38 @@ def validate_target_redocking(
     workflow: dict[str, Any] | None = None,
     library_ligands: dict | None = None,
 ) -> RedockingResult:
+    """Run :func:`_validate_target_redocking` in its own cancel scope.
+
+    Redocking runs on an API request thread or the Streamlit script thread,
+    possibly while a docking job or batch queue runs in the same process. Its
+    own scope keeps it from clearing that run's cancel flag or detaching that
+    run's worker subprocess, and keeps a job cancel from killing the redock
+    worker instead (review 04#8, 06#11).
+    """
+    import uuid
+
+    from docking_pro.pipeline.cancel import job_cancel_scope
+
+    with job_cancel_scope(f"redock:{uuid.uuid4().hex}"):
+        return _validate_target_redocking(
+            target_name,
+            receptor_info,
+            dock_cfg,
+            download_if_missing,
+            workflow=workflow,
+            library_ligands=library_ligands,
+        )
+
+
+def _validate_target_redocking(
+    target_name: str,
+    receptor_info: dict,
+    dock_cfg: dict[str, Any] | None = None,
+    download_if_missing: bool = True,
+    *,
+    workflow: dict[str, Any] | None = None,
+    library_ligands: dict | None = None,
+) -> RedockingResult:
     """Redock a target's native co-crystal ligand into its own pocket (self-docking).
 
     This is the standard PDBbind/CASF-style sanity check for structure-based
@@ -653,15 +685,14 @@ def validate_target_redocking(
     callers can render a clear message instead of a stack trace.
     """
     from docking_pro.pipeline import orchestrator as _orchestrator
-    from docking_pro.pipeline.cancel import clear_cancel
     from docking_pro.pipeline.docking_engine import virtual_screening
     from docking_pro.pipeline.ligand_prep import generate_3d_conformers, sdf_to_pdbqt_meeko
     from docking_pro.pipeline.run_defaults import DEFAULT_DOCKING_PARAMS
     from docking_pro.workflow.cache_fingerprint import docking_param_fingerprint, file_content_fingerprint
 
-    # Same as API job workers: reset any leftover cancel from a prior Cancel /
-    # shutdown so this intentional redock is not aborted immediately.
-    clear_cancel()
+    # Runs in a fresh cancel scope (see validate_target_redocking), so no
+    # leftover cancel from a prior Cancel / shutdown can abort it and there is
+    # nothing to clear here.
 
     now = datetime.now(timezone.utc).isoformat()
 

@@ -155,8 +155,12 @@ def _run_batch_worker(
     def _callback(current: int, total: int, ligand_id: str, status: str) -> None:
         progress_updates.append((current, total, ligand_id, status))
 
+    from docking_pro.pipeline.cancel import batch_cancel_scope
+
     try:
-        with active_station_context(station_id):
+        # This station's own batch cancel scope (04#4): cancelling another
+        # station's batch, or starting one, never touches this one.
+        with batch_cancel_scope(station_id), active_station_context(station_id):
             clear_paths_cache()
             stale_results = rel("results", "batch_results.csv")
             if stale_results.is_file():
@@ -508,7 +512,7 @@ def register_batch_routes(router: APIRouter, *, auth_fn) -> None:
         worker = _get_worker(station_id)
         if not worker or not worker.running:
             raise HTTPException(status_code=404, detail="No running batch queue on this station")
-        request_batch_cancel()
+        request_batch_cancel(station_id)
         return {"ok": True, "message": "Cancellation requested — finishing current ligand, then stopping."}
 
     @router.get("/stations/{station_id}/batch/status")

@@ -766,13 +766,13 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
             clear_paths_cache()
             master = _load_master(station_id)
             entry = _receptor_entry(master, target)
-            from docking_pro.pipeline.cancel import clear_cancel
             from docking_pro.validation.receptor_validation import (
                 save_redocking_result,
                 validate_target_redocking,
             )
 
-            clear_cancel()
+            # validate_target_redocking runs in its own cancel scope; it must
+            # not clear a running docking job's cancel state (04#8, 06#11).
             try:
                 result = validate_target_redocking(
                     target,

@@ -133,10 +133,12 @@ from docking_pro.ui.components.user_management import render_sidebar_pending_bad
 from docking_pro.pipeline.cancel import terminate_subprocess_tree
 from docking_pro.pipeline.run_lock import (
     PipelineLockError,
+    LOCK_OWNER_ENV,
     acquire_lock,
     clear_stale_lock,
     format_pipeline_lock_holder,
     is_lock_active,
+    new_lock_owner,
     read_lock,
     release_lock,
     sync_session_pipeline_from_lock,
@@ -2292,10 +2294,16 @@ def _start_pipeline_subprocess(
         env["DOCKING_PRO_SSO_AUTHENTICATED_USER"] = identity.email
     if station_id:
         env["DOCKING_PRO_STATION"] = station_id
+    # The lock is held under this token, acquired here for the child's pid;
+    # the child adopts it via the env var instead of taking the lock again.
+    # Without the token the child could not tell this hand-over from a second
+    # run in its own process (review 06#7).
+    lock_owner = new_lock_owner()
+    env[LOCK_OWNER_ENV] = lock_owner
     proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, start_new_session=True)
     lock_user = identity.email if identity is not None else None
     try:
-        acquire_lock(proc.pid, station_id, user=lock_user)
+        acquire_lock(proc.pid, station_id, user=lock_user, owner=lock_owner)
     except PipelineLockError:
         terminate_subprocess_tree(proc)
         raise
