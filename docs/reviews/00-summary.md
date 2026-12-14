@@ -1,0 +1,331 @@
+# Review roll-up: all 16 areas
+
+Rolled up 2026-12-14 from the 16 area files in this folder. No code was read for this
+pass and no finding was re-verified here: severities, locations and confidence are as
+each area recorded them.
+
+- **159 full findings** (7 critical, 70 high, 82 medium), plus below-cap items noted in
+  areas 03, 07, 09, 11, 14 and 16.
+- **Dropped during verification across all areas: 41.**
+- Every file in scope is now `[x]`. Files that an API safety filter blocked on the first
+  pass (all of area 08, five files in 06, `covalent_prep.py`, `receptor_validation.py`,
+  `pose_interactions.py`, `workflow/`, `library_presets/`, and four web pages) were
+  re-reviewed on Opus 5 and are included below.
+
+Area files: [01](01-auth-rbac.md) · [02](02-api-core.md) · [03](03-results-export.md) ·
+[04](04-setup-ligands-batch.md) · [05](05-workspace-db.md) ·
+[06](06-pipeline-orchestration.md) · [07](07-engines-prep.md) ·
+[08](08-analysis-chemistry.md) · [09](09-validation-viz.md) ·
+[10](10-licensing-compliance.md) · [11](11-integrations-workflow.md) ·
+[12](12-desktop.md) · [13](13-web-core.md) · [14](14-web-workflow.md) ·
+[15](15-streamlit-ui.md) · [16](16-release-upgrade.md)
+
+---
+
+## 1. Merged duplicates
+
+Nine clusters where separate areas found the same defect or the same defect class. Fix
+each cluster once, at the location named.
+
+| Cluster | Reported by | One fix, here |
+|---|---|---|
+| **D1. Station isolation via process-wide env var** (reopens P3-019) | 01#1, 02#1, 03#1, 04#1, 05#2; referenced by 09#2, 11#7, 15#2 | `paths.py:47-55` — `get_active_station` reads `os.environ["DOCKING_PRO_STATION"]` before the per-request ContextVar, and `active_station_context` writes that global per request. Fix in `paths.py`; the other seven entries disappear with it. The project's own regression test `tests/test_paths_station_isolation.py` is currently marked expected-to-fail. |
+| **D2. GNINA score direction inverted** (higher is better, sorted ascending) | 08#1, 08#2, 03#6, 03#8; adjacent: 07#6 | Four variant-collapse helpers, the summary report, the affinity plot, run comparison and the results overview each sort `best_cnn_affinity` the wrong way. One shared "which direction wins for this engine" helper, then call it everywhere. |
+| **D3. Ligand / target / receptor names used as file paths unchecked** | 04#2, 04#3, 06#6, 11#6, 15#4, 05#1; below-cap in 07 | A sanitizer exists at `setup_ligands_routes.py:43-52` and is called at exactly one of the many sinks. Centralise it and add a containment check inside `rel()` (`paths.py:117-122`), which today is a plain `joinpath`. |
+| **D4. Process-global cancel flag** | 02#4, 04#4, 04#8, 06#11 | `pipeline/cancel.py` keeps one module-level `threading.Event` and one `_active_proc` for the whole process. 04#8 and 06#11 are the same bug seen from two areas. |
+| **D5. Run-lock defects** | 06#7, 06#8, 06#9, 06#10, 15#2 | `run_lock.py` — 06#7 and 15#2 are one bug (same-pid re-acquire succeeds), confirmed independently from the orchestrator side and the Streamlit batch side. Reopens P3-001. |
+| **D6. Ensemble ZIP deletes before validating** | 04#5, 11#10 | `workflow/ensemble_io.py:45-62`. One bug, two areas. |
+| **D7. `ensemble_members` paths not confined to the station** | 04#9, 11#11 | `workflow/ensemble_io.py:85-101`, written unvalidated at `setup_ligands_routes.py:562-563`. One bug. |
+| **D8. Pose download matches by name prefix, returns another ligand's pose** | 03#5, 14#6 | `results_export_routes.py:1377-1402`. One bug; 14#6 adds that the drawer also sends no `run_id`. |
+| **D9. Zero-Admin lockout** (reopens the N-006 outcome) | 01#2, 01#4, 05#5, 15#6 | 05#5 and 15#6 are one bug (`workspace_db.py:386-409` check-then-act). 01#2 and 01#4 reach the same outcome through SCIM, which the N-006 fix does not cover. |
+
+**Counted once each below**, under the lowest area number that reported them.
+
+---
+
+## 2. All findings
+
+`Conf` = confirmed / plausible, as the area recorded it. Paths are relative to
+`src/docking_pro/` unless shown otherwise.
+
+### Critical (7)
+
+| ID | Claim | Where | Conf |
+|---|---|---|---|
+| 03#1 | Concurrent requests resolve another station's paths (**D1**) | `paths.py:47-55, 66-75` | confirmed |
+| 04#1 | Same, from the setup/batch routes (**D1**) | `paths.py:47-55, 59-75` | confirmed |
+| 07#1 | Batch Vina worker deadlocks on a full stdout pipe; the finished batch is discarded as a timeout after `dock_timeout × ligand_count` | `pipeline/docking_engine.py:54-74, 1027-1037` | confirmed |
+| 07#11 | Covalent prep passes `-o` without `.pdbqt`; first run aborts, later runs re-bless and dock the **previous** ligand's conjugate | `pipeline/covalent_prep.py:145-146, 154, 194, 217` | confirmed |
+| 08#1 | With GNINA, every variant collapse keeps the **worst** protomer / tautomer / stereoisomer / frame (**D2**) | `chemistry/ensemble_tools.py:99-124`, `protonation.py:230-237`, `tautomer_tools.py:108-114`, `enantiomer_tools.py:370-378` | confirmed |
+| 08#2 | Summary report and affinity plot name the worst ligand "Best binder" (**D2**) | `pipeline/analysis.py:902-906, 937, 1060, 1075-1080` | confirmed |
+| 10#1 | Audit purge archives at most 10,000 rows but deletes every matching row — the rest is gone for good | `compliance/pack/retention_policy.py:336-385` | confirmed |
+
+### High (70)
+
+| ID | Claim | Where | Conf |
+|---|---|---|---|
+| 01#1 | Station env var, admin routes (**D1**) | `paths.py:47-75` | confirmed |
+| 01#2 | SCIM role PATCH bypasses the last-Admin guard and demotes Admins to the default role (**D9**) | `api/scim_router.py:233-239`, `identity_gov/scim.py:152-154`, `db/workspace_db.py:357-363` | confirmed |
+| 02#1 | Station env var, worker + request threads (**D1**) | `paths.py:47-55, 58-75` | confirmed |
+| 02#2 | Upload caps run only after the whole body is spooled, and before auth — an unauthenticated caller can fill the disk | `api/upload_limits.py:51-103` | confirmed |
+| 02#3 | Each open SSE `/jobs/{id}/events` holds a threadpool thread for up to an hour; ~40 freeze all sync routes | `api/server.py:1222-1251` | confirmed |
+| 02#4 | Cancel acts on a stale status snapshot and a process-global flag (**D4**) | `api/server.py:1356-1396`, `pipeline/cancel.py:35, 120-126` | plausible |
+| 03#2 | Both med-chem pack endpoints always return HTTP 500 (positional arg to keyword-only wrappers) | `export/medchem_pack.py:524-529`, called at `api/results_export_routes.py:2043, 2094` | confirmed |
+| 03#3 | Unsanitised `run_id` / `selected_run_id` reads another station's manifest and config snapshot | `api/results_export_routes.py:2115-2129, 1865, 764-766` | confirmed |
+| 03#4 | Spreadsheet formula-injection escaping is skipped for every text column under pandas 3 (`dtype == object` is never true) | `export/report_export.py:254-260` | confirmed |
+| 03#5 | Pose download returns another ligand's pose by prefix (**D8**) | `api/results_export_routes.py:1392-1402` | confirmed |
+| 03#6 | Run comparison takes the **min** of CNN affinity and labels it kcal/mol (**D2**) | `api/results_export_routes.py:462-466, 1825-1845` | confirmed |
+| 04#2 | Ligand cache clear: traversal deletes outside the station, `*` deletes every docked pose (**D3**) | `api/setup_ligands_routes.py:1388-1401` → `workflow/cache_manager.py:91-103, 140-151` | confirmed |
+| 04#3 | Ligand names stored and docked without sanitisation; the orchestrator unlinks and writes at those paths (**D3**) | `api/setup_ligands_routes.py:924, 988, 1232-1236`; `pipeline/orchestrator.py:866-875` | plausible |
+| 04#4 | Batch cancel is process-wide: cancelling station A's batch kills station B's (**D4**) | `pipeline/cancel.py:36-39, 136-147` | confirmed |
+| 04#5 | Ensemble ZIP upload deletes the existing ensemble before validating (**D6**) | `workflow/ensemble_io.py:45-62` | confirmed |
+| 04#6 | Resuming a batch keeps old failed rows: duplicate output rows, outcome "failed", checkpoint never cleared | `batch/queue_runner.py:260-261, 464-465` | confirmed |
+| 05#1 | Station transfer writes `.pdb` into stations the caller has no access to, and copies any readable file in (**D3**) | `workspace/transfer.py:148-166, 187-210` | confirmed |
+| 05#2 | Station env var, workspace routes (**D1**) | `paths.py:47-55, 65-75` | confirmed |
+| 05#3 | `onboarding/resolve` with `mode=demo` wipes a populated station's whole library and its summary report | `api/workspace_routes.py:937-945`, `workspace/demo_loader.py:33-49`, `web/src/pages/FirstRunPage.tsx:1190-1209` | confirmed |
+| 06#1 | A cooperative cancel is swallowed as a per-target failure; the run continues and never ends "cancelled" | `pipeline/orchestrator.py:1253-1257, 1375` | confirmed |
+| 06#2 | Starting any new run marks a live run older than 15 min on the same station as failed, before the lock check | `pipeline/orchestrator.py:541-558, 588` | confirmed |
+| 06#3 | Redocking RMSD validation never runs: `NameError` on an undefined `receptor_info`, caught and logged | `pipeline/orchestrator.py:1282` | confirmed |
+| 06#4 | Uploaded custom receptors have no `pdb_id`, so the run hard-fails on them | `pipeline/orchestrator.py:989, 1262`, `pipeline/dry_run.py:256-259` | plausible |
+| 06#6 | Ligand names reach unlink and write calls unchecked (**D3**) | `pipeline/orchestrator.py:866-875, 941` | plausible |
+| 06#7 | Two runs in one process both hold the station lock; the first to finish releases it for the other (**D5**) | `pipeline/run_lock.py:229-237`, `orchestrator.py:598, 621` | confirmed |
+| 06#8 | `update_lock_run_id` truncates the lock file in place, so a concurrent start reads it as empty and steals a live lock (**D5**) | `pipeline/run_lock.py:264-268, 229-246` | confirmed |
+| 06#11 | A redock-validation request clears a running job's cancel flag and detaches its subprocess (**D4**) | `pipeline/cancel.py:68-82`, `api/setup_ligands_routes.py:752-758` | confirmed |
+| 07#2 | Modified polymer residues (MSE, SEP, HYP…) classified "cofactor" and deleted from the chain, leaving backbone gaps | `pipeline/protein_prep.py:255-267`, `prep_policy.py:84-99` | confirmed |
+| 07#3 | Meeko's `write_string` success flag discarded: a failed prep writes an empty PDBQT, caches it, reports `tool="meeko"` | `pipeline/ligand_prep.py:226-229, 266-274` | confirmed |
+| 07#4 | Stale Meeko output promoted into a different cache key — wrong flexible side-chains docked, still labelled FLEX | `pipeline/docking_engine.py:472-484, 511-522` | confirmed |
+| 07#5 | fpocket scores never read: the reported pocket "score" is an atom count, and ranking follows it | `pipeline/pocket_detection.py:107-118, 139, 150` | confirmed |
+| 07#6 | GNINA pose-table regex matches across line breaks; fewer than 5 numeric columns misparses and the CSV sorts worst-first | `pipeline/gnina_engine.py:54-57, 210-213, 635-636` | plausible |
+| 07#7 | Covalent docking runs in-process with no timeout and no cancel check | `pipeline/covalent_engine.py:141, 193-234` | confirmed |
+| 07#12 | Custom tether SMARTS/indices are not in the cache key, so a corrected tether reuses the old conjugate | `pipeline/covalent_prep.py:190-196, 206` | confirmed |
+| 08#3 | PLIP backfill falls back to an arbitrary receptor PDB, writing another protein's interactions under the target's name with `PLIP_Status=ok` | `pipeline/plip_backfill.py:45-54` | confirmed |
+| 08#4 | PLIP subprocess pipes never drained until exit: a chatty run stalls the full 600 s and loses the result | `pipeline/analysis.py:596-625` | plausible |
+| 08#5 | `_analyze_plip_complex` takes an arbitrary interaction set, so a cofactor's contacts can be reported as the ligand's | `pipeline/analysis.py:293-330` | plausible |
+| 09#3 | Setup checklist's re-dock RMSD compares an arbitrary library ligand's pose against the crystal native ligand, failing a correctly configured receptor | `validation/receptor_validation.py:1163-1193, 1383-1396` | confirmed |
+| 10#2 | Retention purge deletes the e-signature records (`esign.jsonl` is not on the keep list) | `compliance/retention.py:28, 220-244` | confirmed |
+| 10#3 | Legal hold fails open: an unreadable or corrupt hold file, or any error in the check, lets held runs be purged | `compliance/pack/retention_policy.py:121-132` | confirmed |
+| 10#4 | AWS Batch results are never uploaded, so a successful job reports failed or imports stale local results | `cloud/aws_batch.py:196-224`, `batch/queue_runner.py:497-513` | plausible |
+| 10#5 | Customer-build licensing marker found through the customer-controlled `DOCKING_PRO_ROOT` (reopens H-06 / P4-001) | `licensing/license_manager.py:75-97, 338-345` | confirmed |
+| 10#6 | "Refresh all cloud jobs" re-syncs completed jobs over the station's newer results | `cloud/job_submitter.py:381-405` | confirmed |
+| 10#7 | The tenant's license key is sent in plaintext in AWS Batch container overrides | `cloud/aws_batch.py:39-66, 126` | confirmed |
+| 11#1 | Webhook POST follows redirects with no url_safety recheck (SSRF to internal / metadata addresses) | `integrations/webhooks.py:290-298` | confirmed |
+| 11#2 | ELN pushes follow redirects; CDD forwards its `X-CDD-Token` to the redirect host | `integrations/eln/cdd.py:292-301`, `benchling.py:156, 212`, `dotmatics.py:184` | confirmed |
+| 11#6 | Cache clear: ligand name never sanitised (**D3**) | `workflow/cache_manager.py:68-125, 128-170` | confirmed |
+| 11#7 | `ARCHIVE_ROOT` bound at import while `rel()` is live, so "fresh start" archives into the project root or another station | `workflow/cache_manager.py:17, 46-65` | confirmed |
+| 11#8 | Chain-qualified required residue is satisfied by **any** contact on that chain; the filter keeps ligands lacking the required H-bond | `workflow/pharmacophore_filter.py:101-109` | confirmed |
+| 11#12 | API shutdown marks **other processes'** running docks failed (audit + webhook) and deletes their Vina maps | `workflow/run_manager.py:533-586`, `api/server.py:771-774` | confirmed |
+| 12#1 | SSO and saved-session IPC commands are synchronous on the main thread: the window freezes up to 120 s and Cancel can't be clicked | `desktop/src-tauri/src/lib.rs:419-422, 884-891` | confirmed |
+| 12#2 | Whatever answers health checks on `127.0.0.1:8001` becomes the app server, receives the saved login token and gets IPC | `desktop/src-tauri/src/server_config.rs:186-243`, `capabilities/default.json` | confirmed |
+| 13#1 | Detected pockets never reset: the wizard applies protein X's pocket box to a different target or station, and the results look normal | `web/src/pages/FirstRunPage.tsx:246-247, 676-690, 1283-1316` | confirmed |
+| 13#2 | A tracked job survives logout / auth loss; polling continues and the next user sees the previous user's job logs | `web/src/state.tsx:549-560, 633-643, 403-412` | confirmed |
+| 13#3 | Wizard `refresh()` has no staleness check, so "Dock now" can submit station A's ligands and params under station B | `web/src/pages/FirstRunPage.tsx:287-299, 852-939` | plausible |
+| 14#1 | A job can be submitted with the previous station's receptors and ligands under the new station's id | `web/src/pages/RunPage.tsx:71-96, 241-274` | confirmed |
+| 14#2 | Setup page can write the previous station's receptor map over the new station's | `web/src/pages/SetupPage.tsx:105-129, 284-326` | confirmed |
+| 14#3 | Batch screening runs the last **saved** parameters, not the form on screen — except PLIP, which follows the unsaved form | `web/src/components/BatchPanel.tsx:316-335`, `api/batch_routes.py:356-369` | confirmed |
+| 14#4 | Before (or without) a tier answer the Run tab silently downgrades a Pro station's saved run config | `web/src/pages/RunPage.tsx:52, 79-83, 312-328` | confirmed |
+| 14#5 | A selected pocket hijacks manual grid edits; unchecking "Use forced grid" leaves `force_center` in place, which the pipeline keys on | `web/src/pages/SetupPage.tsx:366-400`, `api/setup_ligands_routes.py:508-530` | confirmed |
+| 14#6 | Drawer pose download ignores the row's run and matches by prefix (**D8**) | `web/src/components/LigandDetailDrawer.tsx:85-87` | confirmed |
+| 14#7 | Hits filters keep the previous run's and station's targets, so new results are silently hidden | `web/src/pages/ResultsPage.tsx:506-531` | confirmed |
+| 15#1 | A Chemist bypasses the N-017 archive gate via Results handling = Fresh/Replace, and can wipe all results with "Clear selected cache" | `ui/app.py:3435-3446, 3047-3067` | confirmed |
+| 15#2 | Run lock re-entrant per process, from the Streamlit batch side (**D5**) | `pipeline/run_lock.py:231-237`, `ui/components/batch_run.py:216` | confirmed |
+| 15#3 | Station Access panel silently revokes grants added after the admin's page loaded, and logs the revoke under the admin's name | `ui/components/user_management.py:303-331` | confirmed |
+| 15#4 | Target name used unchecked as a file name: receptor upload writes `<name>.pdb` outside `proteins/custom/`, including into another station (**D3**) | `ui/components/library_tables.py:357-367`, `receptor_input.py:95` | confirmed |
+| 16#1 | One-step upgrade overwrites the customer's live `config/default.yaml` and pack files under `data/`, with no backup first | `update-from-pack.bat:98`, `update-from-pack.sh:80-99` | confirmed |
+| 16#2 | GPU installs stop starting after an upgrade: only the CPU tar is loaded, but `.env` is bumped to `docking-pro-gpu:<VERSION>` | `update-from-pack.sh:59, 69-74, 128`, `scripts/set-env-image.sh:9` | confirmed |
+| 16#3 | The image shipped to customers is never the image that was tested | `scripts/publish-image.sh:32, 40-45`, `.github/workflows/ci.yml` | confirmed |
+| 16#4 | `verify-release.sh` checks a container that doesn't run by default, then passes on a 4-file test subset | `scripts/verify-release.sh:54, 65, 88-99` | confirmed |
+
+### Medium (82)
+
+| ID | Claim | Where | Conf |
+|---|---|---|---|
+| 01#3 | Station-restricted Managers read audit trails and certificates, and e-sign runs, by omitting `station_id` | `api/admin_routes.py:302-310, 326-335, 433-449` | confirmed |
+| 01#4 | SCIM deactivate/DELETE of the last Admin returns 500 and leaves the departed user Admin (**D9**) | `api/scim_router.py:94-96`, `db/workspace_db.py:393-400` | confirmed |
+| 01#5 | `/desktop/auth` checks the id_token nonce against a caller-supplied value: a live id_token becomes a 30-day session | `api/server.py:1523-1538`, `shared/desktop_sso.py:361-365` | plausible |
+| 01#6 | `expires_days` on API-key minting is accepted and ignored, so every minted key is permanent | `api/admin_routes.py:161-163, 903-907` | confirmed |
+| 01#7 | Concurrent SCIM provisioning can exceed the licensed seat count | `api/scim_router.py:113-118, 133-140` | plausible |
+| 02#5 | Backup filenames have one-second resolution: concurrent backups write the same zip, and a station-scoped caller can get the install-wide one | `api/backup_routes.py:162-165, 201-215` | confirmed |
+| 02#6 | Failed or partial backup zips stay on disk, report as the latest good backup, and are never pruned | `api/backup_routes.py:56-72, 165-177` | confirmed |
+| 02#7 | One job-store write error in the worker's error path kills the worker thread; all queued jobs stall | `api/server.py:679-687, 799-808` | plausible |
+| 02#8 | The in-memory `_jobs` dict is never pruned: memory and lock hold time grow without bound | `api/server.py:80, 477-484` | confirmed |
+| 02#9 | `GET /jobs/{id}/results` returns the raw job error in `warning`, bypassing the N-009 redaction | `api/server.py:1483-1484` | confirmed |
+| 02#10 | Job-store exception handlers return absolute server paths and OS error text to callers | `api/server.py:1143-1149`, `job_store.py:41-44` | confirmed |
+| 03#7 | The main PDF report crashes when the project name has a character outside Latin-1 | `export/pdf_export.py:464` | plausible |
+| 03#8 | Overview affinity series keeps an arbitrary row per ligand and sorts GNINA worst-first (**D2**) | `api/results_export_routes.py:738-755` | confirmed |
+| 03#9 | Pose SDF export has no size cap and builds the whole file in memory | `api/results_export_routes.py:1634-1666` | confirmed |
+| 03#10 | Every export download writes a permanent copy into `results/exports`, and nothing deletes them | `api/results_export_routes.py:1909`, `export/export_paths.py:43-48` | confirmed |
+| 04#7 | Two quick `batch/start` calls both launch; the first batch is untracked and can't be cancelled | `api/batch_routes.py:353-355, 480-482` | confirmed |
+| 04#8 | Redocking validation clears the process-global docking cancel state (**D4**) | `api/setup_ligands_routes.py:752-758` | confirmed |
+| 04#9 | PATCH grid accepts any `ensemble_members` path, including absolute paths into other stations (**D7**) | `api/setup_ligands_routes.py:562-563` | plausible |
+| 04#10 | ELN push audit event records the server identity instead of the API caller, and stores the raw vendor error | `api/eln_station_routes.py:321`, `integrations/eln/dispatch.py:198-207` | confirmed |
+| 05#4 | `exports/screening.csv` silently keeps only the first 2,000 rows | `api/workspace_routes.py:550, 564` | confirmed |
+| 05#5 | The last-Admin guard is not atomic: two concurrent demotions leave zero Admins (**D9**) | `db/workspace_db.py:386-409` | plausible |
+| 06#5 | In covalent mode, one ligand whose prep fails aborts the entire target | `pipeline/orchestrator.py:1086-1101` | confirmed |
+| 06#9 | Stale-lock reclaim deletes whatever file is present, so two reclaimers both hold the lock (**D5**) | `pipeline/run_lock.py:229-246` | confirmed |
+| 06#10 | `clear_stale_lock` releases without a pid, deleting a lock acquired since the check (**D5**) | `pipeline/run_lock.py:337-342`, `ui/app.py:502-503` | confirmed |
+| 06#12 | A malformed PDB makes dry-run raise instead of reporting an error — HTTP 500 on validate/submit | `pipeline/dry_run.py:95-96, 150-151, 315, 443` | plausible |
+| 06#13 | Concurrent station-config writes lose each other's edits (unlocked read-modify-write) | `pipeline/config_utils.py:242-271` | confirmed |
+| 07#8 | `--pH` is not an Open Babel option: the protonation fallback ignores the requested pH while the manifest claims it applied | `pipeline/protein_prep.py:688, 707` | plausible |
+| 07#9 | Box centre is the centroid while size is the bounding-box extent, so the box sits off-centre | `pipeline/grid_box.py:170-174`, `pocket_detection.py:56-59` | confirmed |
+| 07#10 | P2Rank size from lining residues applied around P2Rank's centre; fallback pads a finished edge (reopens P1-010) | `pipeline/pocket_detection.py:273-290` | confirmed |
+| 07#13 | Chain ID upper-cased for Meeko but matched case-sensitively when validating | `pipeline/covalent_prep.py:79, 58-61, 23` | confirmed |
+| 07#14 | `detect_residue_type` matches on the residue number alone, ignoring hetero flag and insertion code | `pipeline/covalent_prep.py:60-63` | confirmed |
+| 07#15 | `MMFFOptimizeMolecule`'s return code discarded: un-optimized geometry ships with none of the promised warning | `pipeline/covalent_prep.py:104-112` | confirmed |
+| 08#6 | Ligands named `…_R` / `…_S` / `…_isoN` collide after stereo expansion; one compound is silently dropped | `chemistry/enantiomer_tools.py:98-101, 254, 307-357` | confirmed |
+| 08#7 | `merge_mode="replace"` is byte-identical to `"additive"`, so the latest-run-only policy keeps older PLIP rows | `pipeline/analysis.py:487-498` | confirmed |
+| 08#8 | PLIP temp files shared between ligands with a common prefix; the cleanup glob deletes another analysis's pose files | `pipeline/analysis.py:429-433, 525-532` | plausible |
+| 08#9 | `generate_summary_report` raises `TypeError` instead of reporting a failed ligand | `pipeline/analysis.py:1056-1065` | plausible |
+| 08#10 | Failed CCD fetches are cached but never honoured, so every lookup retries the network (8 s per residue) | `chemistry/ccd_cache.py:164-177` | confirmed |
+| 09#1 | Native-ligand residue name written unescaped into the portable ChimeraX script (script injection) | `viz/chimerax_export.py:290-300` | confirmed |
+| 09#2 | Publication figures use pyplot's process-global current figure from concurrent request threads | `viz/publication_plots.py:221-249 et al.` | plausible |
+| 09#4 | Pocket residues measured to the ligand **centroid** but reported and thresholded as nearest-atom distance | `validation/receptor_validation.py:191-246` | confirmed |
+| 09#5 | Native-ligand extraction and pose conversion write fixed-name temp files in the shared station dir; `save_redocking_result` is an unlocked read-modify-write | `validation/receptor_validation.py:442-462, 376-388` | plausible |
+| 09#6 | A failed redock is rendered `[PASS]` with `passed: true` | `validation/receptor_validation.py:1136-1158` | confirmed |
+| 09#7 | Halogen bonds detected on distance alone, with every protein N counted as an acceptor | `viz/pose_interactions.py:579-592` | confirmed |
+| 09#8 | Every protein nitrogen treated as an H-bond donor, including proline backbone N (which has no H) | `viz/pose_interactions.py:465, 489-495` | confirmed |
+| 09#9 | Hydrophobic whitelist and non-zero-charge salt bridges diverge from the PLIP defaults the module claims to mirror | `viz/pose_interactions.py:95, 496-519, 558-578` | confirmed |
+| 09#10 | `ligand_2d` assumes `RemoveHs` strips every hydrogen; the unguarded bond loop mislabels atom ids or raises `IndexError` | `viz/pose_interactions.py:751-785` | plausible |
+| 10#8 | The e-signature digest covers a PDF that is never delivered | `compliance/pack/esign.py:378-419` | plausible |
+| 10#9 | Audit-trail verification checks only the last line and doesn't bind the record to the run requested | `compliance/audit_trail.py:221-252` | confirmed |
+| 10#10 | Cloud job IDs have one-second resolution, so concurrent submissions overwrite each other's inputs and S3 folder | `cloud/job_submitter.py:36-42, 208-209` | confirmed |
+| 11#3 | url_safety blocklist misses IPv4-mapped IPv6 (`[::ffff:10.0.0.5]`), `::`, NAT64 | `integrations/url_safety.py:10-22, 30-31` | confirmed |
+| 11#4 | Webhook URLs carrying a secret (Slack/Teams) are written to logs in full on failure | `integrations/webhooks.py:298, 318-331` | confirmed |
+| 11#5 | An ELN push for a run with no archived CSVs sends the live `results/` hits under that run's ID | `integrations/eln/payload.py:251-262` | plausible |
+| 11#9 | Post-dock H-bond filter reads the cumulative station-wide PLIP profile with no run scoping, and takes `iloc[-1]` | `workflow/pharmacophore_filter.py:122-126, 148` | plausible |
+| 11#10 | Ensemble ZIP deleted before validation (**D6**) | `workflow/ensemble_io.py:45-62` | confirmed |
+| 11#11 | `ensemble_members` never confined to the station (**D7**) | `workflow/ensemble_io.py:85-101` | confirmed |
+| 11#13 | `archive_run_outputs` copies the whole cumulative results tree into each run folder | `workflow/run_manager.py:589-641` | confirmed |
+| 11#14 | `replace_run`'s prefix glob deletes poses of unrelated ligands (`lig_analog` for `lig`) | `workflow/results_policy.py:105-114` | confirmed |
+| 11#15 | Station export builds the entire station in memory; one request can OOM the API process that runs docking jobs | `workflow/station_io.py:163-180` | confirmed |
+| 11#16 | "Comparable" results scope silently falls back to every run when the selected run has no rows | `workflow/results_view.py:83-98` | confirmed |
+| 12#3 | Closing the window during startup then choosing Cancel leaves the app stuck on the splash | `desktop/src-tauri/src/lib.rs:985-1006, 1030-1040` | confirmed |
+| 12#4 | The OAuth loopback listener ends sign-in on the first connection it accepts, whatever its path; an idle connection can hang it | `desktop/src-tauri/src/oauth_callback.rs:162-187` | confirmed |
+| 12#5 | Server URLs from `.env`/environment skip the "https unless loopback" rule, and the loopback test is a substring match (`localhost.attacker.com`) | `desktop/src-tauri/src/server_config.rs:311-339` | confirmed |
+| 12#6 | The saved login token is always written to a plaintext file, read before the OS keyring; a failed delete reports success | `desktop/src-tauri/src/session_store.rs:46-58, 98-109` | confirmed |
+| 13#4 | StationsPage `loadActiveMeta` has no cancellation: the previous station's meta, delete blockers and onboarding card show for the new one | `web/src/pages/StationsPage.tsx:90-135` | confirmed |
+| 13#5 | Admin "Mint API key" result can appear under a different user, and Revoke there acts on the first user's keys | `web/src/pages/AdminPage.tsx:1137-1141, 1186-1192` | confirmed |
+| 13#6 | Changing the API key keeps the previous user's identity, station and tracked job; a mistyped key logs out a valid session | `web/src/pages/SettingsPage.tsx:105-110`, `LoginPage.tsx:36-43` | confirmed |
+| 13#7 | Settings "Clear" looks done but the session stays, and the key is re-injected on reload | `web/src/pages/SettingsPage.tsx:114`, `state.tsx:703-705` | confirmed |
+| 13#8 | Previous station's lists and results stay on Admin and wizard step 5 after a switch | `web/src/pages/AdminPage.tsx:132-136`, `FirstRunPage.tsx:259-264` | confirmed |
+| 13#9 | Wizard re-runs job-completion handling on every visit: jumps to step 5 and re-POSTs figure generation | `web/src/pages/FirstRunPage.tsx:381-428` | confirmed |
+| 13#10 | Long-lived API keys stored in localStorage by default (shared lab PCs) | `web/src/api.ts:19-28` | confirmed |
+| 14#8 | A failed CSV parse leaves the previous CSV's ligands armed behind the error message | `web/src/components/BatchPanel.tsx:291-314` | confirmed |
+| 14#9 | Results page keeps the previous station's compare, interaction and analysis state after a switch | `web/src/pages/ResultsPage.tsx:305-310, 177-205` | confirmed |
+| 14#10 | Inline ligand edits bypass SMILES validation and drop stored provenance | `web/src/pages/LigandsPage.tsx:268-310` | confirmed |
+| 15#5 | A receptor PDB upload overwrites the existing custom PDB before it is validated | `ui/components/receptor_input.py:94-98` | confirmed |
+| 15#6 | Two admins demoting each other can leave zero Admins (**D9**) | `db/workspace_db.py:386-407` | plausible |
+| 15#7 | Start Docking still launches when the settings save is blocked, so the run uses the stale on-disk config | `ui/app.py:253-260, 1237-1243` | plausible |
+| 16#5 | A pinned rollback still runs the new image when started with `--gpu` | `start.sh:141-147` | confirmed |
+| 16#6 | `assert-customer-pack.sh`'s React UI check passes on a string in app source, so an image with no `web/dist` passes | `scripts/assert-customer-pack.sh:172, 194` | confirmed |
+| 16#7 | Tag-triggered `desktop-build` has no `needs:`, so it uploads release artifacts even when tests fail | `.github/workflows/ci.yml:181-226` | confirmed |
+| 16#8 | `start.sh` runs `.env` as shell code under `set -euo pipefail`: secrets with `$`, spaces or backticks abort the launcher or arrive mangled | `start.sh:3, 94-98` | confirmed |
+| 16#9 | `publish-image.sh` retags whatever image `.env` names with the new build, so a later rollback ships new code | `scripts/publish-image.sh:34, 40-41` | confirmed |
+| 16#10 | With GPU on, the compose resolver picks the customer GPU file even in the dev tree | `scripts/resolve-compose-file.py:117-122` | confirmed |
+
+---
+
+## 3. Plausible findings that need a repro
+
+29 findings are marked plausible, each with one unproven step. These fall into four
+groups by what would settle them.
+
+**a. Needs a concurrency repro** (the code path is traced; only the interleaving is
+unproven). 01#7, 02#4, 02#7, 05#5, 08#8, 09#2, 09#5, 13#3, 15#6.
+→ One integration test per cluster, driving two overlapping requests against a live app
+(two stations for D1, two demotions for D9, two figure requests for 09#2). Most of these
+collapse into D1/D4/D5/D9 and need no separate test once those are fixed.
+
+**b. Needs a tool that isn't installed in this checkout.** 03#7 (fpdf2 — render a report
+with `α` in the project name), 07#3 (Meeko 0.7.1 — confirm `write_string` returns
+`("", False, msg)` rather than raising), 07#6 (GNINA — print a pose table with
+`--cnn_scoring none` and count the columns), 07#8 (Open Babel — run `obabel -H` and check
+whether `--pH` is accepted), 10#8 (fpdf2 — regenerate an unsigned PDF twice and diff the
+bytes).
+→ These need a machine with the scientific stack. One short script could settle all five.
+
+**c. Needs a reachability trace rather than a run.** 04#3 and 06#6 (does an unsanitised
+ligand name survive pre-dock filtering and tautomer/protomer expansion to reach
+`orchestrator.py:866`?), 04#9 and 11#11 (does a planted `ensemble_members` path reach an
+output file?), 05#1 (which route hands a copied file back to the caller?), 06#4 (does
+every UI/API start path run `validate_pipeline_config` first?), 11#9 (is a current-run row
+always appended after the stale one?), 13#2 and 13#6 (does the server check job
+ownership?).
+→ Cheapest group: each is one more grep-and-read, no environment needed. Worth doing
+before sizing the D3 fix, since it decides whether traversal is reachable end to end or
+only stored.
+
+**d. Needs a realistic input or deployment fact.** 08#4 (does PLIP exceed the pipe buffer
+on a typical receptor?), 08#5 (does the prepared receptor retain HETATM?), 08#9 (does any
+live writer emit a frame with no numeric score column?), 09#4, 09#9, 09#10 (how much is
+lost on a real pose), 10#4 (does the deployed job-definition image wrap the command with
+its own upload?), 11#2 (DNS rebinding needs an attacker-controlled base URL), 11#5,
+12#2 (does a non-installed process on :8001 occur in practice?), 12#4 (Windows socket
+inheritance), 15#7, 16#1, 16#2 (is there a GPU customer today?), 16#8.
+→ Answer from deployment knowledge, not from code. 10#4 and 16#2 are the two worth
+settling first, because both decide whether a shipped install is already broken.
+
+---
+
+## 4. Suggested fix order
+
+Grouped so each group can be one PR. Within a group the items share a root cause or a
+file, so they are cheaper together than apart.
+
+### Wave 1 — confirmed critical and high, data loss or silently wrong results
+
+| PR | Contents | Why first |
+|---|---|---|
+| **PR 1. Station isolation** | D1: `paths.py:47-55` prefer the ContextVar, drop the per-request `os.environ` write; re-enable `tests/test_paths_station_isolation.py` | One file. Clears 8 findings across 7 areas, two of them critical, and underpins the station-bleed symptoms elsewhere. |
+| **PR 2. GNINA score direction** | D2: 08#1, 08#2, 03#6, 03#8 — one engine-aware "better" helper; 07#6 regex fix alongside | Two criticals. Silently reports the worst compound as the best, in reports, exports and variant selection. No crash, so nothing surfaces it. |
+| **PR 3. Compliance data loss** | 10#1, 10#2, 10#3 | One critical plus two highs, all unrecoverable deletion, all in the retention path. |
+| **PR 4. Docking hangs and stale conjugates** | 07#1, 07#11, 07#7, 07#3, 07#4, 07#12 | Two criticals. 07#1 discards finished work; 07#11 docks the previous conjugate while labelling it covalent. |
+| **PR 5. Upgrade safety** | 16#1, 16#2, 16#3, 16#4 | Hits customers directly on the next release, and 16#3 means none of the other fixes are verified in what ships. Settle 10#4 and 16#2's deployment questions first (§3d). |
+
+### Wave 2 — confirmed high, security and isolation
+
+| PR | Contents | Why |
+|---|---|---|
+| **PR 6. Path containment** | D3: 04#2, 04#3, 06#6, 11#6, 15#4, 05#1, plus D7 (04#9, 11#11) — central sanitiser, containment check in `rel()` | Several are confirmed as far as the write sink. Do §3c's reachability traces first; they change the severity but not the fix. |
+| **PR 7. Run lock and cancel** | D5 (06#7, 06#8, 06#9, 06#10, 15#2) and D4 (02#4, 04#4, 04#8, 06#11) | Same two modules. Reopens P3-001. Two runs on one station currently corrupt each other's results. |
+| **PR 8. SSRF and credential forwarding** | 11#1, 11#2, 11#3, 11#4 | One rule — recheck the target on every redirect, never forward auth across hosts — in four call sites. |
+| **PR 9. Export correctness** | 03#2, 03#3, 03#4, D8 (03#5, 14#6) | 03#2 is a dead endpoint pair; 03#4 means formula injection ships in every CSV and Excel export under pandas 3. |
+| **PR 10. Auth and SCIM** | 01#2, 01#4, D9 (05#5, 15#6), 01#3, 01#6 | All reach a lockout or a missing permission check. 01#6 means revocation is the only way to retire a key. |
+| **PR 11. Desktop trust** | 12#1, 12#2, 12#5, 12#6 | 12#2 hands the login token to any local listener; 12#1 is the most visible bug in the product. |
+
+### Wave 3 — confirmed high, wrong-run and wrong-station behaviour
+
+| PR | Contents |
+|---|---|
+| **PR 12. Web station-switch staleness** | 13#1, 13#3, 13#4, 13#8, 14#1, 14#2, 14#9 — one sequence-guard-and-reset pattern, applied per page. 13#1 and 14#1/#2 are the ones that produce wrong science. |
+| **PR 13. Web run-config mismatch** | 14#3, 14#4, 14#5, 14#10 — what the user sees is not what is submitted. |
+| **PR 14. Session and key handling in the UI** | 13#2, 13#6, 13#7, 13#10, 13#5. |
+| **PR 15. Run lifecycle** | 06#1, 06#2, 06#3, 06#4, 06#5, 11#12 — cancel never lands, a live run is marked failed, RMSD validation never runs, shutdown kills other processes' runs. |
+| **PR 16. Streamlit permissions** | 15#1, 15#3, 15#5 — only if the Streamlit rollback path stays supported (area 15 confirmed it still ships as `--profile streamlit`). |
+| **PR 17. Analysis and filters** | 08#3, 08#4, 08#5, 08#6, 08#7, 11#8, 11#9, 11#13, 11#14, 11#16. |
+| **PR 18. Validation and interaction reporting** | 09#3, 09#4, 09#6, 09#7, 09#8, 09#9 — 09#3 fails a correctly configured receptor, which users will hit first. |
+
+### Wave 4 — resource exhaustion and the remaining mediums
+
+| PR | Contents |
+|---|---|
+| **PR 19. Resource limits** | 02#2, 02#3, 02#8, 03#9, 11#15, 03#10, 02#5, 02#6. |
+| **PR 20. Error handling and disclosure** | 02#9, 02#10, 06#12, 08#9, 09#1, 09#10, 04#10, 10#9. |
+| **PR 21. Geometry and prep** | 07#2, 07#5, 07#9, 07#10, 07#13, 07#14, 07#15, 08#10. |
+| **PR 22. Cloud and licensing** | 10#5, 10#6, 10#7, 10#10, 10#8, 04#6, 04#7. |
+| **PR 23. Release tooling** | 16#5, 16#6, 16#7, 16#8, 16#9, 16#10. |
+| **PR 24. Remainder** | 05#3, 05#4, 06#13, 11#5, 11#7, 11#10, 12#3, 12#4, 13#9, 14#7, 14#8, 15#7, 01#5, 01#7, 03#7. 05#3 (demo wipes a populated station) is low-frequency but destructive — consider promoting it into PR 3. |
+
+### Notes for whoever picks this up
+
+- **PR 1 and PR 2 before anything else.** Both are small, both clear several findings at
+  once, and both currently produce wrong output that nothing in the product surfaces.
+- **Each PR wants a regression test**, since much of this was reported as "the test hides
+  it": `tests/test_paths_station_isolation.py` is marked expected-to-fail, the Vina batch
+  test patches out the function that deadlocks, the covalent-prep test writes the output
+  file itself so the real `-o` is never exercised, the formula-escaping test covers only
+  the single-value helper, and the pocket-detection test encodes the same wrong fpocket
+  layout the code assumes.
+- **Reopened backlog items**, flagged against `AUDIT_BACKLOG.md` entries tagged FIXED or
+  ALREADY OK, with evidence in the area files: P3-019 (D1), P3-001 (D5), N-006 (D9),
+  N-017 (15#1), N-009 (02#9), N-015 (10#4), H-06 / P4-001 (10#5), P1-010 (07#10).
+  Update those rows when the fixes land, rather than adding new ones.
