@@ -99,3 +99,6 @@ interview_pose/
 
 # Per-install identity (generated; launchers compare it with /health)
 config/install-id
+
+# Windows shortcuts (created by launcher scripts; never commit)
+*.lnk
