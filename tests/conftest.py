@@ -20,6 +20,26 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "integration: broader integration / smoke tests")
 
 
+@pytest.fixture(autouse=True)
+def _reset_active_station():
+    """A station set by one test must not leak into the next (P3-019).
+
+    ``set_active_station`` writes both the ContextVar and ``DOCKING_PRO_STATION``
+    directly, so a test that sets a station without clearing it leaves both
+    behind for the rest of the session — ``monkeypatch`` does not manage either.
+    That used to be invisible: the env var took precedence, so the next test's
+    own ``monkeypatch.setenv`` overrode the leak. Now that the ContextVar wins,
+    a leaked station would shadow the next test's env var instead, so clear both
+    after every test. This fixture is set up first and therefore torn down last,
+    after ``monkeypatch`` has already undone the test's own env changes.
+    """
+    yield
+    from docking_pro.paths import get_active_station, set_active_station
+
+    if get_active_station() is not None:
+        set_active_station(None)
+
+
 @pytest.fixture
 def tmp_station(tmp_path, monkeypatch):
     """Create an isolated station under a temporary DOCKING_PRO_ROOT (P12-007)."""
