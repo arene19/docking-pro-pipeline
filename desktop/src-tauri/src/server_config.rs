@@ -183,7 +183,13 @@ fn ensure_app_suffix(url: &str) -> String {
 ///
 /// Streamlit URLs are returned unchanged (no `/app`). Vite (`:5173`) is kept only
 /// when it was requested and its own page answers; it is never chosen by probing.
-pub fn newest_loopback_app_url(requested: &str) -> String {
+///
+/// 12#2: the overflow port and the `active-ui.txt` stamp are *alternates*: any
+/// local process could answer there. One is chosen only when its `/health`
+/// reports `app: "arene-docking"` and this install's id (`config/install-id`),
+/// the same rule as `desktop_launch.url_is_healthy`. The requested URL and the
+/// default `:8000` (which this app starts itself) keep the readiness check alone.
+pub fn newest_loopback_app_url(requested: &str, install_root: &Path) -> String {
     if !is_loopback_server_url(requested) {
         return requested.to_string();
     }
@@ -216,11 +222,52 @@ pub fn newest_loopback_app_url(requested: &str) -> String {
     }
     urls.push(requested.clone());
     urls.push(DEFAULT_REACT_URL.to_string());
-    pick_ready_app_url(&requested, urls)
+    let expected = read_install_id(install_root);
+    pick_ready_app_url(&requested, urls, expected.as_deref())
+}
+
+/// This install's id from `<install_root>/config/install-id` (written by the
+/// API, see `install_identity.py`). `None` when missing or malformed.
+pub fn read_install_id(install_root: &Path) -> Option<String> {
+    let raw = fs::read_to_string(install_root.join("config").join("install-id")).ok()?;
+    let id = raw.trim();
+    let valid = (8..=64).contains(&id.len())
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    valid.then(|| id.to_string())
+}
+
+/// True when `/health` for `app_url` says it is Arene Docking with install id `expected`.
+pub fn health_reports_install(app_url: &str, expected: &str) -> bool {
+    let api = api_url_from_server_url(app_url);
+    match http_probe(&format!("{}/health", api.trim_end_matches('/')), PROBE_TIMEOUT) {
+        HttpProbe::Status { code, body } if (200..300).contains(&code) => {
+            serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .map_or(false, |v| {
+                    v.get("app").and_then(|a| a.as_str()) == Some("arene-docking")
+                        && v.get("install_id").and_then(|a| a.as_str()) == Some(expected)
+                })
+        }
+        _ => false,
+    }
+}
+
+/// True when `a` and `b` have the same scheme, host and port (12#2).
+pub fn same_origin(a: &str, b: &str) -> bool {
+    match (url::Url::parse(a.trim()), url::Url::parse(b.trim())) {
+        (Ok(a), Ok(b)) => {
+            a.scheme() == b.scheme()
+                && a.host_str().map(|h| h.to_ascii_lowercase())
+                    == b.host_str().map(|h| h.to_ascii_lowercase())
+                && a.port_or_known_default() == b.port_or_known_default()
+        }
+        _ => false,
+    }
 }
 
 /// First candidate (in order) whose React UI is ready; see [`newest_loopback_app_url`].
-fn pick_ready_app_url(requested: &str, urls: Vec<String>) -> String {
+fn pick_ready_app_url(requested: &str, urls: Vec<String>, expected_install_id: Option<&str>) -> String {
+    let own = [ensure_app_suffix(requested), DEFAULT_REACT_URL.to_string()];
     let mut seen = std::collections::HashSet::new();
     for url in urls {
         if !is_loopback_server_url(&url) || is_streamlit_url(&url) || is_vite_dev_url(&url) {
@@ -229,6 +276,14 @@ fn pick_ready_app_url(requested: &str, urls: Vec<String>) -> String {
         let candidate = ensure_app_suffix(&url);
         if !seen.insert(candidate.clone()) {
             continue;
+        }
+        if !own.contains(&candidate) {
+            // 12#2: an alternate gets the saved login token and IPC, so it
+            // must prove it is this install. No id on disk → never trust one.
+            match expected_install_id {
+                Some(id) if health_reports_install(&candidate, id) => {}
+                _ => continue,
+            }
         }
         if react_ui_readiness(&candidate) == UiReadiness::Ready {
             return candidate;
@@ -285,6 +340,9 @@ pub enum DesktopMode {
     LocalAttach { url: String },
     /// Thin client: skip Docker, connect directly to a remote lab URL.
     RemoteServer { url: String },
+    /// `DOCKING_PRO_DESKTOP_SERVER_URL` is set but not allowed (for example
+    /// plain http to a remote host). Startup shows `error` and connects nowhere.
+    InvalidServerUrl { url: String, error: String },
 }
 
 /// True when `url` targets loopback (localhost / 127.0.0.1 / ::1).
@@ -308,35 +366,33 @@ pub fn is_loopback_server_url(url: &str) -> bool {
             }
         }
     }
-    let lower = trimmed.to_ascii_lowercase();
-    lower.contains("://127.0.0.1")
-        || lower.contains("://localhost")
-        || lower.contains("://[::1]")
-        || lower.contains("://::1")
+    // 12#5: decided from the parsed host only. The old substring fallback
+    // called `http://localhost.attacker.com/app` loopback.
+    false
 }
 
 /// Read `DOCKING_PRO_DESKTOP_SERVER_URL` from the environment or from the `.env`
 /// file in `install_root`. Returns the resolved mode.
 pub fn resolve_desktop_mode(install_root: &Path) -> DesktopMode {
     // Env var takes precedence over the .env file.
-    if let Ok(val) = std::env::var(DESKTOP_SERVER_URL_ENV) {
-        let url = val.trim().to_string();
-        if !url.is_empty() {
-            if is_loopback_server_url(&url) {
-                return DesktopMode::LocalAttach { url };
-            }
-            return DesktopMode::RemoteServer { url };
-        }
-    }
-
-    // Fall back to reading the .env file.
-    if let Some(url) = read_env_file_value(install_root, DESKTOP_SERVER_URL_ENV) {
-        if !url.is_empty() {
-            if is_loopback_server_url(&url) {
-                return DesktopMode::LocalAttach { url };
-            }
-            return DesktopMode::RemoteServer { url };
-        }
+    let configured = std::env::var(DESKTOP_SERVER_URL_ENV)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            read_env_file_value(install_root, DESKTOP_SERVER_URL_ENV)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        });
+    if let Some(raw) = configured {
+        // 12#5: the same rule as the Settings window (https unless loopback).
+        // Fail closed: a plain-http remote URL would carry the IdP id_token
+        // and session cookies in cleartext.
+        return match validate_desktop_server_url(&raw) {
+            Ok(url) if is_loopback_server_url(&url) => DesktopMode::LocalAttach { url },
+            Ok(url) => DesktopMode::RemoteServer { url },
+            Err(error) => DesktopMode::InvalidServerUrl { url: raw, error },
+        };
     }
 
     // open.bat sets this after it has already brought :8000 up.
@@ -424,9 +480,7 @@ pub fn validate_desktop_server_url(raw: &str) -> Result<String, String> {
     match parsed.scheme() {
         "https" => Ok(trimmed.trim_end_matches('/').to_string()),
         "http" => {
-            let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
-            let is_loopback = matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1");
-            if is_loopback {
+            if is_loopback_server_url(trimmed) {
                 Ok(trimmed.trim_end_matches('/').to_string())
             } else {
                 Err(
@@ -506,6 +560,14 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
+    /// Tests that read or change process environment variables hold this, so
+    /// parallel test threads cannot see each other's values.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn env_guard() -> std::sync::MutexGuard<'static, ()> {
+        ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn tmp_env(content: &str) -> TempDir {
         let dir = tempfile::tempdir().expect("tempdir");
         fs::write(dir.path().join(".env"), content).expect("write .env");
@@ -566,6 +628,7 @@ mod tests {
 
     #[test]
     fn resolve_local_app_url_react() {
+        let _env = env_guard();
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(".env"), "DOCKING_PRO_UI=react\n").unwrap();
         assert_eq!(
@@ -576,6 +639,7 @@ mod tests {
 
     #[test]
     fn resolve_local_app_url_react_default() {
+        let _env = env_guard();
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(".env"), "DOCKING_PRO_TIER=pro\n").unwrap();
         assert_eq!(
@@ -586,6 +650,7 @@ mod tests {
 
     #[test]
     fn resolve_local_app_url_streamlit_explicit() {
+        let _env = env_guard();
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(".env"), "DOCKING_PRO_UI=streamlit\n").unwrap();
         assert_eq!(resolve_local_app_url(dir.path()), "http://127.0.0.1:8501");
@@ -622,6 +687,15 @@ mod tests {
     fn healthy_app() -> u16 {
         mock_server(vec![
             ("/health", 200, r#"{"status":"ok"}"#),
+            ("/app/", 200, "<!doctype html><title>Arene</title>"),
+        ])
+    }
+
+    const TEST_INSTALL_ID: &str = "test-install-0001";
+
+    fn healthy_app_of_this_install() -> u16 {
+        mock_server(vec![
+            ("/health", 200, r#"{"status":"ok","app":"arene-docking","install_id":"test-install-0001"}"#),
             ("/app/", 200, "<!doctype html><title>Arene</title>"),
         ])
     }
@@ -684,6 +758,7 @@ mod tests {
         let picked = pick_ready_app_url(
             &requested,
             vec![format!("http://127.0.0.1:{overflow}/app"), requested.clone()],
+            Some(TEST_INSTALL_ID),
         );
         assert_eq!(picked, requested);
     }
@@ -696,13 +771,14 @@ mod tests {
         let picked = pick_ready_app_url(
             &requested,
             vec![format!("http://127.0.0.1:{overflow}/app"), requested.clone()],
+            Some(TEST_INSTALL_ID),
         );
         assert_eq!(picked, requested);
     }
 
     #[test]
-    fn pick_prefers_healthy_overflow() {
-        let overflow = healthy_app();
+    fn pick_prefers_healthy_overflow_of_this_install() {
+        let overflow = healthy_app_of_this_install();
         let primary = healthy_app();
         let picked = pick_ready_app_url(
             &format!("http://127.0.0.1:{primary}/app"),
@@ -710,14 +786,63 @@ mod tests {
                 format!("http://127.0.0.1:{overflow}/app"),
                 format!("http://127.0.0.1:{primary}/app"),
             ],
+            Some(TEST_INSTALL_ID),
         );
         assert_eq!(picked, format!("http://127.0.0.1:{overflow}/app"));
+    }
+
+    // 12#2: a healthy overflow server that is not this install never wins.
+    #[test]
+    fn pick_skips_overflow_without_this_install_id() {
+        let anonymous = healthy_app();
+        let foreign = mock_server(vec![
+            ("/health", 200, r#"{"status":"ok","app":"arene-docking","install_id":"someone-elses-id"}"#),
+            ("/app/", 200, "<!doctype html><title>Arene</title>"),
+        ]);
+        let primary = healthy_app();
+        let requested = format!("http://127.0.0.1:{primary}/app");
+        for overflow in [anonymous, foreign] {
+            let picked = pick_ready_app_url(
+                &requested,
+                vec![format!("http://127.0.0.1:{overflow}/app"), requested.clone()],
+                Some(TEST_INSTALL_ID),
+            );
+            assert_eq!(picked, requested, "overflow :{overflow} must not be chosen");
+        }
+        // With no install id on disk, no alternate is trusted at all.
+        let ours = healthy_app_of_this_install();
+        let picked = pick_ready_app_url(
+            &requested,
+            vec![format!("http://127.0.0.1:{ours}/app"), requested.clone()],
+            None,
+        );
+        assert_eq!(picked, requested);
+    }
+
+    #[test]
+    fn read_install_id_accepts_only_well_formed_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(read_install_id(dir.path()), None);
+        fs::create_dir_all(dir.path().join("config")).unwrap();
+        fs::write(dir.path().join("config").join("install-id"), "abc-12345678\n").unwrap();
+        assert_eq!(read_install_id(dir.path()).as_deref(), Some("abc-12345678"));
+        fs::write(dir.path().join("config").join("install-id"), "../../etc\n").unwrap();
+        assert_eq!(read_install_id(dir.path()), None);
+    }
+
+    #[test]
+    fn same_origin_compares_scheme_host_and_port() {
+        assert!(same_origin("http://127.0.0.1:8000/app/x?y=1", "http://127.0.0.1:8000/app"));
+        assert!(!same_origin("http://127.0.0.1:8001/app", "http://127.0.0.1:8000/app"));
+        assert!(!same_origin("https://127.0.0.1:8000/app", "http://127.0.0.1:8000/app"));
+        assert!(!same_origin("http://localhost:8000/app", "http://127.0.0.1:8000/app"));
+        assert!(!same_origin("not a url", "http://127.0.0.1:8000/app"));
     }
 
     #[test]
     fn newest_loopback_keeps_streamlit_without_app_suffix() {
         assert_eq!(
-            newest_loopback_app_url("http://127.0.0.1:8501/"),
+            newest_loopback_app_url("http://127.0.0.1:8501/", Path::new("/nonexistent")),
             "http://127.0.0.1:8501"
         );
     }
@@ -729,6 +854,7 @@ mod tests {
         let picked = pick_ready_app_url(
             &requested,
             vec!["http://127.0.0.1:5173/app/".to_string(), requested.clone()],
+            Some(TEST_INSTALL_ID),
         );
         assert_eq!(picked, requested);
     }
@@ -736,7 +862,7 @@ mod tests {
     #[test]
     fn newest_loopback_leaves_remote_urls() {
         assert_eq!(
-            newest_loopback_app_url("https://arene.lab.example.com:8000/app"),
+            newest_loopback_app_url("https://arene.lab.example.com:8000/app", Path::new("/nonexistent")),
             "https://arene.lab.example.com:8000/app"
         );
     }
@@ -904,6 +1030,7 @@ mod tests {
 
     #[test]
     fn resolve_desktop_mode_local_docker_when_no_url_set() {
+        let _env = env_guard();
         let dir = tmp_env("DOCKING_PRO_TIER=enterprise\n");
         // Ensure env var is not set.
         std::env::remove_var(DESKTOP_SERVER_URL_ENV);
@@ -913,6 +1040,7 @@ mod tests {
 
     #[test]
     fn resolve_desktop_mode_remote_server_from_env_file() {
+        let _env = env_guard();
         let dir = tmp_env("DOCKING_PRO_DESKTOP_SERVER_URL=https://arene.lab.example.com:8501\n");
         std::env::remove_var(DESKTOP_SERVER_URL_ENV);
         let mode = resolve_desktop_mode(dir.path());
@@ -926,6 +1054,7 @@ mod tests {
 
     #[test]
     fn resolve_desktop_mode_env_var_overrides_env_file() {
+        let _env = env_guard();
         let dir = tmp_env(
             "DOCKING_PRO_DESKTOP_SERVER_URL=https://from-file.example.com:8501\n",
         );
@@ -945,6 +1074,7 @@ mod tests {
 
     #[test]
     fn resolve_desktop_mode_empty_env_var_falls_back_to_local() {
+        let _env = env_guard();
         std::env::set_var(DESKTOP_SERVER_URL_ENV, "");
         let dir = tmp_env("");
         let mode = resolve_desktop_mode(dir.path());
@@ -954,6 +1084,7 @@ mod tests {
 
     #[test]
     fn resolve_desktop_mode_loopback_url_is_local_attach() {
+        let _env = env_guard();
         std::env::remove_var(DESKTOP_SERVER_URL_ENV);
         std::env::remove_var("DOCKING_PRO_DESKTOP_ATTACH_ONLY");
         let dir = tmp_env("DOCKING_PRO_DESKTOP_SERVER_URL=http://127.0.0.1:8000/app\n");
@@ -973,6 +1104,7 @@ mod tests {
 
     #[test]
     fn resolve_desktop_mode_attach_only_env_selects_local_attach() {
+        let _env = env_guard();
         std::env::remove_var(DESKTOP_SERVER_URL_ENV);
         std::env::set_var("DOCKING_PRO_DESKTOP_ATTACH_ONLY", "1");
         let dir = tmp_env("DOCKING_PRO_UI=react\n");
@@ -987,6 +1119,35 @@ mod tests {
         assert!(is_loopback_server_url("http://localhost:8501"));
         assert!(is_loopback_server_url("http://[::1]:8000/app"));
         assert!(!is_loopback_server_url("https://arene.lab.example.com:8000/app"));
+    }
+
+    // 12#5: an http:// remote URL from .env must not become a thin-client target.
+    #[test]
+    fn resolve_desktop_mode_rejects_plain_http_remote_url() {
+        let _env = env_guard();
+        std::env::remove_var(DESKTOP_SERVER_URL_ENV);
+        std::env::remove_var("DOCKING_PRO_DESKTOP_ATTACH_ONLY");
+        for raw in ["http://lab-server:8000/app", "http://localhost.attacker.com/app"] {
+            let dir = tmp_env(&format!("DOCKING_PRO_DESKTOP_SERVER_URL={raw}\n"));
+            match resolve_desktop_mode(dir.path()) {
+                DesktopMode::InvalidServerUrl { url, error } => {
+                    assert_eq!(url, raw);
+                    assert!(error.contains("https"), "{error}");
+                }
+                other => panic!("{raw}: expected InvalidServerUrl, got {other:?}"),
+            }
+        }
+    }
+
+    // 12#5: loopback is decided from the parsed host, never by substring.
+    #[test]
+    fn is_loopback_server_url_rejects_lookalike_hosts() {
+        assert!(!is_loopback_server_url("http://localhost.attacker.com/app"));
+        assert!(!is_loopback_server_url("http://127.0.0.1.attacker.com:8000/app"));
+        assert!(!is_loopback_server_url("http://evil.example/?next=http://127.0.0.1"));
+        assert!(is_loopback_server_url("http://127.0.0.2:8000/app"));
+        assert!(validate_desktop_server_url("http://localhost.attacker.com/app").is_err());
+        assert!(validate_desktop_server_url("http://[::1]:8000/app").is_ok());
     }
 
     // ── read_sso_provider_config ──────────────────────────────────────────────

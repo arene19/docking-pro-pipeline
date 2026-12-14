@@ -132,14 +132,19 @@ export function Layout() {
     setAuthBusy(true);
     setDiagMsg(null);
     try {
+      let savedLoginError: string | null = null;
       if (isDesktopShell()) {
         try {
           await clearDesktopSession();
-        } catch {
-          /* still clear local session */
+        } catch (e) {
+          // Still sign out here, but say the saved login is still on this device.
+          savedLoginError = e instanceof Error ? e.message : String(e);
         }
       }
       await signOut();
+      if (savedLoginError) {
+        setDiagMsg(`Signed out, but the saved login could not be removed: ${savedLoginError}`);
+      }
       // Stay in SPA — do not hard-reload (that re-injects local_api_key).
     } catch (e) {
       setDiagMsg(e instanceof Error ? e.message : String(e));
