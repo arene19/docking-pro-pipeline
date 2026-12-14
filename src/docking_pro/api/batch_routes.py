@@ -36,7 +36,7 @@ from docking_pro.licensing.rbac import Permission, has_permission
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import active_station_context, clear_paths_cache, rel
-from docking_pro.pipeline.cancel import PipelineCancelledError, batch_cancel_scope, request_batch_cancel
+from docking_pro.pipeline.cancel import PipelineCancelledError, request_batch_cancel
 from docking_pro.pipeline.run_lock import PipelineLockError
 from docking_pro.pipeline.config_utils import active_receptor_names
 from docking_pro.workflow.pre_dock_filter import filter_ligands_pre_dock
@@ -154,6 +154,8 @@ def _run_batch_worker(
 ) -> None:
     def _callback(current: int, total: int, ligand_id: str, status: str) -> None:
         progress_updates.append((current, total, ligand_id, status))
+
+    from docking_pro.pipeline.cancel import batch_cancel_scope
 
     try:
         # This station's own batch cancel scope (04#4): cancelling another
