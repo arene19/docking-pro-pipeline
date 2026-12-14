@@ -72,7 +72,7 @@ mode |  affinity  |  intramol  |  CNNscore  |  CNNaffinity
         {
             "returncode": 0,
             "poll": lambda self: 0,
-            "communicate": lambda self: (log, ""),
+            "communicate": lambda self, timeout=None: (log, ""),
         },
     )()
 

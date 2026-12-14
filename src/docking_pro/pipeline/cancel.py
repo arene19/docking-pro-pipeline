@@ -23,6 +23,7 @@ import os
 import signal
 import subprocess
 import threading
+import time
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
@@ -115,6 +116,69 @@ def terminate_subprocess_tree(proc: Popen, *, wait_timeout: float = 5) -> None:
     except subprocess.TimeoutExpired:
         _signal_process_tree(proc.pid, signal.SIGKILL)
         proc.wait(timeout=wait_timeout)
+
+
+def run_cancellable_subprocess(
+    cmd: list[str],
+    *,
+    timeout: float,
+    env: dict[str, str] | None = None,
+    poll_interval: float = 0.2,
+) -> subprocess.CompletedProcess[str]:
+    """Run ``cmd`` to completion, honouring cancel requests and a deadline.
+
+    stdout and stderr are read while the child runs. A child that writes more
+    than the OS pipe buffer (64 KiB on Linux) before exiting would otherwise
+    block in ``write()`` and never exit, so a finished job would be reported
+    as a timeout and its output thrown away.
+
+    Raises ``PipelineCancelledError`` on cancel and ``subprocess.TimeoutExpired``
+    (carrying whatever output was read) after ``timeout`` seconds. In both
+    cases the process tree is terminated and its pipes are closed.
+    """
+    check_cancelled()
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+        start_new_session=True,
+    )
+    register_subprocess(proc)
+    deadline = time.monotonic() + float(timeout)
+    try:
+        while True:
+            try:
+                # communicate() keeps reading both pipes while it waits, and on
+                # TimeoutExpired it keeps what it has read for the next call.
+                # A process that has already finished is collected before the
+                # cancel and deadline checks, so finished work is never dropped.
+                stdout, stderr = proc.communicate(timeout=poll_interval)
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+            if is_cancelled():
+                _stop_and_drain(proc)
+                raise PipelineCancelledError("Docking run cancelled by user")
+            if time.monotonic() >= deadline:
+                stdout, stderr = _stop_and_drain(proc)
+                raise subprocess.TimeoutExpired(cmd, timeout, output=stdout, stderr=stderr)
+    finally:
+        clear_subprocess()
+
+
+def _stop_and_drain(proc: Popen) -> tuple[str, str]:
+    """Terminate ``proc`` and close its pipes; return what output could be read."""
+    try:
+        terminate_subprocess_tree(proc, wait_timeout=5)
+    finally:
+        try:
+            stdout, stderr = proc.communicate(timeout=5)
+        except Exception:
+            stdout, stderr = "", ""
+    return stdout or "", stderr or ""
 
 
 def request_cancel() -> None:

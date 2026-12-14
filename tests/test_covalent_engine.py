@@ -37,7 +37,10 @@ def _write_tethered_conjugate(path, covalent_residue: str = "A:797") -> None:
     )
 
 
-def test_run_covalent_vina_docking_uses_flexres_only(tmp_path) -> None:
+def test_run_covalent_vina_docking_uses_flexres_only(tmp_path, monkeypatch) -> None:
+    # Run the Vina search in-process, as the worker subprocess does, so the
+    # patched Vina applies.
+    monkeypatch.setenv("_DOCKING_PRO_VINA_WORKER", "1")
     mock_vina = MagicMock()
     mock_vina.energies.return_value = [[-8.5, 0.0, 0.0, 0.0, 0.0, 0.0]]
     receptor = tmp_path / "rec.pdbqt"

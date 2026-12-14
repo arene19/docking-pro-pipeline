@@ -142,17 +142,34 @@ def prepare_covalent_ligand_pdbqt(
         "--tether_smarts_indices",
         str(idx_a),
         str(idx_b),
+        # mk_prepare_ligand.py uses -o literally (it appends .pdbqt only when -o
+        # is absent), so pass the exact path checked below (07#11).
         "-o",
-        str(output_pdbqt.with_suffix("")),
+        str(output_pdbqt),
     ]
+    # Remove any earlier conjugate first, so the existence check below proves
+    # this call wrote the file rather than finding an older ligand's output.
+    output_pdbqt.unlink(missing_ok=True)
     result = subprocess.run(
         cmd,
         capture_output=True,
         text=True,
         env=clean_subprocess_env(),
     )
-    if result.returncode != 0 or not output_pdbqt.exists():
-        message = result.stderr.strip() or result.stdout.strip() or "unknown error"
+    if (
+        result.returncode != 0
+        or not output_pdbqt.is_file()
+        or output_pdbqt.stat().st_size == 0
+    ):
+        message = (
+            (result.stderr or "").strip()
+            or (result.stdout or "").strip()
+            or (
+                f"mk_prepare_ligand.py exited with code {result.returncode}"
+                if result.returncode
+                else f"mk_prepare_ligand.py exited 0 but wrote no output at {output_pdbqt}"
+            )
+        )
         raise RuntimeError(f"Meeko covalent prep failed: {message}")
     return output_pdbqt
 
@@ -187,14 +204,24 @@ def prepare_covalent_ligand_for_target(
     output_pdbqt = base_dir / f"{ligand_name}_covalent.pdbqt"
     cache_meta = base_dir / f"{ligand_name}_covalent.meta"
     receptor_fp = file_content_fingerprint(receptor_pdb)
+    # Resolve the tether before the cache check: a corrected tether_smarts or
+    # tether_smarts_indices override must miss the cache (07#12).
+    tether_smarts, tether_indices = resolve_tether_options(warhead, ligand_info)
     cache_key = hashlib.sha256(
-        f"{ligand_smiles}|{warhead}|{covalent_residue}|{receptor_fp}|{residue_type}|seed={int(random_seed)}".encode()
+        (
+            f"{ligand_smiles}|{warhead}|{covalent_residue}|{receptor_fp}|{residue_type}"
+            f"|seed={int(random_seed)}"
+            f"|tether={tether_smarts}|{int(tether_indices[0])},{int(tether_indices[1])}"
+        ).encode()
     ).hexdigest()[:16]
 
     if output_pdbqt.exists() and cache_meta.is_file() and cache_meta.read_text(encoding="utf-8") == cache_key:
         logger.info("Using cached covalent PDBQT for %s", ligand_name)
         return output_pdbqt
 
+    # Cache miss: drop the old stamp first, so a failure below can never leave
+    # the previous conjugate looking current.
+    cache_meta.unlink(missing_ok=True)
     build_conjugate_sdf(
         ligand_smiles,
         warhead,
@@ -203,7 +230,6 @@ def prepare_covalent_ligand_for_target(
         random_seed=random_seed,
         ligand_name=ligand_name,
     )
-    tether_smarts, tether_indices = resolve_tether_options(warhead, ligand_info)
     rec_token = meeko_rec_residue(chain_id, resnum, residue_type)
 
     prepare_covalent_ligand_pdbqt(
