@@ -7,6 +7,7 @@ structure, run-compare, and station-zip helpers without Streamlit.
 from __future__ import annotations
 
 import csv
+import glob
 import json
 from pathlib import Path
 from typing import Any
@@ -1396,9 +1397,10 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
             if not pose_path.is_file():
                 # Fall back to ligand-prefix search
                 folder = rel("results", "docked_poses", safe_target)
-                matches = sorted(folder.glob(f"{safe_stem}*_docked.pdbqt")) if folder.is_dir() else []
+                esc_stem = glob.escape(safe_stem)
+                matches = sorted(folder.glob(f"{esc_stem}*_docked.pdbqt")) if folder.is_dir() else []
                 if not matches:
-                    matches = sorted(folder.glob(f"{safe_stem}*.pdbqt")) if folder.is_dir() else []
+                    matches = sorted(folder.glob(f"{esc_stem}*.pdbqt")) if folder.is_dir() else []
                 pose_path = matches[0] if matches else pose_path
             if not pose_path.is_file():
                 raise HTTPException(status_code=404, detail="Pose PDBQT not found")

@@ -29,7 +29,7 @@ from docking_pro.licensing.license_manager import log_license_status
 from docking_pro.licensing.rbac import Permission, has_permission
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
-from docking_pro.paths import active_station_context, clear_paths_cache, rel
+from docking_pro.paths import UnsafePathError, active_station_context, clear_paths_cache, rel
 from docking_pro.ui_mode import resolve_ui_mode
 from docking_pro.workspace.manager import (
     StationBusyError,
@@ -87,6 +87,22 @@ def _save_master(master: dict[str, Any], station_id: str) -> None:
             status_code=400,
             detail=f"Could not load station config: {exc}",
         ) from exc
+    except UnsafePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _check_ensemble_members(receptors: dict[str, Any]) -> None:
+    """Reject receptor entries whose ``ensemble_members`` leave this station's ensembles."""
+    from docking_pro.workflow.ensemble_io import ensemble_member_path
+
+    for name, entry in (receptors or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        for member in entry.get("ensemble_members") or []:
+            try:
+                ensemble_member_path(member)
+            except UnsafePathError as exc:
+                raise HTTPException(status_code=400, detail=f"Receptor {name!r}: {exc}") from exc
 
 
 class CreateStationBody(BaseModel):
@@ -491,6 +507,7 @@ def create_workspace_router() -> APIRouter:
             if body.project_name is not None:
                 master["project_name"] = body.project_name
             if body.receptors is not None:
+                _check_ensemble_members(body.receptors)
                 master["receptors"] = body.receptors
             if body.ligands is not None:
                 master["ligands"] = body.ligands

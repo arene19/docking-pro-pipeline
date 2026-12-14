@@ -23,7 +23,7 @@ from docking_pro.licensing.tier_manager import (
     sanitize_tier_artifacts,
 )
 from docking_pro.logging_config import configure_logging, get_logger, set_run_context
-from docking_pro.paths import get_active_station, rel, setup_runtime_directories
+from docking_pro.paths import get_active_station, is_safe_path_component, rel, setup_runtime_directories
 from docking_pro.chemistry.protonation import (
     base_ligand_id_from_protonation,
     collapse_protonation_screening_results,
@@ -749,6 +749,20 @@ def _run_pipeline_locked(
         raise ValueError("No active ligands found in configuration (all filtered or inactive)")
     if not receptors_dict:
         raise ValueError("No active receptors found in configuration")
+    # Ligand and target names become file names below (``<name>.sdf``/``.pdbqt``/
+    # ``.meta``, ``docked_poses/<target>/``) and some of those joins do not go
+    # through rel(). Refuse a name that could leave its directory before any
+    # file is unlinked or written.
+    unsafe_names = [
+        f"ligand {name!r}" for name in flat_ligands if not is_safe_path_component(name)
+    ] + [f"target {name!r}" for name in receptors_dict if not is_safe_path_component(name)]
+    if unsafe_names:
+        raise ValueError(
+            "Unsafe name(s) cannot be used as file names: "
+            + ", ".join(unsafe_names)
+            + ". Rename them in the library (no '/', '\\', drive prefix, control characters, "
+            "'.' or '..')."
+        )
 
     run_dir = create_run_folder(project_name, config)
     run_id = run_dir.name

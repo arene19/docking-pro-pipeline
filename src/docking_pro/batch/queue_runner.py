@@ -14,7 +14,7 @@ import pandas as pd
 import yaml
 
 from docking_pro.logging_config import get_logger
-from docking_pro.paths import rel
+from docking_pro.paths import is_safe_path_component, rel
 from docking_pro.pipeline.cancel import (
     PipelineCancelledError,
     batch_cancel_scope,
@@ -136,6 +136,12 @@ def parse_ligand_csv(csv_path: str | Path) -> tuple[dict[str, str], list[str], l
         smiles = str(row[smiles_col]).strip()
         if not ligand_id or ligand_id.lower() == "nan":
             errors.append(f"Row {row_num}: missing ligand_id")
+            continue
+        if not is_safe_path_component(ligand_id):
+            errors.append(
+                f"Row {row_num}: invalid ligand_id {ligand_id!r} (no '/', '\\', drive prefix, "
+                "control characters, or '.' / '..')"
+            )
             continue
         if ligand_id in first_row_for_id:
             first_row = first_row_for_id[ligand_id]

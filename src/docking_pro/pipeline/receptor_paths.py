@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import glob
 from pathlib import Path
 
 from docking_pro.paths import rel
@@ -85,7 +86,7 @@ def resolve_protonated_receptor(
     protonated_dir = rel("proteins", "protonated")
     if protonated_dir.is_dir():
         matches = sorted(
-            protonated_dir.glob(f"{target_name}_*_protonated.pdb"),
+            protonated_dir.glob(f"{glob.escape(target_name)}_*_protonated.pdb"),
             key=lambda path: path.stat().st_mtime,
         )
         if matches:

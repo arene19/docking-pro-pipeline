@@ -13,7 +13,7 @@ from rdkit.Chem import AllChem
 
 from docking_pro.chemistry.warhead_presets import build_conjugate_smiles, resolve_tether_options
 from docking_pro.logging_config import get_logger
-from docking_pro.paths import rel
+from docking_pro.paths import rel, validate_path_component
 from docking_pro.pipeline.docking_engine import add_run_warning
 from docking_pro.pipeline.pipeline_utils import clean_subprocess_env
 from docking_pro.workflow.cache_fingerprint import file_content_fingerprint
@@ -169,6 +169,8 @@ def prepare_covalent_ligand_for_target(
     random_seed: int = 42,
 ) -> Path:
     """Full covalent prep pipeline for one ligand against one receptor target."""
+    # The name becomes ``<name>_covalent.sdf/.pdbqt/.meta`` below.
+    validate_path_component(ligand_name, kind="ligand name")
     warhead = stored_ligand_warhead(ligand_info)
     if not warhead:
         raise ValueError(

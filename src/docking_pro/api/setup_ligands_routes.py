@@ -32,7 +32,13 @@ from docking_pro.api.upload_limits import (
 from docking_pro.licensing.rbac import Permission, has_permission
 from docking_pro.licensing.tier_manager import Feature, get_limits, get_tier_manager
 from docking_pro.logging_config import get_logger
-from docking_pro.paths import active_station_context, clear_paths_cache, rel
+from docking_pro.paths import (
+    UnsafePathError,
+    active_station_context,
+    clear_paths_cache,
+    rel,
+    validate_path_component,
+)
 from docking_pro.workspace.manager import sanitize_station_id, station_exists, validate_station_id
 
 logger = get_logger(__name__)
@@ -47,8 +53,10 @@ def _sanitize_ligand_name(name: str) -> str:
         raise HTTPException(status_code=400, detail="Ligand name cannot be empty.")
     if len(cleaned) > 120:
         raise HTTPException(status_code=400, detail="Ligand name is too long.")
-    if cleaned != Path(cleaned).name or ".." in cleaned or "/" in cleaned or "\\" in cleaned:
-        raise HTTPException(status_code=400, detail="Invalid ligand name.")
+    try:
+        validate_path_component(cleaned, kind="ligand name")
+    except UnsafePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return cleaned
 
 
@@ -74,6 +82,8 @@ def _save_master(master: dict[str, Any], station_id: str) -> None:
             status_code=400,
             detail=f"Could not load station config: {exc}",
         ) from exc
+    except UnsafePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _require_feature(feature: Feature, label: str) -> None:
@@ -560,6 +570,13 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
                     _require_feature(Feature.ENSEMBLE_DOCKING, "Ensemble docking")
                 entry["ensemble_enabled"] = bool(body.ensemble_enabled)
             if body.ensemble_members is not None:
+                from docking_pro.workflow.ensemble_io import ensemble_member_path
+
+                for member in body.ensemble_members:
+                    try:
+                        ensemble_member_path(member)
+                    except UnsafePathError as exc:
+                        raise HTTPException(status_code=400, detail=str(exc)) from exc
                 entry["ensemble_members"] = list(body.ensemble_members)
 
             if body.flexible_residues is not None:
@@ -925,6 +942,11 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
             if not name:
                 invalid.append({"name": entry.name, "message": "Ligand name cannot be empty."})
                 continue
+            try:
+                validate_path_component(name, kind="ligand name")
+            except UnsafePathError as exc:
+                invalid.append({"name": name, "message": str(exc)})
+                continue
             if name in seen_names:
                 duplicate_names.append(name)
             seen_names.add(name)
@@ -936,7 +958,7 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
         if invalid:
             raise HTTPException(
                 status_code=400,
-                detail={"message": "One or more SMILES are invalid.", "invalid": invalid},
+                detail={"message": "One or more ligand names or SMILES are invalid.", "invalid": invalid},
             )
 
         with active_station_context(station_id):
@@ -1148,7 +1170,10 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
         )
 
         try:
-            pair = generate_rs_enantiomer_pair(body.base_name.strip(), body.smiles.strip())
+            base_name = _sanitize_ligand_name(body.base_name)
+            pair = generate_rs_enantiomer_pair(base_name, body.smiles.strip())
+        except HTTPException:
+            raise
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1265,9 +1290,10 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
             clear_paths_cache()
             from docking_pro.chemistry.enantiomer_tools import enumerate_stereoisomers
 
+            base_name = _sanitize_ligand_name(body.base_name)
             try:
                 pairs = enumerate_stereoisomers(
-                    body.base_name.strip(),
+                    base_name,
                     body.smiles.strip(),
                     body.max_isomers,
                 )
@@ -1366,6 +1392,7 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
             clear_paths_cache()
             from docking_pro.workflow.cache_manager import find_ligand_cache_files
 
+            ligand_id = _sanitize_ligand_name(ligand_id)
             return {"station_id": station_id, "ligand_id": ligand_id, "entries": find_ligand_cache_files(ligand_id)}
 
     @router.post("/stations/{station_id}/ligands/cache/clear")
@@ -1385,7 +1412,9 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
             if body.all:
                 targets = library_ids
             else:
-                targets = [str(x).strip() for x in (body.ligand_ids or []) if str(x).strip()]
+                targets = [
+                    _sanitize_ligand_name(str(x)) for x in (body.ligand_ids or []) if str(x).strip()
+                ]
             if not targets:
                 raise HTTPException(status_code=400, detail="No ligands selected")
             from docking_pro.workflow.cache_manager import clear_ligand_cache, sweep_ligand_meta_files
