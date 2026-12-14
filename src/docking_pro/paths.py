@@ -36,7 +36,17 @@ def clear_paths_cache() -> None:
 
 
 def set_active_station(station_id: str | None) -> None:
-    """Set the active Docking Station for path resolution in the current context."""
+    """Set the active Docking Station for path resolution, process-wide.
+
+    This sets both the per-context :data:`_active_station_var` and the
+    ``DOCKING_PRO_STATION`` environment variable. The environment variable is
+    what child processes (Vina/PLIP workers, cloud jobs, the Streamlit UI's
+    subprocesses) inherit, so it must stay in step for single-station
+    processes: the CLI, scripts and the single-user Streamlit UI.
+
+    Server processes that handle several stations concurrently must use
+    :func:`active_station_context` instead, which is per-context only.
+    """
     _active_station_var.set(station_id)
     if station_id:
         os.environ["DOCKING_PRO_STATION"] = station_id
@@ -45,34 +55,45 @@ def set_active_station(station_id: str | None) -> None:
 
 
 def get_active_station() -> str | None:
-    """Return the active station id from runtime context or environment."""
-    env_station = os.environ.get("DOCKING_PRO_STATION")
-    if env_station:
-        return env_station
+    """Return the active station id: the runtime context first, then the environment.
+
+    The ContextVar is checked **before** ``DOCKING_PRO_STATION`` so that a
+    request or task scoped with :func:`active_station_context` always resolves
+    its own station, even while another thread in the same process has a
+    different station in the environment (P3-019). The environment variable
+    remains the fallback, because it is how a station reaches a child process
+    that has no ContextVar of its own.
+    """
     station = _active_station_var.get()
     if station:
         return station
+    env_station = os.environ.get("DOCKING_PRO_STATION")
+    if env_station:
+        return env_station
     return None
 
 
 @contextmanager
 def active_station_context(station_id: str | None) -> Iterator[None]:
-    """Temporarily scope path resolution to a station within the current task/thread."""
+    """Temporarily scope path resolution to a station within the current task/thread.
+
+    Scoping is per-context only: the process-wide ``DOCKING_PRO_STATION``
+    environment variable is deliberately left untouched, so two threads (for
+    example two sync FastAPI route handlers) can hold different stations at the
+    same time without either seeing the other's. Child processes spawned inside
+    this context still receive the station, because
+    :func:`docking_pro.pipeline.pipeline_utils.python_worker_env` reads it from
+    :func:`get_active_station` and passes it in the child's environment.
+    """
     if station_id is None:
         yield
         return
 
     token: Token[str | None] = _active_station_var.set(station_id)
-    prev_env = os.environ.get("DOCKING_PRO_STATION")
-    os.environ["DOCKING_PRO_STATION"] = station_id
     try:
         yield
     finally:
         _active_station_var.reset(token)
-        if prev_env is not None:
-            os.environ["DOCKING_PRO_STATION"] = prev_env
-        else:
-            os.environ.pop("DOCKING_PRO_STATION", None)
 
 
 def station_root(station_id: str) -> Path:
