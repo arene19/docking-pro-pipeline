@@ -18,7 +18,6 @@ from docking_pro.paths import rel
 from docking_pro.pipeline.cancel import (
     PipelineCancelledError,
     batch_cancel_scope,
-    clear_cancel,
     is_cancelled,
 )
 from docking_pro.pipeline.config_utils import build_config_from_inputs, load_config
@@ -179,9 +178,12 @@ def run_batch_queue(
     chunk_size: int = BATCH_CHUNK_SIZE,
 ) -> pd.DataFrame:
     """Run ligands through the pipeline in batched virtual-screening chunks."""
+    # Joins the caller's batch scope when it opened one for its station (API
+    # and Streamlit batch workers), otherwise opens a fresh one. Either way the
+    # scope is this batch's own and starts uncancelled, so there is no earlier
+    # cancel to clear, and clearing here could drop a cancel requested for
+    # this batch after its worker started (04#4).
     with batch_cancel_scope():
-        # Clear a previous batch cancel only. Docking-job cancel stays set.
-        clear_cancel()
         return _run_batch_queue_scoped(
             ligands,
             receptor_name,

@@ -138,7 +138,7 @@ def test_api_and_ui_lock_station_id_parity(tmp_path) -> None:
     finally:
         set_active_station(station_id)
         clear_paths_cache()
-        release_lock()
+        release_lock(force=True)
         set_active_station(None)
         clear_paths_cache()
         delete_station(station_id)
@@ -146,17 +146,26 @@ def test_api_and_ui_lock_station_id_parity(tmp_path) -> None:
 
 def test_acquire_lock_idempotent_refreshes_user(monkeypatch) -> None:
     """UI parent pre-acquire can be enriched when the subprocess env carries SSO user."""
-    acquire_lock(os.getpid(), "StationA", run_id=None)
+    owner = acquire_lock(os.getpid(), "StationA", run_id=None)
     monkeypatch.setenv("DOCKING_PRO_SSO_AUTHENTICATED_USER", "alice@corp.example")
-    acquire_lock(os.getpid(), "StationA", run_id=None)
+    acquire_lock(os.getpid(), "StationA", run_id=None, owner=owner)
     assert read_lock()["user"] == "alice@corp.example"
+    assert read_lock()["owner"] == owner
 
 
-def test_acquire_lock_is_idempotent_for_same_pid() -> None:
-    """UI parent pre-acquire + subprocess self-acquire share the same pid — no conflict."""
-    acquire_lock(os.getpid(), "StationA", run_id=None)
-    acquire_lock(os.getpid(), "StationA", run_id=None)  # must not raise
+def test_acquire_lock_is_idempotent_for_same_owner_token() -> None:
+    """UI parent pre-acquire + subprocess self-acquire share the owner token — no conflict.
+
+    Before 06#7 this was keyed on the pid alone, which also let a second run in
+    the same process share the lock; see test_run_lock_cancel_d4_d5.py.
+    """
+    owner = acquire_lock(os.getpid(), "StationA", run_id=None)
+    assert acquire_lock(os.getpid(), "StationA", run_id=None, owner=owner) == owner  # must not raise
     assert read_lock()["pid"] == os.getpid()
+    with pytest.raises(PipelineLockError):
+        acquire_lock(os.getpid(), "StationA", run_id=None)
+    release_lock(owner=owner)
+    assert read_lock() is None
 
 
 def test_acquire_lock_reclaims_dead_pid_lock() -> None:
@@ -282,10 +291,10 @@ def test_lock_is_scoped_per_station(monkeypatch, tmp_path) -> None:
     finally:
         set_active_station(station_a)
         clear_paths_cache()
-        release_lock()
+        release_lock(force=True)
         set_active_station(station_b)
         clear_paths_cache()
-        release_lock()
+        release_lock(force=True)
         set_active_station(None)
         clear_paths_cache()
         delete_station(station_a)

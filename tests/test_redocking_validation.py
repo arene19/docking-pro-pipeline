@@ -229,7 +229,7 @@ def test_save_redocking_result_preserves_other_targets(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_validate_target_redocking_clears_stale_cancel_flag(monkeypatch, tmp_path):
+def test_validate_target_redocking_neither_aborts_on_nor_clears_caller_cancel(monkeypatch, tmp_path):
     """A prior Cancel left the process cancel event set — redock must reset it."""
     from docking_pro.pipeline.cancel import clear_cancel, is_cancelled, request_cancel
 
@@ -242,13 +242,15 @@ def test_validate_target_redocking_clears_stale_cancel_flag(monkeypatch, tmp_pat
     request_cancel()
     assert is_cancelled()
 
-    # Fail early (no structure) after clear_cancel — proves we cleared before docking.
+    # Fail early (no structure). Redocking runs in its own cancel scope, so a
+    # leftover cancel does not abort it, and it does not clear the caller's
+    # cancel either — that flag may belong to a running docking job (04#8, 06#11).
     result = validate_target_redocking(
         "Missing_Target",
         {"pdb_id": "ZZZZ", "chain": "A", "native_ligand_resname": "LIG"},
         download_if_missing=False,
     )
-    assert not is_cancelled()
+    assert is_cancelled()
     assert "cancelled by user" not in (result.detail or "").lower()
     assert result.status == "error"
     clear_cancel()

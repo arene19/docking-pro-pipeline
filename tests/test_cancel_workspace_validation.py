@@ -37,15 +37,22 @@ def test_dock_and_batch_cancel_do_not_clear_each_other() -> None:
     assert is_cancelled()
     assert not is_batch_cancelled()
 
-    request_batch_cancel()
     clear_cancel()
-    assert not is_cancelled()
-    assert is_batch_cancelled()
-    with batch_cancel_scope():
+    with batch_cancel_scope("StationA"):
+        assert request_batch_cancel("StationA") is True
         assert is_cancelled()
+        assert is_batch_cancelled("StationA")
         clear_cancel()
+        assert not is_cancelled()
     assert not is_cancelled()
     assert not is_batch_cancelled()
+
+    # Cancel state is per run (D4): a batch cancel with no batch running is a
+    # no-op, so it cannot linger and abort, or be cleared by, the next batch.
+    assert request_batch_cancel() is False
+    assert not is_batch_cancelled()
+    with batch_cancel_scope():
+        assert not is_cancelled()
 
 
 def test_cancel_request_and_check() -> None:

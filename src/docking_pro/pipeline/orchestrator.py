@@ -79,6 +79,7 @@ from docking_pro.pipeline.ligand_prep import (
 from docking_pro.pipeline.receptor_paths import resolve_custom_receptor_pdb
 from docking_pro.pipeline.run_lock import (
     PipelineLockError,
+    LOCK_OWNER_ENV,
     acquire_lock,
     is_lock_active,
     read_lock,
@@ -570,6 +571,7 @@ def run_pipeline(
     skip_pre_dock_filter: bool = False,
     lock_user: str | None = None,
     reset_cancel: bool = True,
+    lock_owner: str | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Execute the full docking workflow and return screening result DataFrames.
 
@@ -579,6 +581,12 @@ def run_pipeline(
     batch queue runner — none of them may bypass it. Raises
     :class:`docking_pro.pipeline.run_lock.PipelineLockError` immediately (no
     blocking/retry) if another run is already active for the current station.
+
+    The lock is held by a fresh owner token for this call, so a second run in
+    the same process (API worker + batch thread, two batch queues) is refused
+    rather than sharing it, and this run's release never deletes another run's
+    lock (06#7, 15#2). ``lock_owner`` adopts a lock acquired for this process
+    by the UI parent (``DOCKING_PRO_RUN_LOCK_OWNER``, read by :func:`main`).
     """
     configure_logging()
     sanitize_tier_artifacts()
@@ -595,7 +603,7 @@ def run_pipeline(
         assert_can_start_job()
 
     station_id = get_active_station()
-    acquire_lock(os.getpid(), station_id, user=lock_user)
+    owner = acquire_lock(os.getpid(), station_id, user=lock_user, owner=lock_owner)
     try:
         # Reset any leftover cancel flag from a prior Cancel / shutdown so this
         # run is not aborted immediately (BETA-S-010). Batch chunks pass
@@ -616,9 +624,10 @@ def run_pipeline(
                 progress_callback=progress_callback,
                 outcome=outcome,
                 skip_pre_dock_filter=skip_pre_dock_filter,
+                lock_owner=owner,
             )
     finally:
-        release_lock(os.getpid())
+        release_lock(owner=owner)
 
 
 def _run_pipeline_locked(
@@ -631,6 +640,7 @@ def _run_pipeline_locked(
     progress_callback: Callable[[int, int, str, str], None] | None,
     outcome: dict[str, Any] | None,
     skip_pre_dock_filter: bool,
+    lock_owner: str | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Body of :func:`run_pipeline`, executed while the exclusive lock is held."""
     from docking_pro.licensing.license_manager import enforce_production_deploy
@@ -752,7 +762,7 @@ def _run_pipeline_locked(
 
     run_dir = create_run_folder(project_name, config)
     run_id = run_dir.name
-    update_lock_run_id(os.getpid(), run_id)
+    update_lock_run_id(os.getpid(), run_id, owner=lock_owner)
     latest_marker = rel("runs", "_latest_run_id")
     latest_marker.parent.mkdir(parents=True, exist_ok=True)
     latest_marker.write_text(run_id, encoding="utf-8")
@@ -1493,6 +1503,9 @@ def main() -> None:
             force_reprotonation=args.force_reprotonation,
             enable_flexible=args.flexible,
             report_all=args.report_all,
+            # Set only by the UI parent, which already acquired the lock for
+            # this subprocess's pid with this token.
+            lock_owner=os.environ.get(LOCK_OWNER_ENV) or None,
         )
     except PipelineLockError as exc:
         logger.error(str(exc))

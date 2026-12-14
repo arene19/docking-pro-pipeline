@@ -868,9 +868,10 @@ def test_cancel_dequeued_queued_job_sets_cancel_requested(monkeypatch) -> None:
     server._current_job_id = job_id
 
     client = TestClient(server.create_app(), headers={"X-API-Key": "secret-key"})
-    with patch("docking_pro.api.server.request_cancel") as mock_cancel:
+    with patch("docking_pro.api.server.request_job_cancel") as mock_cancel:
         response = client.post(f"/jobs/{job_id}/cancel")
-        mock_cancel.assert_called_once()
+        # Only this job's cancel scope, never the process-wide flag (02#4).
+        mock_cancel.assert_called_once_with(job_id)
     assert response.status_code == 200
     body = response.json()
     assert body["cancelled"] is True

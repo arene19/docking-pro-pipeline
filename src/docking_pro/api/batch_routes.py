@@ -36,7 +36,7 @@ from docking_pro.licensing.rbac import Permission, has_permission
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import active_station_context, clear_paths_cache, rel
-from docking_pro.pipeline.cancel import PipelineCancelledError, request_batch_cancel
+from docking_pro.pipeline.cancel import PipelineCancelledError, batch_cancel_scope, request_batch_cancel
 from docking_pro.pipeline.run_lock import PipelineLockError
 from docking_pro.pipeline.config_utils import active_receptor_names
 from docking_pro.workflow.pre_dock_filter import filter_ligands_pre_dock
@@ -156,7 +156,9 @@ def _run_batch_worker(
         progress_updates.append((current, total, ligand_id, status))
 
     try:
-        with active_station_context(station_id):
+        # This station's own batch cancel scope (04#4): cancelling another
+        # station's batch, or starting one, never touches this one.
+        with batch_cancel_scope(station_id), active_station_context(station_id):
             clear_paths_cache()
             stale_results = rel("results", "batch_results.csv")
             if stale_results.is_file():
@@ -500,7 +502,7 @@ def register_batch_routes(router: APIRouter, *, auth_fn) -> None:
         worker = _get_worker(station_id)
         if not worker or not worker.running:
             raise HTTPException(status_code=404, detail="No running batch queue on this station")
-        request_batch_cancel()
+        request_batch_cancel(station_id)
         return {"ok": True, "message": "Cancellation requested — finishing current ligand, then stopping."}
 
     @router.get("/stations/{station_id}/batch/status")

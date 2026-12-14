@@ -45,8 +45,10 @@ from docking_pro.licensing.tier_manager import (
 from docking_pro.pipeline.cancel import (
     PipelineCancelledError,
     clear_cancel,
+    job_cancel_scope,
     request_batch_cancel,
     request_cancel,
+    request_job_cancel,
 )
 from docking_pro.pipeline.config_utils import load_config
 from docking_pro.pipeline.dry_run import validate_pipeline_config
@@ -474,6 +476,9 @@ def _map_manifest_to_job_status(manifest_status: str | None) -> str:
     return "failed"
 
 
+_TERMINAL_JOB_STATUSES = frozenset({"completed", "completed_with_errors", "failed", "cancelled"})
+
+
 def _set_job_fields(job_id: str, **fields: Any) -> None:
     with _jobs_lock:
         job = dict(_jobs.get(job_id) or store_get_job(job_id) or {})
@@ -482,6 +487,26 @@ def _set_job_fields(job_id: str, **fields: Any) -> None:
         job.update(fields)
         _jobs[job_id] = job
         upsert_job(job_id, job)
+
+
+def _set_job_fields_unless_finished(job_id: str, **fields: Any) -> str | None:
+    """Apply ``fields`` only while the job is still unfinished.
+
+    Re-reads the job under ``_jobs_lock``, so a status read earlier (outside
+    the lock) cannot be acted on after the job finished. Returns the finished
+    status and writes nothing when the job is already terminal (review 02#4).
+    """
+    with _jobs_lock:
+        job = dict(_jobs.get(job_id) or store_get_job(job_id) or {})
+        status = str(job.get("status") or "")
+        if status in _TERMINAL_JOB_STATUSES:
+            return status
+        if "job_id" not in job:
+            job["job_id"] = job_id
+        job.update(fields)
+        _jobs[job_id] = job
+        upsert_job(job_id, job)
+        return None
 
 
 def _resolve_job_receptors(payload: DockJobRequestModel) -> dict[str, dict[str, Any]]:
@@ -575,7 +600,12 @@ def _execute_job(
             email = str(job.get("submitted_by_email") or "").strip()
             lock_user = email or None
 
-    with active_station_context(station_id):
+    # The job's own cancel scope (D4): request_job_cancel(job_id) reaches only
+    # this run and its worker subprocess, and nothing another job, batch queue
+    # or redock request does can clear this job's cancel or replace its tracked
+    # subprocess. Opened before the cancel_requested check below, so a cancel
+    # that lands after that check still stops the run.
+    with active_station_context(station_id), job_cancel_scope(job_id):
         clear_paths_cache()
         try:
             _set_job_fields(
@@ -596,11 +626,13 @@ def _execute_job(
                     completed_at=datetime.now(timezone.utc).isoformat(),
                 )
             else:
-                clear_cancel()
+                # The scope is new, so it holds no leftover cancel; a cancel
+                # set in it already is for this job and must not be cleared.
                 run_pipeline(
                     config_path=temp_config,
                     outcome=outcome,
                     lock_user=lock_user,
+                    reset_cancel=False,
                     **run_options.as_kwargs(),
                 )
                 if outcome.get("run_id"):
@@ -687,7 +719,6 @@ def _execute_job(
             )
         finally:
             clear_paths_cache()
-            clear_cancel()
     Path(temp_config).unlink(missing_ok=True)
 
 
@@ -1381,19 +1412,30 @@ def create_app(*, recover_jobs: bool = False):
                     "was_queued": True,
                 }
             # Already dequeued — race with worker; fall through to running cancel.
-            _set_job_fields(job_id, cancel_requested=True)
+            finished = _set_job_fields_unless_finished(job_id, cancel_requested=True)
+            if finished is not None:
+                raise HTTPException(status_code=409, detail=f"Job already finished ({finished})")
 
         # Running (or about to run): cooperative cancel for the in-process worker.
         if _current_job_id == job_id or status in {"running", "queued"}:
             if status == "running":
-                _set_job_fields(job_id, cancel_requested=True, status="cancelled", pipeline_status="cancelled")
+                finished = _set_job_fields_unless_finished(
+                    job_id, cancel_requested=True, status="cancelled", pipeline_status="cancelled"
+                )
             else:
                 # The worker has dequeued this job but has not changed it to
                 # running yet. Keep the durable state queued until the worker
                 # observes cancel_requested; otherwise another process can
                 # mistake a still-executing job for a terminal cancellation.
-                _set_job_fields(job_id, cancel_requested=True)
-            request_cancel()
+                finished = _set_job_fields_unless_finished(job_id, cancel_requested=True)
+            if finished is not None:
+                # The job finished after the snapshot above: keep its real
+                # status and do not cancel anything (02#4 path A).
+                raise HTTPException(status_code=409, detail=f"Job already finished ({finished})")
+            # Only this job's scope: a job queued in the store but not running
+            # in this process (02#4 path B), or one that finished meanwhile,
+            # cancels nothing else.
+            request_job_cancel(job_id)
             # Prefer marking the run folder cancelled when we already know the run_id
             run_id = job.get("run_id") or job.get("checkpoint_run_id")
             if run_id:
