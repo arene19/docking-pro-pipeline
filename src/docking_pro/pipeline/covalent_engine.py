@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import shutil
+import subprocess
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -17,6 +20,7 @@ from docking_pro.pipeline.covalent_prep import parse_covalent_residue_token
 from docking_pro.pipeline.docking_engine import (
     DEFAULT_DOCK_TIMEOUT_S,
     DockingResult,
+    _run_python_worker,
     add_run_warning,
     filter_poses_by_energy_range,
     resolve_cpu_count,
@@ -101,8 +105,15 @@ def run_covalent_vina_docking(
     n_cpu: int | None = None,
     warhead: str = "",
     covalent_residue: str = "",
+    dock_timeout_s: int | None = None,
 ) -> DockingResult:
-    """Dock a Meeko-prepared covalent conjugate as the sole flexible layer."""
+    """Dock a Meeko-prepared covalent conjugate as the sole flexible layer.
+
+    The tether check runs here, so its run warning reaches this run. The Vina
+    search itself runs in an isolated worker subprocess, like standard Vina,
+    so it can be cancelled and is stopped after ``dock_timeout_s`` seconds
+    (07#7). Inside a worker (``_DOCKING_PRO_VINA_WORKER=1``) it runs in-process.
+    """
     logger.info("Covalent docking %s -> %s (%s)", ligand_name, target_name, covalent_residue)
     start_time = time.time()
     result = DockingResult(
@@ -113,20 +124,105 @@ def run_covalent_vina_docking(
         scoring_engine="vina_covalent",
     )
 
-    try:
-        tether_ok, tether_reason = verify_covalent_tether(conjugate_pdbqt, covalent_residue)
-        if not tether_ok:
-            message = (
-                f"{ligand_name} on {target_name}: covalent sanity check failed — "
-                f"{tether_reason} Refusing to dock and label results as covalent."
-            )
-            logger.error(message)
-            add_run_warning(message)
-            result.error = message
-            result.success = False
-            result.runtime_seconds = time.time() - start_time
-            return result
+    tether_ok, tether_reason = verify_covalent_tether(conjugate_pdbqt, covalent_residue)
+    if not tether_ok:
+        message = (
+            f"{ligand_name} on {target_name}: covalent sanity check failed — "
+            f"{tether_reason} Refusing to dock and label results as covalent."
+        )
+        logger.error(message)
+        add_run_warning(message)
+        result.error = message
+        result.success = False
+        result.runtime_seconds = time.time() - start_time
+        return result
 
+    payload = {
+        "receptor_pdbqt": receptor_pdbqt,
+        "conjugate_pdbqt": conjugate_pdbqt,
+        "output_pdbqt": output_pdbqt,
+        "box_params": box_params,
+        "ligand_name": ligand_name,
+        "target_name": target_name,
+        "exhaustiveness": exhaustiveness,
+        "seed": seed,
+        "num_modes": num_modes,
+        "min_rmsd": min_rmsd,
+        "energy_range": energy_range,
+        "n_cpu": n_cpu,
+    }
+    if os.environ.get("_DOCKING_PRO_VINA_WORKER") == "1":
+        return _dock_covalent_conjugate_impl(**payload)
+
+    timeout = max(120, int(dock_timeout_s or DEFAULT_DOCK_TIMEOUT_S))
+    try:
+        proc = _run_python_worker(_COVALENT_WORKER_CODE, json.dumps(payload), timeout)
+    except subprocess.TimeoutExpired:
+        message = f"Covalent docking timed out after {timeout}s"
+        logger.error("%s for %s on %s", message, ligand_name, target_name)
+        result.error = message
+        result.success = False
+        result.runtime_seconds = time.time() - start_time
+        return result
+
+    lines = [line for line in (proc.stdout or "").splitlines() if line.strip()]
+    if proc.returncode != 0 or not lines:
+        detail = (proc.stderr or "").strip() or (proc.stdout or "").strip()
+        logger.error(
+            "Covalent docking subprocess failed for %s (rc=%s): %s",
+            ligand_name,
+            proc.returncode,
+            detail,
+        )
+        result.error = detail or "Covalent docking subprocess returned no result"
+        result.success = False
+        result.runtime_seconds = time.time() - start_time
+        return result
+    try:
+        return DockingResult(**json.loads(lines[-1]))
+    except (json.JSONDecodeError, TypeError) as exc:
+        logger.error("Invalid covalent docking payload for %s: %s", ligand_name, exc)
+        result.error = f"Invalid covalent docking payload: {exc}"
+        result.success = False
+        result.runtime_seconds = time.time() - start_time
+        return result
+
+
+_COVALENT_WORKER_CODE = """
+import json, os, sys
+from dataclasses import asdict
+os.environ["_DOCKING_PRO_VINA_WORKER"] = "1"
+payload = json.loads(sys.argv[1])
+from docking_pro.pipeline.covalent_engine import _dock_covalent_conjugate_impl
+print(json.dumps(asdict(_dock_covalent_conjugate_impl(**payload))))
+"""
+
+
+def _dock_covalent_conjugate_impl(
+    receptor_pdbqt: str,
+    conjugate_pdbqt: str,
+    output_pdbqt: str,
+    box_params: dict,
+    *,
+    ligand_name: str,
+    target_name: str,
+    exhaustiveness: int = 32,
+    seed: int = 42,
+    num_modes: int = 20,
+    min_rmsd: float = 1.0,
+    energy_range: float = 3.0,
+    n_cpu: int | None = None,
+) -> DockingResult:
+    """Run the Vina flexres search for one verified conjugate, in this process."""
+    start_time = time.time()
+    result = DockingResult(
+        ligand_name=ligand_name,
+        target_name=target_name,
+        best_affinity=float("inf"),
+        docked_pdbqt=output_pdbqt,
+        scoring_engine="vina_covalent",
+    )
+    try:
         allocated_cpus = resolve_cpu_count(n_cpu)
         vina = Vina(sf_name="vina", cpu=allocated_cpus, seed=seed, verbosity=0)
         vina.set_receptor(
@@ -180,8 +276,15 @@ def virtual_screening_covalent(
     ligand_meta: dict[str, dict] | None = None,
     covalent_residue: str = "",
     param_fingerprint: str | None = None,
+    dock_timeout: int = DEFAULT_DOCK_TIMEOUT_S,
 ) -> pd.DataFrame:
-    """Dock pre-prepared covalent conjugates against a rigid receptor."""
+    """Dock pre-prepared covalent conjugates against a rigid receptor.
+
+    Checks for a cancel request before each ligand, and stops any one ligand
+    after ``dock_timeout`` seconds.
+    """
+    from docking_pro.pipeline.cancel import check_cancelled
+
     out_dir = Path(output_dir) if output_dir else rel("results", "docked_poses", target_name)
     out_dir.mkdir(parents=True, exist_ok=True)
     ligand_meta = ligand_meta or {}
@@ -191,6 +294,7 @@ def virtual_screening_covalent(
     total = len(items)
 
     for index, (ligand_name, conjugate_path) in enumerate(items, start=1):
+        check_cancelled()
         meta = ligand_meta.get(ligand_name, {})
         output_pdbqt = out_dir / f"{ligand_name}_{target_name}_covalent.pdbqt"
         dock_result = run_covalent_vina_docking(
@@ -208,6 +312,7 @@ def virtual_screening_covalent(
             seed=seed,
             warhead=str(meta.get("warhead", "")),
             covalent_residue=covalent_residue,
+            dock_timeout_s=dock_timeout,
         )
         row = asdict(dock_result)
         dock_runtime = float(row.get("runtime_seconds") or 0.0)

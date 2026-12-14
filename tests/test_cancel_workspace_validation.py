@@ -240,7 +240,7 @@ def test_run_python_worker_uses_start_new_session(monkeypatch) -> None:
         def poll(self):
             return 0
 
-        def communicate(self):
+        def communicate(self, timeout=None):
             return ("{}", "")
 
     monkeypatch.setattr(subprocess, "Popen", FakeProc)

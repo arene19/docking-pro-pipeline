@@ -123,48 +123,24 @@ def gnina_job_succeeded(
 
 
 def _run_gnina_subprocess(cmd: list[str], dock_timeout: int) -> tuple[int, str]:
-    """Run one GNINA CLI invocation. Return (returncode, combined log text)."""
-    from docking_pro.pipeline.cancel import (
-        PipelineCancelledError,
-        check_cancelled,
-        clear_subprocess,
-        is_cancelled,
-        register_subprocess,
-        terminate_subprocess_tree,
-    )
+    """Run one GNINA CLI invocation. Return (returncode, combined log text).
 
-    check_cancelled()
-    proc = subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=clean_subprocess_env(),
-        start_new_session=True,
-    )
-    register_subprocess(proc)
-    deadline = time.time() + max(1, int(dock_timeout))
+    Output is drained while GNINA runs, so a verbose log cannot fill the pipe
+    and stall a finished dock until the deadline (same defect as 07#1).
+    """
+    from docking_pro.pipeline.cancel import run_cancellable_subprocess
+
     try:
-        while proc.poll() is None:
-            if is_cancelled():
-                terminate_subprocess_tree(proc, wait_timeout=5)
-                raise PipelineCancelledError("Docking run cancelled by user")
-            if time.time() > deadline:
-                terminate_subprocess_tree(proc, wait_timeout=5)
-                try:
-                    stdout, stderr = proc.communicate(timeout=2)
-                except Exception:
-                    stdout, stderr = "", ""
-                raise subprocess.TimeoutExpired(
-                    cmd,
-                    dock_timeout,
-                    output=(stdout or "") + "\n" + (stderr or ""),
-                )
-            time.sleep(0.2)
-        stdout, stderr = proc.communicate()
-    finally:
-        clear_subprocess()
-    return int(proc.returncode or 0), (stdout or "") + "\n" + (stderr or "")
+        proc = run_cancellable_subprocess(
+            cmd, timeout=max(1, int(dock_timeout)), env=clean_subprocess_env()
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise subprocess.TimeoutExpired(
+            cmd,
+            dock_timeout,
+            output=(exc.output or "") + "\n" + (exc.stderr or ""),
+        ) from None
+    return int(proc.returncode or 0), (proc.stdout or "") + "\n" + (proc.stderr or "")
 
 
 def _run_gnina_with_optional_cpu_fallback(

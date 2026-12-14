@@ -224,7 +224,14 @@ def sdf_to_pdbqt_with_tool(
             rigid_macrocycles=False,
         )
         for setup in preparator.prepare(mol):
-            pdbqt_string = PDBQTWriterLegacy.write_string(setup)[0]
+            # write_string returns (text, is_ok, error_msg). On failure the text
+            # is empty, so writing it would cache a zero-byte PDBQT as a Meeko
+            # success and skip the OpenBabel fallback (07#3).
+            pdbqt_string, is_ok, error_msg = PDBQTWriterLegacy.write_string(setup)
+            if not is_ok or not str(pdbqt_string or "").strip():
+                raise RuntimeError(
+                    f"Meeko could not write a PDBQT ({str(error_msg or '').strip() or 'empty output'})"
+                )
             output_path.write_text(pdbqt_string, encoding="utf-8")
             return str(output_path), "meeko"
         raise RuntimeError("Meeko returned no setups")
@@ -248,6 +255,19 @@ def sdf_to_pdbqt_with_tool(
         raise RuntimeError(f"All conversion pipelines failed for {sdf_path.stem}") from exc
 
 
+def _is_usable_pdbqt(path: Path) -> bool:
+    """True if ``path`` exists and holds at least one atom record.
+
+    Earlier builds could cache an empty PDBQT when Meeko failed (07#3). Those
+    files must be rebuilt, not reused by every later run.
+    """
+    try:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            return any(line.startswith(("ATOM", "HETATM")) for line in handle)
+    except OSError:
+        return False
+
+
 def batch_convert_ligands(
     sdf_dir: str | Path | None = None,
     pdbqt_dir: str | Path | None = None,
@@ -265,7 +285,7 @@ def batch_convert_ligands(
     for sdf_file in sdf_path.glob("*.sdf"):
         expected = pdbqt_path / f"{sdf_file.stem}.pdbqt"
         tool_sidecar = expected.with_suffix(".prep_tool")
-        if expected.exists():
+        if _is_usable_pdbqt(expected):
             results[sdf_file.stem] = str(expected)
             continue
         try:

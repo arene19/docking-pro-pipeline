@@ -13,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -39,41 +40,16 @@ DEFAULT_DOCK_TIMEOUT_S = 900
 
 
 def _run_python_worker(worker_code: str, payload_json: str, timeout: int) -> subprocess.CompletedProcess[str]:
-    """Run an isolated Python worker subprocess with cooperative cancellation."""
-    from docking_pro.pipeline.cancel import (
-        PipelineCancelledError,
-        check_cancelled,
-        clear_subprocess,
-        is_cancelled,
-        register_subprocess,
-        terminate_subprocess_tree,
-    )
+    """Run an isolated Python worker subprocess with cooperative cancellation.
 
-    check_cancelled()
+    The worker's stdout and stderr are drained while it runs (07#1): a batch
+    worker prints one JSON blob for every ligand at the end, which can exceed
+    the pipe buffer and would otherwise block the worker until the deadline.
+    """
+    from docking_pro.pipeline.cancel import run_cancellable_subprocess
+
     cmd = [sys.executable, "-c", worker_code, payload_json]
-    proc = subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=python_worker_env(),
-        start_new_session=True,
-    )
-    register_subprocess(proc)
-    deadline = time.time() + max(120, int(timeout))
-    try:
-        while proc.poll() is None:
-            if is_cancelled():
-                terminate_subprocess_tree(proc, wait_timeout=5)
-                raise PipelineCancelledError("Docking run cancelled by user")
-            if time.time() > deadline:
-                terminate_subprocess_tree(proc, wait_timeout=5)
-                raise subprocess.TimeoutExpired(cmd, timeout)
-            time.sleep(0.2)
-        stdout, stderr = proc.communicate()
-        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
-    finally:
-        clear_subprocess()
+    return run_cancellable_subprocess(cmd, timeout=max(120, int(timeout)), env=python_worker_env())
 
 
 SCREENING_COLUMNS = [
@@ -470,26 +446,41 @@ def prepare_flexible_receptor(
         return str(rigid_output), str(flex_output)
 
     logger.info("Building flexible side-chains for %s", target_name)
-    output_basename = base_dir / pdb_name
-    cmd = ["mk_prepare_receptor.py", "-i", receptor_pdb, "-o", str(output_basename), "-p"]
-    for res in flex_res_list:
-        cmd.extend(["-f", str(res)])
-    result = run_external_command(cmd, env=clean_subprocess_env(), capture_output=True, text=True)
-
     # Meeko writes {basename}_rigid.pdbqt / {basename}_flex.pdbqt from -o {basename}.
-    # The engine caches under hashed names so residue-list changes miss stale files.
-    _promote_meeko_flex_outputs(base_dir / pdb_name, rigid_output, flex_output)
+    # Run it in a fresh directory for this call so files left by an earlier run
+    # with a different residue list can never be mistaken for this run's output
+    # (07#4), and promote them only if Meeko reported success.
+    work_dir = Path(tempfile.mkdtemp(prefix=f".{pdb_name}_{flex_key}_", dir=base_dir))
+    try:
+        output_basename = work_dir / pdb_name
+        cmd = ["mk_prepare_receptor.py", "-i", receptor_pdb, "-o", str(output_basename), "-p"]
+        for res in flex_res_list:
+            cmd.extend(["-f", str(res)])
+        result = run_external_command(
+            cmd, env=clean_subprocess_env(), capture_output=True, text=True
+        )
+        fresh_rigid = Path(f"{output_basename}_rigid.pdbqt")
+        fresh_flex = Path(f"{output_basename}_flex.pdbqt")
+        omitted_all = fresh_rigid.is_file() and not fresh_flex.is_file()
+        if result.returncode == 0:
+            _promote_meeko_flex_outputs(output_basename, rigid_output, flex_output)
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
-    if rigid_output.exists() and flex_output.exists():
+    if result.returncode == 0 and rigid_output.exists() and flex_output.exists():
         return str(rigid_output), str(flex_output)
 
-    reason = result.stderr.strip() or result.stdout.strip() or "unknown error"
-    omitted_all = rigid_output.exists() and not flex_output.exists()
-    if omitted_all:
-        reason = (
-            reason
-            or "every requested flexible residue was omitted (no movable side-chain atoms)"
+    reason = (
+        (result.stderr or "").strip()
+        or (result.stdout or "").strip()
+        or (
+            "every requested flexible residue was omitted (no movable side-chain atoms)"
+            if omitted_all
+            else ""
         )
+        or (f"mk_prepare_receptor.py exited with code {result.returncode}" if result.returncode else "")
+        or "unknown error"
+    )
 
     if not allow_flexible_rigid_fallback:
         raise ValueError(
@@ -511,15 +502,17 @@ def prepare_flexible_receptor(
 def _promote_meeko_flex_outputs(
     meeko_basename: Path, rigid_output: Path, flex_output: Path
 ) -> None:
-    """Copy Meeko's unhashed ``*_rigid.pdbqt`` / ``*_flex.pdbqt`` into cache-key names."""
-    unhashed_rigid = Path(f"{meeko_basename}_rigid.pdbqt")
-    unhashed_flex = Path(f"{meeko_basename}_flex.pdbqt")
-    if unhashed_rigid.is_file() and unhashed_rigid.resolve() != rigid_output.resolve():
-        if not rigid_output.exists():
-            shutil.copy2(unhashed_rigid, rigid_output)
-    if unhashed_flex.is_file() and unhashed_flex.resolve() != flex_output.resolve():
-        if not flex_output.exists():
-            shutil.copy2(unhashed_flex, flex_output)
+    """Move this call's Meeko ``*_rigid.pdbqt`` / ``*_flex.pdbqt`` into cache-key names.
+
+    Both files are promoted or neither is, so a half-written pair is never
+    cached.
+    """
+    fresh_rigid = Path(f"{meeko_basename}_rigid.pdbqt")
+    fresh_flex = Path(f"{meeko_basename}_flex.pdbqt")
+    if not (fresh_rigid.is_file() and fresh_flex.is_file()):
+        return
+    os.replace(fresh_rigid, rigid_output)
+    os.replace(fresh_flex, flex_output)
 
 
 def _run_vina_docking_impl(
@@ -1137,6 +1130,7 @@ def virtual_screening(
             ligand_meta=ligand_meta,
             covalent_residue=covalent_residue,
             param_fingerprint=param_fingerprint,
+            dock_timeout=dock_timeout,
         )
 
     engine = (scoring_engine or "vina").lower().strip()
