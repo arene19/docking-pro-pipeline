@@ -91,8 +91,13 @@ def render_receptor_input(
             help=HELP["upload_pdb"],
             key=wk("pdb_upload"),
         )
+        saved = None
         if uploaded:
-            saved = save_uploaded_receptor(uploaded.getvalue(), uploaded.name, target_name=target_name)
+            try:
+                saved = save_uploaded_receptor(uploaded.getvalue(), uploaded.name, target_name=target_name)
+            except ValueError as exc:
+                st.error(str(exc))
+        if saved:
             validation = validate_pdb_file(saved)
             if not validation.ok:
                 st.error(validation.message)

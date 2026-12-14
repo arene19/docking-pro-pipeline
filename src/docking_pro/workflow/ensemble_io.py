@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 from docking_pro.logging_config import get_logger
-from docking_pro.paths import get_workspace_root, rel
+from docking_pro.paths import UnsafePathError, ensure_within, get_workspace_root, is_within, rel
 from docking_pro.workspace.manager import sanitize_station_id
 
 logger = get_logger(__name__)
@@ -82,12 +82,35 @@ def extract_ensemble_zip(upload_bytes: bytes, target_name: str) -> list[str]:
     return relative_paths
 
 
+def ensemble_member_path(member: str | Path) -> Path:
+    """Map a configured ensemble member to its path, confined to this station's ensembles.
+
+    Members are stored as written by :func:`extract_ensemble_zip`: relative to
+    the station workspace (``proteins/ensemble/<target>/<frame>.pdb``) or, with
+    no station selected, absolute under the project's ``proteins/ensemble``.
+    Anything that lands outside ``proteins/ensemble`` of the active station
+    (an absolute path into another station, ``..`` segments, a drive, or a
+    symlink pointing out) raises :class:`UnsafePathError`; it does not have
+    to exist.
+    """
+    root = rel("proteins", "ensemble")
+    raw = str(member).strip()
+    if not raw:
+        raise UnsafePathError("Ensemble member path is empty")
+    path = Path(raw)
+    if path.is_absolute() or path.drive or path.anchor:
+        candidate = path
+    else:
+        candidate = rel(raw)
+    ensure_within(candidate, root, what="Ensemble member")
+    if candidate.exists() and not is_within(candidate.resolve(), root.resolve()):
+        raise UnsafePathError(f"Ensemble member escapes {root} through a link: {member}")
+    return candidate
+
+
 def resolve_ensemble_member_path(member: str | Path) -> Path:
-    """Resolve a configured ensemble member path to an absolute file."""
-    path = Path(member)
-    if path.is_file():
-        return path.resolve()
-    candidate = rel(str(member))
+    """Resolve a configured ensemble member path to an absolute file inside the station."""
+    candidate = ensemble_member_path(member)
     if candidate.is_file():
         return candidate.resolve()
     raise FileNotFoundError(f"Ensemble member not found: {member}")

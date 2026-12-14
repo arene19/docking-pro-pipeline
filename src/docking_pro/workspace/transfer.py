@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from docking_pro.logging_config import get_logger
-from docking_pro.paths import station_root
+from docking_pro.paths import contained_join, is_safe_path_component, is_within, station_root
 from docking_pro.pipeline.config_utils import get_smiles, load_master_config, save_master_config
 from docking_pro.workspace.manager import station_exists
 
@@ -103,6 +103,14 @@ def _has_binding_site(entry: dict[str, Any]) -> bool:
     return entry.get("selected_pocket") is not None
 
 
+def _source_inside(path: Path, root: Path) -> bool:
+    """True when ``path`` (links followed) lies inside the source station ``root``."""
+    try:
+        return is_within(path.resolve(), root.resolve())
+    except OSError:
+        return False
+
+
 def _safe_copy_file(src: Path, dest: Path, report: TransferReport) -> bool:
     if not src.is_file():
         return False
@@ -134,6 +142,9 @@ def _copy_receptor_files(
         out["ensemble_enabled"] = False
 
     pdb_id = str(out.get("pdb_id") or "").strip().upper()
+    if pdb_id and not is_safe_path_component(pdb_id):
+        report.errors.append(f"Protein '{name}': invalid pdb_id {pdb_id!r}; raw PDB not copied.")
+        pdb_id = ""
     if pdb_id:
         raw_src = src_root / "proteins" / "raw" / f"{pdb_id}.pdb"
         raw_dest = dest_root / "proteins" / "raw" / f"{pdb_id}.pdb"
@@ -148,19 +159,25 @@ def _copy_receptor_files(
     custom_src: Path | None = None
     custom_cfg = out.get("custom_pdb_path")
     if custom_cfg:
+        # Only files inside the source station may be copied: an absolute
+        # path, ``..`` or a link could otherwise pull another station's (or any
+        # readable) file into the destination (05#1).
         candidate = Path(str(custom_cfg))
+        if not (candidate.is_absolute() or candidate.anchor):
+            candidate = src_root / candidate
         if candidate.is_file():
-            custom_src = candidate
-        elif not candidate.is_absolute():
-            under = src_root / candidate
-            if under.is_file():
-                custom_src = under
+            if _source_inside(candidate, src_root):
+                custom_src = candidate
+            else:
+                report.errors.append(
+                    f"Protein '{name}': custom_pdb_path is outside the source station; not copied."
+                )
     canonical_custom = src_root / "proteins" / "custom" / f"{name}.pdb"
     if custom_src is None and canonical_custom.is_file():
         custom_src = canonical_custom
 
     if custom_src is not None:
-        dest_custom = dest_root / "proteins" / "custom" / f"{name}.pdb"
+        dest_custom = contained_join(dest_root / "proteins" / "custom", f"{name}.pdb")
         if _safe_copy_file(custom_src, dest_custom, report):
             out["custom_pdb_path"] = str(dest_custom)
             copied_structure = True
@@ -186,8 +203,13 @@ def _copy_ligand_files(
 
     def _resolve_src(raw: str) -> Path | None:
         path = Path(raw)
+        if not (path.is_absolute() or path.anchor):
+            path = src_root / path
         if path.is_file():
-            return path
+            if _source_inside(path, src_root):
+                return path
+            report.errors.append(f"Ligand '{name}': {raw} is outside the source station; not copied.")
+            return None
         under = ligands_src / path.name
         if under.is_file():
             return under
@@ -200,7 +222,7 @@ def _copy_ligand_files(
         src_path = _resolve_src(raw)
         if src_path is None:
             continue
-        dest = ligands_dest / src_path.name
+        dest = contained_join(ligands_dest, src_path.name)
         if _safe_copy_file(src_path, dest, report):
             out[key] = str(dest)
 
@@ -251,6 +273,9 @@ def transfer_station_assets(
     dest_ligands = dict(dest_master.get("ligands") or {})
 
     for name in protein_names:
+        if not is_safe_path_component(name):
+            report.errors.append(f"Invalid protein name {name!r}: not a safe file name.")
+            continue
         if name not in src_receptors:
             report.errors.append(f"Protein '{name}' not found in source station.")
             continue
@@ -284,6 +309,9 @@ def transfer_station_assets(
             report.copied_proteins.append(name)
 
     for name in ligand_names:
+        if not is_safe_path_component(name):
+            report.errors.append(f"Invalid ligand name {name!r}: not a safe file name.")
+            continue
         if name not in src_ligands:
             report.errors.append(f"Ligand '{name}' not found in source station.")
             continue

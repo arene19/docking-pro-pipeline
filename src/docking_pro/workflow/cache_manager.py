@@ -10,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 from docking_pro.logging_config import get_logger
-from docking_pro.paths import get_project_root, get_workspace_root, rel
+from docking_pro.paths import UnsafePathError, get_project_root, get_workspace_root, rel, validate_path_component
 
 logger = get_logger(__name__)
 
@@ -66,9 +66,18 @@ def archive_previous_results() -> tuple[str, Path, list[dict]]:
 
 
 def find_ligand_cache_files(ligand_name: str) -> list[dict]:
-    """Locate on-disk prep files, docked poses, and CSV rows for one ligand."""
+    """Locate on-disk prep files, docked poses, and CSV rows for one ligand.
+
+    A name that is not a safe file-name component (separators, ``..``, a
+    drive) finds nothing: it is never joined into a path or a glob.
+    """
     ligand_name = str(ligand_name).strip()
     if not ligand_name:
+        return []
+    try:
+        validate_path_component(ligand_name, kind="ligand name")
+    except UnsafePathError as exc:
+        logger.warning("Ligand cache lookup refused: %s", exc)
         return []
 
     entries: list[dict] = []
@@ -99,7 +108,8 @@ def find_ligand_cache_files(ligand_name: str) -> list[dict]:
     ]:
         _add(label, path)
 
-    for pose_path in sorted(glob.glob(str(rel("results", "docked_poses", "*", f"{ligand_name}_*_docked.pdbqt")))):
+    pose_pattern = rel("results", "docked_poses", "*", f"{glob.escape(ligand_name)}_*_docked.pdbqt")
+    for pose_path in sorted(glob.glob(str(pose_pattern))):
         target = Path(pose_path).parent.name
         if Path(pose_path).name != f"{ligand_name}_{target}_docked.pdbqt":
             continue  # the glob is a prefix match: "foo_*" also finds foo_bar's poses
@@ -134,10 +144,17 @@ def clear_ligand_cache(
     clear_docked: bool = True,
     clear_csv_rows: bool = True,
 ) -> tuple[list[dict], list[str]]:
-    """Delete selected cache artifacts for a ligand."""
+    """Delete selected cache artifacts for a ligand.
+
+    An unsafe ligand name deletes nothing and is reported in ``errors``.
+    """
     ligand_name = str(ligand_name).strip()
     manifest: list[dict] = []
     errors: list[str] = []
+    try:
+        validate_path_component(ligand_name, kind="ligand name")
+    except UnsafePathError as exc:
+        return manifest, [str(exc)]
 
     for entry in find_ligand_cache_files(ligand_name):
         action = entry["action"]

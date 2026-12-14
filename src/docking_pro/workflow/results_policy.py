@@ -121,9 +121,13 @@ def _clear_run_scoped_artifacts(ligand_names: list[str], target_names: list[str]
                 logger.warning("Could not trim screening CSV %s: %s", csv_path, exc)
 
         for ligand_name in pose_ligand_names:
+            # Names are globbed then unlinked: escape them so '*' / '[' in a
+            # name cannot widen the match to other ligands' or targets' poses.
+            esc_target = glob.escape(target_name)
+            esc_ligand = glob.escape(ligand_name)
             for pattern in (
-                rel("results", "docked_poses", target_name, f"{ligand_name}_{target_name}_docked.pdbqt"),
-                rel("results", "docked_poses", target_name, f"{ligand_name}_*_docked.pdbqt"),
+                rel("results", "docked_poses", esc_target, f"{esc_ligand}_{esc_target}_docked.pdbqt"),
+                rel("results", "docked_poses", esc_target, f"{esc_ligand}_*_docked.pdbqt"),
             ):
                 for pose_path in glob.glob(str(pattern)):
                     if not _is_cleared_pose(Path(pose_path), target_name, pose_ligand_names, parent_set):

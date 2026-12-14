@@ -239,14 +239,67 @@ def load_master_config(station_id: str | None = None) -> dict[str, Any]:
     return load_config()
 
 
+def unsafe_library_names(config: dict[str, Any]) -> list[str]:
+    """Return ligand and receptor names in ``config`` that are not safe file names.
+
+    Library keys become file names (``<ligand>.sdf``, ``proteins/custom/<target>.pdb``,
+    ``docked_poses/<target>/``), so each must pass
+    :func:`docking_pro.paths.validate_path_component`.
+    """
+    from docking_pro.paths import is_safe_path_component
+
+    bad: list[str] = []
+    for section in ("ligands", "receptors"):
+        entries = config.get(section) or {}
+        if not isinstance(entries, dict):
+            continue
+        bad.extend(f"{section[:-1]} {name!r}" for name in entries if not is_safe_path_component(name))
+    return bad
+
+
+def _check_library_names(config: dict[str, Any], station_id: str) -> None:
+    """Refuse to persist a new ligand/receptor name that is unsafe as a file name.
+
+    Names already in the station's saved master config are let through so a
+    station holding a legacy bad name can still be edited (and the name
+    removed); the orchestrator refuses to dock such a name.
+    """
+    from docking_pro.paths import UnsafePathError
+
+    bad = unsafe_library_names(config)
+    if not bad:
+        return
+    on_disk: dict[str, Any] = {}
+    master_path = station_root(station_id) / "config_master.yaml"
+    if master_path.is_file():
+        try:
+            on_disk = _read_yaml_mapping(master_path)
+        except MasterConfigLoadError:
+            on_disk = {}
+    legacy = set(unsafe_library_names(on_disk))
+    new_bad = [item for item in bad if item not in legacy]
+    if new_bad:
+        raise UnsafePathError(
+            "Invalid library name(s): "
+            + ", ".join(new_bad)
+            + ". Names cannot contain '/' or '\\', a drive prefix such as 'C:', control "
+            "characters, or be '.' / '..'."
+        )
+
+
 def save_master_config(config: dict[str, Any], station_id: str | None = None) -> None:
-    """Persist master config and sync active-only config.yaml."""
+    """Persist master config and sync active-only config.yaml.
+
+    Raises :class:`docking_pro.paths.UnsafePathError` (a ``ValueError``) when
+    a new ligand or receptor name is not a safe file name.
+    """
     from docking_pro.paths import get_active_station, station_root
 
     sid = station_id or get_active_station()
     if not sid:
         raise ValueError("No active station selected.")
     _require_writable_station(sid)
+    _check_library_names(config, sid)
     root = station_root(sid)
     root.mkdir(parents=True, exist_ok=True)
     master_path = root / "config_master.yaml"

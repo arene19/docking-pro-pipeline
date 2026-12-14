@@ -22,13 +22,28 @@ def _package_src_root() -> Path | None:
 
 
 def python_worker_env() -> dict[str, str]:
-    """Environment for in-repo Python worker subprocesses (Vina/PLIP isolation)."""
+    """Environment for in-repo Python worker subprocesses (Vina/PLIP isolation).
+
+    The workers call ``paths.rel()`` themselves (for example
+    ``results/vina_maps`` and the PLIP temp files), so they need the caller's
+    station. A child cannot see the parent's ContextVar, so the active station
+    is resolved here and passed explicitly in ``DOCKING_PRO_STATION`` instead of
+    being inherited from a mutated process-wide environment (P3-019).
+    """
     env = os.environ.copy()
     src = _package_src_root()
     if src is not None:
         prefix = str(src)
         existing = env.get("PYTHONPATH", "")
         env["PYTHONPATH"] = prefix if not existing else f"{prefix}{os.pathsep}{existing}"
+
+    from docking_pro.paths import get_active_station
+
+    station = get_active_station()
+    if station:
+        env["DOCKING_PRO_STATION"] = station
+    else:
+        env.pop("DOCKING_PRO_STATION", None)
     return env
 
 

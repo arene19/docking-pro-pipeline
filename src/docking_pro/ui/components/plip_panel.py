@@ -147,10 +147,19 @@ def render_plip_panel(
             pose_glob: list[str] = []
             if receptor_name:
                 pose_glob = glob.glob(
-                    str(rel("results", "docked_poses", receptor_name, f"{selected_ligand}_*_docked.pdbqt"))
+                    str(
+                        rel(
+                            "results",
+                            "docked_poses",
+                            glob.escape(receptor_name),
+                            f"{glob.escape(str(selected_ligand))}_*_docked.pdbqt",
+                        )
+                    )
                 )
             if not pose_glob:
-                pose_glob = glob.glob(str(rel("results", "docked_poses", "*", f"{selected_ligand}_*_docked.pdbqt")))
+                pose_glob = glob.glob(
+                    str(rel("results", "docked_poses", "*", f"{glob.escape(str(selected_ligand))}_*_docked.pdbqt"))
+                )
             if receptor_pdb and pose_glob:
                 try:
                     run_plip_analysis(
