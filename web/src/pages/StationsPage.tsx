@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   api,
@@ -87,7 +87,23 @@ export function StationsPage() {
     })),
   ];
 
+  // 13#4: each load gets a number; only the latest may write state, so a slow
+  // answer for the previously selected station can't show (or act) under this one.
+  const metaSeq = useRef(0);
+  const metaLoadedFor = useRef<string | null>(null);
+
   async function loadActiveMeta(id: string | null) {
+    const seq = ++metaSeq.current;
+    const latest = () => metaSeq.current === seq;
+    if (id !== metaLoadedFor.current) {
+      // Switching stations: never show the previous station's card meanwhile.
+      metaLoadedFor.current = id;
+      setActiveMeta(null);
+      setWizardPending(false);
+      setDeleteBlockers([]);
+      setFirstRun(null);
+      setShowFirstRunPrompt(false);
+    }
     if (!id) {
       setActiveMeta(null);
       setWizardPending(false);
@@ -98,6 +114,7 @@ export function StationsPage() {
     }
     try {
       const detail = await api.getStation(id);
+      if (!latest()) return;
       setActiveMeta(detail.meta || {});
       setDeleteBlockers(detail.delete_blockers || []);
       const pending = Boolean(detail.meta?.onboarding_wizard_pending);
@@ -105,10 +122,12 @@ export function StationsPage() {
       if (isProPlus) {
         try {
           const fr = await api.firstRunStatus(id);
+          if (!latest()) return;
           setFirstRun(fr);
           const dismissed = sessionStorage.getItem(firstRunPromptSessionKey(id)) === "1";
           setShowFirstRunPrompt(Boolean(fr.prompt_eligible && !pending && !dismissed));
         } catch {
+          if (!latest()) return;
           setFirstRun(null);
           setShowFirstRunPrompt(false);
         }
@@ -117,6 +136,7 @@ export function StationsPage() {
         setShowFirstRunPrompt(false);
       }
     } catch {
+      if (!latest()) return;
       setActiveMeta(null);
       setWizardPending(false);
       setFirstRun(null);

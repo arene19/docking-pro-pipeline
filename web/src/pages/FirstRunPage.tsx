@@ -116,6 +116,15 @@ function suggestedWizardStep(status: FirstRunStatus): number {
   return Math.min(3, Math.max(1, status.suggested_step || 1));
 }
 
+/** A value loaded for one station (`sid`); read as null under any other. */
+type StationOwned<T> = { sid: string | null; value: T | null };
+const NOT_LOADED = { sid: null, value: null };
+
+/** Identity of the protein the pockets were detected on: station + target. */
+function pocketOwnerKey(stationId: string | null, target: string | null): string {
+  return stationId && target ? `${stationId}\u0000${target}` : "";
+}
+
 function listedPocketId(pockets: DetectedPocket[], expertPocketId: number | null): number | null {
   if (expertPocketId != null && pockets.some((pocket) => pocket.pocket_id === expertPocketId)) {
     return expertPocketId;
@@ -230,8 +239,25 @@ export function FirstRunPage() {
   /** Set when there is no saved station: existing projects to pick from, or why none. */
   const [stationChoices, setStationChoices] = useState<StationList | null>(null);
   const [stationChoicesError, setStationChoicesError] = useState<string | null>(null);
-  const [status, setStatus] = useState<FirstRunStatus | null>(null);
-  const [master, setMaster] = useState<MasterConfig | null>(null);
+  // 13#3: the station this render belongs to. Async work started for one
+  // station compares against it before writing state, so a late response for
+  // the previous station can never land under the new one.
+  const stationRef = useRef(stationId);
+  stationRef.current = stationId;
+  // status / master remember which station they were loaded for and read as
+  // null under any other station (so "Dock now" can't submit A's config to B).
+  const [statusState, setStatusState] = useState<StationOwned<FirstRunStatus>>(NOT_LOADED);
+  const [masterState, setMasterState] = useState<StationOwned<MasterConfig>>(NOT_LOADED);
+  const status = statusState.sid === stationId ? statusState.value : null;
+  const master = masterState.sid === stationId ? masterState.value : null;
+  const setStatus = (value: FirstRunStatus | null) => {
+    const sid = stationId;
+    setStatusState((prev) => (stationRef.current === sid ? { sid, value } : prev));
+  };
+  const setMaster = (value: MasterConfig | null) => {
+    const sid = stationId;
+    setMasterState((prev) => (stationRef.current === sid ? { sid, value } : prev));
+  };
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -243,7 +269,11 @@ export function FirstRunPage() {
   const [pdbId, setPdbId] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
-  const [pockets, setPockets] = useState<DetectedPocket[]>([]);
+  // 13#1: detected pockets belong to one station + target; see `pockets` below.
+  const [detected, setDetected] = useState<{ key: string; pockets: DetectedPocket[] }>({
+    key: "",
+    pockets: [],
+  });
   const [expertPocketId, setExpertPocketId] = useState<number | null>(null);
   const [redockNote, setRedockNote] = useState<string | null>(null);
 
@@ -279,17 +309,33 @@ export function FirstRunPage() {
   const focusedHasSite = entryHasBindingSite(primaryEntry);
   const appliedPocketId =
     primaryEntry?.selected_pocket == null ? null : Number(primaryEntry.selected_pocket);
+  // 13#1: pockets detected for another station or target are never offered
+  // (applying them would copy that protein's box onto this receptor).
+  const pocketsKey = pocketOwnerKey(stationId, primaryTarget);
+  const pockets = detected.key === pocketsKey ? detected.pockets : [];
 
+  // 13#1 / 13#8: nothing found or produced for the previous station carries over.
   useEffect(() => {
     setGuidedTarget(null);
+    setDetected({ key: "", pockets: [] });
+    setExpertPocketId(null);
+    setRedockNote(null);
+    setHitRows([]);
+    setSavedRuns([]);
+    setChosenRunId("");
+    setPubFiles([]);
+    setFigurePlan([]);
+    setPresets([]);
   }, [stationId]);
 
   async function refresh() {
     if (!stationId) return;
+    const sid = stationId;
     const [st, cfg] = await Promise.all([
-      api.firstRunStatus(stationId),
-      api.getConfig(stationId),
+      api.firstRunStatus(sid),
+      api.getConfig(sid),
     ]);
+    if (stationRef.current !== sid) return; // 13#3: the station changed meanwhile
     setStatus(st);
     setMaster(cfg.master);
     setStep((prev) => {
@@ -384,15 +430,18 @@ export function FirstRunPage() {
     if (!SUCCESS_STATUSES.has(jobRun.status)) return;
     setCancelling(false);
     setError(null);
+    const sid = stationId;
+    const stillHere = () => stationRef.current === sid;
     void (async () => {
       try {
         if (jobRun.runId) {
-          const scr = await api.resultsExport(stationId, {
+          const scr = await api.resultsExport(sid, {
             view_scope: "selected",
             selected_run_id: jobRun.runId,
             collapse_by_parent: true,
             limit: 10,
           });
+          if (!stillHere()) return;
           setHitRows(
             (scr.rows || []).map((row) =>
               Object.fromEntries(
@@ -407,10 +456,12 @@ export function FirstRunPage() {
           setHitRows([]);
         }
         await refresh();
+        if (!stillHere()) return;
         setStep(5);
         if (isProPlus) {
           try {
-            const res = await api.generatePublicationFigures(stationId);
+            const res = await api.generatePublicationFigures(sid);
+            if (!stillHere()) return;
             setPubFiles(res.files || []);
             setFigurePlan(res.plan || []);
             setMsg(`Docking finished — ${figuresMessage(res.files?.length || 0, res.caption)}`);
@@ -650,6 +701,7 @@ export function FirstRunPage() {
       setError("Load a protein structure first.");
       return;
     }
+    const key = pocketsKey;
     await withBusy(async () => {
       const res = await api.detectPockets(stationId!, primaryTarget, {
         padding: 6,
@@ -657,7 +709,8 @@ export function FirstRunPage() {
         download_if_missing: true,
       });
       const list = res.pockets || [];
-      setPockets(list);
+      if (stationRef.current !== stationId) return;
+      setDetected({ key, pockets: list });
       const recommended = list.find((p) => p.pocket_id === res.recommended_pocket_id);
       if (!list.length) {
         setExpertPocketId(null);
