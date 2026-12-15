@@ -33,6 +33,7 @@ export function RunPage() {
     stationId,
     tierHint,
     tierKnown,
+    noteServerTier,
     jobRun,
     appendJobLog,
     startTrackedJob,
@@ -102,6 +103,25 @@ export function RunPage() {
   useEffect(() => {
     void load();
   }, [stationId]);
+
+  // 14#4: the app asks for the tier once at startup. If that failed (API still
+  // starting), keep asking so Save / Start do not stay disabled until a reload.
+  useEffect(() => {
+    if (tierKnown) return;
+    let cancelled = false;
+    const t = window.setInterval(() => {
+      api
+        .clientConfig()
+        .then((cfg) => {
+          if (!cancelled) noteServerTier(cfg.tier || "academic");
+        })
+        .catch(() => undefined);
+    }, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(t);
+    };
+  }, [tierKnown, noteServerTier]);
 
   useEffect(() => {
     if (!stationId || !master) return;
@@ -1086,6 +1106,7 @@ export function RunPage() {
           </button>
           <Tip text={HELP.start_docking} />
         </span>
+        {!tierKnown && <span className="muted">{TIER_UNKNOWN_MESSAGE}</span>}
         {jobRun?.busy && jobRun.jobId && (
           <button
             type="button"

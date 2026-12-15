@@ -214,6 +214,10 @@ def test_run_page_does_not_tier_gate_or_save_before_the_tier_is_known() -> None:
         body = _function(run, fn)
         assert "if (!tierKnown) throw new Error(TIER_UNKNOWN_MESSAGE);" in body, fn
     assert "if (!tierKnown) throw new Error(TIER_UNKNOWN_MESSAGE);" in _function(run, "async function saveSettings()")
+    retry = run[run.index("// 14#4: the app asks for the tier once") :]
+    retry = retry[: retry.index("}, [tierKnown, noteServerTier]);")]
+    assert "if (tierKnown) return;" in retry and "noteServerTier(cfg.tier" in retry
+    assert "{!tierKnown && <span className=\"muted\">{TIER_UNKNOWN_MESSAGE}</span>}" in run
     for label in ("Save run settings", "Dry-run validation", "Start docking"):
         button = run[: run.index(f">\n            {label}\n")]  # the button text, not a comment
         button = button[button.rindex("<button") :]
