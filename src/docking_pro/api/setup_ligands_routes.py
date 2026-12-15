@@ -306,6 +306,10 @@ class LigandValidateAddBody(BaseModel):
     entries: list[LigandAddEntry] = Field(min_length=1, max_length=100)
 
 
+class LigandSmilesEditBody(BaseModel):
+    smiles: str = Field(min_length=1, max_length=10000)
+
+
 def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
     """Attach Prompt-2 Setup/Ligands endpoints to ``router``.
 
@@ -515,7 +519,19 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
                     "use_forced_grid",
                 ):
                     entry.pop(key, None)
-            elif body.selected_pocket is not None and body.detected_pockets:
+            elif body.use_forced_grid is False:
+                # 14#5: "Use forced grid" off wins over a selected pocket; the
+                # pipeline keys on force_center/force_size being present.
+                for key in ("force_center", "force_size", "selected_pocket", "pocket_method"):
+                    entry.pop(key, None)
+            elif (
+                body.selected_pocket is not None
+                and body.detected_pockets
+                and body.force_center is None
+                and body.force_size is None
+            ):
+                # Apply a detected pocket. A request that also types a box is a
+                # manual edit (14#5) and is handled below.
                 chosen = next(
                     (
                         p
@@ -535,10 +551,11 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
                 entry["selected_pocket"] = int(body.selected_pocket)
                 entry["pocket_method"] = body.pocket_method or chosen.get("method") or "fpocket"
                 entry["detected_pockets"] = body.detected_pockets
-            elif body.use_forced_grid is False:
-                for key in ("force_center", "force_size", "selected_pocket", "pocket_method"):
-                    entry.pop(key, None)
             else:
+                manual_box = body.force_center is not None or body.force_size is not None
+                if manual_box and body.selected_pocket is None:
+                    # A typed box is no longer the applied pocket's box.
+                    entry.pop("selected_pocket", None)
                 if body.force_center is not None:
                     if len(body.force_center) != 3:
                         raise HTTPException(status_code=400, detail="force_center must be [x,y,z]")
@@ -1017,6 +1034,77 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
                 "count": len(added),
                 "master": master,
             }
+
+    @router.put("/stations/{station_id}/ligands/{name}/smiles")
+    def edit_ligand_smiles(
+        station_id: str,
+        name: str,
+        body: LigandSmilesEditBody,
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    ):
+        """Change one ligand's SMILES with the same checks as validate-add (14#10).
+
+        The SMILES is parsed and canonicalised, and refused if another ligand
+        already has that structure. Every other field of the entry (active,
+        warhead, source, …) is kept; a PubChem CID is dropped when the structure
+        changes, because it no longer describes this molecule.
+        """
+        caller = auth_fn(x_api_key)
+        station_id = _station_guard(station_id, caller)
+        from docking_pro.validation.smiles_validator import validate_smiles
+
+        result = validate_smiles(body.smiles)
+        if not result.ok or not result.canonical_smiles:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "message": "One or more ligand names or SMILES are invalid.",
+                    "invalid": [{"name": name, "message": result.message}],
+                },
+            )
+        canonical = result.canonical_smiles
+        with active_station_context(station_id):
+            clear_paths_cache()
+            master = _load_master(station_id)
+            ligands = dict(master.get("ligands") or {})
+            if name not in ligands:
+                raise HTTPException(status_code=404, detail=f"Ligand {name!r} not found")
+            raw = ligands[name]
+            record: dict[str, Any] = (
+                dict(raw) if isinstance(raw, dict) else {"smiles": str(raw or ""), "active": True}
+            )
+            old = validate_smiles(str(record.get("smiles") or ""))
+            old_canonical = old.canonical_smiles if old.ok else None
+            matches = []
+            for other_name, other_raw in ligands.items():
+                if other_name == name:
+                    continue
+                other_smiles = (
+                    other_raw if isinstance(other_raw, str) else str((other_raw or {}).get("smiles") or "")
+                )
+                other = validate_smiles(other_smiles)
+                if other.ok and other.canonical_smiles == canonical:
+                    matches.append(other_name)
+            if matches:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": "Ligand duplicates detected; nothing was saved.",
+                        "duplicate_names": [],
+                        "duplicate_structures": [
+                            {"name": name, "matches": sorted(matches), "canonical_smiles": canonical}
+                        ],
+                    },
+                )
+            if canonical != old_canonical:
+                record.pop("pubchem_cid", None)
+                if record.get("source"):
+                    record["source"] = "edited"
+            record["smiles"] = canonical
+            ligands[name] = record
+            master["ligands"] = ligands
+            _save_master(master, station_id)
+            return {"station_id": station_id, "ligand": {"name": name, **record}, "master": master}
 
     @router.get("/stations/{station_id}/library-presets")
     def list_library_presets(

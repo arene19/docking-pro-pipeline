@@ -24,11 +24,15 @@ import { NoStationCard } from "../components/NoStationNotice";
 const TERMINAL_STATUSES = new Set(["completed", "completed_with_errors", "failed", "cancelled", JOB_NOT_FOUND]);
 /** "Job already finished (cancelled)" — the 409 a cancel gets once the job is terminal. */
 const ALREADY_FINISHED_RE = /already finished \((\w+)\)/i;
+/** 14#4: until the server reports the tier, nothing may be saved or submitted. */
+const TIER_UNKNOWN_MESSAGE =
+  "Still waiting for the server to report this install's tier — try again in a moment.";
 
 export function RunPage() {
   const {
     stationId,
     tierHint,
+    tierKnown,
     jobRun,
     appendJobLog,
     startTrackedJob,
@@ -76,7 +80,11 @@ export function RunPage() {
       const m = data.master || {};
       setMaster(m);
       setProjectName(String(m.project_name || "Docking project"));
-      const loaded = formsForRun(readDockingForm(m), readWorkflowForm(m), isProPlus);
+      // 14#4: before the tier is known, show the saved settings as they are;
+      // tier gating (formsForRun) would rewrite a Pro station's to Academic.
+      const loaded = tierKnown
+        ? formsForRun(readDockingForm(m), readWorkflowForm(m), isProPlus)
+        : { docking: readDockingForm(m), workflow: readWorkflowForm(m) };
       const dForm = loaded.docking;
       const wForm = loaded.workflow;
       setDocking(dForm);
@@ -178,7 +186,9 @@ export function RunPage() {
 
   const ligandRows = useMemo(() => activeLigandNames(master || {}), [master]);
   const receptorRows = useMemo(() => activeReceptorNames(master || {}), [master]);
-  const runForms = formsForRun(docking, workflow, isProPlus);
+  // 14#4: `isProPlus` is false until the tier answer arrives (tierHint starts
+  // "academic"), so only apply tier gating once the tier is known.
+  const runForms = tierKnown ? formsForRun(docking, workflow, isProPlus) : { docking, workflow };
   // GNINA ships only in the GPU edition; older servers omit the field (treat as available).
   const gninaUnavailable = isProPlus && preflight?.gnina_available === false;
   const gninaBlocked = gninaUnavailable && runForms.docking.scoring_engine === "gnina";
@@ -211,6 +221,7 @@ export function RunPage() {
     setLocalBusy(true);
     setError(null);
     try {
+      if (!tierKnown) throw new Error(TIER_UNKNOWN_MESSAGE);
       if (tierHint === "enterprise") {
         const whErr = validateWebhook(workflow.webhook_url);
         if (whErr) throw new Error(whErr);
@@ -239,6 +250,7 @@ export function RunPage() {
   }
 
   function buildPayload() {
+    if (!tierKnown) throw new Error(TIER_UNKNOWN_MESSAGE);
     if (!master) throw new Error("Config not loaded");
     const targetNames = [...selectedTargets].filter((n) => receptorRows.includes(n));
     if (!targetNames.length) {
@@ -310,6 +322,7 @@ export function RunPage() {
   }
 
   async function saveSettingsSilent() {
+    if (!tierKnown) throw new Error(TIER_UNKNOWN_MESSAGE);
     if (!stationId || !master) return;
     const updated = await api.putConfig(stationId, {
       project_name: projectName.trim() || "Docking project",
@@ -1052,13 +1065,13 @@ export function RunPage() {
 
       <div className="card row">
         <span className="btn-with-tip">
-          <button type="button" className="secondary" disabled={busy} onClick={() => void saveSettings()}>
+          <button type="button" className="secondary" disabled={busy || !tierKnown} onClick={() => void saveSettings()}>
             Save run settings
           </button>
           <Tip text={HELP.save_run_settings} />
         </span>
         <span className="btn-with-tip">
-          <button type="button" disabled={busy || gninaCovalent || gninaBlocked} onClick={() => void dryRun()}>
+          <button type="button" disabled={busy || !tierKnown || gninaCovalent || gninaBlocked} onClick={() => void dryRun()}>
             Dry-run validation
           </button>
           <Tip text={HELP.dry_run_validation} />
@@ -1066,7 +1079,7 @@ export function RunPage() {
         <span className="btn-with-tip">
           <button
             type="button"
-            disabled={busy || gninaCovalent || gninaBlocked || Boolean(preflight?.pipeline_lock?.active)}
+            disabled={busy || !tierKnown || gninaCovalent || gninaBlocked || Boolean(preflight?.pipeline_lock?.active)}
             onClick={() => void startJob()}
           >
             Start docking
@@ -1123,6 +1136,12 @@ export function RunPage() {
         defaultReceptor={[...selectedTargets][0] || receptorRows[0] || ""}
         cloudBackend={workflow.cloud_backend}
         enablePlip={plipOn}
+        saveRunSettings={async () => {
+          // 14#3: a batch runs the station's saved settings, so save what is on
+          // screen first (as Start docking does), or refuse.
+          if (!master) throw new Error("Config not loaded");
+          await saveSettingsSilent();
+        }}
         onMessage={setMsg}
         onError={setError}
       />

@@ -74,6 +74,9 @@ type Props = {
   defaultReceptor: string;
   cloudBackend: string;
   enablePlip: boolean;
+  /** Persists the run settings shown on screen; awaited before a batch starts
+   *  (the server builds the batch from the saved config). Throws to refuse. */
+  saveRunSettings: () => Promise<void>;
   onMessage: (msg: string | null) => void;
   onError: (err: string | null) => void;
 };
@@ -84,6 +87,7 @@ export function BatchPanel({
   defaultReceptor,
   cloudBackend,
   enablePlip,
+  saveRunSettings,
   onMessage,
   onError,
 }: Props) {
@@ -323,6 +327,8 @@ export function BatchPanel({
         return;
       }
       const wantCloud = forceCloud === true && Boolean(cloudLabel);
+      // 14#3: what is on screen is what runs — save it before the batch reads it.
+      await saveRunSettings();
       const body = {
         receptor_name: receptor,
         ligands: resume ? undefined : ligands,
