@@ -1,5 +1,5 @@
 import { clearDesktopSession, desktopSsoLogin, isDesktopShell } from "../desktop";
-import { api, clearApiKey, hasStoredApiKey, setApiKey } from "../api";
+import { hasStoredApiKey } from "../api";
 import { SSO_REMEMBER_KEY, useAppState } from "../state";
 import { useState } from "react";
 
@@ -22,26 +22,18 @@ export function LoginPage({ optional = false }: { optional?: boolean }) {
     cancelLogin,
     authError,
     clearAuthError,
+    switchApiKey,
   } = useAppState();
+  const desktop = isDesktopShell();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [remember, setRemember] = useState(true);
+  // 13#10: in a browser, keep the key for this session unless the user opts in.
+  const [remember, setRemember] = useState(desktop);
   const [apiKeyInput, setApiKeyInput] = useState("");
-  const desktop = isDesktopShell();
   // Providers alone are not enough — SSO only works on Enterprise + SSO enabled.
   const showSso = ssoEnabled && ssoProviders.length > 0;
   const shownError = error ?? authError;
   const signedIn = Boolean(identityEmail && hasStoredApiKey());
-
-  const finishLocalLogin = (key: string, emailHint?: string) => {
-    setApiKey(key, remember);
-    if (emailHint) {
-      localStorage.setItem("arene_identity_email", emailHint);
-    } else if (!localStorage.getItem("arene_identity_email")) {
-      localStorage.setItem("arene_identity_email", "API key session");
-    }
-    cancelLogin(true);
-  };
 
   const onSsoLogin = async (provider: string) => {
     setError(null);
@@ -74,12 +66,11 @@ export function LoginPage({ optional = false }: { optional?: boolean }) {
     }
     setBusy(true);
     try {
-      setApiKey(key, remember);
-      // Lightweight authenticated probe — reject bad keys before entering the app.
-      await api.listStations();
-      finishLocalLogin(key);
+      // 13#6: probe before storing, so a mistyped key never replaces (or logs
+      // out) a working session, and a new key drops the old user's state.
+      await switchApiKey(key, { remember });
+      cancelLogin(true);
     } catch (err) {
-      clearApiKey();
       const msg = err instanceof Error ? err.message : String(err);
       // Only the bare 401 gets the generic hint; the shared-key 403 and the
       // missing-key 503 already say exactly what to do.

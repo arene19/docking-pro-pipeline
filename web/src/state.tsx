@@ -16,6 +16,7 @@ import {
   hasStoredApiKey,
   PENDING_APPROVAL_DETAIL,
   setApiKey,
+  storedApiKey,
   USER_LOGGED_OUT_KEY,
   type LicenseStatus,
 } from "./api";
@@ -95,6 +96,12 @@ type AppState = {
     remember?: boolean,
   ) => Promise<void>;
   signOut: () => Promise<void>;
+  /**
+   * 13#6: sign in with an API key. Probes it first (a bad key throws and leaves
+   * the current session alone), then stores it; a different key also drops the
+   * previous identity, tracked job and any station the new key cannot open.
+   */
+  switchApiKey: (key: string, opts?: { remember?: boolean; email?: string }) => Promise<void>;
   requestLogin: () => void;
   cancelLogin: (signedIn?: boolean) => void;
   jobRun: JobRunState | null;
@@ -545,9 +552,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [jobRun?.jobId, jobRun?.busy, jobRun?.status, jobRun?.stationId, jobRun?.startedAt]);
 
-  /** Forget this browser's session: key, identity and saved station. Blocks local_api_key re-injection. */
+  /** Stop tracking the current job (its logs belong to whoever started it). */
+  const dropTrackedJob = useCallback(() => {
+    if (pollRef.current) window.clearInterval(pollRef.current);
+    pollRef.current = null;
+    logOffsetRef.current = 0;
+    statusKeyRef.current = "";
+    totalTasksRef.current = null;
+    pollFailRef.current = 0;
+    setConnectionLost(false);
+    setJobRun(null);
+  }, []);
+
+  /** Forget this browser's session: key, identity, saved station and tracked job. Blocks local_api_key re-injection. */
   const endSession = useCallback(() => {
     localStorage.setItem(USER_LOGGED_OUT_KEY, "1");
+    // 13#2: the next user must not see (or keep polling) this user's job.
+    dropTrackedJob();
     clearApiKey();
     setHasApiKey(false);
     localStorage.removeItem("arene_identity_email");
@@ -557,7 +578,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setMissingSavedStation(null);
     setSavedStationUnlisted(false);
     setStationReady(true);
-  }, []);
+  }, [dropTrackedJob]);
 
   const markPending = useCallback((email: string | null) => {
     if (email) {
@@ -610,6 +631,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem("arene_pending_email");
       setPendingApproval(false);
       setPendingEmail(null);
+      // 13#2/13#6: a different account must not inherit the tracked job.
+      if (localStorage.getItem("arene_identity_email") !== result.email) dropTrackedJob();
       setApiKey(result.api_key, remember);
       setHasApiKey(true);
       setIdentityEmail(result.email);
@@ -618,7 +641,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setNeedsLogin(false);
       setLoginOptional(false);
     },
-    [markPending],
+    [markPending, dropTrackedJob],
   );
 
   const clearPendingApproval = useCallback(() => {
@@ -641,6 +664,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setLoginOptional(!(ssoEnabled || apiKeyRequired));
     setNeedsLogin(true);
   }, [ssoEnabled, apiKeyRequired, endSession]);
+
+  const switchApiKey = useCallback(
+    async (key: string, opts: { remember?: boolean; email?: string } = {}) => {
+      const trimmed = key.trim();
+      if (!trimmed) throw new Error("Paste an API key.");
+      const visible = await api.probeApiKey(trimmed);
+      const changed = storedApiKey() !== trimmed;
+      setApiKey(trimmed, opts.remember ?? false);
+      setHasApiKey(true);
+      localStorage.removeItem(USER_LOGGED_OUT_KEY);
+      localStorage.removeItem("arene_pending_approval");
+      localStorage.removeItem("arene_pending_email");
+      setPendingApproval(false);
+      setPendingEmail(null);
+      setAuthError(null);
+      if (!changed && !opts.email) return;
+      const email = opts.email || "API key session";
+      localStorage.setItem("arene_identity_email", email);
+      setIdentityEmail(email);
+      if (!changed) return;
+      dropTrackedJob();
+      const saved = localStorage.getItem(STATION_KEY);
+      const ids = new Set((visible?.stations || []).map((s) => s.id));
+      if (saved && !ids.has(saved)) {
+        localStorage.removeItem(STATION_KEY);
+        setStationId(null);
+        setMissingSavedStation(null);
+        setSavedStationUnlisted(false);
+        setStationReady(true);
+      }
+    },
+    [dropTrackedJob],
+  );
 
   const requestLogin = useCallback(() => {
     setLoginOptional(!(ssoEnabled || apiKeyRequired));
@@ -701,7 +757,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
         const userLoggedOut = localStorage.getItem(USER_LOGGED_OUT_KEY) === "1";
         if (!userLoggedOut && cfg.local_api_key) {
-          setApiKey(cfg.local_api_key, true);
+          // Re-injected on every load until the user logs out, so it never
+          // needs to outlive the browser session (13#10).
+          setApiKey(cfg.local_api_key, false);
           setHasApiKey(true);
           if (!localStorage.getItem("arene_identity_email")) {
             localStorage.setItem("arene_identity_email", "Local session");
@@ -771,6 +829,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       clearAuthError,
       exchangeDesktopAuthCode,
       signOut,
+      switchApiKey,
       requestLogin,
       cancelLogin,
       jobRun,
@@ -808,6 +867,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       clearAuthError,
       exchangeDesktopAuthCode,
       signOut,
+      switchApiKey,
       requestLogin,
       cancelLogin,
       jobRun,
