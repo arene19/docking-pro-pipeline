@@ -3,9 +3,42 @@
 from __future__ import annotations
 
 import glob
+import logging
 from pathlib import Path
 
-from docking_pro.paths import rel
+from docking_pro.paths import get_active_station, get_workspace_root, is_within, rel
+
+logger = logging.getLogger(__name__)
+
+
+def _custom_path_allowed(path: Path) -> Path | None:
+    """Return ``path`` if a run in the active station may read it, else ``None``.
+
+    With a station active (the API server, station-scoped jobs), the receptor
+    must lie inside that station's workspace. ``custom_pdb_path`` comes from
+    client-written config (``PUT /stations/{id}/config``, a job's ``receptors``
+    map), so an absolute path could otherwise dock against, and expose, another
+    station's structure or any file the server can read. Uploads are always
+    saved under ``proteins/custom`` of the station, so real entries pass. A
+    relative path is taken from the station root.
+
+    Without an active station (CLI, single-user desktop, the IQ/OQ dry run with
+    its temp-dir fixture), the path is used as given, as before.
+    """
+    if not get_active_station():
+        return path
+    workspace = get_workspace_root()
+    if workspace is None:
+        return path
+    candidate = path if path.is_absolute() or path.anchor else workspace / path
+    try:
+        resolved = candidate.resolve()
+        workspace_resolved = workspace.resolve()
+    except OSError:
+        return None
+    if is_within(candidate, workspace) and is_within(resolved, workspace_resolved):
+        return candidate
+    return None
 
 
 def resolve_custom_receptor_pdb(target_name: str, target_info: dict) -> Path | None:
@@ -22,8 +55,13 @@ def resolve_custom_receptor_pdb(target_name: str, target_info: dict) -> Path | N
 
     custom_path = info.get("custom_pdb_path")
     if custom_path:
-        path = Path(str(custom_path))
-        if path.is_file():
+        path = _custom_path_allowed(Path(str(custom_path)))
+        if path is None:
+            logger.warning(
+                "Receptor '%s': custom_pdb_path is outside the active station; ignored.",
+                target_name,
+            )
+        elif path.is_file():
             return path
 
     canonical = rel("proteins", "custom", f"{target_name}.pdb")

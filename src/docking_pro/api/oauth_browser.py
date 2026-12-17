@@ -290,7 +290,14 @@ def create_oauth_browser_router() -> APIRouter:
                     "client_secret": client_secret,
                 },
                 timeout=15,
+                # A 307/308 would replay the form, client_secret included, to
+                # wherever the redirect points. Token endpoints do not redirect.
+                allow_redirects=False,
             )
+            if token_resp.is_redirect or 300 <= token_resp.status_code < 400:
+                raise RuntimeError(
+                    f"token endpoint answered with a redirect ({token_resp.status_code}); not followed"
+                )
             token_resp.raise_for_status()
             token_payload = token_resp.json()
         except Exception as exc:
