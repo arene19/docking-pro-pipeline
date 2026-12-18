@@ -220,7 +220,14 @@ def _residues_near_ligand(
     if not lig_coords:
         return []
 
-    lig_c = np.mean(lig_coords, axis=0)
+    # Nearest ligand heavy atom, not the ligand centroid. Collapsing the ligand
+    # to one point made `distance_A` — reported and thresholded as a
+    # ligand-to-residue distance — a centroid distance instead. For an elongated
+    # ligand (1HSG MK1 is ~15 Å across) genuine contact residues sit 6-12 Å from
+    # the centroid and were dropped, so the pocket list this feeds (and the
+    # required `pocket_contacts` check built from it) was truncated or empty for
+    # a correctly configured receptor (09#4).
+    lig_array = np.asarray(lig_coords, dtype=float)
     nearby: list[dict] = []
     for model in structure:
         for chain in model:
@@ -232,7 +239,10 @@ def _residues_near_ligand(
                 heavy = [a for a in residue if a.element != "H"]
                 if not heavy:
                     continue
-                distance = min(float(np.linalg.norm(a.coord - lig_c)) for a in heavy)
+                prot_array = np.asarray([a.coord for a in heavy], dtype=float)
+                distance = float(
+                    np.min(np.linalg.norm(prot_array[:, None, :] - lig_array[None, :, :], axis=-1))
+                )
                 if distance <= cutoff:
                     nearby.append(
                         {
@@ -1174,7 +1184,11 @@ def validate_receptor(
             CheckResult(
                 "optional_redock",
                 "Setup native-ligand redock",
-                redock.status in {"pass", "marginal", "fail", "no_native_ligand"},
+                # `fail` means the setup did NOT recover the crystal pose, so it
+                # must not render as [PASS] next to an RMSD that says otherwise.
+                # The check stays optional_, so this does not fail overall_pass;
+                # it only stops the report claiming a pass (09#6).
+                redock.status in {"pass", "marginal", "no_native_ligand"},
                 f"status={redock.status} RMSD={rmsd_txt} chemistry={source}",
                 redock.to_dict(),
             )
@@ -1202,27 +1216,56 @@ def validate_receptor(
             native_chain=ligand_instance_chain,
             native_resnum=ligand_instance_resnum,
         )
+        # Only a pose of the co-crystal ligand can be compared with the crystal
+        # ligand. For any other library compound the comparison is meaningless
+        # and always fails, so it must not fail overall_pass (09#3).
+        is_native_reference = bool(
+            ref_ligand_name
+            and is_reference_ligand_entry(
+                ref_ligand_name, (ligands or {}).get(ref_ligand_name)
+            )
+        )
+        rmsd_check_id = "rmsd" if is_native_reference else "optional_rmsd"
+        used_label = ref_ligand_name or pose_path.stem
+        not_reference_note = (
+            ""
+            if is_native_reference
+            else f" — {used_label} is not marked as the co-crystal reference "
+            f"(*_ref or is_reference), so this is informational only"
+        )
         if rmsd is not None:
             ok = rmsd < rmsd_threshold
             report.checks.append(
                 CheckResult(
-                    "rmsd",
+                    rmsd_check_id,
                     f"Re-dock RMSD vs crystal {native_res}",
-                    ok,
+                    ok if is_native_reference else True,
                     f"{rmsd:.2f} Å (threshold < {rmsd_threshold:.1f} Å) using "
-                    f"{ref_ligand_name or pose_path.stem}",
+                    f"{used_label}{not_reference_note}",
                     round(rmsd, 3),
                 )
             )
+            if not is_native_reference:
+                report.warnings.append(
+                    f"RMSD vs crystal {native_res} was computed against {used_label}, which is "
+                    "not the co-crystal ligand. Add the native ligand to the library as "
+                    f"'{target_name}_ref' (or set is_reference) for a real re-dock check."
+                )
         else:
             report.checks.append(
                 CheckResult(
-                    "rmsd",
+                    rmsd_check_id,
                     f"Re-dock RMSD vs crystal {native_res}",
-                    False,
-                    f"Could not compute RMSD for {pose_path}",
+                    False if is_native_reference else True,
+                    f"Could not compute RMSD for {pose_path}{not_reference_note}",
                 )
             )
+            if not is_native_reference:
+                report.warnings.append(
+                    f"No RMSD vs crystal {native_res}: no co-crystal reference ligand is "
+                    f"configured for {target_name} (add it as '{target_name}_ref' or set "
+                    "is_reference)."
+                )
 
         validation_dir = rel("validation")
         validation_dir.mkdir(parents=True, exist_ok=True)
@@ -1404,15 +1447,37 @@ def _append_library_smiles_checks(report: ValidationReport, ligands: dict) -> No
         report.warnings.extend(chiral_notes[:20])
 
 
+def is_reference_ligand_entry(name: str, info: Any) -> bool:
+    """True when this library entry is marked as the co-crystal reference.
+
+    Either by the ``*_ref`` naming convention or by an explicit
+    ``is_reference`` flag, which is what the orchestrator's RMSD loop keys on.
+    """
+    if str(name).endswith("_ref"):
+        return True
+    return bool(isinstance(info, dict) and info.get("is_reference"))
+
+
 def suggest_ref_ligand(
     target_name: str,
     ligands: dict | None = None,
     config_path: str | Path | None = None,
 ) -> tuple[str | None, str | None]:
-    """Pick the best reference ligand for RMSD validation.
+    """Pick the reference ligand for RMSD validation against the crystal pose.
 
-    Order: first active valid SMILES, else a ``*_ref`` name, else any ligand
-    that already has a docked pose.
+    Order: a ``*_ref`` / ``is_reference`` entry, then any ligand that already
+    has a docked pose for this target.
+
+    The old first branch returned *the first active ligand with a parseable
+    SMILES* — any screening compound in the library — which made the documented
+    ``*_ref`` branch unreachable whenever any active ligand parsed. RMSD was
+    then computed for compound X's pose against crystal ligand Y: the molecules
+    differ, so ``AssignBondOrdersFromTemplate`` and ``GetBestRMS`` both raised,
+    ``coordinate_fallback_rmsd`` bailed on the mismatched element sequence, and
+    the required ``rmsd`` check reported FAIL for a correctly configured
+    receptor (09#3). Callers that cannot identify a true reference now get
+    ``(None, None)`` for the name, and :func:`validate_receptor` demotes the
+    check to ``optional_rmsd`` when the pose is not the co-crystal ligand.
     """
     if ligands is None:
         ligands = load_config(config_path).get("ligands") or {}
@@ -1420,18 +1485,14 @@ def suggest_ref_ligand(
         return None, None
 
     for name, info in ligands.items():
-        if not _ligand_entry_active(info):
+        if not is_reference_ligand_entry(name, info):
             continue
         smiles = get_smiles(info)
         if smiles and Chem.MolFromSmiles(str(smiles).strip()) is not None:
             return str(name), smiles
 
-    refs = [name for name in ligands if str(name).endswith("_ref")]
-    for name in refs:
-        smiles = get_smiles(ligands[name])
-        if smiles:
-            return str(name), smiles
-
+    # No declared reference: a ligand with a pose still lets the contact checks
+    # run, and validate_receptor marks the RMSD it yields as informational.
     for name, info in ligands.items():
         if find_docked_pose(target_name, name):
             return str(name), get_smiles(info)
