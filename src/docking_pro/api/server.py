@@ -802,7 +802,9 @@ def _initiate_graceful_shutdown() -> None:
     try:
         from docking_pro.workflow.run_manager import sweep_interrupted_runs_all_stations
 
-        sweep_interrupted_runs_all_stations(interrupted, keep_live_lock_owner=False)
+        # Not keep_live_lock_owner=False: another process's dock may be running
+        # against these stations, and its run must not be failed here (11#12).
+        sweep_interrupted_runs_all_stations(interrupted)
     except Exception:
         logger.warning("Could not finalize in-progress run folders during shutdown", exc_info=True)
     release_lock(os.getpid())

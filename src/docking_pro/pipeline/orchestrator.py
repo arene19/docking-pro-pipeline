@@ -109,6 +109,7 @@ from docking_pro.workflow.run_manager import (
     create_run_folder,
     finalize_run_manifest,
     sweep_stale_in_progress_runs,
+    _keep_run_id_from_active_lock,
     update_receptor_prep_sidecar,
     write_run_manifest,
 )
@@ -552,10 +553,14 @@ def _sweep_startup_stale_runs(*, stale_after_seconds: int = 900) -> list[str]:
             dead_pid = None
         run_id_value = str(lock.get("run_id") or "").strip()
         dead_run_id = run_id_value or None
+    # A live lock means another run is executing right now; its manifest must
+    # not be failed just for being older than the staleness window (06#2). The
+    # second caller is refused by acquire_lock a moment later anyway.
     return sweep_stale_in_progress_runs(
         stale_after_seconds=stale_after_seconds,
         dead_lock_pid=dead_pid,
         dead_lock_run_id=dead_run_id,
+        keep_run_id=_keep_run_id_from_active_lock(),
     )
 
 
@@ -1009,17 +1014,25 @@ def _run_pipeline_locked(
 
         for target_name, target_info in receptors_dict.items():
             logger.info("Phase 2/3: receptor prep and docking for %s", target_name)
-            chain_mode, chains = normalize_chain_selection(target_info)
-            pdb_code = target_info["pdb_id"]
-            custom_pdb = resolve_custom_receptor_pdb(target_name, target_info)
-            ensemble_enabled = bool(target_info.get("ensemble_enabled"))
-            target_output = rel("results", "docked_poses", target_name)
-            target_output.mkdir(parents=True, exist_ok=True)
-            flex_res_list = target_info.get("flexible_residues", []) if enable_flexible else []
-            energy_range = float(dock_cfg.get("energy_range", 3.0))
-            covalent_residue = str(target_info.get("covalent_residue", "")).strip()
-
             try:
+                chain_mode, chains = normalize_chain_selection(target_info)
+                # An uploaded receptor has no pdb_id (the upload route clears it
+                # and sets custom_pdb_path). This used to raise KeyError here,
+                # outside the try, failing the whole run including every other
+                # target (06#4).
+                pdb_code = str(target_info.get("pdb_id") or "").strip()
+                custom_pdb = resolve_custom_receptor_pdb(target_name, target_info)
+                if not pdb_code and custom_pdb is None:
+                    raise ValueError(
+                        f"Target {target_name}: needs a pdb_id or an uploaded PDB"
+                    )
+                ensemble_enabled = bool(target_info.get("ensemble_enabled"))
+                target_output = rel("results", "docked_poses", target_name)
+                target_output.mkdir(parents=True, exist_ok=True)
+                flex_res_list = target_info.get("flexible_residues", []) if enable_flexible else []
+                energy_range = float(dock_cfg.get("energy_range", 3.0))
+                covalent_residue = str(target_info.get("covalent_residue", "")).strip()
+
                 if ensemble_enabled:
                     tier_manager.require_pro("Ensemble docking")
                 if ensemble_enabled and docking_mode == "covalent":
@@ -1114,15 +1127,34 @@ def _run_pipeline_locked(
                             ligand_info = ligand_dict.get(ligand_name) or ligand_dict.get(parent) or {}
                             if isinstance(ligand_info, str):
                                 ligand_info = {"smiles": ligand_info}
-                            conjugate_paths[ligand_name] = prepare_covalent_ligand_for_target(
-                                ligand_name,
-                                smiles,
-                                ligand_info if isinstance(ligand_info, dict) else {},
-                                receptor_pdb=receptor_pdb_path,
-                                covalent_residue=covalent_residue,
-                                covalent_residue_type=target_info.get("covalent_residue_type"),
-                                random_seed=random_seed,
-                            )
+                            try:
+                                conjugate_paths[ligand_name] = prepare_covalent_ligand_for_target(
+                                    ligand_name,
+                                    smiles,
+                                    ligand_info if isinstance(ligand_info, dict) else {},
+                                    receptor_pdb=receptor_pdb_path,
+                                    covalent_residue=covalent_residue,
+                                    covalent_residue_type=target_info.get("covalent_residue_type"),
+                                    random_seed=random_seed,
+                                )
+                            except PipelineCancelledError:
+                                raise
+                            except Exception as exc:
+                                # One ligand's conjugate failing (RDKit parse, 3D
+                                # embedding, Meeko) used to leave the ligand loop
+                                # and abort the whole target, so no ligand was
+                                # docked against it (06#5). Drop just this one.
+                                logger.error(
+                                    "Covalent prep failed for %s on %s: %s",
+                                    ligand_name,
+                                    target_name,
+                                    exc,
+                                )
+                                add_run_warning(
+                                    f"{target_name}: covalent prep failed for ligand "
+                                    f"{ligand_name}, skipped: {exc}"
+                                )
+                                continue
                             ligand_meta[ligand_name] = {
                                 "warhead": stored_ligand_warhead(
                                     ligand_info if isinstance(ligand_info, dict) else {}
@@ -1274,6 +1306,11 @@ def _run_pipeline_locked(
                     admet_df.to_csv(admet_csv, index=False)
                 screening_results[target_name] = df_target
 
+            except PipelineCancelledError:
+                # A cancel is not a per-target failure: swallowing it here let
+                # the run continue to RMSD, report and archive, and finalize as
+                # failed instead of cancelled (06#1).
+                raise
             except Exception as exc:
                 logger.error("Target %s failed: %s", target_name, exc)
                 pipeline_error = str(exc)
@@ -1283,8 +1320,11 @@ def _run_pipeline_locked(
         rmsd_results: dict[str, float] = {}
         for target_name, target_info in receptors_dict.items():
             native_res = target_info.get("native_ligand_resname")
-            raw_pdb = rel("proteins", "raw", f"{target_info['pdb_id']}.pdb")
-            if not native_res or not raw_pdb.exists():
+            # .get: an uploaded receptor has no pdb_id, and this runs after all
+            # docking, so a KeyError here discarded a finished run (06#4).
+            pdb_code = str(target_info.get("pdb_id") or "").strip()
+            raw_pdb = rel("proteins", "raw", f"{pdb_code}.pdb") if pdb_code else None
+            if not native_res or raw_pdb is None or not raw_pdb.exists():
                 continue
             df_target = screening_results.get(target_name)
             if df_target is None or df_target.empty:
@@ -1303,7 +1343,7 @@ def _run_pipeline_locked(
                 docked_file = row.get("docked_pdbqt", "")
                 if docked_file and Path(docked_file).exists():
                     try:
-                        rmsd = calculate_docking_rmsd(str(docked_file), str(raw_pdb), native_res, native_chain=receptor_info.get("native_ligand_chain"), native_resnum=receptor_info.get("native_ligand_resnum"))
+                        rmsd = calculate_docking_rmsd(str(docked_file), str(raw_pdb), native_res, native_chain=target_info.get("native_ligand_chain"), native_resnum=target_info.get("native_ligand_resnum"))
                         if rmsd is not None:
                             rmsd_results[f"{target_name}_{ligand_name}"] = rmsd
                     except Exception as exc:

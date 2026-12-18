@@ -365,7 +365,7 @@ def update_receptor_prep_sidecar(receptor_prep: dict[str, Any] | None) -> Path |
     return path
 
 
-def mark_run_failed(run_dir: Path | str, error: str) -> None:
+def mark_run_failed(run_dir: Path | str, error: str, *, clean_vina_maps: bool = True) -> None:
     """Mark an in-progress run as failed (e.g. after UI-level exception).
 
     Used by the UI "Cancel running pipeline" button and by
@@ -374,7 +374,9 @@ def mark_run_failed(run_dir: Path | str, error: str) -> None:
     only other) audit-event hook point needed to cover every way a run can
     end up "failed".
     """
-    _finalize_run_terminal(run_dir, status="failed", error=error)
+    _finalize_run_terminal(
+        run_dir, status="failed", error=error, clean_vina_maps=clean_vina_maps
+    )
 
 
 def mark_run_cancelled(run_dir: Path | str, error: str = "Cancelled by user") -> None:
@@ -386,7 +388,23 @@ def mark_run_cancelled(run_dir: Path | str, error: str = "Cancelled by user") ->
     _finalize_run_terminal(run_dir, status="cancelled", error=error)
 
 
-def _finalize_run_terminal(run_dir: Path | str, *, status: str, error: str) -> None:
+def _finalize_run_terminal(
+    run_dir: Path | str,
+    *,
+    status: str,
+    error: str,
+    clean_vina_maps: bool = True,
+) -> None:
+    """Write a terminal status for a run that is still in progress.
+
+    A run that has already finished is left alone: a cancel that arrives after
+    the run completed used to rewrite a ``completed`` manifest as ``cancelled``
+    and fire a webhook saying so (11#12).
+
+    ``clean_vina_maps`` is false for the startup/shutdown sweeps, which may be
+    looking at another process's station while its Vina batch is still reading
+    those maps.
+    """
     path = Path(run_dir)
     manifest_path = path / "manifest.json"
     manifest: dict[str, Any]
@@ -395,6 +413,16 @@ def _finalize_run_terminal(run_dir: Path | str, *, status: str, error: str) -> N
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             manifest = {"run_id": path.name, "started_at": datetime.now(timezone.utc).isoformat()}
+        else:
+            current = str(manifest.get("status") or "").strip()
+            if current and current != "in_progress":
+                logger.info(
+                    "Run %s already finished as %s; not rewriting it as %s",
+                    path.name,
+                    current,
+                    status,
+                )
+                return
     else:
         manifest = {"run_id": path.name, "started_at": datetime.now(timezone.utc).isoformat()}
     manifest["status"] = status
@@ -436,7 +464,8 @@ def _finalize_run_terminal(run_dir: Path | str, *, status: str, error: str) -> N
     except Exception as exc:
         logger.warning("Could not notify webhook for %s run %s: %s", status, path.name, exc)
 
-    cleanup_temp_vina_maps()
+    if clean_vina_maps:
+        cleanup_temp_vina_maps()
 
 
 def cleanup_temp_vina_maps() -> None:
@@ -513,7 +542,7 @@ def sweep_stale_in_progress_runs(
 
         if not should_fail:
             continue
-        mark_run_failed(run_dir, reason)
+        mark_run_failed(run_dir, reason, clean_vina_maps=False)
         recovered.append(run_dir.name)
 
     return recovered
@@ -537,10 +566,14 @@ def sweep_interrupted_runs_all_stations(
 ) -> list[str]:
     """Mark leftover in-progress runs failed across every workspace station.
 
-    When ``keep_live_lock_owner`` is true (startup / overlap), each station
-    passes the active lock's ``run_id`` as ``keep_run_id`` so a genuinely
-    executing run is not marked failed. Shutdown passes false because that
-    process is ending and the lock is released next.
+    Each station passes the active lock's ``run_id`` as ``keep_run_id``, so a
+    genuinely executing run is never marked failed — including at shutdown,
+    where the lock may be held by the Streamlit UI, the desktop app or a second
+    API process whose dock is still running (11#12). This process's own
+    leftover run is recovered by the next startup sweep, once its pid is gone.
+
+    ``keep_live_lock_owner`` is kept for callers that still pass it, but the
+    live lock owner is now always spared.
     """
     from docking_pro.paths import active_station_context, clear_paths_cache
     from docking_pro.workspace.manager import list_stations
@@ -563,9 +596,12 @@ def sweep_interrupted_runs_all_stations(
         try:
             with active_station_context(station_id):
                 clear_paths_cache()
-                keep_run_id = (
-                    _keep_run_id_from_active_lock() if keep_live_lock_owner else None
-                )
+                # The live lock owner is spared even at shutdown: the lock may
+                # belong to the Streamlit UI, the desktop app or a second API
+                # process whose dock is still running (11#12). This process's
+                # own leftover run is recovered by the next startup sweep,
+                # when its pid is gone and the lock is no longer active.
+                keep_run_id = _keep_run_id_from_active_lock()
                 found = sweep_stale_in_progress_runs(
                     stale_after_seconds=0,
                     keep_run_id=keep_run_id,
