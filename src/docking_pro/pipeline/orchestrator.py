@@ -1214,17 +1214,23 @@ def _run_pipeline_locked(
                 if post_dock_enforce_hbond and required_hbond_residues:
                     plip_csv = rel("results", "interaction_profile.csv")
                     plip_df = pd.read_csv(plip_csv) if plip_csv.exists() else pd.DataFrame()
+                    hbond_reasons: dict[str, str] = {}
                     df_target, skipped = filter_screening_by_required_hbonds(
                         df_target,
                         target_name=target_name,
                         required_residues=required_hbond_residues,
                         plip_df=plip_df,
+                        # 11#9: interaction_profile.csv is cumulative, so the
+                        # filter must only read this run's rows.
+                        run_id=run_id,
+                        reasons=hbond_reasons,
                     )
                     for ligand_name in skipped:
-                        message = (
-                            f"{ligand_name} on {target_name}: missing required H-bond to "
-                            f"{', '.join(required_hbond_residues)}"
+                        reason = hbond_reasons.get(
+                            ligand_name,
+                            f"missing required H-bond to {', '.join(required_hbond_residues)}",
                         )
+                        message = f"{ligand_name} on {target_name}: {reason}"
                         post_dock_hbond_skips.append(message)
                         logger.warning("Post-dock pharmacophore skipped ligand: %s", message)
                         add_run_warning(f"Post-dock pharmacophore filter skipped ligand: {message}")

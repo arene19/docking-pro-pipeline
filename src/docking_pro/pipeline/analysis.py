@@ -293,6 +293,69 @@ def _pdbqt_model_to_pdb(pdbqt_path: Path, output_pdb: Path, model_index: int = 0
         return False
 
 
+def _pose_residue_key(ligand_pdb: Path) -> tuple[str, str, str] | None:
+    """Return (resname, chain, resnum) of the docked pose written into the complex."""
+    try:
+        with open(ligand_pdb, encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith(("ATOM", "HETATM")):
+                    return (
+                        line[17:20].strip().upper(),
+                        line[21:22].strip().upper(),
+                        line[22:26].strip().lstrip("0"),
+                    )
+    except OSError:
+        return None
+    return None
+
+
+def _select_pose_interaction_set(interaction_sets, pose_key: tuple[str, str, str] | None):
+    """Pick the PLIP interaction set that belongs to the docked pose.
+
+    08#5: the complex keeps every receptor line, so a receptor that still holds
+    cofactors, ions or modified residues gives PLIP more than one ligand, and
+    taking the first set reported a cofactor's contacts as the pose's — counts,
+    residue lists, Interaction_Score and therefore the post-dock H-bond filter.
+    PLIP keys its sets ``RESNAME:CHAIN:RESNUM``, so the pose is matched by the
+    residue it was written with; when it cannot be identified the result is no
+    contacts, never another ligand's.
+    """
+    keys = list(interaction_sets)
+    if not keys:
+        return None
+    if pose_key is not None:
+        resname, chain, resnum = pose_key
+        exact = []
+        by_resname = []
+        for key in keys:
+            parts = [part.strip().upper() for part in str(key).split(":")]
+            if parts and parts[0] == resname:
+                by_resname.append(key)
+                if len(parts) == 3 and (not chain or parts[1] == chain) and parts[2].lstrip("0") == resnum:
+                    exact.append(key)
+        if len(exact) == 1:
+            return exact[0]
+        if len(by_resname) == 1:
+            return by_resname[0]
+        logger.warning(
+            "PLIP found %s ligand(s) in the complex and none matches the docked pose "
+            "(%s:%s:%s); reporting no interactions rather than another ligand's",
+            len(keys),
+            resname,
+            chain or "?",
+            resnum or "?",
+        )
+        return None
+    if len(keys) > 1:
+        logger.warning(
+            "PLIP found %s ligands in the complex and the docked pose's residue could not "
+            "be read; reporting no interactions rather than guessing",
+            len(keys),
+        )
+        return None
+    return keys[0]
+
+
 def _analyze_plip_complex(
     receptor_pdb: str,
     ligand_pdb: Path,
@@ -320,8 +383,11 @@ def _analyze_plip_complex(
 
     buckets = {key: [] for key in ("hbonds", "hydrophobics", "pistackings", "salt_bridges", "halogens", "water_bridges", "metals")}
     if atoms.interaction_sets:
-        ligand_key = next(iter(atoms.interaction_sets))
-        buckets = _classify_plip_interactions(atoms.interaction_sets[ligand_key])
+        ligand_key = _select_pose_interaction_set(
+            atoms.interaction_sets, _pose_residue_key(ligand_pdb)
+        )
+        if ligand_key is not None:
+            buckets = _classify_plip_interactions(atoms.interaction_sets[ligand_key])
 
     def _res_list(items: list) -> str:
         return sanitize_interaction_field(sorted({_residue_label(item) for item in items if _residue_label(item)}))
@@ -494,8 +560,15 @@ def _run_plip_analysis_impl(
             df_old = df_old[~((df_old["Receptor"] == target_name) & (df_old["Ligand"] == ligand_record_name))]
             df_all = pd.concat([df_old, df_new], ignore_index=True)
         elif output_csv.exists():
+            # 08#7: a non-additive policy means this run's results only. Keeping
+            # every older row made "replace" identical to "additive", so the
+            # heatmap and the post-dock filter still saw previous runs.
             df_old = pd.read_csv(output_csv)
             df_old = df_old[~((df_old["Receptor"] == target_name) & (df_old["Ligand"] == ligand_record_name))]
+            if run_id and "run_id" in df_old.columns:
+                df_old = df_old[df_old["run_id"].astype(str) == str(run_id)]
+            else:
+                df_old = df_old.iloc[0:0]
             df_all = pd.concat([df_old, df_new], ignore_index=True)
         else:
             df_all = df_new
@@ -598,29 +671,42 @@ print(json.dumps(result))
     )
 
     check_cancelled()
-    proc = subprocess.Popen(
-        [sys.executable, "-c", worker_code, json.dumps(payload)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=python_worker_env(),
-        start_new_session=True,
-    )
-    register_subprocess(proc)
-    deadline = time.time() + 600
-    try:
-        while proc.poll() is None:
-            if is_cancelled():
-                terminate_subprocess_tree(proc, wait_timeout=5)
-                raise PipelineCancelledError("Docking run cancelled by user")
-            if time.time() > deadline:
-                terminate_subprocess_tree(proc, wait_timeout=5)
-                logger.warning("PLIP subprocess timed out for %s", docked_ligand_pdbqt)
-                return None
-            time.sleep(0.2)
-        stdout, stderr = proc.communicate()
-    finally:
-        clear_subprocess()
+    # 08#4: the loop below polls without reading, so with pipes a PLIP run that
+    # writes more than one pipe buffer (~64 KiB) blocks on write, is killed at
+    # the 600 s deadline, and its result is lost - once per ligand. Files never
+    # fill, so the child always runs to completion.
+    with tempfile.TemporaryDirectory(prefix="plip_io_") as io_dir:
+        stdout_path = Path(io_dir) / "stdout.txt"
+        stderr_path = Path(io_dir) / "stderr.txt"
+        with (
+            open(stdout_path, "w", encoding="utf-8") as stdout_handle,
+            open(stderr_path, "w", encoding="utf-8") as stderr_handle,
+        ):
+            proc = subprocess.Popen(
+                [sys.executable, "-c", worker_code, json.dumps(payload)],
+                stdout=stdout_handle,
+                stderr=stderr_handle,
+                text=True,
+                env=python_worker_env(),
+                start_new_session=True,
+            )
+            register_subprocess(proc)
+            deadline = time.time() + 600
+            try:
+                while proc.poll() is None:
+                    if is_cancelled():
+                        terminate_subprocess_tree(proc, wait_timeout=5)
+                        raise PipelineCancelledError("Docking run cancelled by user")
+                    if time.time() > deadline:
+                        terminate_subprocess_tree(proc, wait_timeout=5)
+                        logger.warning("PLIP subprocess timed out for %s", docked_ligand_pdbqt)
+                        return None
+                    time.sleep(0.2)
+                proc.wait()
+            finally:
+                clear_subprocess()
+        stdout = stdout_path.read_text(encoding="utf-8", errors="replace")
+        stderr = stderr_path.read_text(encoding="utf-8", errors="replace")
     if proc.returncode != 0:
         logger.warning(
             "PLIP subprocess failed for %s (rc=%s): %s",
