@@ -25,6 +25,7 @@ Untagged findings are NOT necessarily still bugs — they simply haven't been re
 | Batch 26 untagged re-verify | **Done 2026-07-09** — ALREADY OK / WONTFIX / FIXED tags applied; see **Batch 26** section |
 | **P12-001** | **`[FIXED v2026-07-09 — Batch 26]`** — Batch 23 (5) + Batch 25/25.1 (4) + prior UI helpers + Batch 26 (`results_table`, `receptor_input`, `complexity_panel`); remaining UI helper gaps closed |
 | **P12-009** | **`[FIXED v2026-07-13]`** — `gpu-image-smoke` CI + `docker-compose.customer.gpu.yml` |
+| **R-001** (found 2026-12-18, not from the audit) | **Open** — the test suite can hang for hours blocked on a subprocess it spawned, using no CPU. Has already cost two confirming full-suite runs. See **Found during remediation** at the end of this file |
 | Customer **v1.0.1** image tars | **`[ALREADY OK — verified 2026-07-09]`** — release tars contain `app/.docking_pro_build_mode=customer` |
 | Mac `.dmg` / code-signing | **Deferred** — Docker Desktop + browser/`start.sh` on Mac for now |
 
@@ -1344,9 +1345,53 @@ P11-008, P11-012, P11-013, P11-015, P4-017, P10-15, P2-006, P2-016, P2-019, P5-0
 
 P3-012 (pre-dock filter order), P3-018, P4-011, P5-014, P6-014, P7-019, P9-011, P12-005, P12-006, P12-007, P12-008, P12-010, P12-011, P12-012, P12-015.
 
+Plus **R-001** (test suite hangs indefinitely on a spawned subprocess), found during the
+2026-12 remediation pass rather than by the audit — see **Found during remediation** at
+the end of this file.
+
 **Closed this pass (2026-07-13):** P12-009 (GPU Dockerfile CI + `docker-compose.customer.gpu.yml`).
 
 **Deferred:** Mac `.dmg` / Apple code-signing / notarization — Mac customers use Docker Desktop + browser/`start.sh` for now (see `CUSTOMER_INSTALL.md` GPU/Mac note).
 
 **Hygiene:** NEW-006 / P2-007 / P5-008 / P10-06 findings-table rows were already tagged in Batch 25 — not re-touched.
 
+
+## Found during remediation (not from the audit pass) — open
+
+These were observed while fixing the audit findings, not reported by the audit itself.
+They are **open and unowned** unless a row says otherwise.
+
+### R-001 — The test suite can hang indefinitely waiting on a subprocess it spawned
+
+- **Status:** open, not diagnosed. Needs a deliberate repro.
+- **Observed:** 2026-12-18, Windows 11, Python 3.12, on `73495f5`.
+- **What happened:** a full-suite run
+  (`python -m pytest -q -p no:cacheprovider --continue-on-collection-errors tests -rfE`)
+  wedged and stayed wedged for **4.8 hours**, having consumed only **15.5 seconds of CPU**
+  in that time. It was not slow; it was blocked. Progress output stopped at about 3%.
+  The process had spawned a `bash` child (and that child a further grandchild), both also
+  at ~0 CPU, and was blocked waiting on it. Killing the tree was the only way out.
+- **Why it matters:** this is a test-suite hang, so it costs hours of wall clock and
+  silently produces no result. It has already cost two confirming runs in this programme:
+  the run above (#20's confirming suite, which its session believed had been killed at a
+  cap but which was in fact still wedged hours later), and #22's first confirming run,
+  which stalled at ~23% and was killed at a 50-minute cap.
+- **What is NOT established:**
+  - **Which test.** The run died too early in its output for the name to be visible, and
+    the child was spawned about 3.6 h after start, which cannot be reconciled with the 3%
+    output mark without knowing how pytest buffered that output. Do not assume the two
+    events are adjacent.
+  - **Whether it shares a root cause** with the docking pipe-blocking hang fixed in
+    `88c84fa`, or with the run-lifecycle work in #20. The *shape* is the same — a parent
+    blocked forever on a child's pipe or exit — which is suggestive, nothing more.
+  - **Whether concurrency is required.** Two other suites were running at the time. But a
+    third suite completed normally in 1178 s while this one was already 3 h wedged, so a
+    wedged run does not by itself block other runs.
+- **Fix idea:** give the suite a real timeout rather than relying on an external wrapper.
+  `pytest-timeout` with a per-test limit would name the culprit instead of leaving a
+  mystery. Note that the `timeout 3000` wrapper one session adopted is not sufficient on
+  Windows: `timeout` sends SIGTERM, which Python on Windows does not reliably act on, so
+  it can leave the same orphan behind.
+- **Suggested first step:** add `pytest-timeout` (say 300 s per test) and run the suite
+  alone on this machine until it hangs again. The timeout will print the test name, which
+  is the one fact currently missing.
