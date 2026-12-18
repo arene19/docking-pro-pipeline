@@ -289,8 +289,10 @@ def test_station_access_panel_grant_records_audit_event(
     mock_list_users.return_value = [
         {"email": "chemist@example.com", "role": "chemist", "last_login_at": "2026-01-01T00:00:00+00:00"}
     ]
-    cols = _cols(2)
+    cols = _cols(3)
     cols[1].multiselect.return_value = ["StationA"]
+    # 15#3: grants are applied on Save, not on the rerun that renders the panel.
+    cols[2].button.return_value = True
     mock_st.columns.return_value = cols
 
     render_station_access_panel()
