@@ -310,14 +310,24 @@ def begin_run_tracking(run_dir: Path, config: dict[str, Any]) -> str:
     return started_at
 
 
-def _run_owner_still_running(manifest: dict[str, Any]) -> bool:
-    """True when the process that started this run is provably still alive.
+def _run_owner_is_another_live_process(manifest: dict[str, Any]) -> bool:
+    """True when this run belongs to a *different* process that is still alive.
 
     Reuses the lock's own owner check, so a recycled pid or a restarted
     container does not read as alive.
+
+    Runs owned by **this** process are deliberately still sweepable: the API's
+    graceful shutdown must be able to finalize its own interrupted runs, and it
+    is itself alive while doing so. 11#12 is about other processes' runs, so
+    the carve-out leaves the fix intact.
     """
+    import os
+
     owner = manifest.get("owner_process")
-    if not isinstance(owner, dict) or owner.get("pid") is None:
+    if not isinstance(owner, dict):
+        return False
+    pid = owner.get("pid")
+    if pid is None or int(pid) == os.getpid():
         return False
     from docking_pro.pipeline.run_lock import _is_lock_owner_alive
 
@@ -552,10 +562,12 @@ def sweep_stale_in_progress_runs(
             continue
         if manifest.get("status") != "in_progress":
             continue
-        if run_dir.name != dead_run_id and _run_owner_still_running(manifest):
-            # Still executing in a live process: honouring only the lock misses
-            # a run whose lock file is gone or was written for another pid
-            # (11#12). The dead lock owner is still failed, below.
+        if run_dir.name != dead_run_id and _run_owner_is_another_live_process(manifest):
+            # Another live process is still executing this run: honouring only
+            # the lock misses a run whose lock file is gone or was acquired for
+            # a different pid (11#12). This process's own runs stay sweepable,
+            # so shutdown can still close out its own. The dead lock owner is
+            # failed unconditionally, below.
             continue
 
         should_fail = False

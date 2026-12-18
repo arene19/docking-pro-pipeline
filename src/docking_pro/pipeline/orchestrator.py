@@ -1350,8 +1350,25 @@ def _run_pipeline_locked(
                         rmsd = calculate_docking_rmsd(str(docked_file), str(raw_pdb), native_res, native_chain=target_info.get("native_ligand_chain"), native_resnum=target_info.get("native_ligand_resnum"))
                         if rmsd is not None:
                             rmsd_results[f"{target_name}_{ligand_name}"] = rmsd
+                    except PipelineCancelledError:
+                        raise
                     except Exception as exc:
-                        logger.warning("RMSD failed for %s: %s", ligand_name, exc)
+                        # Not narrowed to re-raise: this loop runs after all
+                        # docking and after the per-target CSVs are written, so
+                        # raising here would discard a finished run. Surface it
+                        # in the manifest warnings instead of the log alone, so
+                        # a missing RMSD is visible to whoever reads the run
+                        # (06#3).
+                        logger.warning(
+                            "RMSD failed for %s on %s: %s",
+                            ligand_name,
+                            target_name,
+                            exc,
+                            exc_info=True,
+                        )
+                        add_run_warning(
+                            f"{target_name}: RMSD validation failed for {ligand_name}: {exc}"
+                        )
 
         include_ligands = None if report_all else needed_ligands
         run_summary_path = run_dir / "docking_summary_report.txt"

@@ -170,8 +170,6 @@ def test_startup_sweep_still_recovers_an_orphan_with_no_lock(station) -> None:
     manifest_path = run_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-    # The owner is gone: this run was killed, it is not running in this process.
-    manifest["owner_process"] = {"pid": 999_999, "boot_token": "x", "pid_start_time": None}
     write_run_manifest(run_dir, manifest)
 
     recovered = orch._sweep_startup_stale_runs(stale_after_seconds=60)
@@ -465,7 +463,6 @@ def test_the_sweep_does_not_delete_vina_maps(station) -> None:
     manifest_path = run_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-    manifest["owner_process"] = {"pid": 999_999, "boot_token": "x", "pid_start_time": None}
     write_run_manifest(run_dir, manifest)
 
     maps = rel("results", "vina_maps")
@@ -514,27 +511,68 @@ def test_a_running_run_is_still_cancellable(station) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_sweep_spares_a_run_whose_process_is_still_alive(station) -> None:
+def test_sweep_spares_a_run_owned_by_another_live_process(station) -> None:
     """11#12: "only sweep runs whose owning PID is gone".
 
     The live-lock check alone misses a run whose lock file is gone, or was
-    written for a different pid (the UI parent acquires it for its worker).
+    acquired for a different pid (the UI parent acquires it for its worker).
+    Uses a real child process, so this is meaningful on every platform.
     """
+    import subprocess
+    import sys
+
+    from docking_pro.pipeline.run_lock import _container_boot_token, _pid_start_time
+
     config = {"project_name": "RunLifecycle", "ligands": {}, "receptors": {}}
     run_dir = create_run_folder("RunLifecycle", config)
     begin_run_tracking(run_dir, config)
-
     manifest_path = run_dir / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert manifest["owner_process"]["pid"] > 0, "no owning process recorded"
-    manifest["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-    write_run_manifest(run_dir, manifest)
+    assert json.loads(manifest_path.read_text(encoding="utf-8"))["owner_process"]["pid"] > 0
 
-    # No lock at all: only the manifest can say the run is still executing.
-    recovered = run_manager.sweep_stale_in_progress_runs(stale_after_seconds=60)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        manifest["owner_process"] = {
+            "pid": child.pid,
+            "boot_token": _container_boot_token(),
+            "pid_start_time": _pid_start_time(child.pid),
+        }
+        write_run_manifest(run_dir, manifest)
 
-    assert run_dir.name not in recovered
-    assert json.loads(manifest_path.read_text(encoding="utf-8"))["status"] == "in_progress"
+        # No lock at all: only the manifest can say the run is still executing.
+        recovered = run_manager.sweep_stale_in_progress_runs(stale_after_seconds=60)
+
+        assert run_dir.name not in recovered
+        assert json.loads(manifest_path.read_text(encoding="utf-8"))["status"] == "in_progress"
+    finally:
+        child.kill()
+        child.wait(timeout=10)
+
+    # The owner-is-gone half is covered by
+    # test_sweep_recovers_a_run_whose_process_is_gone: on Windows a killed
+    # child still answers as alive while Popen holds its handle, so reusing
+    # this child for that half would not test what it claims to.
+
+
+def test_shutdown_still_finalizes_this_processs_own_runs(station) -> None:
+    """The carve-out: a run owned by *this* process must stay sweepable.
+
+    The API is alive while its graceful shutdown runs, so skipping every live
+    owner would leave its own interrupted runs stuck at in_progress.
+    """
+    import os
+
+    config = {"project_name": "RunLifecycle", "ligands": {}, "receptors": {}}
+    run_dir = create_run_folder("RunLifecycle", config)
+    begin_run_tracking(run_dir, config)
+    manifest_path = run_dir / "manifest.json"
+    assert json.loads(manifest_path.read_text(encoding="utf-8"))["owner_process"]["pid"] == os.getpid()
+
+    recovered = run_manager.sweep_stale_in_progress_runs(stale_after_seconds=0)
+
+    assert run_dir.name in recovered
+    assert json.loads(manifest_path.read_text(encoding="utf-8"))["status"] == "failed"
 
 
 def test_sweep_recovers_a_run_whose_process_is_gone(station) -> None:
@@ -639,3 +677,57 @@ def test_rmsd_runs_for_an_uploaded_receptor(station) -> None:
 
     assert calls, "an uploaded receptor with a native ligand got no RMSD"
     assert calls[0]["native_resnum"] == 501
+
+
+def test_a_failed_rmsd_is_reported_in_the_run_warnings(station) -> None:
+    """06#3: a failed RMSD went to the log only, so a missing metric was invisible.
+
+    The handler stays broad on purpose — this loop runs after all docking and
+    after the per-target CSVs are written, so raising would discard a finished
+    run — but the failure is now recorded where a reader will see it.
+    """
+    station_id, tmp_path = station
+    receptors = (
+        "receptors:\n  TargetA:\n    active: true\n    pdb_id: '6WV3'\n    chain: A\n"
+        "    native_ligand_resname: LIG\n"
+    )
+    config_path = _seed_run_station(station_id, tmp_path, receptors=receptors)
+    root = tmp_path / "workspaces" / station_id
+    pose = root / "results" / "docked_poses" / "TargetA" / "lig_one_ref_docked.pdbqt"
+    pose.parent.mkdir(parents=True, exist_ok=True)
+    pose.write_text("REMARK pose\n", encoding="utf-8")
+    screening = pd.DataFrame(
+        [{"ligand_name": "lig_one_ref", "best_affinity": -8.0, "docked_pdbqt": str(pose)}]
+    )
+
+    with patch(
+        "docking_pro.pipeline.orchestrator.virtual_screening", return_value=screening.copy()
+    ), patch(
+        "docking_pro.pipeline.orchestrator.resolve_docking_box",
+        return_value={"center": [11.0, 10.0, 10.0], "size": [20.0, 20.0, 20.0]},
+    ), patch(
+        "docking_pro.pipeline.orchestrator._prepare_receptor_conformer",
+        return_value=(
+            root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt",
+            root / "proteins" / "raw" / "6WV3.pdb",
+            root / "proteins" / "raw" / "6WV3.pdb",
+            ReceptorPrepResult(
+                pdbqt_path=str(root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt"),
+                tool="openbabel",
+            ),
+        ),
+    ), patch(
+        "docking_pro.pipeline.orchestrator.calculate_docking_rmsd",
+        side_effect=ValueError("no native ligand in the structure"),
+    ), patch(
+        "docking_pro.pipeline.orchestrator.compute_admet_profile", return_value=pd.DataFrame()
+    ), patch(
+        "docking_pro.pipeline.orchestrator.plot_binding_affinities"
+    ), patch(
+        "docking_pro.pipeline.orchestrator.generate_interaction_heatmap"
+    ):
+        results = orch.run_pipeline(config_path=config_path, enable_flexible=False)
+
+    assert "TargetA" in results, "a failed RMSD must not discard the finished run"
+    warnings = _latest_manifest().get("warnings") or []
+    assert any("RMSD" in str(w) and "lig_one_ref" in str(w) for w in warnings), warnings
