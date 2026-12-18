@@ -170,6 +170,8 @@ def test_startup_sweep_still_recovers_an_orphan_with_no_lock(station) -> None:
     manifest_path = run_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    # The owner is gone: this run was killed, it is not running in this process.
+    manifest["owner_process"] = {"pid": 999_999, "boot_token": "x", "pid_start_time": None}
     write_run_manifest(run_dir, manifest)
 
     recovered = orch._sweep_startup_stale_runs(stale_after_seconds=60)
@@ -463,6 +465,7 @@ def test_the_sweep_does_not_delete_vina_maps(station) -> None:
     manifest_path = run_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    manifest["owner_process"] = {"pid": 999_999, "boot_token": "x", "pid_start_time": None}
     write_run_manifest(run_dir, manifest)
 
     maps = rel("results", "vina_maps")
@@ -504,3 +507,135 @@ def test_a_running_run_is_still_cancellable(station) -> None:
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["status"] == "cancelled"
     assert manifest["error"] == "Cancelled by user"
+
+
+# ---------------------------------------------------------------------------
+# 11#12 — a live run is spared even when the lock cannot vouch for it
+# ---------------------------------------------------------------------------
+
+
+def test_sweep_spares_a_run_whose_process_is_still_alive(station) -> None:
+    """11#12: "only sweep runs whose owning PID is gone".
+
+    The live-lock check alone misses a run whose lock file is gone, or was
+    written for a different pid (the UI parent acquires it for its worker).
+    """
+    config = {"project_name": "RunLifecycle", "ligands": {}, "receptors": {}}
+    run_dir = create_run_folder("RunLifecycle", config)
+    begin_run_tracking(run_dir, config)
+
+    manifest_path = run_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["owner_process"]["pid"] > 0, "no owning process recorded"
+    manifest["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    write_run_manifest(run_dir, manifest)
+
+    # No lock at all: only the manifest can say the run is still executing.
+    recovered = run_manager.sweep_stale_in_progress_runs(stale_after_seconds=60)
+
+    assert run_dir.name not in recovered
+    assert json.loads(manifest_path.read_text(encoding="utf-8"))["status"] == "in_progress"
+
+
+def test_sweep_recovers_a_run_whose_process_is_gone(station) -> None:
+    """A dead owner must still be recovered, or an orphan sticks as in_progress."""
+    config = {"project_name": "RunLifecycle", "ligands": {}, "receptors": {}}
+    run_dir = create_run_folder("RunLifecycle", config)
+    begin_run_tracking(run_dir, config)
+
+    manifest_path = run_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    manifest["owner_process"] = {"pid": 999_999, "boot_token": "x", "pid_start_time": None}
+    write_run_manifest(run_dir, manifest)
+
+    recovered = run_manager.sweep_stale_in_progress_runs(stale_after_seconds=60)
+
+    assert run_dir.name in recovered
+    assert json.loads(manifest_path.read_text(encoding="utf-8"))["status"] == "failed"
+
+
+def test_the_dead_lock_owner_is_failed_even_if_its_pid_was_recycled(station) -> None:
+    """The dead-lock-owner path must stay unconditional."""
+    import os
+
+    config = {"project_name": "RunLifecycle", "ligands": {}, "receptors": {}}
+    run_dir = create_run_folder("RunLifecycle", config)
+    begin_run_tracking(run_dir, config)
+
+    # This process is alive, so the owner check would otherwise spare the run.
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["owner_process"]["pid"] == os.getpid()
+
+    recovered = run_manager.sweep_stale_in_progress_runs(
+        stale_after_seconds=10_000,
+        dead_lock_pid=999_999,
+        dead_lock_run_id=run_dir.name,
+    )
+
+    assert run_dir.name in recovered
+    assert json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))["status"] == "failed"
+
+
+def test_rmsd_runs_for_an_uploaded_receptor(station) -> None:
+    """06#4 + 06#3: an uploaded target has no proteins/raw file, so RMSD was skipped."""
+    station_id, tmp_path = station
+    receptors = (
+        "receptors:\n  TargetA:\n    active: true\n    chain: A\n"
+        "    source: upload\n"
+        "    custom_pdb_path: CUSTOM_PDB\n"
+        "    native_ligand_resname: LIG\n"
+        "    native_ligand_chain: B\n"
+        "    native_ligand_resnum: 501\n"
+        "    force_center: [11.0, 10.0, 10.0]\n"
+        "    force_size: [20.0, 20.0, 20.0]\n"
+    )
+    config_path = _seed_run_station(station_id, tmp_path, receptors=receptors)
+    root = tmp_path / "workspaces" / station_id
+    uploaded = root / "proteins" / "custom" / "TargetA.pdb"
+    uploaded.parent.mkdir(parents=True, exist_ok=True)
+    fixture = Path(__file__).resolve().parent / "fixtures" / "minimal_receptor.pdb"
+    uploaded.write_text(fixture.read_text(encoding="utf-8"), encoding="utf-8")
+    config_path.write_text(
+        config_path.read_text(encoding="utf-8").replace("CUSTOM_PDB", str(uploaded).replace("\\", "/")),
+        encoding="utf-8",
+    )
+
+    pose = root / "results" / "docked_poses" / "TargetA" / "lig_one_ref_docked.pdbqt"
+    pose.parent.mkdir(parents=True, exist_ok=True)
+    pose.write_text("REMARK pose\n", encoding="utf-8")
+    screening = pd.DataFrame(
+        [{"ligand_name": "lig_one_ref", "best_affinity": -8.0, "docked_pdbqt": str(pose)}]
+    )
+    calls: list[dict] = []
+
+    with patch(
+        "docking_pro.pipeline.orchestrator.virtual_screening", return_value=screening.copy()
+    ), patch(
+        "docking_pro.pipeline.orchestrator.resolve_docking_box",
+        return_value={"center": [11.0, 10.0, 10.0], "size": [20.0, 20.0, 20.0]},
+    ), patch(
+        "docking_pro.pipeline.orchestrator._prepare_receptor_conformer",
+        return_value=(
+            root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt",
+            uploaded,
+            uploaded,
+            ReceptorPrepResult(
+                pdbqt_path=str(root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt"),
+                tool="openbabel",
+            ),
+        ),
+    ), patch(
+        "docking_pro.pipeline.orchestrator.calculate_docking_rmsd",
+        side_effect=lambda *a, **k: calls.append(k) or 1.1,
+    ), patch(
+        "docking_pro.pipeline.orchestrator.compute_admet_profile", return_value=pd.DataFrame()
+    ), patch(
+        "docking_pro.pipeline.orchestrator.plot_binding_affinities"
+    ), patch(
+        "docking_pro.pipeline.orchestrator.generate_interaction_heatmap"
+    ):
+        orch.run_pipeline(config_path=config_path, enable_flexible=False)
+
+    assert calls, "an uploaded receptor with a native ligand got no RMSD"
+    assert calls[0]["native_resnum"] == 501

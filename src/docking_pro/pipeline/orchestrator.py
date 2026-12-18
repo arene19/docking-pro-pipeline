@@ -1324,6 +1324,10 @@ def _run_pipeline_locked(
             # docking, so a KeyError here discarded a finished run (06#4).
             pdb_code = str(target_info.get("pdb_id") or "").strip()
             raw_pdb = rel("proteins", "raw", f"{pdb_code}.pdb") if pdb_code else None
+            if raw_pdb is None or not raw_pdb.exists():
+                # An uploaded receptor has no proteins/raw file; resolve it the
+                # same way docking did, or this target silently gets no RMSD.
+                raw_pdb = resolve_custom_receptor_pdb(target_name, target_info)
             if not native_res or raw_pdb is None or not raw_pdb.exists():
                 continue
             df_target = screening_results.get(target_name)

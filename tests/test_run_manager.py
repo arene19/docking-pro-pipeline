@@ -256,6 +256,9 @@ def test_sweep_stale_in_progress_runs_marks_old_manifest_failed(station) -> None
         datetime.fromisoformat(started.replace("Z", "+00:00")) - timedelta(hours=2)
     ).astimezone(timezone.utc)
     manifest["started_at"] = old_started.isoformat()
+    # The run is stale because its process is gone; a run still executing in a
+    # live process is spared by the owner check (11#12).
+    manifest["owner_process"] = {"pid": 999_999, "boot_token": "x", "pid_start_time": None}
     write_run_manifest(run_dir, manifest)
 
     recovered = sweep_stale_in_progress_runs(stale_after_seconds=60)

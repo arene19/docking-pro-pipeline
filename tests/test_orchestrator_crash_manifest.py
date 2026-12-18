@@ -108,6 +108,9 @@ def test_orphan_in_progress_manifest_swept_after_abrupt_exit(tmp_path, monkeypat
         manifest["started_at"] = (
             datetime.now(timezone.utc) - timedelta(hours=1)
         ).isoformat()
+        # SIGKILL/OOM means the owning process is gone; that is what makes this
+        # an orphan rather than a run still executing elsewhere (11#12).
+        manifest["owner_process"] = {"pid": 999_999, "boot_token": "x", "pid_start_time": None}
         write_run_manifest(run_dir, manifest)
 
         recovered = orch._sweep_startup_stale_runs(stale_after_seconds=60)

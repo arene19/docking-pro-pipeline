@@ -281,7 +281,17 @@ def write_run_manifest(run_dir: Path, manifest: dict[str, Any]) -> Path:
 
 
 def begin_run_tracking(run_dir: Path, config: dict[str, Any]) -> str:
-    """Write an in-progress manifest as soon as a run folder is created."""
+    """Write an in-progress manifest as soon as a run folder is created.
+
+    The manifest records which process owns the run (pid plus the same
+    boot/start-time identity the pipeline lock uses), so a recovery sweep can
+    tell a genuinely abandoned run from one that is still executing even if the
+    lock file is missing or was written for a different pid (11#12).
+    """
+    import os
+
+    from docking_pro.pipeline.run_lock import _container_boot_token, _pid_start_time
+
     started_at = datetime.now(timezone.utc).isoformat()
     manifest = build_run_manifest(
         run_dir,
@@ -290,8 +300,31 @@ def begin_run_tracking(run_dir: Path, config: dict[str, Any]) -> str:
         status="in_progress",
         started_at=started_at,
     )
+    pid = os.getpid()
+    manifest["owner_process"] = {
+        "pid": pid,
+        "boot_token": _container_boot_token(),
+        "pid_start_time": _pid_start_time(pid),
+    }
     write_run_manifest(run_dir, manifest)
     return started_at
+
+
+def _run_owner_still_running(manifest: dict[str, Any]) -> bool:
+    """True when the process that started this run is provably still alive.
+
+    Reuses the lock's own owner check, so a recycled pid or a restarted
+    container does not read as alive.
+    """
+    owner = manifest.get("owner_process")
+    if not isinstance(owner, dict) or owner.get("pid") is None:
+        return False
+    from docking_pro.pipeline.run_lock import _is_lock_owner_alive
+
+    try:
+        return bool(_is_lock_owner_alive(owner))
+    except Exception:  # pragma: no cover - never block recovery on this check
+        return False
 
 
 def finalize_run_manifest(
@@ -518,6 +551,11 @@ def sweep_stale_in_progress_runs(
         except json.JSONDecodeError:
             continue
         if manifest.get("status") != "in_progress":
+            continue
+        if run_dir.name != dead_run_id and _run_owner_still_running(manifest):
+            # Still executing in a live process: honouring only the lock misses
+            # a run whose lock file is gone or was written for another pid
+            # (11#12). The dead lock owner is still failed, below.
             continue
 
         should_fail = False
