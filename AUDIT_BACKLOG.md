@@ -25,7 +25,7 @@ Untagged findings are NOT necessarily still bugs — they simply haven't been re
 | Batch 26 untagged re-verify | **Done 2026-07-09** — ALREADY OK / WONTFIX / FIXED tags applied; see **Batch 26** section |
 | **P12-001** | **`[FIXED v2026-07-09 — Batch 26]`** — Batch 23 (5) + Batch 25/25.1 (4) + prior UI helpers + Batch 26 (`results_table`, `receptor_input`, `complexity_panel`); remaining UI helper gaps closed |
 | **P12-009** | **`[FIXED v2026-07-13]`** — `gpu-image-smoke` CI + `docker-compose.customer.gpu.yml` |
-| **R-001** (found 2026-12-18, not from the audit) | **Open** — the test suite can hang for hours blocked on a subprocess it spawned, using no CPU. Has already cost two confirming full-suite runs. See **Found during remediation** at the end of this file |
+| **R-001** (found 2026-12-18, not from the audit) | **Open, diagnosed** — tests call `subprocess.run(["bash", ...])`, which on Windows resolves to the WSL launcher in System32, not Git Bash, and can block forever. Cost four confirming full-suite runs. `shutil.which`-based guards do not catch it. See **Found during remediation** at the end of this file |
 | Customer **v1.0.1** image tars | **`[ALREADY OK — verified 2026-07-09]`** — release tars contain `app/.docking_pro_build_mode=customer` |
 | Mac `.dmg` / code-signing | **Deferred** — Docker Desktop + browser/`start.sh` on Mac for now |
 
@@ -1345,7 +1345,7 @@ P11-008, P11-012, P11-013, P11-015, P4-017, P10-15, P2-006, P2-016, P2-019, P5-0
 
 P3-012 (pre-dock filter order), P3-018, P4-011, P5-014, P6-014, P7-019, P9-011, P12-005, P12-006, P12-007, P12-008, P12-010, P12-011, P12-012, P12-015.
 
-Plus **R-001** (test suite hangs indefinitely on a spawned subprocess), found during the
+Plus **R-001** (tests invoke `bash`, which resolves to the WSL launcher and can block), found during the
 2026-12 remediation pass rather than by the audit — see **Found during remediation** at
 the end of this file.
 
@@ -1361,37 +1361,63 @@ the end of this file.
 These were observed while fixing the audit findings, not reported by the audit itself.
 They are **open and unowned** unless a row says otherwise.
 
-### R-001 — The test suite can hang indefinitely waiting on a subprocess it spawned
+### R-001 — Tests invoke `bash`, which resolves to the WSL launcher and can block forever
 
-- **Status:** open, not diagnosed. Needs a deliberate repro.
-- **Observed:** 2026-12-18, Windows 11, Python 3.12, on `73495f5`.
-- **What happened:** a full-suite run
-  (`python -m pytest -q -p no:cacheprovider --continue-on-collection-errors tests -rfE`)
-  wedged and stayed wedged for **4.8 hours**, having consumed only **15.5 seconds of CPU**
-  in that time. It was not slow; it was blocked. Progress output stopped at about 3%.
-  The process had spawned a `bash` child (and that child a further grandchild), both also
-  at ~0 CPU, and was blocked waiting on it. Killing the tree was the only way out.
-- **Why it matters:** this is a test-suite hang, so it costs hours of wall clock and
-  silently produces no result. It has already cost two confirming runs in this programme:
-  the run above (#20's confirming suite, which its session believed had been killed at a
-  cap but which was in fact still wedged hours later), and #22's first confirming run,
-  which stalled at ~23% and was killed at a 50-minute cap.
-- **What is NOT established:**
-  - **Which test.** The run died too early in its output for the name to be visible, and
-    the child was spawned about 3.6 h after start, which cannot be reconciled with the 3%
-    output mark without knowing how pytest buffered that output. Do not assume the two
-    events are adjacent.
-  - **Whether it shares a root cause** with the docking pipe-blocking hang fixed in
-    `88c84fa`, or with the run-lifecycle work in #20. The *shape* is the same — a parent
-    blocked forever on a child's pipe or exit — which is suggestive, nothing more.
-  - **Whether concurrency is required.** Two other suites were running at the time. But a
-    third suite completed normally in 1178 s while this one was already 3 h wedged, so a
-    wedged run does not by itself block other runs.
-- **Fix idea:** give the suite a real timeout rather than relying on an external wrapper.
-  `pytest-timeout` with a per-test limit would name the culprit instead of leaving a
-  mystery. Note that the `timeout 3000` wrapper one session adopted is not sufficient on
-  Windows: `timeout` sends SIGTERM, which Python on Windows does not reliably act on, so
-  it can leave the same orphan behind.
-- **Suggested first step:** add `pytest-timeout` (say 300 s per test) and run the suite
-  alone on this machine until it hangs again. The timeout will print the test name, which
-  is the one fact currently missing.
+- **Status:** open, **diagnosed** 2026-12-18. Root cause understood; no fix committed.
+- **Observed:** 2026-12-18, Windows 11, Python 3.12. Cost four confirming full-suite runs
+  across three sessions before it was understood: #20's (wedged 4.8 h on 15.5 s of CPU),
+  #22's first (~23%) and second (~43 s in), and #20's re-run (~72 s in).
+
+**Root cause.** Several tests call `subprocess.run(["bash", ...])`. On Windows that goes
+through `CreateProcess`, whose search order checks the **system directory before PATH**.
+So `bash` resolves to `C:\WINDOWS\system32\bash.exe` — the **WSL launcher** — not to
+Git Bash. When WSL is in a state where it waits (installing, starting a distro, no distro
+configured), the launcher never returns and the test blocks forever. The parent pytest
+shows the signature: ~0 CPU, a `bash.exe` child created at the log's last-write time, and
+`wsl.exe` beneath it.
+
+**Why this was invisible until now.** All 15 of the affected tests are *already* failures
+in the 163-name Windows baseline. WSL used to exit quickly with an error, so they failed
+fast and nobody looked. Something in WSL's state changed on 2026-12-18 and it began to
+block instead. The bug was always there; only the symptom changed.
+
+**The guards in the suite are wrong, and this part is a real defect.**
+`tests/test_release_secrets.py:134` and `tests/test_update_from_pack.py:21` gate on
+`shutil.which("bash")`, which searches **PATH only** and returns
+`C:\Program Files\Git\usr\bin\bash.EXE`. That is not the binary `subprocess` will
+run. Any guard of this shape gives a false sense of safety on Windows.
+
+**Call sites** (`grep -rn '"bash"' tests/ src/`):
+
+| File | Line | Exposure |
+|---|---|---|
+| `tests/test_cloud_job_submitter.py` | 137 | 1 test. Also passes no `capture_output`, so its pipes are undrained as well |
+| `tests/test_customer_pack_asserts.py` | 143 | the shared `_run_assert()` helper — **14 tests** |
+| `tests/test_beta_gate_fixes.py` | 22 | 1 test; skips only when no release pack is on disk |
+
+**Fix ideas**, in the order they are worth doing:
+
+1. Resolve the interpreter explicitly rather than by name — locate Git Bash (or
+   `shutil.which`'s answer) and pass that **absolute path** to `subprocess`. This fixes
+   the cause and makes the 15 tests meaningful on Windows instead of baseline noise.
+2. Replace every `shutil.which(...)`-based guard with one that checks the path actually
+   being executed.
+3. Add `pytest-timeout` with a per-test limit, so a future block names its test instead
+   of wedging the suite. Note the external `timeout 3000` wrapper is **not** sufficient:
+   it sends SIGTERM, which Python on Windows does not reliably act on, and it leaves the
+   same orphan behind.
+4. Give `tests/test_cloud_job_submitter.py:137` a `capture_output` or file-backed stream,
+   as 08#4 did for the PLIP subprocess in #23.
+
+**Workaround in use** while this is open — excludes exactly the 15 affected names, all of
+which are baseline failures, leaving a 148-name baseline:
+
+```
+--ignore=tests/test_customer_pack_asserts.py
+--deselect tests/test_cloud_job_submitter.py::test_slurm_script_escapes_project_name_command_injection
+--deselect tests/test_beta_gate_fixes.py::test_assert_customer_pack_script_passes_scrubbed_release
+```
+
+**Not a product bug.** Nothing here affects shipped behaviour; `bash` is only invoked from
+tests. But it is a genuine defect in the test suite, and on Windows it is capable of
+burning an afternoon of wall clock with no result, which it has now done four times.
