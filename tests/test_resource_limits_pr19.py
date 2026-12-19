@@ -14,6 +14,7 @@ Findings covered (docs/reviews/02-api-core.md, 03-results-export.md, 11-integrat
 
 from __future__ import annotations
 
+import os
 import importlib.util
 import inspect
 import zipfile
@@ -428,3 +429,53 @@ def test_station_export_streams_files_instead_of_reading_them(tmp_path, monkeypa
         delete_station(station_id)
         get_project_root.cache_clear()
         clear_paths_cache()
+
+
+def test_retention_would_reach_the_launcher_s_own_zips(backup_root, monkeypatch) -> None:
+    """Why the default is 0: the hand-run backup-projects scripts write the same
+    name into the same folder, so a count cap deletes files this application
+    never wrote. Pinned as a test because the glob cannot tell them apart and a
+    future reader will otherwise trust the old docstring."""
+    from docking_pro.api.backup_routes import backup_dir, create_projects_backup
+
+    monkeypatch.delenv("DOCKING_PRO_BACKUP_RETENTION", raising=False)
+    folder = backup_dir()
+    # What backup-projects.bat:14 / backup-projects.sh:8 write: no uuid suffix.
+    launcher_zip = folder / "arene-projects-20260101_120000.zip"
+    launcher_zip.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+
+    for _ in range(3):
+        create_projects_backup(None)
+    assert launcher_zip.is_file(), "the default must not touch the launcher's zip"
+
+    monkeypatch.setenv("DOCKING_PRO_BACKUP_RETENTION", "1")
+    create_projects_backup(None)
+    assert not launcher_zip.exists(), (
+        "if this ever passes, the pruner has learned to tell the two writers "
+        "apart and the warning on _DEFAULT_BACKUP_RETENTION can be softened"
+    )
+
+
+def test_pruning_is_not_defeated_by_a_timestamp_tie(tmp_path, monkeypatch) -> None:
+    """Copies written in the same instant tie on mtime. The file being kept must
+    not consume a slot in the delete slice, or the sweep does nothing at all —
+    which it did about one run in four before ``keep`` was held out of the
+    list."""
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    monkeypatch.setenv("DOCKING_PRO_EXPORT_COPIES_KEPT", "2")
+    from docking_pro.paths import clear_paths_cache, rel
+
+    clear_paths_cache()
+    from docking_pro.export.export_paths import save_export_copy
+
+    name = "st__results_csv__all__20261218-120000.csv"
+    paths = [save_export_copy(f"copy {i}".encode(), name) for i in range(4)]
+
+    out_dir = rel("results", "exports")
+    for path in out_dir.iterdir():
+        os.utime(path, (1_700_000_000, 1_700_000_000))  # every copy ties
+    save_export_copy(b"newest", name)
+
+    remaining = sorted(out_dir.glob("st__results_csv__*"))
+    assert len(remaining) == 2, [p.name for p in remaining]
+    assert paths  # the earlier copies existed; the sweep removed the surplus

@@ -35,6 +35,12 @@ _BACKUP_WRITE_LOCK = threading.Lock()
 # 02#6 said every backup stays on disk forever. How many to keep: 0, the
 # default, keeps every one.
 #
+# Setting this is not only a policy choice about this app's own backups. The
+# hand-run backup-projects.bat / .sh write the same arene-projects-*.zip name
+# into the same backups/ folder, and _prune_old_backups cannot tell the two
+# apart — so on a host-rooted install a non-zero value deletes zips the user
+# made with the double-click tool as well.
+#
 # Pruning is opt-in: PR #7 (compliance data loss) introduces a retention model
 # that is time-based, gated on the compliance pack, and aware of legal holds,
 # and it lands before this. A count-based sweep here cannot see any of that, so
@@ -58,24 +64,44 @@ def _backup_retention() -> int:
 def _prune_old_backups(dest_dir: Path, keep: Path) -> None:
     """Delete all but the newest ``_backup_retention()`` zips in ``dest_dir``.
 
-    ``keep`` is never deleted, whatever the retention setting, and only this
-    package's own ``arene-projects-*.zip`` files in its own backup folder are
-    considered.
+    ``keep`` is never deleted, whatever the retention setting.
+
+    It cannot be said that only this package's own backups are considered, and
+    an earlier version of this docstring claimed exactly that. The hand-run
+    ``backup-projects.bat`` (line 14) and ``backup-projects.sh`` (line 8) write
+    ``backups/arene-projects-<stamp>.zip`` — independently, the same name in the
+    same folder this sweeps. Nothing in the name distinguishes them, so on a
+    host-rooted install a non-zero retention deletes zips this application never
+    wrote. That is why the default is 0; see ``_DEFAULT_BACKUP_RETENTION``.
     """
     retention = _backup_retention()
     if retention < 1:
         return
+    # A single unreadable entry must not cancel the sweep (see the same note in
+    # export_paths._prune_export_copies): a briefly locked file would otherwise
+    # make this silently do nothing.
+    dated: list[tuple[float, Path]] = []
     try:
-        zips = sorted(
-            (path for path in dest_dir.glob("arene-projects-*.zip") if path.is_file()),
-            key=lambda path: path.stat().st_mtime,
-            reverse=True,
-        )
+        candidates = list(dest_dir.glob("arene-projects-*.zip"))
     except OSError:
         return
-    for path in zips[retention:]:
-        if path == keep:
+    for path in candidates:
+        try:
+            if not path.is_file():
+                continue
+            dated.append((path.stat().st_mtime, path))
+        except OSError:
             continue
+    # ``keep`` is held out of the list rather than skipped inside the slice: on
+    # a timestamp tie it could otherwise fall into the delete slice itself and
+    # the skip would leave everything in place (see the same note in
+    # export_paths._prune_export_copies).
+    zips = [
+        path
+        for _, path in sorted(dated, key=lambda item: item[0], reverse=True)
+        if path != keep
+    ]
+    for path in zips[max(retention - 1, 0):]:
         try:
             path.unlink()
             logger.info("Pruned old project backup %s (retention %s)", path.name, retention)
@@ -127,6 +153,13 @@ def last_backup_status() -> dict[str, Any]:
     under ``*.zip.partial`` and are skipped here. The sidecar's scope is also
     reported, because a station-scoped backup is not an install backup and used
     to be presented as one.
+
+    The backup folder is shared with the hand-run ``backup-projects`` scripts,
+    which write the same file name, so the newest zip here is not necessarily
+    one this application wrote. That is why the scope is reported only when the
+    sidecar names this very file (``describes_latest``): a backup the launcher
+    wrote is still a real backup and is reported as the newest one, but no scope
+    from a different backup is ever attached to it.
     """
     latest: Path | None = None
     latest_dir: Path | None = None

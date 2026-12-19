@@ -100,21 +100,36 @@ def _prune_export_copies(out_dir: Path, kind: str, keep: Path) -> None:
     kept = _copies_kept()
     if kept < 1 or not kind:
         return
+    # One unreadable entry must not abort the sweep: on Windows a file can be
+    # briefly locked (an indexer, a virus scanner, the user's own open copy),
+    # and letting a single stat error cancel the whole prune made this silently
+    # do nothing. Entries that cannot be stat'ed are skipped instead.
+    dated: list[tuple[float, Path]] = []
     try:
-        same_kind = sorted(
-            (
-                path
-                for path in out_dir.iterdir()
-                if path.is_file() and _kind_token(path.name) == kind
-            ),
-            key=lambda path: path.stat().st_mtime,
-            reverse=True,
-        )
+        entries = list(out_dir.iterdir())
     except OSError:
         return
-    for path in same_kind[kept:]:
-        if path == keep:
+    for path in entries:
+        if _kind_token(path.name) != kind:
             continue
+        try:
+            if not path.is_file():
+                continue
+            dated.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    # ``keep`` is excluded before the slice rather than skipped inside it.
+    # Windows timestamps are coarse enough that copies written in the same
+    # instant tie, and when the just-written file sorted into the delete slice
+    # the skip meant nothing was pruned at all — the sweep did nothing roughly
+    # one run in four. Holding its slot back makes the result independent of
+    # how ties happen to sort.
+    same_kind = [
+        path
+        for _, path in sorted(dated, key=lambda item: item[0], reverse=True)
+        if path != keep
+    ]
+    for path in same_kind[max(kept - 1, 0):]:
         try:
             path.unlink()
         except OSError:
