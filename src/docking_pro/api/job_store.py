@@ -133,6 +133,11 @@ def _parse_timestamp(value: str) -> datetime | None:
         return None
 
 
+def prune_expired_jobs(jobs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Public wrapper: the API server prunes its in-memory copy the same way (02#8)."""
+    return _prune_expired_jobs(jobs)
+
+
 def _prune_expired_jobs(jobs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Drop completed/failed jobs older than the configured TTL."""
     ttl_days = _job_ttl_days()

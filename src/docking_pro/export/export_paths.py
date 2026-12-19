@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import uuid
 from pathlib import Path
 
 from docking_pro.export.timezone_utils import export_now
@@ -40,10 +42,86 @@ def build_export_basename(
     )
 
 
+_DEFAULT_EXPORT_COPIES_KEPT = 20
+_COPIES_ENV = "DOCKING_PRO_EXPORT_COPIES_KEPT"
+
+
+def _copies_kept() -> int:
+    """How many saved copies to keep per export kind. 0 keeps every copy."""
+    raw = os.environ.get(_COPIES_ENV, str(_DEFAULT_EXPORT_COPIES_KEPT)).strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return _DEFAULT_EXPORT_COPIES_KEPT
+    return max(0, value)
+
+
+def _kind_token(filename: str) -> str:
+    """The ``kind`` field of ``{station}__{kind}__{scope}__{stamp}.ext``."""
+    parts = Path(filename).stem.split("__")
+    return parts[1] if len(parts) > 2 else ""
+
+
+def _unique_path(out_dir: Path, filename: str) -> Path:
+    """A path that does not exist yet.
+
+    03#10: two identical exports in the same second produced the same name and
+    the second overwrote the first, so the audit copy of the first download was
+    gone.
+    """
+    candidate = out_dir / Path(filename).name
+    if not candidate.exists():
+        return candidate
+    stem = candidate.stem
+    suffix = candidate.suffix
+    for index in range(2, 1000):
+        attempt = out_dir / f"{stem}-{index}{suffix}"
+        if not attempt.exists():
+            return attempt
+    return out_dir / f"{stem}-{uuid.uuid4().hex[:8]}{suffix}"
+
+
+def _prune_export_copies(out_dir: Path, kind: str, keep: Path) -> None:
+    """Keep the newest ``_copies_kept()`` copies of this export kind.
+
+    03#10: every download wrote a permanent copy here and nothing ever deleted
+    one, so repeated exports of a large table filled the station's disk — which
+    then breaks runs and job-store writes.
+    """
+    kept = _copies_kept()
+    if kept < 1 or not kind:
+        return
+    try:
+        same_kind = sorted(
+            (
+                path
+                for path in out_dir.iterdir()
+                if path.is_file() and _kind_token(path.name) == kind
+            ),
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return
+    for path in same_kind[kept:]:
+        if path == keep:
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
 def save_export_copy(payload: bytes, filename: str) -> Path:
-    """Write ``payload`` under ``workspaces/<station>/results/exports/``."""
+    """Write ``payload`` under ``workspaces/<station>/results/exports/``.
+
+    The copy never overwrites an earlier one, and old copies of the same export
+    kind are pruned to ``DOCKING_PRO_EXPORT_COPIES_KEPT`` (default 20, 0 keeps
+    every copy) so downloads cannot fill the station (03#10).
+    """
     out_dir = rel("results", "exports")
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / Path(filename).name
+    path = _unique_path(out_dir, filename)
     path.write_bytes(payload)
+    _prune_export_copies(out_dir, _kind_token(path.name), keep=path)
     return path
