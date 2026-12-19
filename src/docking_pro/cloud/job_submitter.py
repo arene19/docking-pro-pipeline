@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import textwrap
 import time
+import uuid
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
@@ -34,12 +35,28 @@ def _cloud_jobs_dir() -> Path:
 
 
 def _batch_workspace(config: dict[str, Any], ligands: dict[str, str], *, backend: str) -> tuple[Path, str]:
+    """Create this submission's own input directory.
+
+    10#10: the id was ``batch_<unix seconds>_<ligand count>_<backend>``, so two
+    submissions with the same backend and ligand count in the same second — a
+    double-click, two API clients, or two stations sharing
+    ``DOCKING_PRO_CLOUD_OUT`` — shared a job directory, an S3 prefix and a
+    metadata file. One job then ran on the other's inputs, and the first job's
+    ``aws_job_id``/``slurm_id`` was overwritten, dropping it out of tracking
+    entirely. The random suffix makes the id unique, and the directory is
+    created exclusively so a collision fails loudly instead of merging.
+    """
     out_root = Path(os.environ.get("DOCKING_PRO_CLOUD_OUT", str(rel("results", "cloud_batch"))))
     out_root.mkdir(parents=True, exist_ok=True)
-    job_id = f"batch_{int(time.time())}_{len(ligands)}_{backend}"
-    job_dir = out_root / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
-    return job_dir, job_id
+    for _attempt in range(5):
+        job_id = f"batch_{int(time.time())}_{len(ligands)}_{backend}_{uuid.uuid4().hex[:8]}"
+        job_dir = out_root / job_id
+        try:
+            job_dir.mkdir(parents=True, exist_ok=False)
+        except FileExistsError:
+            continue
+        return job_dir, job_id
+    raise RuntimeError("Could not allocate a unique cloud batch directory")
 
 
 def _write_batch_inputs(
@@ -353,11 +370,38 @@ def poll_slurm_job(
     return {"status": "unknown", "message": "Could not poll Slurm (squeue/sacct unavailable)"}
 
 
+_TERMINAL_CLOUD_STATUSES = frozenset({"completed", "completed_with_errors", "failed", "cancelled"})
+
+
+def _stored_terminal_status(submission: dict[str, Any]) -> dict[str, str] | None:
+    """Return a finished job's recorded status, or None if it is still live.
+
+    10#6: polling re-runs the result sync, which ``copy2``s that job's
+    ``batch_results.csv`` and poses over the station's ``results/``. Polling a
+    job that has already finished therefore overwrote newer local results with
+    an old cloud run's — silently, and for every completed record each time
+    "refresh all" ran. A finished job's status is already known, so it is
+    reported from the record instead of being polled again.
+    """
+    current = str(submission.get("status") or "").strip().lower()
+    if current not in _TERMINAL_CLOUD_STATUSES:
+        return None
+    stored: dict[str, str] = {"status": current}
+    for field in ("results_path", "slurm_state", "aws_state", "message"):
+        value = submission.get(field)
+        if value:
+            stored[field] = str(value)
+    return stored
+
+
 def poll_cloud_job(submission: dict[str, Any]) -> dict[str, str]:
     """Poll a cloud batch submission by backend type."""
     if str(submission.get("status") or "") == "submitted_stub":
         message = str(submission.get("message") or "Cloud batch submission failed.")
         return {"status": "failed", "message": message}
+    finished = _stored_terminal_status(submission)
+    if finished is not None:
+        return finished
     station_id = str(submission.get("station_id", "") or "") or None
     receptor_name = str(submission.get("receptor_name", "") or "") or None
     job_dir = submission.get("job_dir")
@@ -399,6 +443,10 @@ def refresh_all_cloud_jobs() -> int:
                     continue
                 if not record.get("station_id"):
                     record["station_id"] = station_id
+                if _stored_terminal_status(record) is not None:
+                    # 10#6: nothing to learn, and polling would re-sync this
+                    # job's results over the station's current ones.
+                    continue
                 status = poll_cloud_job(record)
                 update_cloud_job_status(job_id, status)
                 refreshed += 1

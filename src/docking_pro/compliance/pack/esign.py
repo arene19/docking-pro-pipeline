@@ -37,8 +37,7 @@ from docking_pro.compliance.audit_trail import (
     _canonical_json,
     _safe_run_id,
     _sign_record,
-    export_audit_certificate_bytes,
-    export_audit_certificate_pdf_bytes,
+    audit_certificate_text_from_record,
     load_audit_trail_verified,
     validate_run_id,
 )
@@ -279,23 +278,28 @@ def _embed_esign_text(certificate_text: str, record: EsignRecord) -> bytes:
     return (certificate_text.rstrip() + "\n" + block).encode("utf-8")
 
 
-def _embed_esign_pdf(record: EsignRecord) -> bytes:
+def _embed_esign_pdf(record: EsignRecord, *, audit: dict[str, Any] | None = None) -> bytes:
     """Rebuild a certificate PDF with an Electronic signature section.
 
-    Uses the verified audit record (same source as the base export) plus the
-    e-sign block. ``record.artifact_sha256`` is the digest of the *unsigned*
-    certificate PDF produced by ``export_audit_certificate_pdf_bytes``.
+    ``audit`` is the verified audit record the signature was computed from. It
+    is passed in so the delivered PDF and the signed digest come from a single
+    load of ``audit.jsonl`` (10#8): loading it a second time here left a window
+    in which the signed document could show different data from what was
+    hashed. ``record.artifact_sha256`` is the digest of the canonical text
+    certificate for this run, which the PDF states and which anyone holding the
+    run can reproduce.
     """
     from fpdf import FPDF
     from fpdf.enums import XPos, YPos
 
     run_id = record.run_id
     station_id = record.station_id
-    if station_id:
-        with active_station_context(station_id):
-            audit = load_audit_trail_verified(run_id, station_id=station_id)
-    else:
-        audit = load_audit_trail_verified(run_id)
+    if audit is None:
+        if station_id:
+            with active_station_context(station_id):
+                audit = load_audit_trail_verified(run_id, station_id=station_id)
+        else:
+            audit = load_audit_trail_verified(run_id)
 
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=15)
@@ -342,8 +346,10 @@ def _embed_esign_pdf(record: EsignRecord) -> bytes:
         pdf.epw,
         5,
         "This certificate documents HMAC-verified input fingerprints and an "
-        "application-level electronic signature bound to the unsigned certificate "
-        "digest. Verify hashes against archived config snapshots before accepting results.",
+        "application-level electronic signature. The signature's Artifact SHA-256 "
+        "covers the canonical text certificate for this run, which is reproducible "
+        "from the run's audit.jsonl; this PDF reports the same record. Verify hashes "
+        "against archived config snapshots before accepting results.",
     )
     return bytes(pdf.output())
 
@@ -375,32 +381,31 @@ def sign_audit_certificate(
     if fmt_norm not in {"pdf", "text"}:
         raise ValueError("fmt must be 'pdf' or 'text'")
 
-    if safe_station:
-        with active_station_context(safe_station):
-            unsigned = (
-                export_audit_certificate_pdf_bytes(run_id)
-                if fmt_norm == "pdf"
-                else export_audit_certificate_bytes(run_id)
-            )
-            # Ensure the audit log is loadable for the station-scoped path.
-            load_audit_trail_verified(run_id, station_id=safe_station)
-    else:
-        unsigned = (
-            export_audit_certificate_pdf_bytes(run_id)
-            if fmt_norm == "pdf"
-            else export_audit_certificate_bytes(run_id)
-        )
-        load_audit_trail_verified(run_id)
+    # 10#8: load the audit record once and build everything from it — the hashed
+    # content, the delivered document, and (for PDFs) the check that a
+    # certificate can be produced at all. Two loads meant the signed PDF could
+    # show different data from what the signature covered.
+    try:
+        if safe_station:
+            with active_station_context(safe_station):
+                audit = load_audit_trail_verified(run_id, station_id=safe_station)
+        else:
+            audit = load_audit_trail_verified(run_id)
+    except (FileNotFoundError, AuditIntegrityError, ValueError) as exc:
+        raise EsignError(f"Audit certificate unavailable for run {run_id!r}: {exc}") from exc
 
-    if not unsigned or (
-        fmt_norm == "pdf" and not unsigned.startswith(b"%PDF")
-    ):
+    canonical = audit_certificate_text_from_record(audit)
+    if not canonical:
         raise EsignError(f"Audit certificate unavailable for run {run_id!r}")
-    if fmt_norm == "text" and unsigned.startswith(b"Audit certificate unavailable"):
-        raise EsignError(unsigned.decode("utf-8", errors="replace"))
+    unsigned = canonical
 
     artifact_kind = "audit_certificate_pdf" if fmt_norm == "pdf" else "audit_certificate_text"
-    digest = compute_artifact_sha256(unsigned)
+    # The digest covers the canonical text in both formats: for "text" it is the
+    # body the signature block is appended to, and for "pdf" it is the body the
+    # PDF renders and names. A PDF's own bytes are not reproducible (fpdf2
+    # stamps a creation time), so hashing the PDF bound the signature to bytes
+    # nobody could check — and, as written, to a PDF that was then thrown away.
+    digest = compute_artifact_sha256(canonical)
     display = (signer.display_name or "").strip() or signer.email
     record = create_esign_record(
         signer_user_id=signer.email,
@@ -414,7 +419,7 @@ def sign_audit_certificate(
     )
 
     if fmt_norm == "pdf":
-        signed_bytes = _embed_esign_pdf(record)
+        signed_bytes = _embed_esign_pdf(record, audit=audit)
     else:
         signed_bytes = _embed_esign_text(unsigned.decode("utf-8"), record)
 
