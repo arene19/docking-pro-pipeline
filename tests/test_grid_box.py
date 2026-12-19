@@ -56,7 +56,10 @@ def test_auto_box_from_native_ligand_scopes_to_first_chain_only() -> None:
     first occurrence (chain A) only.
     """
     box = auto_box_from_native_ligand(MULTI_CHAIN_LIGAND_PDB, "LIG", padding=5.0)
-    assert box["center"] == pytest.approx((0.5, 0.5, 0.5))
+    # 07#9: the centre is the bounding-box midpoint, which is what `size` is
+    # derived from. Chain A's LIG spans 0..2 on each axis, so that is 1.0; the
+    # old value 0.5 was the atom centroid, leaving the padding asymmetric.
+    assert box["center"] == pytest.approx((1.0, 1.0, 1.0))
     assert box["size"] == pytest.approx((12.0, 12.0, 12.0))
 
 
@@ -67,8 +70,9 @@ def test_auto_box_from_native_ligand_explicit_chain_disambiguates() -> None:
     box_b = auto_box_from_native_ligand(
         MULTI_CHAIN_LIGAND_PDB, "LIG", padding=5.0, ligand_chain="B"
     )
-    assert box_a["center"] == pytest.approx((0.5, 0.5, 0.5))
-    assert box_b["center"] == pytest.approx((100.5, 100.5, 100.5))
+    # 07#9: bounding-box midpoints, not centroids.
+    assert box_a["center"] == pytest.approx((1.0, 1.0, 1.0))
+    assert box_b["center"] == pytest.approx((101.0, 101.0, 101.0))
     assert box_a["center"] != box_b["center"]
 
 
@@ -78,7 +82,8 @@ def test_resolve_docking_box_native_ligand_uses_single_chain() -> None:
         "native_ligand_chain": "B",
     }
     box = resolve_docking_box(MULTI_CHAIN_LIGAND_PDB, receptor_info)
-    assert box["center"] == pytest.approx((100.5, 100.5, 100.5))
+    # 07#9: bounding-box midpoint (chain B's LIG spans 100..102), not centroid.
+    assert box["center"] == pytest.approx((101.0, 101.0, 101.0))
 
 
 def test_resolve_docking_box_omitted_padding_defaults_to_six() -> None:

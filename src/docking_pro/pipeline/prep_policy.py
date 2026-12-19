@@ -78,6 +78,77 @@ SOLVENT_RESNAMES: frozenset[str] = frozenset(
     }
 )
 
+#: Modified **polymer** residues that PDB files encode as HETATM.
+#:
+#: 07#2: Biopython gives these a ``H_<resname>`` hetero flag, so they used to
+#: fall through to :func:`classify_heteroresidue`, come back ``"cofactor"``, and
+#: be deleted from the chain under the default ``cofactors="remove"``. They are
+#: not cofactors — they are the protein. Deleting a selenomethionine leaves a
+#: gap in the backbone, and it happens *before* PDBFixer's
+#: ``replaceNonstandardResidues()``, which exists precisely to turn MSE into
+#: MET, so the conversion has nothing left to convert.
+#:
+#: The list mirrors PDBFixer's own substitution map; :func:`_pdbfixer_substitutions`
+#: prefers the installed map at runtime and falls back to this set.
+MODIFIED_POLYMER_RESNAMES: frozenset[str] = frozenset(
+    {
+        # selenium / sulfur variants
+        "MSE", "SEC", "SMC", "CSO", "CSD", "CSS", "CME", "OCS", "CAS", "CAF",
+        "CSX", "CSW", "SNC", "YCM", "SCY",
+        # phosphorylated
+        "SEP", "TPO", "PTR", "NEP", "HIC", "PHD",
+        # methylated / acetylated lysine and arginine
+        "MLY", "MLZ", "M3L", "ALY", "KCX", "LLP", "2MR", "AGM", "MEN", "SAC",
+        # hydroxy / carboxy
+        "HYP", "HY3", "CGU", "3HP", "4HP",
+        # termini and cyclised
+        "PCA", "FME", "FOR", "NH2", "ACE",
+        # unusual backbones still part of the chain
+        "ABA", "NLE", "ORN", "AIB", "MVA", "DAB", "BMT", "SAR",
+        # D-amino acids
+        "DAL", "DAR", "DSG", "DAS", "DCY", "DGN", "DGL", "DHI", "DIL", "DLE",
+        "DLY", "DPN", "DPR", "DSN", "DTH", "DTR", "DTY", "DVA",
+        # sulfated / halogenated aromatics
+        "TYS", "TYI", "IYR", "MHO", "TRQ", "TPQ",
+        # modified nucleotides
+        "5MC", "5MU", "PSU", "1MA", "7MG", "2MG", "M2G", "H2U", "OMC", "OMG",
+        "4SU", "5BU", "CBR", "UMS", "5IU", "G7M",
+    }
+)
+
+
+def _pdbfixer_substitutions() -> frozenset[str]:
+    """Residue names PDBFixer can convert, read from the installed package.
+
+    Falls back to :data:`MODIFIED_POLYMER_RESNAMES` when PDBFixer is not
+    importable (it is an optional dependency of this checkout's test
+    environment, though the prep path requires it).
+    """
+    try:  # pragma: no cover - depends on the installed environment
+        from pdbfixer.pdbfixer import substitutions  # type: ignore[attr-defined]
+
+        names = {str(key).strip().upper() for key in substitutions}
+        if names:
+            return frozenset(names)
+    except Exception:
+        pass
+    return frozenset()
+
+
+def is_modified_polymer_residue(resname: str) -> bool:
+    """True for a modified amino acid or nucleotide that belongs to the chain.
+
+    Checked **before** the heterogen categories, so a modified residue is never
+    classified as a cofactor and removed (07#2).
+    """
+    token = str(resname).strip().upper()
+    if not token:
+        return False
+    if token in WATER_RESNAMES or token in ION_RESNAMES or token in BUFFER_RESNAMES:
+        return False
+    return token in MODIFIED_POLYMER_RESNAMES or token in _pdbfixer_substitutions()
+
+
 HeteroCategory = Literal["water", "ion", "buffer", "cofactor"]
 
 
@@ -253,6 +324,7 @@ class ReceptorPrepRecord:
     missing_residues_left_unmodelled: list[str] = field(default_factory=list)
     missing_side_chains_completed: list[str] = field(default_factory=list)
     nonstandard_residues_replaced: list[str] = field(default_factory=list)
+    modified_residues_retained: list[str] = field(default_factory=list)
     terminal_oxt_corrected: int = 0
     notes: list[str] = field(default_factory=list)
 
@@ -277,6 +349,7 @@ class ReceptorPrepRecord:
             "missing_residues_left_unmodelled": list(self.missing_residues_left_unmodelled),
             "missing_side_chains_completed": list(self.missing_side_chains_completed),
             "nonstandard_residues_replaced": sorted(set(self.nonstandard_residues_replaced)),
+            "modified_residues_retained": sorted(set(self.modified_residues_retained)),
             "terminal_oxt_corrected": int(self.terminal_oxt_corrected),
             "notes": list(self.notes),
         }

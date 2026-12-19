@@ -15,6 +15,10 @@ logger = get_logger(__name__)
 
 _CCD_FETCH_TIMEOUT_S = 8
 _CCD_MISSING_TTL_S = 24 * 3600
+#: 08#10: a transient failure (5xx, proxy, DNS blackhole) must back off too,
+#: but for far less time than a confirmed 404 — the residue may well resolve
+#: once the network recovers.
+_CCD_FETCH_FAILED_TTL_S = 15 * 60
 _RCSB_CHEMCOMP = "https://data.rcsb.org/rest/v1/core/chemcomp/{resname}"
 
 
@@ -161,8 +165,24 @@ def write_cached_ccd_status(resname: str, status: str, *, smiles: str | None = N
         return None
 
 
+def _negative_cache_ttl_s(status_token: str) -> float | None:
+    """Seconds a cached non-resolution stays authoritative, or None to ignore it.
+
+    08#10: only ``"missing"`` used to be honoured. ``fetch_failed`` was written
+    on every transient error and then never read, so an unresolvable residue
+    re-hit the network on every single lookup — up to the 8 s fetch timeout per
+    residue name, repeated for every pose and every validation pass.
+    """
+    if status_token == "missing":
+        return float(_CCD_MISSING_TTL_S)
+    if status_token == "fetch_failed":
+        return float(_CCD_FETCH_FAILED_TTL_S)
+    return None
+
+
 def _missing_cache_is_fresh(status: dict) -> bool:
-    if str(status.get("status") or "") != "missing":
+    ttl = _negative_cache_ttl_s(str(status.get("status") or ""))
+    if ttl is None:
         return False
     raw = status.get("checked_at")
     if not raw:
@@ -174,7 +194,7 @@ def _missing_cache_is_fresh(status: dict) -> bool:
         age = (datetime.now(timezone.utc) - checked).total_seconds()
     except ValueError:
         return False
-    return age < _CCD_MISSING_TTL_S
+    return age < ttl
 
 
 def fetch_ccd_smiles(resname: str, *, timeout: float = _CCD_FETCH_TIMEOUT_S) -> str | None:

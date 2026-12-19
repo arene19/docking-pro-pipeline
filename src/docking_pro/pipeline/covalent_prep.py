@@ -20,7 +20,10 @@ from docking_pro.workflow.cache_fingerprint import file_content_fingerprint
 
 logger = get_logger(__name__)
 
-_COVALENT_TOKEN = re.compile(r"^([A-Za-z0-9]):(\d+)$")
+# 07#13/07#14: the chain may be blank (Meeko writes ":CYS:797") or multi-character,
+# as PDB files carry when an mmCIF entry has more than 62 chains; the residue number
+# may carry a PDB insertion code ("797A").
+_COVALENT_TOKEN = re.compile(r"^([A-Za-z0-9]*):(-?\d+)([A-Za-z]?)$")
 # Ligands UI labels the empty choice "(none)". Missing and blank stay that choice.
 _NONE_WARHEADS = frozenset({"", "none", "(none)"})
 
@@ -43,30 +46,91 @@ def stored_ligand_warhead(ligand_info: dict | None) -> str:
 
 
 def parse_covalent_residue_token(token: str) -> tuple[str, int]:
-    """Parse chain:resnum token (e.g. A:797)."""
+    """Parse chain:resnum token (e.g. A:797).
+
+    Kept as a two-tuple for existing callers. Use
+    :func:`parse_covalent_residue_token_full` when the insertion code matters.
+    """
+    chain_id, resnum, _icode = parse_covalent_residue_token_full(token)
+    return chain_id, resnum
+
+
+def parse_covalent_residue_token_full(token: str) -> tuple[str, int, str]:
+    """Parse ``chain:resnum[icode]`` into ``(chain, resnum, insertion_code)``.
+
+    The chain is returned **unchanged**: upper-casing it here is what made a
+    lower-case chain validate against one chain and then be handed to Meeko as
+    another (07#13). A blank chain is legal and means "the only chain".
+    """
     match = _COVALENT_TOKEN.match(str(token).strip())
     if not match:
-        raise ValueError(f"Invalid covalent residue token: {token!r} (use chain:resnum e.g. A:797)")
-    return match.group(1), int(match.group(2))
+        raise ValueError(
+            f"Invalid covalent residue token: {token!r} "
+            "(use chain:resnum, e.g. A:797, A:797A, or :797 for a blank chain)"
+        )
+    return match.group(1), int(match.group(2)), match.group(3)
 
 
-def detect_residue_type(pdb_path: Path, chain_id: str, resnum: int) -> str:
-    """Detect three-letter residue name at chain:resnum."""
+def detect_residue_type(
+    pdb_path: Path, chain_id: str, resnum: int, *, icode: str = ""
+) -> str:
+    """Detect the three-letter residue name at ``chain:resnum[icode]``.
+
+    Only **polymer** residues are considered (Biopython hetero flag ``" "``).
+    Matching on the residue number alone returned whichever residue came first
+    in the file, so a HETATM ion sharing the author number could be reported as
+    the reactive residue's type, and ``797`` could not be told apart from
+    ``797A`` (07#14).
+    """
+    wanted_icode = str(icode or "").strip().upper()
     parser = PDBParser(QUIET=True)
     structure = parser.get_structure("receptor", str(pdb_path))
     for model in structure:
         if chain_id not in model:
             continue
+        same_number: list[str] = []
+        match_name: str | None = None
         for residue in model[chain_id]:
-            if residue.id[1] == resnum:
-                return str(residue.get_resname()).strip().upper()
-    raise ValueError(f"Residue {chain_id}:{resnum} not found in {pdb_path.name}")
+            het_flag, number, insertion = residue.id[0], residue.id[1], residue.id[2]
+            if str(het_flag).strip():
+                continue  # HETATM or water, not a polymer residue
+            if number != resnum:
+                continue
+            found_icode = str(insertion or "").strip().upper()
+            same_number.append(found_icode)
+            if found_icode == wanted_icode and match_name is None:
+                match_name = str(residue.get_resname()).strip().upper()
+        if match_name is not None:
+            # Meeko's --rec_residue addresses residues by number only, so it
+            # cannot distinguish 797 from 797A. Refuse rather than tether to
+            # whichever one it happens to match first.
+            if len(same_number) > 1:
+                variants = ", ".join(
+                    f"{resnum}{code}" if code else str(resnum) for code in same_number
+                )
+                raise ValueError(
+                    f"Residue {chain_id}:{resnum}{wanted_icode} is ambiguous in "
+                    f"{pdb_path.name}: the chain holds {variants}. Meeko targets a "
+                    "residue by number alone and cannot tell insertion variants apart, "
+                    "so covalent docking cannot safely target this site."
+                )
+            return match_name
+        if same_number:
+            variants = ", ".join(
+                f"{resnum}{code}" if code else str(resnum) for code in same_number
+            )
+            raise ValueError(
+                f"Residue {chain_id}:{resnum}{wanted_icode} not found in "
+                f"{pdb_path.name}; the chain holds {variants}."
+            )
+    token = f"{chain_id}:{resnum}{wanted_icode}"
+    raise ValueError(f"Residue {token} not found in {pdb_path.name}")
 
 
 def validate_covalent_residue(pdb_path: Path, token: str, *, expected_type: str | None = None) -> str:
     """Validate reactive residue exists; return detected residue type."""
-    chain_id, resnum = parse_covalent_residue_token(token)
-    residue_type = detect_residue_type(pdb_path, chain_id, resnum)
+    chain_id, resnum, icode = parse_covalent_residue_token_full(token)
+    residue_type = detect_residue_type(pdb_path, chain_id, resnum, icode=icode)
     if expected_type and residue_type != expected_type.strip().upper():
         raise ValueError(
             f"Covalent residue {token} is {residue_type}, expected {expected_type.strip().upper()}"
@@ -75,8 +139,13 @@ def validate_covalent_residue(pdb_path: Path, token: str, *, expected_type: str 
 
 
 def meeko_rec_residue(chain_id: str, resnum: int, residue_type: str) -> str:
-    """Format Meeko --rec_residue argument (chain:RES:resnum, e.g. A:CYS:797)."""
-    chain = (chain_id or "A").strip().upper()
+    """Format Meeko --rec_residue argument (chain:RES:resnum, e.g. A:CYS:797).
+
+    The chain is passed through as written. Upper-casing it sent ``a:797`` to
+    Meeko as ``A:CYS:797`` — a different chain, and in a symmetric dimer one
+    that often has a residue of the same name and number (07#13).
+    """
+    chain = str(chain_id or "").strip()
     return f"{chain}:{residue_type.strip().upper()}:{resnum}"
 
 
@@ -101,14 +170,29 @@ def build_conjugate_sdf(
     if AllChem.EmbedMolecule(mol, params) != 0:
         raise ValueError(f"3D embedding failed for conjugate of {ligand_smiles!r}")
 
+    label = ligand_name or ligand_smiles
+    mmff_reason = ""
     try:
-        AllChem.MMFFOptimizeMolecule(mol, maxIters=200)
+        # RDKit signals failure by return code, not by raising: -1 means MMFF
+        # could not be set up for this molecule, 1 means it ran out of
+        # iterations. Discarding it skipped the warning below entirely (07#15).
+        mmff_status = AllChem.MMFFOptimizeMolecule(mol, maxIters=200)
     except Exception:
-        logger.warning("MMFF optimization failed for conjugate — using embedded geometry")
-        label = ligand_name or ligand_smiles
+        mmff_reason = "MMFF optimization raised"
+    else:
+        if mmff_status == -1:
+            mmff_reason = "MMFF has no parameters for this conjugate"
+        elif mmff_status != 0:
+            mmff_reason = "MMFF did not converge within 200 iterations"
+    if mmff_reason:
+        logger.warning(
+            "MMFF optimization failed for conjugate (%s) — using embedded geometry",
+            mmff_reason,
+        )
         add_run_warning(
-            f"{label}: MMFF optimization failed for the covalent conjugate geometry — docking "
-            "used the raw embedded (un-optimized) 3D structure, which may bias the pose/score."
+            f"{label}: MMFF optimization failed for the covalent conjugate geometry "
+            f"({mmff_reason}) — docking used the raw embedded (un-optimized) 3D "
+            "structure, which may bias the pose/score."
         )
 
     output_sdf.parent.mkdir(parents=True, exist_ok=True)

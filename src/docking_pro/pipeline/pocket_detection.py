@@ -16,11 +16,15 @@ from Bio.PDB import PDBParser
 
 from docking_pro.licensing.tier_manager import get_limits, get_tier_manager
 from docking_pro.logging_config import get_logger
+from docking_pro.pipeline.docking_engine import add_run_warning
 from docking_pro.pipeline.pipeline_utils import clean_subprocess_env
 
 logger = get_logger(__name__)
 
-POCKET_SCORE_RE = re.compile(r"Score\s*:\s*([-\d.]+)", re.IGNORECASE)
+# 07#5: anchored to the start of the line on purpose. Unanchored, this also
+# matched fpocket's "Druggability Score :" line, which follows "Score :" and
+# overwrote it, so the stored value was the druggability score.
+POCKET_SCORE_RE = re.compile(r"^\s*Score\s*:\s*([-\d.]+)", re.IGNORECASE)
 
 
 @dataclass
@@ -55,7 +59,10 @@ def _box_from_coords(coords: np.ndarray, padding: float = 5.0) -> tuple[tuple[fl
         raise ValueError("No atoms found for pocket bounding box")
     min_c = coords.min(axis=0)
     max_c = coords.max(axis=0)
-    center = coords.mean(axis=0)
+    # 07#9: midpoint, not centroid — the size is the bounding-box extent, so a
+    # centroid centre leaves the padding asymmetric and can put part of the
+    # pocket outside the box.
+    center = (min_c + max_c) / 2.0
     size = (max_c - min_c) + (2 * padding)
     return (
         (float(center[0]), float(center[1]), float(center[2])),
@@ -71,6 +78,22 @@ def _extent_from_coords(coords: np.ndarray, padding: float = 5.0) -> tuple[float
     max_c = coords.max(axis=0)
     extent = (max_c - min_c) + (2 * padding)
     return (float(extent[0]), float(extent[1]), float(extent[2]))
+
+
+def _center_from_coords(coords: np.ndarray) -> tuple[float, float, float]:
+    """Return the bounding-box midpoint of a set of atom coordinates.
+
+    07#10: pairing :func:`_extent_from_coords` with a centre taken from
+    somewhere else (P2Rank's own ``center_x/y/z``) sized the box from the lining
+    residues but placed it around a different point, so it could overshoot one
+    side of the cavity and clip the other.
+    """
+    if coords.size == 0:
+        raise ValueError("No atoms found for pocket centre")
+    min_c = coords.min(axis=0)
+    max_c = coords.max(axis=0)
+    mid = (min_c + max_c) / 2.0
+    return (float(mid[0]), float(mid[1]), float(mid[2]))
 
 
 def _residue_coord_lookup(pdb_path: Path) -> dict[tuple[str, int], np.ndarray]:
@@ -104,9 +127,20 @@ def _residues_from_pdb(pdb_path: Path) -> list[str]:
 
 def parse_fpocket_output(output_dir: Path, pdb_stem: str, *, padding: float = 5.0, top_n: int = 3) -> list[DetectedPocket]:
     """Parse fpocket output directory into ranked pocket records."""
-    info_path = output_dir / f"{pdb_stem}_info.txt"
+    # 07#5: fpocket nests its report beside the pocket PDBs, at
+    # {stem}_out/{stem}_info.txt. Reading it one level too high meant the file
+    # was never found, `scores` stayed empty, and every pocket silently fell
+    # back to its atom count — which was then reported to the user and the API
+    # as an fpocket score, and used for ranking.
+    info_candidates = [
+        output_dir / f"{pdb_stem}_out" / f"{pdb_stem}_info.txt",
+        output_dir / f"{pdb_stem}_info.txt",
+    ]
+    info_path = next((c for c in info_candidates if c.is_file()), None)
+    if info_path is None:
+        info_path = next(iter(sorted(output_dir.rglob("*_info.txt"))), None)
     scores: dict[int, float] = {}
-    if info_path.is_file():
+    if info_path is not None and info_path.is_file():
         current_id: int | None = None
         for line in info_path.read_text(encoding="utf-8", errors="ignore").splitlines():
             pocket_match = re.match(r"Pocket\s+(\d+)\s*:", line.strip())
@@ -127,6 +161,7 @@ def parse_fpocket_output(output_dir: Path, pdb_stem: str, *, padding: float = 5.
         pocket_files = sorted(output_dir.rglob("pocket*_atm.pdb"))
 
     pockets: list[DetectedPocket] = []
+    unscored: list[int] = []
     for pocket_file in pocket_files:
         id_match = re.search(r"pocket(\d+)", pocket_file.stem, re.IGNORECASE)
         if not id_match:
@@ -136,7 +171,10 @@ def parse_fpocket_output(output_dir: Path, pdb_stem: str, *, padding: float = 5.
         if coords.size == 0:
             continue
         center, size = _box_from_coords(coords, padding=padding)
-        score = scores.get(pocket_id, float(len(coords)))
+        score = scores.get(pocket_id)
+        if score is None:
+            unscored.append(pocket_id)
+            score = float(len(coords))
         pockets.append(
             DetectedPocket(
                 pocket_id=pocket_id,
@@ -146,6 +184,16 @@ def parse_fpocket_output(output_dir: Path, pdb_stem: str, *, padding: float = 5.
                 residues=_residues_from_pdb(pocket_file),
             )
         )
+
+    if unscored:
+        warning = (
+            f"fpocket scores could not be read for {len(unscored)} of {len(pockets)} "
+            f"pockets (looked for {pdb_stem}_out/{pdb_stem}_info.txt under "
+            f"{output_dir}); those pockets are ranked by atom count instead, which is "
+            "not an fpocket score and is not comparable to one."
+        )
+        logger.warning(warning)
+        add_run_warning(warning)
 
     pockets.sort(key=lambda item: item.score, reverse=True)
     return pockets[:top_n]
@@ -269,7 +317,10 @@ def parse_p2rank_output(
             residue_tokens = str(row.get("residue_ids") or "").split()
             residues = [_normalize_p2rank_residue(token) for token in residue_tokens if token.strip()]
 
-            size = (default_size + 2 * padding, default_size + 2 * padding, default_size + 2 * padding)
+            # 07#10: `default_size` is already a finished edge length, so adding
+            # 2*padding to it turned the REST route's 20 A default into a 32 A
+            # cube at the default padding of 6.0.
+            size = (default_size, default_size, default_size)
             if residue_lookup and residues:
                 coord_chunks: list[np.ndarray] = []
                 for token in residues:
@@ -285,7 +336,14 @@ def parse_p2rank_output(
                         coord_chunks.append(residue_coords)
                 if coord_chunks:
                     try:
-                        size = _extent_from_coords(np.concatenate(coord_chunks, axis=0), padding=padding)
+                        lining = np.concatenate(coord_chunks, axis=0)
+                        # 07#10: take the centre from the same coordinates the
+                        # size is derived from. Sizing the box to the lining
+                        # residues but centring it on P2Rank's own center_x/y/z
+                        # mixed two reference frames, so the box could overshoot
+                        # one side of the cavity and clip the other.
+                        size = _extent_from_coords(lining, padding=padding)
+                        center = _center_from_coords(lining)
                     except ValueError:
                         pass
 
