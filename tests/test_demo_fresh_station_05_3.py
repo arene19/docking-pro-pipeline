@@ -129,8 +129,10 @@ def test_demo_goes_to_a_station_of_its_own(client) -> None:
     assert is_demo_station(station_id) is False
 
 
-def test_two_demo_loads_make_two_stations(client) -> None:
-    """A second 'use the example' must not collide with the first station."""
+def test_repeated_loads_reuse_the_untouched_example_station(client) -> None:
+    """Clicking 'use the example' again must not leave a trail of identical
+    stations: an example station the user has not worked in is already what the
+    click asks for, so it is reused and reopened."""
     first_station = _make_station(client, "Work One")
     _populate(first_station)
     second_station = _make_station(client, "Work Two")
@@ -139,11 +141,85 @@ def test_two_demo_loads_make_two_stations(client) -> None:
     first = client.post(
         f"/stations/{first_station}/onboarding/resolve", headers=HEADERS, json={"mode": "demo"}
     ).json()
+    assert first["created_station"] is True
+
     second = client.post(
         f"/stations/{second_station}/onboarding/resolve", headers=HEADERS, json={"mode": "demo"}
     ).json()
-    assert first["station_id"] != second["station_id"]
-    assert first["created_station"] and second["created_station"]
+    assert second["station_id"] == first["station_id"], "a second example station was created"
+    assert second["created_station"] is False, "nothing new was created, so say so"
+
+    from docking_pro.workspace.manager import list_stations
+
+    demo_stations = [
+        s["id"]
+        for s in list_stations()
+        if s["id"] not in {first_station, second_station}
+    ]
+    assert len(demo_stations) == 1, demo_stations
+
+
+def test_a_demo_station_the_user_worked_in_is_not_reused(client) -> None:
+    """Once the user adds their own target to the example station, it is theirs:
+    the next load gets a station of its own rather than overwriting it."""
+    from docking_pro.pipeline.config_utils import load_master_config, save_master_config
+
+    work_station = _make_station(client, "Work One")
+    _populate(work_station)
+    first = client.post(
+        f"/stations/{work_station}/onboarding/resolve", headers=HEADERS, json={"mode": "demo"}
+    ).json()
+    demo_station = first["station_id"]
+
+    master = load_master_config(demo_station)
+    master["receptors"]["MY_OWN_TARGET"] = {"pdb_id": "1HSG", "chain": "A", "active": True}
+    save_master_config(master, demo_station)
+
+    other_station = _make_station(client, "Work Two")
+    _populate(other_station)
+    second = client.post(
+        f"/stations/{other_station}/onboarding/resolve", headers=HEADERS, json={"mode": "demo"}
+    ).json()
+
+    assert second["station_id"] != demo_station
+    assert second["created_station"] is True
+    kept = load_master_config(demo_station)
+    assert "MY_OWN_TARGET" in kept["receptors"], "work added to the example station was destroyed"
+
+
+def test_a_demo_station_with_runs_is_not_reused(client) -> None:
+    """A run in the example station is work too, even with the library untouched."""
+    from docking_pro.paths import station_root
+
+    work_station = _make_station(client, "Work One")
+    _populate(work_station)
+    demo_station = client.post(
+        f"/stations/{work_station}/onboarding/resolve", headers=HEADERS, json={"mode": "demo"}
+    ).json()["station_id"]
+
+    run_dir = station_root(demo_station) / "runs" / "run_2026_01_01"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "audit.jsonl").write_text("{}\n", encoding="utf-8")
+
+    other_station = _make_station(client, "Work Two")
+    _populate(other_station)
+    second = client.post(
+        f"/stations/{other_station}/onboarding/resolve", headers=HEADERS, json={"mode": "demo"}
+    ).json()
+    assert second["station_id"] != demo_station
+    assert (run_dir / "audit.jsonl").is_file(), "the run was destroyed"
+
+
+def test_demo_station_names_do_not_collide(workspace) -> None:
+    """The names are obvious and sequential, and never reuse a taken folder."""
+    from docking_pro.workspace.demo_loader import DEMO_STATION_NAME, create_demo_station
+    from docking_pro.workspace.manager import sanitize_station_id
+
+    first = create_demo_station()
+    second = create_demo_station()
+    assert first == sanitize_station_id(DEMO_STATION_NAME)
+    assert second != first
+    assert second.startswith(sanitize_station_id(DEMO_STATION_NAME))
 
 
 # ----------------------------------------------------- behaviour that stays

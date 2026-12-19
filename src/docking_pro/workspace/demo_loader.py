@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
@@ -111,6 +112,11 @@ def station_has_user_content(station_id: str) -> bool:
         logger.warning("Could not read config for station %s; treating it as populated", safe_id)
         return True
 
+    return _library_differs_from_template(config)
+
+
+def _library_differs_from_template(config: dict) -> bool:
+    """True when a station's library or parameters are not just the seeded ones."""
     template = _demo_template_config()
     for section in ("receptors", "ligands"):
         entries = config.get(section) or {}
@@ -126,6 +132,55 @@ def station_has_user_content(station_id: str) -> bool:
             return True
 
     return False
+
+
+def _has_runs(station_id: str) -> bool:
+    runs_root = station_root(station_id) / "runs"
+    try:
+        return any(path.is_dir() for path in runs_root.iterdir())
+    except OSError:
+        return False
+
+
+def find_reusable_demo_station(
+    exclude: str | None = None,
+    *,
+    can_use: Callable[[str], bool] | None = None,
+) -> str | None:
+    """An existing demo station the user has not worked in, if there is one.
+
+    Clicking "use the example" repeatedly would otherwise leave a trail of
+    identical demo stations the user has to tidy up. A demo station qualifies
+    for reuse only while it is still just the demo: its ``demo: true`` marker is
+    set, its library and parameters are the seeded ones, and it holds no runs.
+    Its ``results/`` are not consulted, because the sample pack lives there by
+    design. ``can_use`` lets the caller exclude a station this user may not open,
+    so reuse never hands anyone a station they have no access to.
+    """
+    from docking_pro.workspace.manager import list_stations
+
+    try:
+        stations = list_stations()
+    except OSError:
+        return None
+    for station in stations:
+        station_id = str(station.get("id") or "")
+        if not station_id or station_id == exclude or station.get("status") != "ok":
+            continue
+        if not is_demo_station(station_id):
+            continue
+        if can_use is not None and not can_use(station_id):
+            continue
+        try:
+            from docking_pro.pipeline.config_utils import load_master_config
+
+            config = load_master_config(station_id) or {}
+        except Exception:
+            continue
+        if _library_differs_from_template(config) or _has_runs(station_id):
+            continue
+        return station_id
+    return None
 
 
 def _free_demo_station_name(base: str = DEMO_STATION_NAME) -> str:
@@ -161,11 +216,15 @@ def resolve_demo_target(
     *,
     include_sample_results: bool = True,
     allow_create: bool = True,
+    can_use: Callable[[str], bool] | None = None,
 ) -> tuple[str, bool]:
     """Load the demo without ever destroying a user's work.
 
-    Loads into ``station_id`` when that station is empty; otherwise creates a
-    fresh demo station and loads there. Returns ``(station_id, created_new)``.
+    Loads into ``station_id`` while that station is still untouched; otherwise
+    reuses an existing demo station the user has not worked in, and failing that
+    creates a fresh one. Returns ``(station_id, created_new)``, where
+    ``created_new`` is True only when a station was actually created — callers
+    switch to the returned station whenever it is not the one they asked for.
     Raises :class:`DemoStationNeeded` when a fresh station is required but
     ``allow_create`` is False, so the caller can tell the user rather than
     overwrite anything.
@@ -174,6 +233,15 @@ def resolve_demo_target(
     if not station_has_user_content(safe_id):
         load_demo_project(safe_id, include_sample_results=include_sample_results)
         return safe_id, False
+
+    existing = find_reusable_demo_station(exclude=safe_id, can_use=can_use)
+    if existing is not None:
+        # An untouched demo station is already exactly what this click asks for,
+        # so repeated clicks do not leave a trail of identical stations.
+        load_demo_project(existing, include_sample_results=include_sample_results)
+        logger.info("Reused demo station %s rather than creating another", existing)
+        return existing, False
+
     if not allow_create:
         raise DemoStationNeeded(
             "This station already has your own targets, compounds or results. "

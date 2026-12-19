@@ -120,18 +120,22 @@ def render_demo_onboarding_wizard(on_demo_loaded: Callable[[], None] | None = No
                 # library and copy the sample pack over its results. If the
                 # station already holds work, the demo goes to a station of its
                 # own instead and we switch to it.
+                from docking_pro.ui.auth import can_access_station
+
                 try:
                     target_id, created = resolve_demo_target(
                         station_id,
                         include_sample_results=True,
                         allow_create=can(Permission.MANAGE_USERS),
+                        can_use=can_access_station,
                     )
                 except DemoStationNeeded as exc:
                     st.error(str(exc))
                     return True
                 st.session_state["_onboarding_complete"] = True
                 mark_onboarding_wizard_resolved(station_id)
-                if created:
+                moved = target_id != station_id
+                if moved:
                     from docking_pro.ui.components.station_selector import (
                         switch_to_station,
                     )
@@ -140,10 +144,11 @@ def render_demo_onboarding_wizard(on_demo_loaded: Callable[[], None] | None = No
                     switch_to_station(target_id)
                 if on_demo_loaded:
                     on_demo_loaded()
-                if created:
+                if moved:
+                    opened = "a new station" if created else "the example station"
                     st.success(
-                        f"Demo project loaded into a new station ('{target_id}') so this "
-                        "station's targets, compounds and results are untouched."
+                        f"Demo project loaded into {opened} ('{target_id}') and opened it, so "
+                        "your other station's targets, compounds and results are untouched."
                     )
                 else:
                     st.success("Demo project loaded — explore Results, then run your own docking.")

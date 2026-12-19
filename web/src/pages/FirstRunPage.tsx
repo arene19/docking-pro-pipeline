@@ -587,10 +587,12 @@ export function FirstRunPage() {
       const res = await api.resolveOnboarding(stationId!, "demo");
       // 05#3: the example used to be written over this station, destroying the
       // user's own targets, compounds and results. When the station already
-      // holds work the server puts the example in a station of its own and
-      // names it here, so follow it rather than staying on a station whose
-      // contents the page no longer reflects.
-      const movedTo = res.created_station && res.station_id ? res.station_id : null;
+      // holds work the server puts the example in a station of its own — a new
+      // one, or an untouched demo station from an earlier click — and names it
+      // here. Follow whichever station it names, rather than staying on one
+      // whose contents the page no longer reflects.
+      const movedTo =
+        res.station_id && res.station_id !== stationId ? res.station_id : null;
       if (movedTo) setStationId(movedTo);
       if (res.master) setMaster(res.master);
       const demoReceptors = res.master?.receptors || {};

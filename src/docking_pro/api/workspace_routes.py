@@ -972,6 +972,14 @@ def create_workspace_router() -> APIRouter:
                 # caller without that permission is told instead of having
                 # their station overwritten.
                 allow_create = has_permission(caller.role, Permission.MANAGE_USERS)
+            def _caller_can_use(candidate: str) -> bool:
+                """Reuse must never hand this caller a station they cannot open."""
+                if caller is None or not getattr(caller, "rbac_enforced", False):
+                    return True
+                from docking_pro.api.auth import visible_station_ids
+
+                return candidate in set(visible_station_ids(caller, [candidate]))
+
             try:
                 with active_station_context(station_id):
                     clear_paths_cache()
@@ -979,21 +987,22 @@ def create_workspace_router() -> APIRouter:
                         station_id,
                         include_sample_results=True,
                         allow_create=allow_create,
+                        can_use=_caller_can_use,
                     )
             except DemoStationNeeded as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
             clear_paths_cache()
-            if created:
-                mark_onboarding_wizard_resolved(target_id)
-                if caller is not None:
-                    try:
-                        from docking_pro.db.workspace_db import grant_station_access
+            if created and caller is not None:
+                try:
+                    from docking_pro.db.workspace_db import grant_station_access
 
-                        grant_station_access(caller.email, target_id, granted_by=caller.email)
-                    except Exception:
-                        logger.exception(
-                            "Failed to auto-grant demo station %s to %s", target_id, caller.email
-                        )
+                    grant_station_access(caller.email, target_id, granted_by=caller.email)
+                except Exception:
+                    logger.exception(
+                        "Failed to auto-grant demo station %s to %s", target_id, caller.email
+                    )
+            if target_id != station_id:
+                mark_onboarding_wizard_resolved(target_id)
             mark_onboarding_wizard_resolved(station_id)
             master = _load_master(target_id)
             return {
