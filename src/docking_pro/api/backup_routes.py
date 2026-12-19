@@ -32,8 +32,8 @@ _SECRET_NAMES = {".env", "credentials.json", ".env.customer", ".env.local"}
 # install-wide zip. Each backup now gets a unique name and they are serialised.
 _BACKUP_WRITE_LOCK = threading.Lock()
 
-# 02#6: every backup used to stay on disk forever. Keep the newest few by
-# How many backups to keep. 0 (the default) keeps every one.
+# 02#6 said every backup stays on disk forever. How many to keep: 0, the
+# default, keeps every one.
 #
 # Pruning is opt-in: PR #7 (compliance data loss) introduces a retention model
 # that is time-based, gated on the compliance pack, and aware of legal holds,

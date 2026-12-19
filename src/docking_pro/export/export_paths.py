@@ -70,8 +70,13 @@ def _unique_path(out_dir: Path, filename: str) -> Path:
     """A path that does not exist yet.
 
     03#10: two identical exports in the same second produced the same name and
-    the second overwrote the first, so the audit copy of the first download was
-    gone.
+    the second overwrote the first, so the first download's copy was gone.
+
+    Not an audit record, despite what an earlier version of this comment said:
+    nothing in the tree reads this directory back, ``X-Arene-Export-Path`` has
+    no consumer, no audit event is recorded for it, and it is in neither the
+    station zip nor the install backup. It is a convenience copy of what the
+    user downloaded.
     """
     candidate = out_dir / Path(filename).name
     if not candidate.exists():
