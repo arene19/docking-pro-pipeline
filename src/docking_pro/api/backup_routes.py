@@ -33,8 +33,15 @@ _SECRET_NAMES = {".env", "credentials.json", ".env.customer", ".env.local"}
 _BACKUP_WRITE_LOCK = threading.Lock()
 
 # 02#6: every backup used to stay on disk forever. Keep the newest few by
-# default; set DOCKING_PRO_BACKUP_RETENTION=0 to keep every backup.
-_DEFAULT_BACKUP_RETENTION = 5
+# How many backups to keep. 0 (the default) keeps every one.
+#
+# Pruning is opt-in: PR #7 (compliance data loss) introduces a retention model
+# that is time-based, gated on the compliance pack, and aware of legal holds,
+# and it lands before this. A count-based sweep here cannot see any of that, so
+# an install configured to keep material for N days — or to hold specific runs
+# indefinitely — could still have its backups deleted by this. An admin who
+# wants the disk bounded today sets DOCKING_PRO_BACKUP_RETENTION explicitly.
+_DEFAULT_BACKUP_RETENTION = 0
 _RETENTION_ENV = "DOCKING_PRO_BACKUP_RETENTION"
 _PARTIAL_SUFFIX = ".partial"
 

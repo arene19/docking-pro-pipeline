@@ -42,7 +42,11 @@ def build_export_basename(
     )
 
 
-_DEFAULT_EXPORT_COPIES_KEPT = 20
+# 0 (the default) keeps every saved copy. Pruning is opt-in for the same reason
+# as backup retention: these copies are the audit record of what was
+# downloaded, and PR #7's retention model (time-based, legal holds, compliance
+# gate) decides their lifetime — not this resource-limits change.
+_DEFAULT_EXPORT_COPIES_KEPT = 0
 _COPIES_ENV = "DOCKING_PRO_EXPORT_COPIES_KEPT"
 
 
@@ -116,8 +120,8 @@ def save_export_copy(payload: bytes, filename: str) -> Path:
     """Write ``payload`` under ``workspaces/<station>/results/exports/``.
 
     The copy never overwrites an earlier one, and old copies of the same export
-    kind are pruned to ``DOCKING_PRO_EXPORT_COPIES_KEPT`` (default 20, 0 keeps
-    every copy) so downloads cannot fill the station (03#10).
+    kind are pruned to ``DOCKING_PRO_EXPORT_COPIES_KEPT`` when it is set; the
+    default of 0 keeps every copy (03#10).
     """
     out_dir = rel("results", "exports")
     out_dir.mkdir(parents=True, exist_ok=True)

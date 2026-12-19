@@ -271,6 +271,22 @@ def test_old_backups_are_pruned(backup_root, monkeypatch) -> None:
     assert made[-1].is_file(), "the newest backup was pruned"
 
 
+def test_backups_are_kept_by_default(backup_root, monkeypatch) -> None:
+    """Pruning is opt-in: nothing is deleted unless an admin asks for it.
+
+    PR #7 brings a time-based retention model with legal holds and a compliance
+    gate; a count-based sweep here cannot see any of it, so this change must not
+    be the one that starts deleting an install's backups.
+    """
+    from docking_pro.api.backup_routes import backup_dir, create_projects_backup
+
+    monkeypatch.delenv("DOCKING_PRO_BACKUP_RETENTION", raising=False)
+    for _ in range(4):
+        create_projects_backup(None)
+    remaining = sorted(backup_dir().glob("arene-projects-*.zip"))
+    assert len(remaining) == 4, f"a backup was deleted without being asked: {remaining}"
+
+
 def test_backup_status_reports_what_the_backup_covers(backup_root) -> None:
     """02#6: a station-scoped backup is not an install backup."""
     from docking_pro.api.backup_routes import create_projects_backup, last_backup_status
@@ -327,6 +343,23 @@ def test_sdf_pose_cap_is_configurable(monkeypatch) -> None:
 
 
 # --------------------------------------------------------------------------- 03#10
+
+
+def test_export_copies_are_kept_by_default(tmp_path, monkeypatch) -> None:
+    """These copies are the record of what was downloaded; keep them unless
+    an admin sets a limit (see test_backups_are_kept_by_default)."""
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    monkeypatch.delenv("DOCKING_PRO_EXPORT_COPIES_KEPT", raising=False)
+    from docking_pro.paths import clear_paths_cache
+
+    clear_paths_cache()
+    from docking_pro.export.export_paths import save_export_copy
+
+    paths = [
+        save_export_copy(f"copy {i}".encode(), "st__results_csv__all__20261218-120000.csv")
+        for i in range(5)
+    ]
+    assert all(path.is_file() for path in paths), "an export copy was pruned by default"
 
 
 def test_export_copies_do_not_overwrite_and_are_pruned(tmp_path, monkeypatch) -> None:
