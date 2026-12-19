@@ -37,7 +37,11 @@ else
   # Compose warms the BuildKit cache; a direct `docker build -t` then ensures the
   # named tag actually points at the newly built image (BuildKit attestations can
   # leave an older docking-pro:TAG in place after compose-only builds).
-  docker compose build --build-arg DOCKING_PRO_BUILD_MODE=customer
+  # 16#9: compose reads .env itself, so when .env pinned an older tag (say
+  # DOCKING_PRO_IMAGE=docking-pro:1.0.2) this warm-up build tagged the NEW
+  # customer-mode image with the OLD name, and a later rollback to that version
+  # shipped the newer code. Build under the tag we are actually publishing.
+  DOCKING_PRO_IMAGE="${IMAGE}" docker compose build --build-arg DOCKING_PRO_BUILD_MODE=customer
   docker build --build-arg DOCKING_PRO_BUILD_MODE=customer -t "${IMAGE}" .
 fi
 

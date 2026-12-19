@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+
+from conftest import posix_shell
 from unittest.mock import patch
 
 import pytest
@@ -134,7 +136,11 @@ def test_slurm_script_escapes_project_name_command_injection(tmp_path, monkeypat
         )
         for line in echo_lines
     )
-    subprocess.run(["bash", "-c", injected_script], check=True)
+    # R-001: a bare "bash" resolves to the WSL launcher on Windows and hangs.
+    shell = posix_shell()
+    if shell is None:
+        pytest.skip("no POSIX shell available")
+    subprocess.run([shell, "-c", injected_script], check=True, capture_output=True)
 
     assert not pwned_project.exists(), "command substitution in project_name executed unintended commands"
     assert not pwned_receptor.exists(), "command substitution in receptor_name executed unintended commands"

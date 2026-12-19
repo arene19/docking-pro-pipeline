@@ -13,6 +13,8 @@ import os
 import re
 import stat
 import subprocess
+
+from conftest import posix_shell
 import tarfile
 from pathlib import Path
 
@@ -139,8 +141,12 @@ def _make_pack(
 
 def _run_assert(pack: Path) -> subprocess.CompletedProcess[str]:
     assert ASSERT_SCRIPT.is_file()
+    # R-001: a bare "bash" resolves to the WSL launcher on Windows and hangs.
+    shell = posix_shell()
+    if shell is None:
+        pytest.skip("no POSIX shell available")
     return subprocess.run(
-        ["bash", str(ASSERT_SCRIPT), str(pack)],
+        [shell, str(ASSERT_SCRIPT), str(pack)],
         capture_output=True,
         text=True,
         check=False,
@@ -331,8 +337,12 @@ def test_update_customer_chmod_env_and_skip_image_gate() -> None:
 def test_start_sh_tightens_env_permissions_non_fatally() -> None:
     text = (REPO_ROOT / "start.sh").read_text(encoding="utf-8")
     assert "chmod 600 .env 2>/dev/null || true" in text
-    # Must run before .env is sourced (and after the template may be created).
-    assert text.index("chmod 600 .env") < text.index("source <(sed")
+    # Must run before .env is read (and after the template may be created).
+    # 16#8: start.sh no longer sources .env as shell code -- it reads the few
+    # keys it needs with read_env_key -- so the anchor moved. The requirement
+    # this test exists for, tightening the mode before the file is read, is
+    # unchanged and still asserted.
+    assert text.index("chmod 600 .env") < text.index('read_env_key "${_key}"')
 
 
 def test_update_customer_copies_third_party_notices_when_present() -> None:
