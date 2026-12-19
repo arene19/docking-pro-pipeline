@@ -14,6 +14,7 @@ Findings covered (docs/reviews/02-api-core.md, 03-results-export.md, 11-integrat
 
 from __future__ import annotations
 
+import importlib.util
 import inspect
 import zipfile
 from pathlib import Path
@@ -23,6 +24,14 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 HEADERS = {"X-API-Key": "test-workspace-key"}
+
+# docking_pro.api.server imports the job store, which needs POSIX fcntl for its
+# file locks. CI runs on Linux; on Windows these three tests cannot import the
+# module at all, exactly like the existing test_api_server.py suite.
+needs_fcntl = pytest.mark.skipif(
+    importlib.util.find_spec("fcntl") is None,
+    reason="the API job store needs POSIX fcntl",
+)
 
 
 # --------------------------------------------------------------------------- 02#2
@@ -104,6 +113,7 @@ def test_request_cap_follows_the_configured_upload_caps(monkeypatch) -> None:
 # --------------------------------------------------------------------------- 02#3
 
 
+@needs_fcntl
 def test_sse_stream_does_not_hold_a_threadpool_thread() -> None:
     """02#3: the event stream must be an async generator, not a sync one.
 
@@ -131,6 +141,7 @@ def test_sse_stream_does_not_hold_a_threadpool_thread() -> None:
 # --------------------------------------------------------------------------- 02#8
 
 
+@needs_fcntl
 def test_jobs_dict_is_bounded(monkeypatch) -> None:
     """02#8: finished jobs must not accumulate in memory for ever."""
     from docking_pro.api import server
@@ -164,6 +175,7 @@ def test_jobs_dict_is_bounded(monkeypatch) -> None:
         server._jobs.update(saved)
 
 
+@needs_fcntl
 def test_expired_jobs_are_pruned_from_memory_too(monkeypatch) -> None:
     """02#8: memory and the store agree on what has aged out."""
     from docking_pro.api import server
