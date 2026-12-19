@@ -32,6 +32,17 @@ def _clean_env(monkeypatch, tmp_path):
     ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    # 10#5: the build marker is no longer read through DOCKING_PRO_ROOT — that
+    # was the bypass, since a customer sets that variable themselves. Point the
+    # fixed lookup at this test's marker instead, so _customer_build() below
+    # still simulates a customer image.
+    from docking_pro.licensing import license_manager
+
+    monkeypatch.setattr(
+        license_manager,
+        "_build_mode_marker_paths",
+        lambda: (tmp_path / ".docking_pro_build_mode",),
+    )
     clear_paths_cache()
     yield
     clear_paths_cache()
