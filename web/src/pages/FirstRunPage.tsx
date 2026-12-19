@@ -585,6 +585,13 @@ export function FirstRunPage() {
   async function loadDemo() {
     await withBusy(async () => {
       const res = await api.resolveOnboarding(stationId!, "demo");
+      // 05#3: the example used to be written over this station, destroying the
+      // user's own targets, compounds and results. When the station already
+      // holds work the server puts the example in a station of its own and
+      // names it here, so follow it rather than staying on a station whose
+      // contents the page no longer reflects.
+      const movedTo = res.created_station && res.station_id ? res.station_id : null;
+      if (movedTo) setStationId(movedTo);
       if (res.master) setMaster(res.master);
       const demoReceptors = res.master?.receptors || {};
       setGuidedTarget(
@@ -593,7 +600,11 @@ export function FirstRunPage() {
           : Object.keys(demoReceptors)[0] || null,
       );
       await refresh();
-      setMsg("Demo project loaded — structure and sample compounds are ready.");
+      setMsg(
+        movedTo
+          ? `Example loaded into a new station (${movedTo}) — your other station is untouched.`
+          : "Demo project loaded — structure and sample compounds are ready.",
+      );
       setStep(2);
     });
   }
