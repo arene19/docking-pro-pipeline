@@ -25,7 +25,7 @@ Untagged findings are NOT necessarily still bugs — they simply haven't been re
 | Batch 26 untagged re-verify | **Done 2026-07-09** — ALREADY OK / WONTFIX / FIXED tags applied; see **Batch 26** section |
 | **P12-001** | **`[FIXED v2026-07-09 — Batch 26]`** — Batch 23 (5) + Batch 25/25.1 (4) + prior UI helpers + Batch 26 (`results_table`, `receptor_input`, `complexity_panel`); remaining UI helper gaps closed |
 | **P12-009** | **`[FIXED v2026-07-13]`** — `gpu-image-smoke` CI + `docker-compose.customer.gpu.yml` |
-| **R-001** (found 2026-12-18, not from the audit) | **Fixed in #28** (not merged) — tests called `subprocess.run(["bash", ...])`, which on Windows resolves to the WSL launcher in System32, not Git Bash, and could block forever. Cost four confirming full-suite runs. `shutil.which`-based guards did not catch it; `conftest.posix_shell()` resolves an absolute path instead. See **Found during remediation** at the end of this file |
+| **R-001** (found 2026-12-18, not from the audit) | **Fixed twice, #28 and #29, which CONFLICT** (neither merged) — tests called `subprocess.run(["bash", ...])`, which on Windows resolves to the WSL launcher in System32, not Git Bash, and could block forever. Cost four confirming full-suite runs. `shutil.which`-based guards did not catch it; `conftest.posix_shell()` resolves an absolute path instead. See **Found during remediation** at the end of this file |
 | **R-002** (found 2026-12-20, not from the audit) | **Open, unowned** — on the shipped Docker deployment the API's own project backups land in the container's writable layer (`backups` is mounted in no compose file, so `backup_dir()` always picks `/app/backups` over the mounted `/app/data/backups`) and are destroyed every time the app is stopped (`start.bat:136-138` runs `docker compose down` on a keypress), while `GET /ui/backup-status` still reports them as the latest good backup. Verified up to Docker semantics; no container run. See **Found during remediation** at the end of this file |
 | Customer **v1.0.1** image tars | **`[ALREADY OK — verified 2026-07-09]`** — release tars contain `app/.docking_pro_build_mode=customer` |
 | Mac `.dmg` / code-signing | **Deferred** — Docker Desktop + browser/`start.sh` on Mac for now |
@@ -1346,8 +1346,8 @@ P11-008, P11-012, P11-013, P11-015, P4-017, P10-15, P2-006, P2-016, P2-019, P5-0
 
 P3-012 (pre-dock filter order), P3-018, P4-011, P5-014, P6-014, P7-019, P9-011, P12-005, P12-006, P12-007, P12-008, P12-010, P12-011, P12-012, P12-015.
 
-Plus **R-001** (tests invoke `bash`, which resolves to the WSL launcher and can block — now fixed in
-#28, not merged) and **R-002** (the API's own project backups are destroyed every time the shipped Docker
+Plus **R-001** (tests invoke `bash`, which resolves to the WSL launcher and can block — fixed twice,
+in #28 and #29, which conflict on the same three files; neither merged) and **R-002** (the API's own project backups are destroyed every time the shipped Docker
 deployment is stopped, while the status endpoint reports them as good), found during the
 2026-12 remediation pass rather than by the audit — see **Found during remediation** at
 the end of this file.
@@ -1366,7 +1366,23 @@ They are **open and unowned** unless a row says otherwise.
 
 ### R-001 — Tests invoke `bash`, which resolves to the WSL launcher and can block forever
 
-- **Status:** **fixed in [#28](https://github.com/arene19/docking-pro-pipeline/pull/28)**, not yet merged (diagnosed 2026-12-18, fixed 2026-12-20). `tests/conftest.py` gains `posix_shell()`, which returns an **absolute** path and rejects the System32 entry; the three call sites below use it and skip when there is no shell. That is fix idea 1. With it the full suite completes **with no exclusions** in 3m47s. Keep the workaround below on any branch that does not have #28.
+- **Status:** **fixed TWICE, and the two fixes conflict** (diagnosed 2026-12-18, fixed
+  2026-12-20). Neither is merged. Both implement fix idea 1 — resolve an **absolute** path
+  and reject the System32 WSL launcher — in the same three test files, by different
+  mechanisms:
+    - [#28](https://github.com/arene19/docking-pro-pipeline/pull/28)
+      (`claude/release-tooling-pr23`) adds `posix_shell()` to **`tests/conftest.py`**, with
+      `@lru_cache(maxsize=1)`.
+    - [#29](https://github.com/arene19/docking-pro-pipeline/pull/29)
+      (`claude/test-bash-resolution`) adds a dedicated **`tests/_bash.py`**.
+  `git merge-tree` reports **`changed in both`** for `test_customer_pack_asserts.py`,
+  `test_cloud_job_submitter.py` and `test_beta_gate_fixes.py`. **Whoever merges must pick
+  one mechanism, not take both** — the three call sites cannot import two helpers for the
+  same job. `tests/_bash.py` is arguably the better home: a dedicated module whose docstring
+  states the `CreateProcess`-before-PATH cause, rather than a helper that arrived in
+  `conftest.py` as a side effect of an unrelated release-tooling PR. Either way the defect
+  is closed and the suite then completes **with no exclusions** (3m47s via #28's form).
+  Keep the workaround below on any branch that has neither.
 - **Observed:** 2026-12-18, Windows 11, Python 3.12. Cost four confirming full-suite runs
   across three sessions before it was understood: #20's (wedged 4.8 h on 15.5 s of CPU),
   #22's first (~23%) and second (~43 s in), and #20's re-run (~72 s in).
