@@ -1927,7 +1927,7 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
         selected_run_id: str | None,
         timezone_name: str | None,
     ) -> Response:
-        from docking_pro.export.export_paths import build_export_basename, save_export_copy
+        from docking_pro.export.export_paths import build_export_basename
 
         basename = build_export_basename(
             station_id,
@@ -1949,10 +1949,25 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
             "pymol_pml": "pml",
         }.get(kind, "bin")
         filename = f"{basename}.{ext}"
-        saved = save_export_copy(payload, filename)
+        # 03#10: every download used to write a second, permanent copy into
+        # workspaces/<station>/results/exports/, and nothing ever deleted one, so
+        # repeatedly exporting a large table filled the station's disk — which
+        # then breaks runs and job-store writes. Capping it was the other option;
+        # not writing it is what was chosen, because the copy was never an audit
+        # record: nothing in the tree reads the directory back, no audit event is
+        # written for it, and it is in neither the station zip nor the install
+        # backup. The user already has the file, in their browser's downloads.
+        #
+        # The directory itself stays, and so does everything in it: the Streamlit
+        # export panel writes there on an explicit Save, which is a feature and
+        # is untouched. What stops is the automatic copy nobody asked for.
+        #
+        # X-Arene-Export-Path goes with it. web/src/api.ts reads that header and
+        # web/src/download.ts renders "Project copy: <path>"; with no header, it
+        # falls back to its Downloads-folder sentence, which it already has for
+        # any server that sends none.
         headers = {
             "Content-Disposition": f'attachment; filename="{filename}"',
-            "X-Arene-Export-Path": str(saved),
             "X-Arene-Export-Filename": filename,
         }
         return Response(content=payload, media_type=media_type, headers=headers)

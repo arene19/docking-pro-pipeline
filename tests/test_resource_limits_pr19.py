@@ -20,9 +20,11 @@ import inspect
 import zipfile
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from unittest.mock import patch
 
 HEADERS = {"X-API-Key": "test-workspace-key"}
 
@@ -346,51 +348,6 @@ def test_sdf_pose_cap_is_configurable(monkeypatch) -> None:
 # --------------------------------------------------------------------------- 03#10
 
 
-def test_export_copies_are_kept_by_default(tmp_path, monkeypatch) -> None:
-    """These copies are the record of what was downloaded; keep them unless
-    an admin sets a limit (see test_backups_are_kept_by_default)."""
-    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
-    monkeypatch.delenv("DOCKING_PRO_EXPORT_COPIES_KEPT", raising=False)
-    from docking_pro.paths import clear_paths_cache
-
-    clear_paths_cache()
-    from docking_pro.export.export_paths import save_export_copy
-
-    paths = [
-        save_export_copy(f"copy {i}".encode(), "st__results_csv__all__20261218-120000.csv")
-        for i in range(5)
-    ]
-    assert all(path.is_file() for path in paths), "an export copy was pruned by default"
-
-
-def test_export_copies_do_not_overwrite_and_are_pruned(tmp_path, monkeypatch) -> None:
-    """03#10: same-second exports both survive, and old copies are pruned."""
-    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
-    monkeypatch.setenv("DOCKING_PRO_EXPORT_COPIES_KEPT", "2")
-    from docking_pro.paths import clear_paths_cache, rel
-
-    clear_paths_cache()
-    from docking_pro.export.export_paths import save_export_copy
-
-    first = save_export_copy(b"one", "st__results_csv__all__20261218-120000.csv")
-    second = save_export_copy(b"two", "st__results_csv__all__20261218-120000.csv")
-    assert first != second, "the second export overwrote the first"
-    assert first.read_bytes() == b"one"
-    assert second.read_bytes() == b"two"
-
-    other_kind = save_export_copy(b"keep", "st__poses_sdf__all__20261218-120001.sdf")
-    for index in range(3):
-        save_export_copy(b"more", f"st__results_csv__all__2026121{index}-130000.csv")
-
-    exports = rel("results", "exports")
-    csvs = [path for path in exports.glob("*.csv")]
-    assert len(csvs) == 2, f"retention ignored: {[p.name for p in csvs]}"
-    assert other_kind.is_file(), "pruning one kind deleted another kind's copy"
-
-
-# --------------------------------------------------------------------------- 11#15
-
-
 def test_station_export_streams_files_instead_of_reading_them(tmp_path, monkeypatch) -> None:
     """11#15: the archive must be written from disk, not assembled in memory."""
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
@@ -431,6 +388,86 @@ def test_station_export_streams_files_instead_of_reading_them(tmp_path, monkeypa
         clear_paths_cache()
 
 
+def test_a_download_no_longer_writes_a_copy_into_the_station(tmp_path, monkeypatch) -> None:
+    """03#10: every export download used to write a second, permanent copy into
+    workspaces/<station>/results/exports/, and nothing ever deleted one. Capping
+    it was the other option; not writing it is what was chosen."""
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
+    monkeypatch.setenv("DOCKING_PRO_API_REQUIRE_KEY", "0")
+    monkeypatch.setenv("DOCKING_PRO_API_KEY", "test-workspace-key")
+    from docking_pro.paths import clear_paths_cache
+
+    clear_paths_cache()
+    from docking_pro.api.workspace_routes import create_workspace_router
+
+    app = FastAPI()
+    app.include_router(create_workspace_router())
+    client = TestClient(app)
+    created = client.post("/stations", json={"name": "NoCopy", "description": "t"}, headers=HEADERS)
+    assert created.status_code == 201, created.text
+    station_id = created.json()["id"]
+
+    frame = pd.DataFrame(
+        [{"Ligand_ID": "aspirin", "Target": "EGFR", "Docking_Score_kcal_mol": -8.1}]
+    )
+    with patch("docking_pro.export.report_export.build_export_dataframe", return_value=frame):
+        response = client.get(f"/stations/{station_id}/exports/report.csv", headers=HEADERS)
+
+    assert response.status_code == 200, response.text
+    assert b"aspirin" in response.content, "the download itself must still work"
+    assert "X-Arene-Export-Path" not in response.headers, (
+        "the header announcing a project copy must go with the copy"
+    )
+    assert response.headers.get("X-Arene-Export-Filename"), "the filename header stays"
+
+    exports = tmp_path / "workspaces" / station_id / "results" / "exports"
+    written = sorted(path.name for path in exports.iterdir()) if exports.exists() else []
+    assert written == [], f"a copy was still written: {written}"
+
+
+def test_an_explicit_save_still_writes_into_the_exports_folder(tmp_path, monkeypatch) -> None:
+    """Only the automatic copy stops. The Streamlit export panel writes into the
+    same folder on an explicit Save, which is a feature and must survive: the
+    directory and its helper are not what was removed."""
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    monkeypatch.setenv("DOCKING_PRO_STATION", "SaveStation")
+    from docking_pro.paths import clear_paths_cache, get_project_root
+
+    get_project_root.cache_clear()
+    clear_paths_cache()
+    from docking_pro.ui.components.export_panel import export_output_dir
+
+    out_dir = export_output_dir()
+    assert out_dir.is_dir()
+    (out_dir / "saved_by_the_user.csv").write_bytes(b"ligand\naspirin\n")
+    assert (out_dir / "saved_by_the_user.csv").is_file()
+
+
+def test_backup_pruning_is_not_defeated_by_a_timestamp_tie(tmp_path, monkeypatch) -> None:
+    """The tie fix covered both pruners, and the export one has gone with the
+    export copy. This keeps the backup half covered: zips written in the same
+    instant tie on mtime, and the file being kept must not consume a slot in the
+    delete slice, or the sweep does nothing at all."""
+    monkeypatch.setenv("DOCKING_PRO_BACKUP_RETENTION", "2")
+    from docking_pro.api.backup_routes import _prune_old_backups
+
+    dest = tmp_path / "backups"
+    dest.mkdir(parents=True, exist_ok=True)
+    for index in range(4):
+        (dest / f"arene-projects-2026121{index}-120000.zip").write_bytes(b"zip")
+    keep = dest / "arene-projects-20261219-120000.zip"
+    keep.write_bytes(b"newest")
+    for path in dest.iterdir():
+        os.utime(path, (1_700_000_000, 1_700_000_000))  # every zip ties
+
+    _prune_old_backups(dest, keep)
+
+    remaining = sorted(path.name for path in dest.glob("arene-projects-*.zip"))
+    assert keep.name in remaining, "the file being kept was deleted"
+    assert len(remaining) == 2, remaining
+
+
 def test_retention_would_reach_the_launcher_s_own_zips(backup_root, monkeypatch) -> None:
     """Why the default is 0: the hand-run backup-projects scripts write the same
     name into the same folder, so a count cap deletes files this application
@@ -456,26 +493,3 @@ def test_retention_would_reach_the_launcher_s_own_zips(backup_root, monkeypatch)
     )
 
 
-def test_pruning_is_not_defeated_by_a_timestamp_tie(tmp_path, monkeypatch) -> None:
-    """Copies written in the same instant tie on mtime. The file being kept must
-    not consume a slot in the delete slice, or the sweep does nothing at all —
-    which it did about one run in four before ``keep`` was held out of the
-    list."""
-    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
-    monkeypatch.setenv("DOCKING_PRO_EXPORT_COPIES_KEPT", "2")
-    from docking_pro.paths import clear_paths_cache, rel
-
-    clear_paths_cache()
-    from docking_pro.export.export_paths import save_export_copy
-
-    name = "st__results_csv__all__20261218-120000.csv"
-    paths = [save_export_copy(f"copy {i}".encode(), name) for i in range(4)]
-
-    out_dir = rel("results", "exports")
-    for path in out_dir.iterdir():
-        os.utime(path, (1_700_000_000, 1_700_000_000))  # every copy ties
-    save_export_copy(b"newest", name)
-
-    remaining = sorted(out_dir.glob("st__results_csv__*"))
-    assert len(remaining) == 2, [p.name for p in remaining]
-    assert paths  # the earlier copies existed; the sweep removed the surplus
