@@ -1473,16 +1473,27 @@ removes it. **This is not only an upgrade path — it is the ordinary stop path*
 - `start.sh:348`, `:350`, `:479` — all three print `docker compose ... down` as **the
   documented way to stop**, so the instruction the user is given is the same on every
   platform.
-- `update-from-pack.sh:77` — the Linux upgrade path, matching `update-from-pack.bat`.
-  **Two lines later, `:79` prints `Copying app files (keeping .env, workspaces, runs,
-  results, backups)...`** — so the upgrade script reassures the user about `backups`
-  immediately after destroying every API-made one. It is telling the truth about the host
-  folder and the user cannot tell the difference.
+- `update-from-pack.sh:77` and `update-from-pack.bat:97` — the two upgrade paths, and
+  **both reassure the operator about backups immediately after the teardown**:
+  `update-from-pack.sh:79` prints `Copying app files (keeping .env, workspaces, runs,
+  results, backups)...` two lines after the `down`, with the exclusion list at `:80`;
+  `update-from-pack.bat` prints `Keeping workspaces, runs, results, backups, and .env`
+  three lines after its own, with the `robocopy /XD` exclusion next. Both are telling the
+  truth about the **host** folder, and the operator cannot tell that from their API-made
+  backup surviving.
 - `refresh.sh:21` then `:27` — `down`, then `up -d --build --force-recreate`.
 
 **So there is no supported way to stop or upgrade this application that preserves an
 API-created backup.** That does not change the severity — reachability below still governs
 — but it removes any reading in which this is a corner case.
+
+**The failure is not silent; it is reassuring, which is worse.** There are **three** places
+where the product actively tells the operator their backups are fine:
+`update-from-pack.sh:79`, `update-from-pack.bat:97`, and `GET /ui/backup-status`. Each is
+individually truthful — the host folder really is kept, and the zip really does exist at
+the moment status is called. An operator who goes looking for confirmation **finds it**,
+twice on the upgrade path and once in the API. That is the characterisation to lead with,
+not the deletion itself.
 
 **That a removed container's writable layer does not survive is Docker semantics, not a
 claim about this repository; every step above it is a fact about these files.**
@@ -1497,6 +1508,17 @@ definition (`backup_routes.py:202`), and `web/src/pages/ExportPage.tsx:565` tell
 to "close the app and double-click `backup-projects.bat` in the install folder" instead.
 The launcher writes to the host `backups/` folder, which is fine. So in practice a
 customer's real backups are safe, and this bites whoever calls the API directly.
+
+**Before acting on this, verify the one step nobody has.** Every claim above is static and
+was checked twice, by two sessions, against these files. The single step neither could
+check is the one the whole finding rests on: **that a removed container's writable layer
+does not persist.** It is ordinary Docker behaviour and neither of us doubts it, but it has
+not been exercised on a real install — Docker was not running on the machine where this was
+written, so `docker info` returns nothing and no container could be started. One
+`docker compose down` and restart on a real deployment, checking whether a backup made
+through the API is still there, settles it in a minute. Do that before writing any fix: it
+would be a poor outcome if the only unverified step in a carefully checked finding were the
+wrong one.
 
 **Fix — and one trap worth reading before starting.** Prefer a **persistent** candidate
 rather than the first writable one.
