@@ -292,6 +292,15 @@ export function BatchPanel({
     if (!file) return;
     setBusy(true);
     onError(null);
+    // 14#8: the previous CSV's ligands and counts used to survive a failed
+    // parse — bad encoding, a 400 from the parser, a 413 over the upload limit,
+    // a dropped connection — so the panel still read "N/N ligands ready" and
+    // "Run local batch" stayed enabled. Clicking it screened the old file while
+    // the user believed the new one was loaded, and the result was attributed
+    // to the new upload. Disarm before parsing, so no path through this
+    // function can leave a runnable stale set behind.
+    setLigands({});
+    setParseMeta(null);
     try {
       const parsed = await api.parseBatchCsv(stationId, file);
       setLigands(parsed.filtered_ligands || parsed.ligands || {});
@@ -307,6 +316,8 @@ export function BatchPanel({
         `Parsed ${parsed.count} ligand(s); ${parsed.filtered_count} pass pre-dock filter.`,
       );
     } catch (e) {
+      setLigands({});
+      setParseMeta(null);
       onError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);

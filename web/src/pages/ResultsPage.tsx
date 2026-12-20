@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { reconcileFilterSelection } from "../filterReconcile";
 import {
   api,
   apiErrorStatus,
@@ -80,6 +81,28 @@ function resolveBandCol(rows: Record<string, unknown>[], columns: string[]): str
     if (columns.includes(c) || rows.some((r) => r[c] != null)) return c;
   }
   return null;
+}
+
+/** Run `reconcileFilterSelection` whenever a filter's options change (14#7).
+ *
+ * Only the previous options live here; the decision itself is pure and lives in
+ * `../filterReconcile`, where it is covered by tests.
+ */
+function useFilterReconciler(
+  options: string[],
+  selected: string[],
+  setSelected: (next: string[]) => void,
+): void {
+  const previousOptionsRef = useRef<string[] | null>(null);
+  const optionsKey = options.join("|");
+  useEffect(() => {
+    const previous = previousOptionsRef.current;
+    previousOptionsRef.current = options;
+    if (!options.length) return;
+    const resolved = reconcileFilterSelection(previous, options, selected);
+    if (resolved.join("|") !== selected.join("|")) setSelected(resolved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [optionsKey]);
 }
 
 export function ResultsPage() {
@@ -503,17 +526,16 @@ export function ResultsPage() {
     return [...set].sort();
   }, [rows]);
 
-  useEffect(() => {
-    if (targetOptions.length && !targetFilter.length) setTargetFilter(targetOptions);
-  }, [targetOptions.join("|")]);
-
-  useEffect(() => {
-    if (bandOptions.length && !bandFilter.length) setBandFilter(bandOptions);
-  }, [bandOptions.join("|")]);
-
-  useEffect(() => {
-    if (statusOptions.length && !statusFilter.length) setStatusFilter(statusOptions);
-  }, [statusOptions.join("|")]);
+  // 14#7: these effects only ever filled an *empty* filter, so a selection made
+  // for one run survived a switch of run, scope or station. Rows carrying a
+  // target that was not in the old selection were then filtered out and the
+  // table read "No rows match the current filters" — or, with several targets,
+  // only the new ones vanished and nothing said so. Reconcile instead: keep
+  // what the user deselected among options that still exist, and show options
+  // that have only just appeared.
+  useFilterReconciler(targetOptions, targetFilter, setTargetFilter);
+  useFilterReconciler(bandOptions, bandFilter, setBandFilter);
+  useFilterReconciler(statusOptions, statusFilter, setStatusFilter);
 
   const filtered = useMemo(() => {
     let out = rows;

@@ -378,10 +378,18 @@ export function FirstRunPage() {
       .catch(() => undefined);
   }, [isProPlus]);
 
+  // 13#9: this used to re-run on every visit. jobRun.status stays "completed"
+  // in app state, so remounting the index route re-fired the effect: it forced
+  // step 5 over whatever the user was doing and, on Pro+, POSTed publication
+  // figures again, with the error swallowed. Handle each job's completion once.
+  const handledCompletionRef = useRef<string | null>(null);
   useEffect(() => {
     if (!stationId) return;
     if (!jobRun || jobRun.stationId !== stationId) return;
     if (!SUCCESS_STATUSES.has(jobRun.status)) return;
+    const completionKey = `${jobRun.stationId}:${jobRun.jobId}:${jobRun.status}`;
+    if (handledCompletionRef.current === completionKey) return;
+    handledCompletionRef.current = completionKey;
     setCancelling(false);
     setError(null);
     void (async () => {
@@ -421,7 +429,11 @@ export function FirstRunPage() {
           setMsg("Docking finished — export your hit table (CSV).");
         }
       } catch {
-        /* keep current step */
+        // Keep the current step, and let a later visit try again: the hit table
+        // or refresh failed, so this job's completion was not actually handled.
+        if (handledCompletionRef.current === completionKey) {
+          handledCompletionRef.current = null;
+        }
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
