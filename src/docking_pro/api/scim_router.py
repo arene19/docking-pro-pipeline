@@ -13,10 +13,15 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 
 from docking_pro.compliance.audit_events import record_audit_event
-from docking_pro.db.workspace_db import get_user, list_users, set_user_role, upsert_user
+from docking_pro.db.workspace_db import (
+    get_user,
+    list_users,
+    provision_user_checking_seats,
+    set_user_role,
+    upsert_user,
+)
 from docking_pro.identity_gov.scim import (
     apply_patch_ops,
-    assert_scim_can_add_seat,
     internal_user_to_scim,
     normalize_scim_user_id,
     parse_scim_user_payload,
@@ -110,12 +115,17 @@ def _deactivate_user(email: str, *, display_name: str | None = None) -> dict[str
 def _create_user(*, email: str, display_name: str | None, role: str) -> dict[str, Any]:
     if get_user(email) is not None:
         raise HTTPException(status_code=409, detail=f"User {email!r} already exists")
-    if role_is_billable(role):
-        try:
-            assert_scim_can_add_seat()
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-    upsert_user(email=email, role=role, display_name=display_name, touch_login=False)
+    # 01#7: the seat check and the write used to be two transactions, so N
+    # concurrent provisions at limit-1 all passed the check and all wrote.
+    try:
+        provision_user_checking_seats(
+            email=email,
+            role=role,
+            display_name=display_name,
+            consumes_seat=role_is_billable(role),
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     _safe_audit("scim_user_created", {"email": email, "role": role})
     row = get_user(email)
     assert row is not None
@@ -131,13 +141,17 @@ def _update_user(*, email: str, display_name: str | None, role: str) -> dict[str
         return _deactivate_user(email, display_name=display_name)
 
     becoming_billable = role_is_billable(role) and not role_is_billable(current_role)
-    if becoming_billable:
-        try:
-            assert_scim_can_add_seat()
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-
-    upsert_user(email=email, role=role, display_name=display_name, touch_login=False)
+    # 01#7, the PATCH half: a pending→active flip takes a seat the same way a
+    # new billable user does, so it is counted and written in one transaction.
+    try:
+        provision_user_checking_seats(
+            email=email,
+            role=role,
+            display_name=display_name,
+            consumes_seat=becoming_billable,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     _safe_audit(
         "scim_user_updated",
         {"email": email, "role": role, "display_name": display_name},

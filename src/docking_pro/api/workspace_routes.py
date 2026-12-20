@@ -548,6 +548,18 @@ def create_workspace_router() -> APIRouter:
         assert_station_access(caller, station_id)
         if not station_exists(station_id):
             raise HTTPException(status_code=404, detail="Station not found")
+        rows = _collect_station_screening_rows(station_id)
+        total = len(rows)
+        page = rows[max(0, offset) : max(0, offset) + max(1, min(limit, 2000))]
+        return {"station_id": station_id, "total": total, "offset": offset, "limit": limit, "rows": page}
+
+    def _collect_station_screening_rows(station_id: str) -> list[dict[str, Any]]:
+        """Every screening row in a station, in target-directory order.
+
+        Shared by the paged endpoint and the CSV export (05#4). The export used
+        to go through the paged handler, which caps a page at 2,000 rows, so a
+        large station's download was silently cut short.
+        """
         rows: list[dict[str, Any]] = []
         with active_station_context(station_id):
             clear_paths_cache()
@@ -563,9 +575,7 @@ def create_workspace_router() -> APIRouter:
                                 rows.append(item)
                     except OSError:
                         continue
-        total = len(rows)
-        page = rows[max(0, offset) : max(0, offset) + max(1, min(limit, 2000))]
-        return {"station_id": station_id, "total": total, "offset": offset, "limit": limit, "rows": page}
+        return rows
 
     @router.get("/stations/{station_id}/exports/screening.csv")
     def station_export_csv(
@@ -578,11 +588,27 @@ def create_workspace_router() -> APIRouter:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         assert_station_access(caller, station_id)
-        payload = station_screening(station_id, x_api_key=x_api_key, limit=10000, offset=0)
-        rows = payload["rows"]
+        # 05#4: this used to call the paged handler with limit=10000, which
+        # clamps the page to min(limit, 2000). A station with more than 2,000
+        # screening rows — 1,000 ligands across three targets, say — exported a
+        # CSV that simply stopped, and because rows arrive in target-directory
+        # order, whole later targets were missing from it with nothing in the
+        # response to say so. Read every row instead.
+        rows = _collect_station_screening_rows(station_id)
         buf = io.StringIO()
         if rows:
-            writer = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
+            # Fieldnames from the union of every row's keys, in first-seen
+            # order: taking them from rows[0] with the default
+            # extrasaction="raise" turned two targets with different columns
+            # into a 500 on a download the user had already asked for.
+            fieldnames: list[str] = []
+            seen: set[str] = set()
+            for row in rows:
+                for key in row:
+                    if key not in seen:
+                        seen.add(key)
+                        fieldnames.append(key)
+            writer = csv.DictWriter(buf, fieldnames=fieldnames, restval="")
             writer.writeheader()
             writer.writerows(rows)
         else:

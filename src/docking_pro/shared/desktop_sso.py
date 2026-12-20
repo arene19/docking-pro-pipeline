@@ -397,6 +397,50 @@ def handle_desktop_auth_request(
     Raises :class:`IdTokenVerificationError` on failure.
     """
     claims = verify_desktop_id_token(provider, id_token, nonce)
+    _spend_id_token_once(claims)
     auth_code = _store_desktop_auth_code(claims)
     session_token = issue_desktop_session_token(provider, claims) if remember_me else None
     return auth_code, session_token
+
+
+def _id_token_identity(claims: Any) -> str:
+    """A stable id for the token itself, for the replay store (01#5).
+
+    ``jti`` when the IdP sends one. Otherwise issuer, subject and issued-at
+    together, which identifies one issuance of one token: two genuine logins by
+    the same user differ in ``iat``. Never the nonce — the caller supplies that,
+    which is the whole problem.
+    """
+    jti = str(claims.get("jti") or "").strip()
+    if jti:
+        return f"jti:{jti}"
+    issuer = str(claims.get("iss") or "").strip()
+    subject = str(claims.get("sub") or "").strip()
+    issued_at = str(claims.get("iat") or "").strip()
+    return f"iss:{issuer}|sub:{subject}|iat:{issued_at}"
+
+
+def _spend_id_token_once(claims: Any) -> None:
+    """Refuse an id_token that has already been exchanged here (01#5).
+
+    The endpoint is unauthenticated apart from a rate limit and checks the
+    token's nonce against a value from the same request, so the mismatch branch
+    cannot fire for whoever presents the token. Spending each token once means a
+    copy captured from a log or a proxy is refused, because the desktop's own
+    exchange already consumed it.
+    """
+    from docking_pro.db.workspace_db import claim_desktop_id_token
+
+    try:
+        expires_at = float(claims.get("exp") or 0.0)
+    except (TypeError, ValueError):
+        expires_at = 0.0
+    if expires_at <= 0:
+        # Verification already requires exp, so this should not happen; keep the
+        # row long enough to be useful rather than dropping the guard.
+        expires_at = time.time() + 3600.0
+
+    if not claim_desktop_id_token(_id_token_identity(claims), expires_at):
+        raise IdTokenVerificationError(
+            "id_token has already been used — possible replay attack"
+        )
