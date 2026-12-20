@@ -1434,6 +1434,11 @@ burning an afternoon of wall clock with no result, which it has now done four ti
 - **Severity:** high. Silent data loss of the artifact a user makes specifically to
   protect against data loss, reported as present until the moment it is gone — and the
   trigger is closing the app, not some rare upgrade path.
+- **Scope — read this before quoting the severity.** What is destroyed is only a backup
+  created through `POST /ui/backup-projects`. The zips a customer accumulates by
+  double-clicking `backup-projects.bat` live in the **host** `backups/` folder, are written
+  by the launcher rather than by the API, and are untouched. The finding is "backups made
+  through the API do not survive a stop", **not** "all backups are destroyed".
 - **Where:** `src/docking_pro/api/backup_routes.py:34-47` (`_backup_candidates`,
   `backup_dir`), `docker-compose.customer.yml`, `docker-compose.customer.gpu.yml`,
   `Dockerfile`, `Dockerfile.gpu`.
@@ -1458,12 +1463,26 @@ That layer does not survive the container being **removed**, and `docker compose
 removes it. **This is not only an upgrade path — it is the ordinary stop path**, found
 2026-12-20 while writing this entry up:
 
+- `stop-desktop.sh:22` — `docker compose ... down`. A script whose **entire purpose** is
+  stopping the app. This is the strongest case: nobody can argue it is an unusual thing to
+  run.
 - `start.bat:136-138` — `echo Press any key to stop services (docker compose down)...` /
   `pause >nul` / `docker compose -f %COMPOSE_FILE% down`. The primary Windows launcher
-  tears the container down on a keypress, so **every ordinary close destroys every
-  API-made backup**, and it says so on screen in words the user will not connect to their
-  backups.
-- `refresh.sh:21` — `run_docker compose down`, same effect.
+  tears the container down on a keypress, and says so on screen in words the user will not
+  connect to their backups.
+- `start.sh:348`, `:350`, `:479` — all three print `docker compose ... down` as **the
+  documented way to stop**, so the instruction the user is given is the same on every
+  platform.
+- `update-from-pack.sh:77` — the Linux upgrade path, matching `update-from-pack.bat`.
+  **Two lines later, `:79` prints `Copying app files (keeping .env, workspaces, runs,
+  results, backups)...`** — so the upgrade script reassures the user about `backups`
+  immediately after destroying every API-made one. It is telling the truth about the host
+  folder and the user cannot tell the difference.
+- `refresh.sh:21` then `:27` — `down`, then `up -d --build --force-recreate`.
+
+**So there is no supported way to stop or upgrade this application that preserves an
+API-created backup.** That does not change the severity — reachability below still governs
+— but it removes any reading in which this is a corner case.
 
 **That a removed container's writable layer does not survive is Docker semantics, not a
 claim about this repository; every step above it is a fact about these files.**
