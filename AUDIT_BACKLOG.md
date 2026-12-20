@@ -25,7 +25,8 @@ Untagged findings are NOT necessarily still bugs — they simply haven't been re
 | Batch 26 untagged re-verify | **Done 2026-07-09** — ALREADY OK / WONTFIX / FIXED tags applied; see **Batch 26** section |
 | **P12-001** | **`[FIXED v2026-07-09 — Batch 26]`** — Batch 23 (5) + Batch 25/25.1 (4) + prior UI helpers + Batch 26 (`results_table`, `receptor_input`, `complexity_panel`); remaining UI helper gaps closed |
 | **P12-009** | **`[FIXED v2026-07-13]`** — `gpu-image-smoke` CI + `docker-compose.customer.gpu.yml` |
-| **R-001** (found 2026-12-18, not from the audit) | **Open, diagnosed** — tests call `subprocess.run(["bash", ...])`, which on Windows resolves to the WSL launcher in System32, not Git Bash, and can block forever. Cost four confirming full-suite runs. `shutil.which`-based guards do not catch it. See **Found during remediation** at the end of this file |
+| **R-001** (found 2026-12-18, not from the audit) | **Fixed in #28** (not merged) — tests called `subprocess.run(["bash", ...])`, which on Windows resolves to the WSL launcher in System32, not Git Bash, and could block forever. Cost four confirming full-suite runs. `shutil.which`-based guards did not catch it; `conftest.posix_shell()` resolves an absolute path instead. See **Found during remediation** at the end of this file |
+| **R-002** (found 2026-12-20, not from the audit) | **Open, unowned** — on the shipped Docker deployment the API's own project backups land in the container's writable layer (`backups` is mounted in no compose file, so `backup_dir()` always picks `/app/backups` over the mounted `/app/data/backups`) and are destroyed on every upgrade, while `GET /ui/backup-status` still reports them as the latest good backup. Verified up to Docker semantics; no container run. See **Found during remediation** at the end of this file |
 | Customer **v1.0.1** image tars | **`[ALREADY OK — verified 2026-07-09]`** — release tars contain `app/.docking_pro_build_mode=customer` |
 | Mac `.dmg` / code-signing | **Deferred** — Docker Desktop + browser/`start.sh` on Mac for now |
 
@@ -1345,7 +1346,9 @@ P11-008, P11-012, P11-013, P11-015, P4-017, P10-15, P2-006, P2-016, P2-019, P5-0
 
 P3-012 (pre-dock filter order), P3-018, P4-011, P5-014, P6-014, P7-019, P9-011, P12-005, P12-006, P12-007, P12-008, P12-010, P12-011, P12-012, P12-015.
 
-Plus **R-001** (tests invoke `bash`, which resolves to the WSL launcher and can block), found during the
+Plus **R-001** (tests invoke `bash`, which resolves to the WSL launcher and can block — now fixed in
+#28, not merged) and **R-002** (the API's own project backups are destroyed on every upgrade of the
+shipped Docker deployment, while the status endpoint reports them as good), found during the
 2026-12 remediation pass rather than by the audit — see **Found during remediation** at
 the end of this file.
 
@@ -1363,7 +1366,7 @@ They are **open and unowned** unless a row says otherwise.
 
 ### R-001 — Tests invoke `bash`, which resolves to the WSL launcher and can block forever
 
-- **Status:** open, **diagnosed** 2026-12-18. Root cause understood; no fix committed.
+- **Status:** **fixed in [#28](https://github.com/arene19/docking-pro-pipeline/pull/28)**, not yet merged (diagnosed 2026-12-18, fixed 2026-12-20). `tests/conftest.py` gains `posix_shell()`, which returns an **absolute** path and rejects the System32 entry; the three call sites below use it and skip when there is no shell. That is fix idea 1. With it the full suite completes **with no exclusions** in 3m47s. Keep the workaround below on any branch that does not have #28.
 - **Observed:** 2026-12-18, Windows 11, Python 3.12. Cost four confirming full-suite runs
   across three sessions before it was understood: #20's (wedged 4.8 h on 15.5 s of CPU),
   #22's first (~23%) and second (~43 s in), and #20's re-run (~72 s in).
@@ -1421,3 +1424,70 @@ which are baseline failures, leaving a 148-name baseline:
 **Not a product bug.** Nothing here affects shipped behaviour; `bash` is only invoked from
 tests. But it is a genuine defect in the test suite, and on Windows it is capable of
 burning an afternoon of wall clock with no result, which it has now done four times.
+
+---
+
+### R-002 — On the shipped Docker deployment the API's own project backups are destroyed on every upgrade, while the status endpoint still reports them as good
+
+- **Status:** open, unowned. **Verified up to Docker semantics** 2026-12-20 by two
+  sessions independently; **no container was run.**
+- **Severity:** high. Silent data loss of the artifact a user makes specifically to
+  protect against data loss, reported as present until the moment it is gone.
+- **Where:** `src/docking_pro/api/backup_routes.py:34-47` (`_backup_candidates`,
+  `backup_dir`), `docker-compose.customer.yml`, `docker-compose.customer.gpu.yml`,
+  `Dockerfile`, `Dockerfile.gpu`.
+
+**What happens.** `_backup_candidates()` returns
+`[root/"backups", root/"data"/"backups"]` and `backup_dir()` returns the **first** one it
+can create and write a probe file into. On the shipped customer deployment:
+
+| Fact | Verified |
+|---|---|
+| `backups` is mounted in **no** compose file | `grep -l backups docker-compose*.yml` returns nothing |
+| `DOCKING_PRO_ROOT=/app` | twice in each of `docker-compose.customer.yml` and `docker-compose.customer.gpu.yml` |
+| `./data:/app/data` **is** mounted | both files, both services |
+| No `USER` in either image | `Dockerfile`, `Dockerfile.gpu` — so the container runs as root |
+
+So `/app/backups` is first, it is writable because nothing stops it being writable, and
+`backup_dir()` therefore **always** returns it. The persistent `/app/data/backups` — which
+*is* a bind mount to the host — is never reached. Every backup made through
+`POST /ui/backup-projects` lands in the container's own writable layer.
+
+That layer does not survive the container being replaced, which is what an upgrade does
+(`open.bat`, `update-from-pack.bat`). **This last step is Docker semantics, not a claim
+about this repository; every step above it is a fact about these files.**
+
+Meanwhile `GET /ui/backup-status` goes on reporting that backup as the latest good one
+right up until the container is replaced — so the failure mode is not merely "the backup
+is gone", it is "the product said you had one".
+
+**Mitigating, and the reason this is not catastrophic today:** `POST /ui/backup-projects`
+has **no in-product caller at all** — it appears once in `src/` as its own route
+definition (`backup_routes.py:202`), and `web/src/pages/ExportPage.tsx:565` tells the user
+to "close the app and double-click `backup-projects.bat` in the install folder" instead.
+The launcher writes to the host `backups/` folder, which is fine. So in practice a
+customer's real backups are safe, and this bites whoever calls the API directly.
+
+**Fix — and one trap worth reading before starting.** Prefer a **persistent** candidate
+rather than the first writable one.
+
+- A **writability probe cannot distinguish the two candidates, because both are
+  writable** — that is precisely why the current code picks the wrong one. The test has to
+  be for persistence (a bind mount / different device), not for writability.
+- **Do not simply reorder the list.** On a host-rooted install (`run_local.sh`,
+  `DOCKING_PRO_ROOT=<install>`) `root/backups` is the *correct* location and is the folder
+  the `backup-projects` launchers share; moving that install to `data/backups` would
+  strand its existing zips and break that relationship.
+- The variant with no behavioural risk is to **mount `./backups`** in both customer compose
+  files, at the cost of a compose change customers must pull. The few-lines variant is to
+  detect persistence and prefer it, leaving the host-rooted path alone.
+
+**Adjacent, same function, separate concern:** `last_backup_status()` globs
+`arene-projects-*.zip` across both candidates, so it reports whichever zip is newest
+regardless of which tool wrote it. It does not misattribute the *contents* —
+`describes_latest` gates `scope` and `stations` on the sidecar filename matching the zip
+being reported — but it does report a file whose writer it cannot identify.
+
+**Provenance.** Found while reviewing
+[#24](https://github.com/arene19/docking-pro-pipeline/pull/24)'s retention defaults; it is
+not #24's bug and was deliberately kept out of that PR. Pre-existing on `main`.
