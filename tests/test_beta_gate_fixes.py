@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import subprocess
+
+from _bash import require_posix_bash
 from pathlib import Path
 
 import pandas as pd
@@ -19,11 +21,12 @@ def test_assert_customer_pack_script_passes_scrubbed_release() -> None:
     assert script.is_file()
     for pack in packs:
         result = subprocess.run(
-            ["bash", str(script), str(pack)],
+            [require_posix_bash(), str(script), str(pack)],
             cwd=ROOT,
             capture_output=True,
             text=True,
             check=False,
+            timeout=120,
         )
         assert result.returncode == 0, result.stdout + result.stderr
 
