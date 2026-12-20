@@ -73,10 +73,17 @@ def _unique_path(out_dir: Path, filename: str) -> Path:
     the second overwrote the first, so the first download's copy was gone.
 
     Not an audit record, despite what an earlier version of this comment said:
-    nothing in the tree reads this directory back, ``X-Arene-Export-Path`` has
-    no consumer, no audit event is recorded for it, and it is in neither the
-    station zip nor the install backup. It is a convenience copy of what the
-    user downloaded.
+    nothing in the tree reads this directory back, no audit event is recorded
+    for it, and it is in neither the station zip nor the install backup. It is a
+    convenience copy of what the user downloaded.
+
+    ``X-Arene-Export-Path`` does have a consumer, which an earlier version of
+    this comment denied: ``web/src/api.ts`` reads it and ``web/src/download.ts``
+    puts it in the post-export sentence ("Project copy: <path>"). It carries a
+    path for display, not a reader of the folder — so if this copy ever stops
+    being written, that clause disappears and ``triggerDownload`` falls back to
+    its Downloads-folder sentence, which it already has for a server that sends
+    no header.
     """
     candidate = out_dir / Path(filename).name
     if not candidate.exists():
