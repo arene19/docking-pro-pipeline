@@ -25,7 +25,7 @@ Untagged findings are NOT necessarily still bugs — they simply haven't been re
 | Batch 26 untagged re-verify | **Done 2026-07-09** — ALREADY OK / WONTFIX / FIXED tags applied; see **Batch 26** section |
 | **P12-001** | **`[FIXED v2026-07-09 — Batch 26]`** — Batch 23 (5) + Batch 25/25.1 (4) + prior UI helpers + Batch 26 (`results_table`, `receptor_input`, `complexity_panel`); remaining UI helper gaps closed |
 | **P12-009** | **`[FIXED v2026-07-13]`** — `gpu-image-smoke` CI + `docker-compose.customer.gpu.yml` |
-| **R-001** (found 2026-12-18, not from the audit) | **Fixed twice, #28 and #29, which CONFLICT** (neither merged) — tests called `subprocess.run(["bash", ...])`, which on Windows resolves to the WSL launcher in System32, not Git Bash, and could block forever. Cost four confirming full-suite runs. `shutil.which`-based guards did not catch it; `conftest.posix_shell()` resolves an absolute path instead. See **Found during remediation** at the end of this file |
+| **R-001** (found 2026-12-18, not from the audit) | **FIXED on `main`** (#29, `f094b1a`; #28's duplicate resolved into it at `905e371`) — tests called `subprocess.run(["bash", ...])`, which on Windows resolves to the WSL launcher in System32, not Git Bash, and could block forever. Cost four confirming full-suite runs. `shutil.which`-based guards did not catch it; `conftest.posix_shell()` resolves an absolute path instead. See **Found during remediation** at the end of this file |
 | **R-002** (found 2026-12-20, not from the audit) | **Open, unowned** — on the shipped Docker deployment the API's own project backups land in the container's writable layer (`backups` is mounted in no compose file, so `backup_dir()` always picks `/app/backups` over the mounted `/app/data/backups`) and are destroyed every time the app is stopped (`start.bat:136-138` runs `docker compose down` on a keypress), while `GET /ui/backup-status` still reports them as the latest good backup. Verified up to Docker semantics; no container run. See **Found during remediation** at the end of this file |
 | Customer **v1.0.1** image tars | **`[ALREADY OK — verified 2026-07-09]`** — release tars contain `app/.docking_pro_build_mode=customer` |
 | Mac `.dmg` / code-signing | **Deferred** — Docker Desktop + browser/`start.sh` on Mac for now |
@@ -1346,8 +1346,8 @@ P11-008, P11-012, P11-013, P11-015, P4-017, P10-15, P2-006, P2-016, P2-019, P5-0
 
 P3-012 (pre-dock filter order), P3-018, P4-011, P5-014, P6-014, P7-019, P9-011, P12-005, P12-006, P12-007, P12-008, P12-010, P12-011, P12-012, P12-015.
 
-Plus **R-001** (tests invoke `bash`, which resolves to the WSL launcher and can block — fixed twice,
-in #28 and #29, which conflict on the same three files; neither merged) and **R-002** (the API's own project backups are destroyed every time the shipped Docker
+Plus **R-001** (tests invoked `bash`, which resolves to the WSL launcher and could block — **fixed on
+`main`** by #29; #28's duplicate fix was resolved into it) and **R-002** (the API's own project backups are destroyed every time the shipped Docker
 deployment is stopped, while the status endpoint reports them as good), found during the
 2026-12 remediation pass rather than by the audit — see **Found during remediation** at
 the end of this file.
@@ -1366,8 +1366,12 @@ They are **open and unowned** unless a row says otherwise.
 
 ### R-001 — Tests invoke `bash`, which resolves to the WSL launcher and can block forever
 
-- **Status:** **fixed TWICE, and the two fixes conflict** (diagnosed 2026-12-18, fixed
-  2026-12-20). Neither is merged. Both implement fix idea 1 — resolve an **absolute** path
+- **Status:** **FIXED and on `main`** (diagnosed 2026-12-18, fixed 2026-12-20, landed
+  2026-12-21). #29 merged as `f094b1a`, bringing `tests/_bash.py`; #28's conflicting
+  copy was resolved into it at `905e371` and #28 is `MERGEABLE` again. **The workaround
+  below is no longer needed on `main`.** History, because the duplicate is the
+  instructive part: it was fixed **twice, and the two fixes conflicted**. Both
+  implemented fix idea 1 — resolve an **absolute** path
   and reject the System32 WSL launcher — in the same three test files, by different
   mechanisms:
     - [#28](https://github.com/arene19/docking-pro-pipeline/pull/28)
@@ -1443,8 +1447,9 @@ run. Any guard of this shape gives a false sense of safety on Windows.
 4. Give `tests/test_cloud_job_submitter.py:137` a `capture_output` or file-backed stream,
    as 08#4 did for the PLIP subprocess in #23.
 
-**Workaround in use** while this is open — excludes exactly the 15 affected names, all of
-which are baseline failures, leaving a 148-name baseline:
+**Workaround, no longer needed** now #29 is on `main` — kept for branches cut before
+`f094b1a`. It excluded exactly the 15 affected names, all baseline failures, leaving a
+148-name baseline:
 
 ```
 --ignore=tests/test_customer_pack_asserts.py
