@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+
+from _bash import require_posix_bash
 from unittest.mock import patch
 
 import pytest
@@ -134,7 +136,7 @@ def test_slurm_script_escapes_project_name_command_injection(tmp_path, monkeypat
         )
         for line in echo_lines
     )
-    subprocess.run(["bash", "-c", injected_script], check=True)
+    subprocess.run([require_posix_bash(), "-c", injected_script], check=True, timeout=120)
 
     assert not pwned_project.exists(), "command substitution in project_name executed unintended commands"
     assert not pwned_receptor.exists(), "command substitution in receptor_name executed unintended commands"

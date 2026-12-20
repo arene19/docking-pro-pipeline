@@ -13,6 +13,8 @@ import os
 import re
 import stat
 import subprocess
+
+from _bash import require_posix_bash
 import tarfile
 from pathlib import Path
 
@@ -140,10 +142,11 @@ def _make_pack(
 def _run_assert(pack: Path) -> subprocess.CompletedProcess[str]:
     assert ASSERT_SCRIPT.is_file()
     return subprocess.run(
-        ["bash", str(ASSERT_SCRIPT), str(pack)],
+        [require_posix_bash(), str(ASSERT_SCRIPT), str(pack)],
         capture_output=True,
         text=True,
         check=False,
+        timeout=120,
     )
 
 
