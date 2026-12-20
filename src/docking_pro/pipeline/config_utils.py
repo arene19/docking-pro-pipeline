@@ -2,17 +2,49 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import tempfile
+import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import yaml
 from rdkit import Chem
 
+from docking_pro.logging_config import get_logger
 from docking_pro.paths import rel, rel_global
 
+logger = get_logger(__name__)
+
 _LOAD_FAILED_STATIONS: set[str] = set()
+
+# 06#13. Editing a station's library is a read-modify-write: a route loads the
+# whole master config, changes one entry and writes the whole document back.
+# Two of those at once — a CSV ligand import and a receptor upload, say — used
+# to end with whichever wrote second replacing the other's work, while both HTTP
+# responses reported success.
+#
+# Two pieces are needed. ``_station_config_lock`` serialises writers, across
+# processes as well as threads, since the Streamlit UI and the API are separate
+# processes. And the snapshot below records what a loader actually saw, so a
+# writer that finds the file changed underneath it can tell its own edits from
+# the other writer's and keep both, rather than guessing or clobbering.
+#
+# The snapshot is a ContextVar, not a thread-local, because three of the
+# handlers on this path (``upload_receptor``, ``upload_structures`` and
+# ``import_ligand_csv``) are ``async def``: they share one event-loop thread, so
+# a thread-local would hand one request another request's snapshot. A ContextVar
+# is copied per task and per threadpool call, which is what this needs. Never
+# mutate the mapping in place — the copies share it — always ``set`` a new one.
+_CONFIG_SNAPSHOTS: ContextVar[dict[str, dict[str, Any]]] = ContextVar(
+    "docking_pro_config_snapshots", default={}
+)
+
+_STATION_LOCKS: dict[str, threading.RLock] = {}
+_STATION_LOCKS_GUARD = threading.Lock()
 
 
 class MasterConfigLoadError(ValueError):
@@ -97,6 +129,191 @@ def save_config(path: str | Path, config: dict[str, Any]) -> None:
         os.replace(temp_path, destination)
     finally:
         if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
+def _station_lock_object(station_id: str) -> threading.RLock:
+    with _STATION_LOCKS_GUARD:
+        lock = _STATION_LOCKS.get(station_id)
+        if lock is None:
+            lock = threading.RLock()
+            _STATION_LOCKS[station_id] = lock
+        return lock
+
+
+@contextmanager
+def _cross_process_lock(lock_path: Path) -> Iterator[None]:
+    """Hold an exclusive lock on ``lock_path`` for as long as the block runs.
+
+    ``fcntl`` on POSIX, ``msvcrt`` on Windows — this product ships a Windows
+    desktop build, so a POSIX-only lock would leave exactly the install that has
+    both the UI and the API running unprotected.
+
+    If the lock cannot be taken at all (a read-only or restricted workspace), the
+    block still runs: the in-process lock is already held by the caller, so
+    concurrent threads are still serialised, and refusing the edit outright would
+    be worse than leaving the cross-process case to chance. That path is logged.
+    """
+    handle = None
+    locked = False
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(lock_path, "a+", encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Station config lock %s unavailable (%s) — in-process only", lock_path, exc)
+        yield
+        return
+
+    try:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            locked = True
+        except OSError as exc:
+            logger.warning("Could not lock %s (%s) — in-process only", lock_path, exc)
+        yield
+    finally:
+        if locked:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        handle.close()
+
+
+@contextmanager
+def station_config_lock(station_id: str) -> Iterator[None]:
+    """Serialise station-config writes against other threads and other processes."""
+    with _station_lock_object(station_id):
+        with _cross_process_lock(station_root(station_id) / ".config.lock"):
+            yield
+
+
+def _remember_config_snapshot(station_id: str, config: dict[str, Any]) -> None:
+    """Record what this loader saw, for the merge in :func:`save_master_config`."""
+    snapshots = _CONFIG_SNAPSHOTS.get()
+    _CONFIG_SNAPSHOTS.set({**snapshots, station_id: copy.deepcopy(config)})
+
+
+def _merge_entry_sections(
+    snapshot: dict[str, Any], mine: dict[str, Any], disk: dict[str, Any]
+) -> dict[str, Any]:
+    """Three-way merge of ``mine`` onto ``disk``, using ``snapshot`` for intent.
+
+    A key I changed or added goes in; a key I deleted (in the snapshot, gone from
+    mine) comes out; anything I did not touch keeps whatever is on disk now. So a
+    ligand import and a receptor upload that overlap both land, instead of one
+    silently replacing the other.
+
+    Where both edited the *same* key, mine wins and the collision is logged. That
+    is a genuine conflict and there is nothing in the data to resolve it with;
+    what matters is that it is now one key rather than the whole document.
+    """
+    merged = dict(disk)
+    for key, value in mine.items():
+        if key in snapshot and snapshot[key] == value and key in disk and disk[key] != value:
+            # Untouched by me, changed by them: keep theirs.
+            continue
+        if key in disk and disk[key] != value and snapshot.get(key) != disk[key]:
+            logger.warning("Station config: concurrent edits to %r — keeping this request's", key)
+        merged[key] = value
+    for key in snapshot:
+        if key not in mine and key in merged and merged[key] == snapshot[key]:
+            # Deleted by me, untouched by them.
+            del merged[key]
+    return merged
+
+
+def _merge_with_disk(config: dict[str, Any], station_id: str) -> dict[str, Any]:
+    """Reconcile ``config`` with the master file as it stands right now.
+
+    Called with the station lock held. With no snapshot — a caller that writes
+    without having loaded, such as the demo loader or a station import — the
+    document is written as given, because there is no way to tell which parts of
+    it were meant as edits.
+    """
+    snapshot = _CONFIG_SNAPSHOTS.get().get(station_id)
+    if snapshot is None:
+        return config
+
+    master_path = station_root(station_id) / "config_master.yaml"
+    if not master_path.is_file():
+        return config
+    try:
+        disk = _read_yaml_mapping(master_path)
+    except MasterConfigLoadError:
+        # Unreadable on disk: the caller's document is the only good copy.
+        return config
+    if disk == snapshot:
+        return config
+
+    merged = dict(disk)
+    for key, value in config.items():
+        if key in ("ligands", "receptors"):
+            mine = value if isinstance(value, dict) else {}
+            theirs = disk.get(key) if isinstance(disk.get(key), dict) else {}
+            was = snapshot.get(key) if isinstance(snapshot.get(key), dict) else {}
+            merged[key] = _merge_entry_sections(was, mine, theirs)
+            continue
+        merged[key] = value
+    for key in snapshot:
+        if key not in config and key in merged and merged[key] == snapshot[key]:
+            del merged[key]
+    logger.info(
+        "Station %s config changed under this request — merged instead of overwriting", station_id
+    )
+    return merged
+
+
+def _save_configs_together(*documents: tuple[Path, dict[str, Any]]) -> None:
+    """Write several YAML files, staging every temp file before replacing any.
+
+    ``save_master_config`` writes ``config_master.yaml`` and then ``config.yaml``,
+    and a run reads the second. Writing them one at a time meant a failure while
+    serialising or writing the second — a full disk, a crash — left the file a
+    run actually loads describing a different library from the master. Staging
+    both temps first moves every failure that can be anticipated to before the
+    first replace. The two replaces themselves cannot be made one atomic step
+    without changing the on-disk format; what is left is the microseconds
+    between them, where before there was the whole of the second write.
+    """
+    staged: list[tuple[Path, Path]] = []
+    try:
+        for destination, document in documents:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            payload = yaml.dump(document, default_flow_style=False, sort_keys=False)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=destination.parent,
+                prefix=f".{destination.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temp_path = Path(handle.name)
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            staged.append((temp_path, destination))
+        for temp_path, destination in staged:
+            os.replace(temp_path, destination)
+    finally:
+        for temp_path, _ in staged:
             temp_path.unlink(missing_ok=True)
 
 
@@ -235,6 +452,7 @@ def load_master_config(station_id: str | None = None) -> dict[str, Any]:
                 set_station_load_failed(sid, True)
                 raise
             set_station_load_failed(sid, False)
+            _remember_config_snapshot(sid, data)
             return data
     return load_config()
 
@@ -299,12 +517,30 @@ def save_master_config(config: dict[str, Any], station_id: str | None = None) ->
     if not sid:
         raise ValueError("No active station selected.")
     _require_writable_station(sid)
-    _check_library_names(config, sid)
     root = station_root(sid)
     root.mkdir(parents=True, exist_ok=True)
-    master_path = root / "config_master.yaml"
-    save_config(master_path, config)
-    save_config(root / "config.yaml", build_active_config(config))
+
+    with station_config_lock(sid):
+        # 06#13: re-read under the lock, so an edit that raced with another
+        # request keeps both sets of changes instead of replacing the document.
+        merged = _merge_with_disk(config, sid)
+        _check_library_names(merged, sid)
+        master_path = root / "config_master.yaml"
+        _save_configs_together(
+            (master_path, merged),
+            (root / "config.yaml", build_active_config(merged)),
+        )
+        # The caller's dict is what the response and the rest of the request use.
+        if merged is not config:
+            config.clear()
+            config.update(merged)
+        # The snapshot is deliberately NOT refreshed here. It is the common
+        # ancestor for the merge, and that is the state the caller loaded, not
+        # the state it last wrote. Refreshing it made a second save in the same
+        # request read another writer's *addition* as this caller's deletion,
+        # because the key was in the refreshed ancestor and absent from the
+        # caller's older document. Keeping the load as the ancestor is what makes
+        # repeated saves off one load behave.
 
 
 def save_library_config(master: dict[str, Any], station_id: str | None = None) -> None:
@@ -316,12 +552,15 @@ def save_library_config(master: dict[str, Any], station_id: str | None = None) -
     if not sid:
         raise ValueError("No active station selected.")
     _require_writable_station(sid)
-    disk = load_master_config(sid)
-    if "receptors" in master:
-        disk["receptors"] = master["receptors"]
-    if "ligands" in master:
-        disk["ligands"] = master["ligands"]
-    save_master_config(disk, sid)
+    # 06#13: the re-read and the write are one critical section, so a concurrent
+    # editor cannot slip between them.
+    with station_config_lock(sid):
+        disk = load_master_config(sid)
+        if "receptors" in master:
+            disk["receptors"] = master["receptors"]
+        if "ligands" in master:
+            disk["ligands"] = master["ligands"]
+        save_master_config(disk, sid)
 
 
 def station_root(station_id: str) -> Path:

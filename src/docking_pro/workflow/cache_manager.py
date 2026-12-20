@@ -14,7 +14,25 @@ from docking_pro.paths import UnsafePathError, get_project_root, get_workspace_r
 
 logger = get_logger(__name__)
 
-ARCHIVE_ROOT = rel("results", "archive")
+def archive_root() -> Path:
+    """The active station's archive directory, resolved when asked (11#7).
+
+    This was a module-level ``ARCHIVE_ROOT = rel("results", "archive")``, and
+    ``rel()`` resolves against whatever station is active *at the time it runs*.
+    The constant was therefore fixed at import: the API imports this module
+    through ``results_policy`` before any station is selected, and the UI imports
+    it at module load, so it pointed at the project root for the rest of the
+    process. A ``fresh_start`` inside station B then collected station B's CSVs,
+    because ``find_archivable_results`` calls ``rel()`` live, and moved them to
+    the project-root archive — or into station A's, if the first import happened
+    inside ``active_station_context(A)``. The files left the station and
+    reappeared under a root its own history view does not read.
+
+    Resolving it per call is the whole fix. The old constant is gone rather than
+    kept as an alias: anything still reading it would read the wrong path, and
+    nothing outside this module ever did.
+    """
+    return rel("results", "archive")
 
 
 def _workspace_root() -> Path:
@@ -46,7 +64,7 @@ def find_archivable_results() -> list[str]:
 def archive_previous_results() -> tuple[str, Path, list[dict]]:
     """Move accumulating result artifacts into a timestamped archive folder."""
     archive_name = f"run_{time.strftime('%Y%m%d_%H%M%S')}"
-    archive_dir = ARCHIVE_ROOT / archive_name
+    archive_dir = archive_root() / archive_name
     manifest: list[dict] = []
 
     for src in find_archivable_results():
