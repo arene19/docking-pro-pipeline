@@ -1513,12 +1513,32 @@ customer's real backups are safe, and this bites whoever calls the API directly.
 was checked twice, by two sessions, against these files. The single step neither could
 check is the one the whole finding rests on: **that a removed container's writable layer
 does not persist.** It is ordinary Docker behaviour and neither of us doubts it, but it has
-not been exercised on a real install — Docker was not running on the machine where this was
-written, so `docker info` returns nothing and no container could be started. One
-`docker compose down` and restart on a real deployment, checking whether a backup made
-through the API is still there, settles it in a minute. Do that before writing any fix: it
-would be a poor outcome if the only unverified step in a carefully checked finding were the
-wrong one.
+not been exercised. Two sessions tried independently and both were stopped the same way:
+the Docker client is installed at `/c/Program Files/Docker/Docker/resources/bin/docker`,
+but `docker info` **hangs** — killed at 10 s here, at 20 s with exit 124 and no output on
+either stream there. Not an error: the daemon is not running. Neither session started
+Docker Desktop to get around it, since that is a heavy, user-visible change to the
+machine.
+
+**The check does not need the Arene install, and should not use it.** A throwaway
+container from any stock image is enough:
+
+1. `docker run -d --name probe <any image> sleep 600`
+2. write a file inside it at a path that is **not** a mounted volume, e.g.
+   `docker exec probe sh -c 'echo x > /app-probe.txt'`
+3. `docker rm -f probe`, then start it again from the same image
+4. look for `/app-probe.txt`
+
+Thirty seconds, no compose stack, and no contact with the user's `workspaces`, `runs`,
+`results` or `backups`. That is a safer instruction to leave behind than "run
+`docker compose down` on your install and restart it", which would stop a running
+deployment and, on a shared machine, disturb whatever else is using it.
+
+Do this before writing any fix. The persuasive thing about this entry is the density of
+verified detail, and **that density is itself a risk**: it makes the conclusion feel checked
+when one load-bearing premise is not. A reader who has seen thirty verified facts does not
+go looking for the thirty-first. It would be a poor outcome if the only unverified step in
+a carefully checked finding were the wrong one.
 
 **Fix — and one trap worth reading before starting.** Prefer a **persistent** candidate
 rather than the first writable one.
