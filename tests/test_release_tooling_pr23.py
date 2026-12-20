@@ -4,7 +4,7 @@ Findings 16#5, 16#6, 16#7, 16#8, 16#9 and 16#10 from
 ``docs/reviews/16-release-upgrade.md``, plus the R-001 test-infrastructure bug
 that had to be fixed to run any of this on Windows.
 
-Symbols added by this PR (``posix_shell``) are imported inside the tests that
+Symbols the suite needs (``_bash.require_posix_bash``) are imported inside the tests that
 need them, so the module still imports on the pre-fix tree and each test fails
 with its own symptom instead of one collection error.
 """
@@ -33,13 +33,10 @@ RESOLVER = ROOT / "scripts" / "resolve-compose-file.py"
 def _shell() -> str:
     """The POSIX shell, skipping when there is not one. See R-001."""
     try:
-        from conftest import posix_shell
+        from _bash import require_posix_bash
     except ImportError:  # pre-fix tree
-        pytest.skip("conftest.posix_shell not available")
-    found = posix_shell()
-    if found is None:
-        pytest.skip("no POSIX shell available")
-    return found
+        pytest.skip("tests/_bash.py not available")
+    return require_posix_bash()
 
 
 # ── 16#5 — a pinned rollback must survive `--gpu` ────────────────────────────
@@ -354,12 +351,17 @@ def test_dev_tree_cpu_launch_is_unchanged(tmp_path: Path) -> None:
 
 def test_posix_shell_never_returns_the_system32_wsl_launcher() -> None:
     """R-001: `shutil.which("bash")` finds Git Bash, but CreateProcess runs
-    System32's WSL launcher for a bare "bash". Resolving the path avoids it."""
+    System32's WSL launcher for a bare "bash". Resolving the path avoids it.
+
+    The resolver lives in ``tests/_bash.py`` (added by #29, merged into main);
+    this PR's own ``conftest.posix_shell`` was dropped at that merge in favour
+    of it, so the guard is asserted here against the surviving one.
+    """
     try:
-        from conftest import posix_shell
+        from _bash import resolve_posix_bash
     except ImportError:
-        pytest.fail("conftest has no posix_shell(): a bare bash can still hang the suite")
-    found = posix_shell()
+        pytest.fail("tests/_bash.py is gone: a bare bash can still hang the suite")
+    found = resolve_posix_bash()
     if found is None:
         pytest.skip("no POSIX shell on this machine")
     assert Path(found).is_absolute(), "a relative shell name is subject to the search order"

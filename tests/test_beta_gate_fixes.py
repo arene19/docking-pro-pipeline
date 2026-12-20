@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import subprocess
 
-from conftest import posix_shell
+from _bash import require_posix_bash
 from pathlib import Path
 
 import pandas as pd
@@ -20,16 +20,13 @@ def test_assert_customer_pack_script_passes_scrubbed_release() -> None:
         pytest.skip("no release packs on disk")
     assert script.is_file()
     for pack in packs:
-        # R-001: a bare "bash" resolves to the WSL launcher on Windows and hangs.
-        shell = posix_shell()
-        if shell is None:
-            pytest.skip("no POSIX shell available")
         result = subprocess.run(
-            [shell, str(script), str(pack)],
+            [require_posix_bash(), str(script), str(pack)],
             cwd=ROOT,
             capture_output=True,
             text=True,
             check=False,
+            timeout=120,
         )
         assert result.returncode == 0, result.stdout + result.stderr
 

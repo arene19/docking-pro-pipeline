@@ -14,7 +14,7 @@ import re
 import stat
 import subprocess
 
-from conftest import posix_shell
+from _bash import require_posix_bash
 import tarfile
 from pathlib import Path
 
@@ -141,15 +141,12 @@ def _make_pack(
 
 def _run_assert(pack: Path) -> subprocess.CompletedProcess[str]:
     assert ASSERT_SCRIPT.is_file()
-    # R-001: a bare "bash" resolves to the WSL launcher on Windows and hangs.
-    shell = posix_shell()
-    if shell is None:
-        pytest.skip("no POSIX shell available")
     return subprocess.run(
-        [shell, str(ASSERT_SCRIPT), str(pack)],
+        [require_posix_bash(), str(ASSERT_SCRIPT), str(pack)],
         capture_output=True,
         text=True,
         check=False,
+        timeout=120,
     )
 
 

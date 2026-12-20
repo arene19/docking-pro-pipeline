@@ -2,54 +2,12 @@
 
 from __future__ import annotations
 
-import os
-import shutil
 import sys
-from functools import lru_cache
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-@lru_cache(maxsize=1)
-def posix_shell() -> str | None:
-    """Absolute path to a real POSIX shell, or ``None`` if there is not one.
-
-    R-001. On Windows ``CreateProcess`` searches the system directory *before*
-    PATH, so ``subprocess.run(["bash", ...])`` does not run the Git Bash that
-    ``shutil.which("bash")`` reports — it runs ``%SystemRoot%\\System32\\bash.exe``,
-    the WSL launcher. When WSL has no distribution ready, that call blocks
-    forever with no output and takes the whole test session with it; the suite
-    appears to hang rather than fail. Resolving the shell here and passing the
-    absolute path bypasses the search order entirely.
-
-    Never invoke a bare ``"bash"`` or ``"sh"`` from a test. Use this, and skip
-    when it returns ``None``.
-    """
-    system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-    try:
-        system_root = system_root.resolve()
-    except OSError:  # pragma: no cover - exotic filesystem
-        pass
-    for candidate in ("bash", "sh"):
-        found = shutil.which(candidate)
-        if not found:
-            continue
-        path = Path(found)
-        if sys.platform == "win32":
-            try:
-                resolved = path.resolve()
-            except OSError:  # pragma: no cover
-                resolved = path
-            # The System32 entry is the WSL launcher, not a POSIX shell.
-            if resolved == system_root / "bash.exe" or str(resolved).lower().startswith(
-                str(system_root).lower() + os.sep
-            ):
-                continue
-        return str(path)
-    return None
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
