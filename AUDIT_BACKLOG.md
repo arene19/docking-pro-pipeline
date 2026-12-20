@@ -1378,10 +1378,25 @@ They are **open and unowned** unless a row says otherwise.
   `git merge-tree` reports **`changed in both`** for `test_customer_pack_asserts.py`,
   `test_cloud_job_submitter.py` and `test_beta_gate_fixes.py`. **Whoever merges must pick
   one mechanism, not take both** — the three call sites cannot import two helpers for the
-  same job. `tests/_bash.py` is arguably the better home: a dedicated module whose docstring
-  states the `CreateProcess`-before-PATH cause, rather than a helper that arrived in
-  `conftest.py` as a side effect of an unrelated release-tooling PR. Either way the defect
-  is closed and the suite then completes **with no exclusions** (3m47s via #28's form).
+  same job.
+- **Decided 2026-12-20: reconcile at merge time, taking #29's `tests/_bash.py`.** #28 is not
+  being rebased. The deciding reason is not which docstring reads better:
+  `pyproject.toml:22` sets `--import-mode=importlib` and `tests/conftest.py:11-12` puts
+  `tests/` on `sys.path` by hand, so `from conftest import posix_shell` imports that file a
+  **second** time as a separate top-level module — its body runs twice and
+  `@lru_cache(maxsize=1)` caches per module object (probed: three distinct objects). #30
+  adds an autouse fixture to that same file, so duplicating its state is the wrong
+  direction. `_bash.py` is a plain module imported once.
+- **The resolution is per-line, not per-file.** Taking #29's whole version of those three
+  files would silently drop two #28 changes that have nothing to do with the shell helper:
+  the anchor fix in `test_start_sh_tightens_env_permissions_non_fatally` (16#8 deletes the
+  `source <(sed` line it used to anchor on, so the old assertion cannot pass against #28's
+  `start.sh`), and `capture_output=True` on the injected-script `subprocess.run` in
+  `test_cloud_job_submitter.py`, which is fix idea 4 below. Keep #29's import and call
+  sites; keep #28's anchor assertion and `capture_output`; delete `posix_shell()` from
+  `conftest.py`. The full recipe and its post-merge check are in the merge notes.
+  Either way the defect is closed and the suite then completes **with no exclusions**
+  (3m47s via #28's form).
   Keep the workaround below on any branch that has neither.
 - **Observed:** 2026-12-18, Windows 11, Python 3.12. Cost four confirming full-suite runs
   across three sessions before it was understood: #20's (wedged 4.8 h on 15.5 s of CPU),
