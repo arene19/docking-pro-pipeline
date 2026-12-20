@@ -26,7 +26,7 @@ Untagged findings are NOT necessarily still bugs — they simply haven't been re
 | **P12-001** | **`[FIXED v2026-07-09 — Batch 26]`** — Batch 23 (5) + Batch 25/25.1 (4) + prior UI helpers + Batch 26 (`results_table`, `receptor_input`, `complexity_panel`); remaining UI helper gaps closed |
 | **P12-009** | **`[FIXED v2026-07-13]`** — `gpu-image-smoke` CI + `docker-compose.customer.gpu.yml` |
 | **R-001** (found 2026-12-18, not from the audit) | **Fixed in #28** (not merged) — tests called `subprocess.run(["bash", ...])`, which on Windows resolves to the WSL launcher in System32, not Git Bash, and could block forever. Cost four confirming full-suite runs. `shutil.which`-based guards did not catch it; `conftest.posix_shell()` resolves an absolute path instead. See **Found during remediation** at the end of this file |
-| **R-002** (found 2026-12-20, not from the audit) | **Open, unowned** — on the shipped Docker deployment the API's own project backups land in the container's writable layer (`backups` is mounted in no compose file, so `backup_dir()` always picks `/app/backups` over the mounted `/app/data/backups`) and are destroyed on every upgrade, while `GET /ui/backup-status` still reports them as the latest good backup. Verified up to Docker semantics; no container run. See **Found during remediation** at the end of this file |
+| **R-002** (found 2026-12-20, not from the audit) | **Open, unowned** — on the shipped Docker deployment the API's own project backups land in the container's writable layer (`backups` is mounted in no compose file, so `backup_dir()` always picks `/app/backups` over the mounted `/app/data/backups`) and are destroyed every time the app is stopped (`start.bat:136-138` runs `docker compose down` on a keypress), while `GET /ui/backup-status` still reports them as the latest good backup. Verified up to Docker semantics; no container run. See **Found during remediation** at the end of this file |
 | Customer **v1.0.1** image tars | **`[ALREADY OK — verified 2026-07-09]`** — release tars contain `app/.docking_pro_build_mode=customer` |
 | Mac `.dmg` / code-signing | **Deferred** — Docker Desktop + browser/`start.sh` on Mac for now |
 
@@ -1347,8 +1347,8 @@ P11-008, P11-012, P11-013, P11-015, P4-017, P10-15, P2-006, P2-016, P2-019, P5-0
 P3-012 (pre-dock filter order), P3-018, P4-011, P5-014, P6-014, P7-019, P9-011, P12-005, P12-006, P12-007, P12-008, P12-010, P12-011, P12-012, P12-015.
 
 Plus **R-001** (tests invoke `bash`, which resolves to the WSL launcher and can block — now fixed in
-#28, not merged) and **R-002** (the API's own project backups are destroyed on every upgrade of the
-shipped Docker deployment, while the status endpoint reports them as good), found during the
+#28, not merged) and **R-002** (the API's own project backups are destroyed every time the shipped Docker
+deployment is stopped, while the status endpoint reports them as good), found during the
 2026-12 remediation pass rather than by the audit — see **Found during remediation** at
 the end of this file.
 
@@ -1427,12 +1427,13 @@ burning an afternoon of wall clock with no result, which it has now done four ti
 
 ---
 
-### R-002 — On the shipped Docker deployment the API's own project backups are destroyed on every upgrade, while the status endpoint still reports them as good
+### R-002 — On the shipped Docker deployment the API's own project backups are destroyed every time the app is stopped, while the status endpoint still reports them as good
 
 - **Status:** open, unowned. **Verified up to Docker semantics** 2026-12-20 by two
   sessions independently; **no container was run.**
 - **Severity:** high. Silent data loss of the artifact a user makes specifically to
-  protect against data loss, reported as present until the moment it is gone.
+  protect against data loss, reported as present until the moment it is gone — and the
+  trigger is closing the app, not some rare upgrade path.
 - **Where:** `src/docking_pro/api/backup_routes.py:34-47` (`_backup_candidates`,
   `backup_dir`), `docker-compose.customer.yml`, `docker-compose.customer.gpu.yml`,
   `Dockerfile`, `Dockerfile.gpu`.
@@ -1453,9 +1454,19 @@ So `/app/backups` is first, it is writable because nothing stops it being writab
 *is* a bind mount to the host — is never reached. Every backup made through
 `POST /ui/backup-projects` lands in the container's own writable layer.
 
-That layer does not survive the container being replaced, which is what an upgrade does
-(`open.bat`, `update-from-pack.bat`). **This last step is Docker semantics, not a claim
-about this repository; every step above it is a fact about these files.**
+That layer does not survive the container being **removed**, and `docker compose down`
+removes it. **This is not only an upgrade path — it is the ordinary stop path**, found
+2026-12-20 while writing this entry up:
+
+- `start.bat:136-138` — `echo Press any key to stop services (docker compose down)...` /
+  `pause >nul` / `docker compose -f %COMPOSE_FILE% down`. The primary Windows launcher
+  tears the container down on a keypress, so **every ordinary close destroys every
+  API-made backup**, and it says so on screen in words the user will not connect to their
+  backups.
+- `refresh.sh:21` — `run_docker compose down`, same effect.
+
+**That a removed container's writable layer does not survive is Docker semantics, not a
+claim about this repository; every step above it is a fact about these files.**
 
 Meanwhile `GET /ui/backup-status` goes on reporting that backup as the latest good one
 right up until the container is replaced — so the failure mode is not merely "the backup
