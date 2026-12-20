@@ -25,3 +25,32 @@ def test_b_starts_with_no_pending_cancel() -> None:
         "fixture in tests/conftest.py is what keeps the suite order-independent"
     )
     check_cancelled()  # must not raise
+
+
+def test_covalent_engine_imports_without_the_vina_package(monkeypatch) -> None:
+    """The suite's answer must not depend on an optional native package.
+
+    ``covalent_engine`` imported ``vina`` at module level, so wherever the
+    package is absent the module — and every test importing it — failed to load.
+    The audit's full-suite baselines for commit 9e884a7 differed between two
+    checkouts for exactly this reason: one reported ten collected tests and five
+    failures, the other a single collection error.
+    """
+    import builtins
+    import importlib
+    import sys
+
+    real_import = builtins.__import__
+
+    def _no_vina(name, *args, **kwargs):
+        if name == "vina" or name.startswith("vina."):
+            raise ImportError("simulated: vina is not installed")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _no_vina)
+    monkeypatch.delitem(sys.modules, "docking_pro.pipeline.covalent_engine", raising=False)
+    monkeypatch.delitem(sys.modules, "vina", raising=False)
+
+    module = importlib.import_module("docking_pro.pipeline.covalent_engine")
+    assert module.Vina is None, "the import must degrade, not raise"
+    assert callable(module.virtual_screening_covalent)

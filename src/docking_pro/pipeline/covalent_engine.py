@@ -12,7 +12,24 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import pandas as pd
-from vina import Vina
+
+try:  # pragma: no cover - exercised by whether the import succeeds
+    from vina import Vina
+except ImportError:  # pragma: no cover
+    # vina is a native optional dependency. docking_engine.py, this module's
+    # sibling, imports it inside the four functions that use it and inside a
+    # try, so the pipeline imports fine without it; this module alone imported
+    # it at the top, which made the whole covalent engine — and every test that
+    # imports it — unloadable wherever the package is absent.
+    #
+    # That is not hypothetical: it made the audit's full-suite baseline differ
+    # between two checkouts of the same commit. With vina importable the module
+    # collects and names its failures individually; without it the suite reports
+    # one collection error instead, and the two runs cannot be compared.
+    #
+    # Kept as a module attribute rather than imported inside the function so
+    # that `patch("...covalent_engine.Vina")` keeps working.
+    Vina = None  # type: ignore[assignment]
 
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import rel
@@ -223,6 +240,11 @@ def _dock_covalent_conjugate_impl(
         scoring_engine="vina_covalent",
     )
     try:
+        if Vina is None:
+            raise RuntimeError(
+                "Covalent docking needs the vina Python package, which is not "
+                "installed in this environment."
+            )
         allocated_cpus = resolve_cpu_count(n_cpu)
         vina = Vina(sf_name="vina", cpu=allocated_cpus, seed=seed, verbosity=0)
         vina.set_receptor(
