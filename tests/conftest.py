@@ -21,6 +21,32 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _reset_cancel_flag():
+    """A cancel requested by one test must not leak into the next.
+
+    ``request_cancel()`` sets a process-wide ``threading.Event`` that nothing
+    resets between tests, and six test files call it. Whatever ran next then saw
+    ``is_cancelled()`` return True and died with ``PipelineCancelledError``, so
+    the outcome depended on collection order: ``tests/test_covalent_engine.py``
+    passes 10/10 on its own and loses five tests in a full run. That made the
+    full-suite failure set order-dependent, which is exactly what the audit's
+    baseline comparisons rest on — two checkouts of the same commit disagreed by
+    those five names.
+
+    Cleared before as well as after: a leak from an earlier session-scoped
+    fixture would otherwise reach the first test that runs. ``clear_cancel()``
+    touches only the scope bound to the caller, which outside a job or batch
+    scope is the process default — the one ``request_cancel()`` sets. Job and
+    batch scopes are context-managed and unwind with their own ``with`` blocks.
+    """
+    from docking_pro.pipeline.cancel import clear_cancel
+
+    clear_cancel()
+    yield
+    clear_cancel()
+
+
+@pytest.fixture(autouse=True)
 def _reset_active_station():
     """A station set by one test must not leak into the next (P3-019).
 
