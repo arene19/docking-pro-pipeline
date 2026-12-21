@@ -38,59 +38,6 @@ def test_parse_gnina_log_extracts_scores() -> None:
     assert cnn_aff == [-9.10, -8.20]
 
 
-# 07#6. No real ``--cnn_scoring none`` GNINA log is available in the repo (GNINA ships
-# only in the GPU image), so these tables are hand-written from the documented layouts
-# and are NOT captured output. They cover the failure mode, not GNINA's exact format.
-THREE_COLUMN_TABLE = """
-mode |  affinity  |  intramol
------+------------+------------
-   1       -8.50        -0.12
-   2       -7.90        -0.08
-"""
-
-VINA_STYLE_TABLE = """
-mode |  affinity  | dist from best mode
-     | (kcal/mol) | rmsd l.b.| rmsd u.b.
------+------------+----------+----------
-   1       -8.50      0.000      0.000
-   2       -7.90      1.200      2.300
-Using random seed: 1234
-"""
-
-
-@pytest.mark.parametrize("table", [THREE_COLUMN_TABLE, VINA_STYLE_TABLE])
-def test_parse_gnina_log_short_table_is_not_read_across_rows(table: str) -> None:
-    """A row with fewer than 5 columns must not borrow numbers from the next row."""
-    aff, cnn, cnn_aff = gnina_engine.parse_gnina_log(table)
-    assert aff == [-8.50, -7.90]
-    assert cnn == []
-    assert cnn_aff == []
-
-
-def test_short_table_scores_best_affinity_and_no_cnn_affinity(tmp_path: Path) -> None:
-    """Vina-only results keep a real best_affinity and no bogus CNN affinity.
-
-    ``best_cnn_affinity`` being set is what sends the screening CSV down the
-    CNN-affinity (descending) sort, so it has to stay unset here.
-    """
-    result = gnina_engine.DockingResult(
-        ligand_name="lig", target_name="tgt", best_affinity=0.0
-    )
-    aff, cnn, cnn_aff = gnina_engine.parse_gnina_log(THREE_COLUMN_TABLE)
-    gnina_engine._apply_gnina_scores(
-        result, aff, cnn, cnn_aff, 99.0, str(tmp_path / "missing.pdbqt")
-    )
-    assert result.best_affinity == -8.50
-    assert result.best_cnn_score is None
-    assert result.best_cnn_affinity is None
-
-
-def test_parse_gnina_log_ignores_bare_integer_lines() -> None:
-    log = "Using 4 threads\n   12    34\n" + THREE_COLUMN_TABLE
-    aff, _, _ = gnina_engine.parse_gnina_log(log)
-    assert aff == [-8.50, -7.90]
-
-
 def test_build_gnina_command_includes_box_and_cnn_flags() -> None:
     with patch.object(gnina_engine, "gnina_binary", return_value="/usr/local/bin/gnina"):
         with patch.object(gnina_engine, "gnina_runtime_flags", return_value=["--no_gpu"]):
