@@ -233,3 +233,85 @@ def test_poll_cloud_job_routes_backend() -> None:
         receptor_name="R2",
         job_dir=None,
     )
+
+
+# --- 10#4: a prefix that holds no results must not be imported as success -----------
+
+
+def _fake_s3(objects: dict[str, str]) -> MagicMock:
+    """An S3 client whose bucket holds ``objects`` (key -> file text)."""
+    s3 = MagicMock()
+    paginator = MagicMock()
+    paginator.paginate.return_value = [{"Contents": [{"Key": key} for key in objects]}]
+    s3.get_paginator.return_value = paginator
+
+    def _download(_bucket: str, key: str, filename: str) -> None:
+        Path(filename).write_text(objects[key], encoding="utf-8")
+
+    s3.download_file.side_effect = _download
+    return s3
+
+
+def test_import_results_from_s3_rejects_prefix_without_results(tmp_station) -> None:
+    """Only the staged inputs are under the prefix (nothing uploaded results).
+
+    The station already has an older batch_results.csv; it used to satisfy the
+    post-download existence check and be reported as this job's result.
+    """
+    from docking_pro.paths import rel
+
+    stale = rel("results", "batch_results.csv")
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_text("ligand_id\nOLD\n", encoding="utf-8")
+    s3 = _fake_s3(
+        {
+            "docking-pro/batch/job1/ligands.csv": "ligand_id,smiles\nA,CC\n",
+            "docking-pro/batch/job1/batch_config.yaml": "receptor_info: {}\n",
+        }
+    )
+    with patch.object(aws_batch, "_s3_client", return_value=s3):
+        with pytest.raises(FileNotFoundError, match="batch_results.csv"):
+            aws_batch.import_results_from_s3("test-bucket", "docking-pro/batch/job1/")
+    assert stale.read_text(encoding="utf-8") == "ligand_id\nOLD\n"
+    assert not rel("results", "ligands.csv").exists(), "a failed import must not touch results/"
+
+
+def test_import_results_from_s3_returns_the_downloaded_results(tmp_station) -> None:
+    from docking_pro.paths import rel
+
+    stale = rel("results", "batch_results.csv")
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_text("ligand_id\nOLD\n", encoding="utf-8")
+    s3 = _fake_s3(
+        {
+            "docking-pro/batch/job1/ligands.csv": "ligand_id,smiles\nA,CC\n",
+            "docking-pro/batch/job1/batch_results.csv": "ligand_id\nNEW\n",
+        }
+    )
+    with patch.object(aws_batch, "_s3_client", return_value=s3):
+        path = aws_batch.import_results_from_s3("test-bucket", "docking-pro/batch/job1/")
+    assert path == stale
+    assert path.read_text(encoding="utf-8") == "ligand_id\nNEW\n"
+
+
+def test_poll_aws_batch_job_succeeded_without_uploaded_results_is_failed(tmp_station) -> None:
+    """A SUCCEEDED job whose results never reached S3 is not "completed" on stale data."""
+    from docking_pro.paths import rel
+
+    stale = rel("results", "batch_results.csv")
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_text("ligand_id\nOLD\n", encoding="utf-8")
+    mock_batch = MagicMock()
+    mock_batch.describe_jobs.return_value = {"jobs": [{"status": "SUCCEEDED"}]}
+    s3 = _fake_s3({"docking-pro/batch/job1/ligands.csv": "ligand_id,smiles\nA,CC\n"})
+    with patch.object(aws_batch, "_batch_client", return_value=mock_batch), patch.object(
+        aws_batch, "_s3_client", return_value=s3
+    ):
+        status = aws_batch.poll_aws_batch_job(
+            "aws-123",
+            s3_prefix="s3://test-bucket/docking-pro/batch/job1/",
+            receptor_name="VKORC1_Human",
+        )
+    assert status["status"] == "failed"
+    assert "results_path" not in status
+    assert "batch_results.csv" in status["message"]
