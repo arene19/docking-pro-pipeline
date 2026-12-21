@@ -769,6 +769,30 @@ def test_update_from_pack_bat_keeps_customer_config_and_data(tmp_path: Path) -> 
 
 
 @windows_only
+def test_update_from_pack_bat_copies_version_even_when_timestamps_match(tmp_path: Path) -> None:
+    """robocopy's size+timestamp quick check must not leave a stale VERSION behind.
+
+    "1.0.3" and "1.0.4" are the same size, so a pack VERSION stamped at the same
+    moment as the install's looks unchanged to robocopy (/IS and /IT do not
+    override that check). set-env-image.ps1 reads the INSTALL's VERSION, so a
+    skipped VERSION leaves .env pinned to the old image while this script
+    reports success. update-from-pack.sh avoids this with rsync --ignore-times.
+    """
+    install, _ = _make_old_install(tmp_path)
+    store = tmp_path / "images.txt"
+    store.write_text("docking-pro:1.0.3\n", encoding="utf-8")
+    pack = _image_pack(tmp_path, gpu_tar=False)
+    old = (install / "VERSION").stat()
+    os.utime(pack / "VERSION", ns=(old.st_atime_ns, old.st_mtime_ns))
+    assert (pack / "VERSION").stat().st_mtime_ns == old.st_mtime_ns
+    assert (pack / "VERSION").stat().st_size == old.st_size
+    result = _run_update_bat(tmp_path, install, pack, store)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (install / "VERSION").read_text(encoding="utf-8").strip() == "1.0.4"
+    assert b"DOCKING_PRO_IMAGE=docking-pro:1.0.4\r\n" in (install / ".env").read_bytes()
+
+
+@windows_only
 @pytest.mark.parametrize("signal", ["env-image", "env-gpu-flag", "gpu-image-loaded"])
 def test_update_from_pack_bat_gpu_install_loads_gpu_image_first(tmp_path: Path, signal: str) -> None:
     install, _, store = _gpu_install(tmp_path, signal)

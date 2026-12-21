@@ -124,6 +124,18 @@ echo Copying app files into %CD% ...
 echo Keeping workspaces, runs, results, backups, .env, and your config and data files
 robocopy "!SRC!" "%CD%" /E /XD workspaces runs results backups .git "!SRC!\config" "!SRC!\data" /XF .env /NFL /NDL /NJH /NJS /nc /ns /np
 if errorlevel 8 goto copy_failed
+REM robocopy's quick check skips a file whose size AND timestamp both match,
+REM and "1.0.3" and "1.0.4" are the same size: a pack VERSION stamped in the
+REM same tick as this install's is left behind, and /IS and /IT do not override
+REM that check. set-env-image.ps1 reads the INSTALL's VERSION, so a stale
+REM VERSION would leave .env pinned to the old image while this script reports
+REM success. update-from-pack.sh avoids this with rsync --ignore-times; here the
+REM one file that decides the image tag is copied unconditionally and checked.
+copy /y "!SRC!\VERSION" "VERSION" >nul
+if errorlevel 1 goto version_copy_failed
+set "COPIED_VERSION="
+set /p COPIED_VERSION=<"VERSION"
+if not "!COPIED_VERSION!"=="!NEW_VERSION!" goto version_copy_failed
 REM config and data: add only files this install does not have yet
 REM (/XC /XN /XO skip every file that already exists here).
 if not exist "!SRC!\config\" goto merge_data
@@ -321,6 +333,14 @@ exit /b 1
 echo.
 echo ERROR: .env names !CUR_IMAGE!, which is not loaded, so Arene Docking will not start.
 echo Load it from the pack folder with docker load -i, then run open.bat.
+pause
+exit /b 1
+
+:version_copy_failed
+echo.
+echo This install's VERSION still reads !COPIED_VERSION!, not !NEW_VERSION!, so the
+echo pack's VERSION file was not copied and .env was not changed.
+echo Copy "!SRC!\VERSION" into this folder by hand, then run this update again.
 pause
 exit /b 1
 
