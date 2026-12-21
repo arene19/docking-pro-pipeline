@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
-import tempfile
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
@@ -303,29 +301,13 @@ def download_s3_prefix(s3_prefix: str, dest: Path) -> None:
 
 
 def import_results_from_s3(bucket: str, prefix: str, *, station_id: str | None = None) -> Path:
-    """Download remote batch results into the active station results directory.
-
-    10#4: the download used to land straight in ``results/`` and then only
-    checked that ``results/batch_results.csv`` existed. A prefix holding just the
-    staged inputs (``ligands.csv``, ``batch_config.yaml``), which is all that is
-    there when nothing uploads the worker's output, therefore "succeeded" on any
-    station that already had a ``batch_results.csv`` from an earlier run, and the
-    job was reported ``completed`` with that unrelated file as its result. The
-    objects are now staged first and copied into ``results/`` only if this
-    prefix actually delivered a ``batch_results.csv``, so a missing upload fails
-    the import and leaves the station's existing results untouched.
-    """
+    """Download remote batch results into the active station results directory."""
     with _station_context(station_id):
         s3_uri = f"s3://{bucket.strip('/')}/{prefix.strip('/')}/"
         results_dir = rel("results")
         results_dir.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="docking_pro_s3_import_") as tmp:
-            staged = Path(tmp)
-            download_s3_prefix(s3_uri, staged)
-            if not (staged / "batch_results.csv").is_file():
-                raise FileNotFoundError(
-                    f"batch_results.csv was not found under {s3_uri}: the worker did not "
-                    "upload its results there, so there is nothing to import"
-                )
-            shutil.copytree(staged, results_dir, dirs_exist_ok=True)
-        return results_dir / "batch_results.csv"
+        download_s3_prefix(s3_uri, results_dir)
+        batch_csv = results_dir / "batch_results.csv"
+        if not batch_csv.is_file():
+            raise FileNotFoundError(f"batch_results.csv not found after import from {s3_uri}")
+        return batch_csv
