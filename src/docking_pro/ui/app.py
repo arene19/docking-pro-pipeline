@@ -2368,7 +2368,12 @@ def _apply_sidebar_params(
         "docking_mode": str(docking_mode or "standard"),
     }
     workflow = dict(master.get("workflow") or DEFAULT_WORKFLOW)
-    workflow["results_policy"] = results_policy if results_policy in RESULTS_POLICIES else DEFAULT_RESULTS_POLICY
+    # 15#1, second layer: a run must not carry a destructive policy from stale
+    # config or widget state when this user may not remove results.
+    requested_policy = results_policy if results_policy in RESULTS_POLICIES else DEFAULT_RESULTS_POLICY
+    if requested_policy != DEFAULT_RESULTS_POLICY and not _can_remove_results():
+        requested_policy = DEFAULT_RESULTS_POLICY
+    workflow["results_policy"] = requested_policy
     workflow["physiological_protonation"] = bool(physiological_protonation)
     workflow["protonation_dominant_only"] = bool(protonation_dominant_only)
     workflow["tautomer_enum"] = bool(tautomer_enum)
@@ -3054,7 +3059,11 @@ def _render_cache_clear_expander(master: dict[str, Any], station_id: str) -> Non
         confirmed = st.checkbox(confirm_label, value=False, key=sk("cache_confirm"))
 
         if st.button("Clear selected cache", type="primary", key=sk("cache_clear_btn")):
-            if not cache_names:
+            # 15#1: this hard-deletes poses, inputs and CSV rows for every
+            # ligand in the station.
+            if not _can_remove_results():
+                st.error("Clearing cached results requires Manager or Admin permission.")
+            elif not cache_names:
                 st.warning("No ligands in the library.")
             elif not (clear_input or clear_docked or clear_csv):
                 st.warning("Select at least one cache category.")
@@ -3099,11 +3108,22 @@ def _render_cache_clear_expander(master: dict[str, Any], station_id: str) -> Non
                     st.rerun()
 
 
+def _can_remove_results() -> bool:
+    """N-017: removing existing results is Manager+ (VIEW_AUDIT_TRAIL) or Admin
+    (DELETE_STATIONS).
+
+    Every entry point that archives or deletes results asks this, not just the
+    archive expander: the Fresh/Replace run policies and the cache-clear button
+    reached the same deletions with no check (15#1).
+    """
+    return can(Permission.DELETE_STATIONS) or can(Permission.VIEW_AUDIT_TRAIL)
+
+
 def _render_archive_expander() -> None:
     with st.expander("Start Fresh — archive previous results", expanded=False):
         # N-017: destructive archive is Manager+ (VIEW_AUDIT_TRAIL) or Admin
         # (DELETE_STATIONS). Chemists may view the expander but cannot archive.
-        if not (can(Permission.DELETE_STATIONS) or can(Permission.VIEW_AUDIT_TRAIL)):
+        if not _can_remove_results():
             st.caption(
                 "Archiving results requires Manager or Admin permission."
             )
@@ -3440,10 +3460,13 @@ with st.sidebar:
             key=sk("report_current_only"),
         )
 
+        # 15#1: "Fresh" archives every result and "Replace" deletes run-scoped
+        # poses and CSV rows — the same removals the archive expander gates.
+        may_remove_results = _can_remove_results()
         results_policy = st.radio(
             "Results handling",
-            options=list(RESULTS_POLICIES),
-            index=_safe_results_policy_index(workflow_cfg),
+            options=list(RESULTS_POLICIES) if may_remove_results else [DEFAULT_RESULTS_POLICY],
+            index=_safe_results_policy_index(workflow_cfg) if may_remove_results else 0,
             format_func=lambda value: {
                 "additive": "Additive — merge into campaign totals",
                 "replace_run": "Replace — clear current run scope first",
@@ -3452,6 +3475,10 @@ with st.sidebar:
             help=HELP["results_policy"],
             key=sk("results_policy"),
         )
+        if not may_remove_results:
+            st.caption(
+                "Archiving or replacing existing results requires Manager or Admin permission."
+            )
 
         physiological_protonation = st.toggle(
             "Physiological pH protonation (Dimorphite-DL)",
