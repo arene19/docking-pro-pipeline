@@ -102,7 +102,12 @@ def test_archive_expander_requires_confirm_and_rbac() -> None:
     start = source.index("def _render_archive_expander()")
     end = source.index("\n# ── Page setup", start)
     block = source[start:end]
-    assert "Permission.VIEW_AUDIT_TRAIL" in block
+    # 15#1: the Manager+/Admin gate now lives in _can_remove_results(), shared
+    # with the Fresh/Replace policies and the cache-clear button.
+    assert "_can_remove_results()" in block
+    helper = source[source.index("def _can_remove_results()") : start]
+    assert "Permission.VIEW_AUDIT_TRAIL" in helper
+    assert "Permission.DELETE_STATIONS" in helper
     assert "_confirm_archive_results" in block
     assert "Yes, archive" in block
     assert "archive_previous_results()" in block

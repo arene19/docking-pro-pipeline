@@ -17,11 +17,13 @@ from docking_pro.db.workspace_db import (
     get_user,
     list_users,
     provision_user_checking_seats,
+    revoke_access_credentials_for_user,
     set_user_role,
     upsert_user,
 )
 from docking_pro.identity_gov.scim import (
     apply_patch_ops,
+    assignable_role_from_scim_roles,
     internal_user_to_scim,
     normalize_scim_user_id,
     parse_scim_user_payload,
@@ -90,6 +92,17 @@ def _patch_ops_touch_roles(patch_body: dict[str, Any]) -> bool:
     return False
 
 
+def _set_role_or_http_error(email: str, role: str) -> None:
+    """Change a role through ``set_user_role`` (last-Admin guard, seat metering,
+    credential revocation on pending), mapping refusals to SCIM status codes."""
+    try:
+        set_user_role(email, role)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 def _deactivate_user(email: str, *, display_name: str | None = None) -> dict[str, Any]:
     """Soft-deactivate: role=pending + revoke credentials (see scim.py docstring)."""
     row = get_user(email)
@@ -98,7 +111,30 @@ def _deactivate_user(email: str, *, display_name: str | None = None) -> dict[str
     current_role = str(row.get("role") or "").strip().lower()
     if current_role != Role.PENDING.value:
         # set_user_role revokes API keys / desktop sessions on pending demotion.
-        set_user_role(email, Role.PENDING.value)
+        try:
+            set_user_role(email, Role.PENDING.value)
+        except ValueError as exc:
+            # 01#4: the IdP deprovisioned the last Admin. Keep the role (zero
+            # Admins locks everyone out of user management), but the person has
+            # left: revoke their API keys and desktop sessions, record an alert,
+            # and answer 409 so the IdP shows the cause instead of retrying a 500.
+            revoked = revoke_access_credentials_for_user(email)
+            _safe_audit(
+                "scim_deactivate_refused_last_admin",
+                {"email": email, "reason": str(exc), "revoked": revoked},
+            )
+            logger.warning(
+                "SCIM deactivate of %s refused: last Admin. Credentials revoked; "
+                "promote another Admin, then retry the deprovisioning.",
+                email,
+            )
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"{exc} The user's API keys and desktop sessions were revoked, "
+                    "but the account stays Admin until another Admin exists."
+                ),
+            ) from exc
     if display_name is not None:
         upsert_user(
             email=email,
@@ -141,14 +177,19 @@ def _update_user(*, email: str, display_name: str | None, role: str) -> dict[str
         return _deactivate_user(email, display_name=display_name)
 
     becoming_billable = role_is_billable(role) and not role_is_billable(current_role)
-    # 01#7, the PATCH half: a pending→active flip takes a seat the same way a
-    # new billable user does, so it is counted and written in one transaction.
+    if role != current_role:
+        # 01#2 (PR 10): role changes go through set_user_role so the last-Admin
+        # guard applies.
+        _set_role_or_http_error(email, role)
+    # 01#7: the seat check and the write in one transaction. consumes_seat is
+    # False when set_user_role already took the seat above, so the seat is
+    # counted once.
     try:
         provision_user_checking_seats(
             email=email,
             role=role,
             display_name=display_name,
-            consumes_seat=becoming_billable,
+            consumes_seat=becoming_billable and role == current_role,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -245,8 +286,13 @@ def create_scim_router() -> APIRouter:
         # Role resolution: explicit SCIM roles win; on reactivation from pending
         # use default/bootstrap; otherwise preserve the existing role (name-only
         # patches must not overwrite chemist→default).
-        if _patch_ops_touch_roles(payload):
-            role = resolve_provision_role(email, {"roles": merged.get("roles")})
+        explicit_role = (
+            assignable_role_from_scim_roles(merged.get("roles"))
+            if _patch_ops_touch_roles(payload)
+            else None
+        )
+        if explicit_role:
+            role = explicit_role
         elif was_pending:
             role = resolve_provision_role(email, {})
         else:

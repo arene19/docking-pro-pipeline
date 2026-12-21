@@ -370,9 +370,27 @@ def test_validate_receptor_library_smiles_and_smarter_ref(tmp_path, monkeypatch)
     assert not by_id["library_smiles"].passed
     assert not report.overall_pass
     assert any("ibuprofen" in w and "chiral" in w.lower() for w in report.warnings)
+    # 09#3: an ordinary library compound is NOT a re-dock reference. Returning
+    # the first active parseable SMILES made the documented *_ref branch
+    # unreachable and produced a guaranteed-FAIL "Re-dock RMSD vs crystal" check
+    # on correctly configured receptors.
     name, smi = suggest_ref_ligand("FixtureTarget", {"good": {"smiles": "CCO", "active": True}})
-    assert name == "good"
-    assert smi
+    assert name is None
+    assert smi is None
+    name, smi = suggest_ref_ligand(
+        "FixtureTarget",
+        {
+            "good": {"smiles": "CCO", "active": True},
+            "FixtureTarget_ref": {"smiles": "CC(=O)O", "active": True},
+        },
+    )
+    assert name == "FixtureTarget_ref"
+    assert smi == "CC(=O)O"
+    name, smi = suggest_ref_ligand(
+        "FixtureTarget",
+        {"flagged": {"smiles": "CCO", "active": True, "is_reference": True}},
+    )
+    assert name == "flagged"
 
 
 # --- P5-011 -------------------------------------------------------------------

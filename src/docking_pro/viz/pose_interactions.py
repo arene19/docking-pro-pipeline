@@ -90,8 +90,22 @@ PISTACK_ANG_DEV = 30.0
 PISTACK_OFFSET_MAX = 2.0
 SALTBRIDGE_DIST_MAX = 5.5
 HALOGEN_DIST_MAX = 4.0
+# A halogen bond is a directional sigma-hole interaction, so distance alone is
+# not enough (09#7). PLIP's defaults: C-X...A donor angle 165 +/- 30 deg
+# (vertex at the halogen) and X...A-Y acceptor angle 120 +/- 30 deg (vertex at
+# the acceptor).
+HALOGEN_DON_ANGLE = 165.0
+HALOGEN_ACC_ANGLE = 120.0
+HALOGEN_ANGLE_DEV = 30.0
 POCKET_CUTOFF = 5.0
 
+# Longest heavy-atom covalent bond we treat as "bonded" when reconstructing a
+# receptor atom's neighbours from coordinates (S-S is 2.05 A; C-C is 1.54 A).
+_COVALENT_HEAVY_MAX = 2.1
+_COVALENT_H_MAX = 1.35
+
+# Retained only as a fallback label; the hydrophobic rule now tests the protein
+# carbon's own neighbours, as PLIP does, instead of a residue whitelist (09#9).
 _HYDROPHOBIC_RESIDUES = {"ALA", "VAL", "LEU", "ILE", "MET", "PHE", "TRP", "PRO", "TYR", "CYS"}
 _AROMATIC_RINGS: dict[str, tuple[tuple[str, ...], ...]] = {
     "PHE": (("CG", "CD1", "CD2", "CE1", "CE2", "CZ"),),
@@ -101,6 +115,26 @@ _AROMATIC_RINGS: dict[str, tuple[tuple[str, ...], ...]] = {
 }
 _POSITIVE_ATOMS = {"LYS": ("NZ",), "ARG": ("NE", "NH1", "NH2"), "HIS": ("ND1", "NE2")}
 _NEGATIVE_ATOMS = {"ASP": ("OD1", "OD2"), "GLU": ("OE1", "OE2")}
+
+# PLIP matches charged *groups*, not formal charges. Docking SMILES are
+# routinely written neutral (`C(=O)O`, `CCN`), and in the connectivity_only
+# path every formal charge is 0 by construction, so keying salt bridges on
+# GetFormalCharge() returned nothing for a ligand whose carboxylate clearly
+# bridges to an ARG (09#9). These patterns are matched in addition to formal
+# charge, and only their heteroatoms are used as the interaction point.
+_LIG_NEGATIVE_SMARTS = (
+    "[CX3](=O)[OX1H0-,OX2H1]",          # carboxylate / carboxylic acid
+    "[SX4](=O)(=O)[OX1H0-,OX2H1]",      # sulfonate / sulfonic acid
+    "[PX4](=O)([OX1H0-,OX2H1])",        # phosphate / phosphonate
+    "c1nnn[nH,n-]1",                     # tetrazole
+)
+_LIG_POSITIVE_SMARTS = (
+    "[NX3][CX3](=[NX3])[NX3]",           # guanidine / guanidinium
+    "[CX3](=[NX3])[NX3]",                # amidine
+    # Aliphatic amine: not an amide, not an aromatic-N, not attached to C=O/N/S.
+    "[NX3;H2,H1,H0;!$(N[#6]=[O,N,S]);!$(N=*);!$(N#*);!$(N[a]);!$(N[SX4](=O)=O)]",
+    "[NX4+]",                            # quaternary / protonated amine
+)
 _BACKBONE = {"N", "CA", "C", "O", "OXT"}
 
 _VINA_RE = re.compile(r"REMARK\s+VINA\s+RESULT:\s*(-?\d+(?:\.\d+)?)")
@@ -326,6 +360,84 @@ def parse_receptor_pdb(text: str) -> list[ReceptorAtom]:
     return atoms
 
 
+def _angle_at(vertex: np.ndarray, a: np.ndarray, b: np.ndarray) -> float | None:
+    """Angle a-vertex-b in degrees, or None when either arm has zero length."""
+    v1 = np.asarray(a, dtype=float) - np.asarray(vertex, dtype=float)
+    v2 = np.asarray(b, dtype=float) - np.asarray(vertex, dtype=float)
+    n1 = float(np.linalg.norm(v1))
+    n2 = float(np.linalg.norm(v2))
+    if n1 == 0.0 or n2 == 0.0:
+        return None
+    cosine = float(np.dot(v1, v2) / (n1 * n2))
+    return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
+
+
+def _within(angle: float | None, target: float, deviation: float) -> bool:
+    return angle is not None and abs(angle - target) <= deviation
+
+
+class _ReceptorNeighbors:
+    """Bonded neighbours of receptor atoms, reconstructed from coordinates.
+
+    ``parse_receptor_pdb`` yields a flat atom list with no connectivity, but the
+    angle tests for halogen bonds (09#7) and protein-donor hydrogen bonds (09#8)
+    need each atom's attached heavy atom or hydrogen. Bonds are inferred by
+    distance, which also picks up cross-residue bonds such as a backbone N to
+    the preceding residue's C.
+    """
+
+    def __init__(self, receptor: list[ReceptorAtom]) -> None:
+        self._receptor = receptor
+        self._xyz = (
+            np.array([a.xyz for a in receptor], dtype=float)
+            if receptor
+            else np.zeros((0, 3))
+        )
+        self._heavy = np.array(
+            [a.element != "H" for a in receptor], dtype=bool
+        )
+        self.has_hydrogens = bool(receptor) and bool((~self._heavy).any())
+        self._heavy_cache: dict[int, list[np.ndarray]] = {}
+        self._h_cache: dict[int, list[np.ndarray]] = {}
+
+    def _bonded(self, index: int, *, heavy: bool) -> list[np.ndarray]:
+        cache = self._heavy_cache if heavy else self._h_cache
+        hit = cache.get(index)
+        if hit is not None:
+            return hit
+        if self._xyz.size == 0:
+            cache[index] = []
+            return []
+        point = self._xyz[index]
+        limit = _COVALENT_HEAVY_MAX if heavy else _COVALENT_H_MAX
+        distances = np.linalg.norm(self._xyz - point, axis=1)
+        mask = (distances > 0.1) & (distances <= limit)
+        mask &= self._heavy if heavy else ~self._heavy
+        found = [self._xyz[int(i)] for i in np.nonzero(mask)[0]]
+        cache[index] = found
+        return found
+
+    def heavy_neighbors(self, index: int) -> list[np.ndarray]:
+        return self._bonded(index, heavy=True)
+
+    def hydrogens(self, index: int) -> list[np.ndarray]:
+        return self._bonded(index, heavy=False)
+
+    def heavy_neighbor_elements(self, index: int) -> set[str]:
+        """Elements bonded to this atom, hydrogens included."""
+        if self._xyz.size == 0:
+            return set()
+        point = self._xyz[index]
+        distances = np.linalg.norm(self._xyz - point, axis=1)
+        elements: set[str] = set()
+        for i in np.nonzero((distances > 0.1) & (distances <= _COVALENT_HEAVY_MAX))[0]:
+            other = self._receptor[int(i)]
+            if other.element == "H" and distances[i] > _COVALENT_H_MAX:
+                continue
+            elements.add(other.element)
+        return elements
+
+
 def _residue_id(atom: ReceptorAtom) -> str:
     core = f"{atom.resname}{atom.resnr}{atom.icode}"
     return f"{atom.chain}:{core}" if atom.chain else core
@@ -440,8 +552,10 @@ def detect_interactions_geometric(receptor: list[ReceptorAtom], mol: Any) -> lis
     lo = lig_xyz.min(axis=0) - 6.5
     hi = lig_xyz.max(axis=0) + 6.5
     near = [i for i in np.nonzero(np.all((rec_xyz >= lo) & (rec_xyz <= hi), axis=1))[0]]
+    near_idx = [int(i) for i in near]
     near_atoms = [receptor[int(i)] for i in near]
     near_xyz = rec_xyz[near] if near else np.zeros((0, 3))
+    bonds = _ReceptorNeighbors(receptor)
     out: list[dict[str, Any]] = []
 
     # Hydrogen bonds: N/O pairs within HBOND_DIST_MAX; when a ligand donor
@@ -456,13 +570,19 @@ def detect_interactions_geometric(receptor: list[ReceptorAtom], mol: Any) -> lis
         lig_can_accept = atom.GetSymbol() == "O" or (
             atom.GetSymbol() == "N" and not atom.GetIsAromatic() and atom.GetFormalCharge() <= 0 and atom.GetTotalNumHs() == 0
         ) or (atom.GetSymbol() == "N" and atom.GetIsAromatic() and atom.GetTotalNumHs() == 0)
-        for ra, rp in zip(near_atoms, near_xyz):
+        for ri, ra, rp in zip(near_idx, near_atoms, near_xyz):
             if ra.element not in {"N", "O"}:
                 continue
             d = float(np.linalg.norm(rp - lp))
             if d > HBOND_DIST_MAX or d < 2.4:
                 continue
-            prot_donor = ra.element == "N" or ra.name in {"OG", "OG1", "OH", "OW"}
+            # Proline's ring nitrogen carries no hydrogen in any protonation
+            # state, so it cannot donate; `ra.element == "N"` alone reported a
+            # hydrogen bond for any ligand acceptor packed against a PRO
+            # backbone N (09#8).
+            prot_donor = (
+                ra.element == "N" and not (ra.resname == "PRO" and ra.name == "N")
+            ) or ra.name in {"OG", "OG1", "OH", "OW"}
             prot_acceptor = ra.element == "O" or (ra.resname == "HIS" and ra.name in {"ND1", "NE2"})
             if lig_can_donate and prot_acceptor:
                 ok = True
@@ -487,6 +607,22 @@ def detect_interactions_geometric(receptor: list[ReceptorAtom], mol: Any) -> lis
                     )
                     continue
             if lig_can_accept and prot_donor and d <= 3.5:
+                # The protonated receptor PDB the run produced does carry
+                # explicit hydrogens, but this branch never used them: the
+                # D-H...A angle was only ever checked for *ligand* donors
+                # (09#8). When the receptor has hydrogens, require the same
+                # angle here; when it has none, fall back to distance only so
+                # un-protonated inputs do not lose every protein-donor contact.
+                prot_hs = bonds.hydrogens(ri) if bonds.has_hydrogens else []
+                if bonds.has_hydrogens and prot_hs:
+                    if not any(
+                        (_angle_at(h, rp, lp) or 0.0) >= HBOND_DON_ANGLE_MIN for h in prot_hs
+                    ):
+                        continue
+                elif bonds.has_hydrogens:
+                    # Receptor is protonated but this donor has no H attached:
+                    # it is not a donor.
+                    continue
                 out.append(
                     _entry("hbond", resname=ra.resname, resnr=ra.resnr, chain=ra.chain, distance=d,
                            ligand_atoms=[li], ligand_point=lp, protein_point=rp,
@@ -503,8 +639,16 @@ def detect_interactions_geometric(receptor: list[ReceptorAtom], mol: Any) -> lis
         if atom.GetSymbol() == "C" and any(n.GetSymbol() not in {"C", "H"} for n in atom.GetNeighbors()):
             continue
         lp = pos(li)
-        for ra, rp in zip(near_atoms, near_xyz):
-            if ra.element != "C" or ra.resname not in _HYDROPHOBIC_RESIDUES or ra.name in _BACKBONE:
+        for ri, ra, rp in zip(near_idx, near_atoms, near_xyz):
+            if ra.element != "C":
+                continue
+            # PLIP's rule is "a carbon whose neighbours are only C/H", not a
+            # 10-residue whitelist. The whitelist dropped the aliphatic stems of
+            # LYS, ARG, GLU, GLN and THR — a large share of real pocket packing —
+            # while counting TYR CZ (bonded to OH) and CYS CB (bonded to SG),
+            # which fail PLIP's own neighbour test (09#9).
+            neighbors = bonds.heavy_neighbor_elements(ri)
+            if neighbors - {"C", "H"}:
                 continue
             d = float(np.linalg.norm(rp - lp))
             if d > HYDROPHOBIC_DIST_MAX:
@@ -555,40 +699,92 @@ def detect_interactions_geometric(receptor: list[ReceptorAtom], mol: Any) -> lis
                                   ligand_atoms=ring, ligand_point=lc, protein_point=pc,
                                   stacking=stype, angle=round(ang, 1), offset=round(offset, 2)))
 
-    # Salt bridges: charged ligand atoms vs ASP/GLU/LYS/ARG/HIS groups.
+    # Salt bridges: charged ligand groups vs ASP/GLU/LYS/ARG/HIS groups.
+    charged_lig: dict[int, int] = {}
     for li in lig_heavy:
-        atom = mol.GetAtomWithIdx(li)
-        charge = atom.GetFormalCharge()
-        if charge == 0:
-            continue
+        formal = mol.GetAtomWithIdx(li).GetFormalCharge()
+        if formal > 0:
+            charged_lig[li] = 1
+        elif formal < 0:
+            charged_lig[li] = -1
+    for patterns, sign in ((_LIG_NEGATIVE_SMARTS, -1), (_LIG_POSITIVE_SMARTS, 1)):
+        for smarts in patterns:
+            query = Chem.MolFromSmarts(smarts)
+            if query is None:
+                continue
+            for match in mol.GetSubstructMatches(query):
+                for idx in match:
+                    if mol.GetAtomWithIdx(idx).GetSymbol() in {"N", "O"}:
+                        charged_lig.setdefault(idx, sign)
+    # One bridge per (residue, ligand charge sign), the shortest — a carboxylate
+    # contributes two oxygens and a guanidinium three nitrogens, and PLIP reports
+    # the charge centre once, not once per atom.
+    best_sb: dict[tuple[str, int, int], dict[str, Any]] = {}
+    for li, charge in charged_lig.items():
         lp = pos(li)
         targets = _NEGATIVE_ATOMS if charge > 0 else _POSITIVE_ATOMS
-        seen: set[tuple[str, int]] = set()
         for ra, rp in zip(near_atoms, near_xyz):
             if ra.resname not in targets or ra.name not in targets[ra.resname]:
                 continue
             d = float(np.linalg.norm(rp - lp))
-            key = (ra.chain, ra.resnr)
-            if d > SALTBRIDGE_DIST_MAX or key in seen:
+            if d > SALTBRIDGE_DIST_MAX:
                 continue
-            seen.add(key)
-            out.append(_entry("salt_bridge", resname=ra.resname, resnr=ra.resnr, chain=ra.chain, distance=d,
-                              ligand_atoms=[li], ligand_point=lp, protein_point=rp,
-                              ligand_charge="positive" if charge > 0 else "negative"))
+            key = (ra.chain, ra.resnr, charge)
+            if key in best_sb and best_sb[key]["distance"] <= d:
+                continue
+            best_sb[key] = _entry(
+                "salt_bridge", resname=ra.resname, resnr=ra.resnr, chain=ra.chain, distance=d,
+                ligand_atoms=[li], ligand_point=lp, protein_point=rp,
+                ligand_charge="positive" if charge > 0 else "negative",
+            )
+    out.extend(best_sb.values())
 
-    # Halogen bonds: C-X ... O/N acceptor.
+    # Halogen bonds: C-X ... A, with PLIP's two angle tests. Distance alone
+    # reported a chlorine packed side-on against a backbone carbonyl — the
+    # common case, since Cl is also hydrophobic — as a halogen bond, and
+    # accepted backbone amide N, LYS NZ and ARG NH1/NH2 (all donors) as
+    # acceptors (09#7).
     for li in lig_heavy:
         atom = mol.GetAtomWithIdx(li)
         if atom.GetSymbol() not in {"Cl", "Br", "I"}:
             continue
+        carbons = [n.GetIdx() for n in atom.GetNeighbors() if n.GetAtomicNum() > 1]
+        if not carbons:
+            continue  # no C-X vector: the sigma hole is undefined
         lp = pos(li)
-        for ra, rp in zip(near_atoms, near_xyz):
+        c_pos = pos(carbons[0])
+        for ri, ra, rp in zip(near_idx, near_atoms, near_xyz):
             if ra.element not in {"O", "N"}:
                 continue
+            # A nitrogen that donates (backbone amide N, LYS NZ, ARG NH*) is not
+            # a halogen-bond acceptor. With a protonated receptor we can tell
+            # from the hydrogens; without one, fall back to the known donors.
+            if ra.element == "N":
+                if bonds.has_hydrogens:
+                    if bonds.hydrogens(ri):
+                        continue
+                elif ra.name == "N" or (
+                    ra.resname in {"LYS", "ARG"} and ra.name in {"NZ", "NE", "NH1", "NH2"}
+                ):
+                    continue
             d = float(np.linalg.norm(rp - lp))
-            if d <= HALOGEN_DIST_MAX:
-                out.append(_entry("halogen", resname=ra.resname, resnr=ra.resnr, chain=ra.chain, distance=d,
-                                  ligand_atoms=[li], ligand_point=lp, protein_point=rp, protein_atom=ra.name))
+            if d > HALOGEN_DIST_MAX:
+                continue
+            # C-X...A, vertex at the halogen: ~165 deg puts the acceptor on the
+            # sigma hole, opposite the carbon.
+            if not _within(_angle_at(lp, c_pos, rp), HALOGEN_DON_ANGLE, HALOGEN_ANGLE_DEV):
+                continue
+            # X...A-Y, vertex at the acceptor, Y its attached heavy atom.
+            acceptor_neighbors = bonds.heavy_neighbors(ri)
+            if not acceptor_neighbors:
+                continue
+            if not any(
+                _within(_angle_at(rp, lp, y), HALOGEN_ACC_ANGLE, HALOGEN_ANGLE_DEV)
+                for y in acceptor_neighbors
+            ):
+                continue
+            out.append(_entry("halogen", resname=ra.resname, resnr=ra.resnr, chain=ra.chain, distance=d,
+                              ligand_atoms=[li], ligand_point=lp, protein_point=rp, protein_atom=ra.name))
 
     _ = Chem  # keep import for type tools
     return out

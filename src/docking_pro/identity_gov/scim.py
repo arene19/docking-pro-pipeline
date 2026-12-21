@@ -162,6 +162,18 @@ def _role_from_scim_roles_field(payload: dict[str, Any]) -> str | None:
     return primary or first
 
 
+def assignable_role_from_scim_roles(roles: Any) -> str | None:
+    """The manager/chemist/pending role a SCIM ``roles`` value names, if any.
+
+    ``None`` when the value names no assignable role: absent, empty, unknown
+    values, or only ``admin`` (which SCIM may never grant). Callers must then
+    keep the user's current role rather than fall back to a default, because
+    our own GET emits ``roles: [{"value": "admin"}]`` and an IdP that echoes it
+    back would otherwise demote every Admin (01#2).
+    """
+    return _role_from_scim_roles_field({"roles": roles})
+
+
 def resolve_provision_role(email: str, payload: dict[str, Any] | None = None) -> str:
     """Map SCIM create/update payload to an internal RBAC role.
 

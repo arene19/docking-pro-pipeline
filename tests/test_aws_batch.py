@@ -57,7 +57,12 @@ def test_submit_aws_batch_job_uploads_and_submits(tmp_path, monkeypatch) -> None
 def test_submit_aws_batch_job_forwards_tier_and_license_env(tmp_path, monkeypatch) -> None:
     """Batch 14: the Batch worker must resolve the same tier as the submitter,
     not whatever is baked into the job definition/AMI, to avoid a silent
-    downgrade of docking mode/feature set on the cloud worker."""
+    downgrade of docking mode/feature set on the cloud worker.
+
+    10#7: the tier vars still travel, but the license key does not — it was
+    readable in plaintext through batch:DescribeJobs, the console and the
+    CloudTrail SubmitJob record. The key belongs in the job definition's
+    secrets block; see test_resource_cloud_pr22.py for the full behaviour."""
     monkeypatch.setenv("DOCKING_PRO_AWS_S3_BUCKET", "test-bucket")
     monkeypatch.setenv("DOCKING_PRO_AWS_BATCH_QUEUE", "test-queue")
     monkeypatch.setenv("DOCKING_PRO_AWS_BATCH_JOB_DEFINITION", "test-jobdef")
@@ -88,7 +93,8 @@ def test_submit_aws_batch_job_forwards_tier_and_license_env(tmp_path, monkeypatc
     assert "--no-plip" in kwargs["containerOverrides"]["command"]
     env_entries = {e["name"]: e["value"] for e in kwargs["containerOverrides"]["environment"]}
     assert env_entries["DOCKING_PRO_TIER"] == "enterprise"
-    assert env_entries["DOCKING_PRO_LICENSE_KEY"] == "test-license-key"
+    assert "DOCKING_PRO_LICENSE_KEY" not in env_entries, "the license key must not travel in plaintext (10#7)"
+    assert "test-license-key" not in str(kwargs)
     assert "DOCKING_PRO_LICENSE_SECRET" not in env_entries
 
 

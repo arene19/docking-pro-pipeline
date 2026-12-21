@@ -115,6 +115,13 @@ def resolve_compose_file(root: Path, *, force_gpu: bool = False) -> str:
     gpu_requested = force_gpu or os.environ.get("DOCKING_PRO_GPU", "").strip() == "1"
 
     if gpu_requested:
+        # 16#10: the customer GPU bundle used to win before is_dev_mode was ever
+        # consulted, so a --gpu launch inside the source tree (where both files
+        # exist) got the customer stack: pinned image, DOCKING_PRO_DEPLOY=customer
+        # and no source mounts. The CPU branch below checks is_dev_mode first;
+        # these two now agree.
+        if is_dev_mode(root) and (root / GPU).is_file():
+            return GPU
         # Customer GPU bundle first (prebuilt, no source mounts).
         if (root / CUSTOMER_GPU).is_file():
             return CUSTOMER_GPU

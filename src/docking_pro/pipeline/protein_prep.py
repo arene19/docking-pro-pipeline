@@ -10,6 +10,7 @@ import random
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -871,8 +872,16 @@ def save_uploaded_receptor(
     upload_bytes: bytes,
     filename: str,
     target_name: str | None = None,
+    *,
+    validate: Callable[[Path], tuple[bool, str]] | None = None,
 ) -> str:
-    """Save an uploaded receptor PDB to the custom proteins directory."""
+    """Save an uploaded receptor PDB to the custom proteins directory.
+
+    With ``validate``, the bytes are staged beside the destination and checked
+    first, and the file already on disk is replaced only if the check passes
+    (15#5) — a truncated or wrong upload no longer destroys a working receptor.
+    ``validate`` returns ``(ok, message)``; a failure raises ``ValueError``.
+    """
     from docking_pro.validation.pdb_validator import MAX_PDB_BYTES
 
     if len(upload_bytes) > MAX_PDB_BYTES:
@@ -891,5 +900,17 @@ def save_uploaded_receptor(
     custom_dir = rel("proteins", "custom")
     custom_dir.mkdir(parents=True, exist_ok=True)
     target = contained_join(custom_dir, file_name)
-    target.write_bytes(upload_bytes)
+    if validate is None:
+        target.write_bytes(upload_bytes)
+        return str(target)
+
+    staged = contained_join(custom_dir, f"{file_name}.incoming")
+    staged.write_bytes(upload_bytes)
+    try:
+        ok, message = validate(staged)
+        if not ok:
+            raise ValueError(message or "The uploaded PDB file was rejected.")
+        os.replace(staged, target)
+    finally:
+        staged.unlink(missing_ok=True)
     return str(target)

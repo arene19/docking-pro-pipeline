@@ -168,8 +168,12 @@ if [[ -f "${PACK}/docking-pro-gpu-image.tar" ]]; then
   python3 - "${PACK}/docking-pro-gpu-image.tar" <<'PY' || fail "docking-pro-gpu-image.tar missing web/dist React SPA (rebuild Dockerfile.gpu with COPY web/dist)"
 import gzip, io, sys, tarfile
 
+# 16#6: this used to fall back to a raw byte search for b"web/dist/index.html"
+# over every layer. src/docking_pro/api/react_static.py contains that exact
+# string in its "React UI build not found" error message, and /app/src ships in
+# the image, so a GPU image with no web/dist at all passed the check. Only a
+# real archive member named web/dist/index.html (or web/dist/assets/*) counts.
 path = sys.argv[1]
-needles = (b"web/dist/index.html", b"web/dist/assets/")
 
 with tarfile.open(path, "r") as tf:
     for mem in tf:
@@ -191,8 +195,6 @@ with tarfile.open(path, "r") as tf:
                         sys.exit(0)
         except tarfile.TarError:
             pass
-        if any(n in data for n in needles):
-            sys.exit(0)
 sys.exit(1)
 PY
   pass "GPU image has React SPA (web/dist)"

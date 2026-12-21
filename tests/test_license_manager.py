@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+from pathlib import Path
+
 import pytest
 
 from docking_pro.licensing.license_manager import generate_license_key, verify_license
@@ -109,6 +111,21 @@ def test_production_deploy_rejects_hmac_license_verify(monkeypatch) -> None:
     assert verify_license(hmac_key) is None
 
 
+def _bake_marker(monkeypatch, directory, value: str = "customer"):
+    """Put the build marker where the fixed lookup finds it (10#5).
+
+    The marker is no longer read through ``get_project_root()``/``DOCKING_PRO_ROOT``
+    — that was the bypass — so these tests point the fixed lookup at a temporary
+    copy instead of moving the project root.
+    """
+    from docking_pro.licensing import license_manager
+
+    marker = Path(directory) / ".docking_pro_build_mode"
+    marker.write_text(f"{value}\n", encoding="utf-8")
+    monkeypatch.setattr(license_manager, "_build_mode_marker_paths", lambda: (marker,))
+    return marker
+
+
 def test_is_production_deploy_true_via_baked_build_marker(monkeypatch, tmp_path) -> None:
     """H-06: the build-time image marker must be authoritative regardless of
     runtime env vars, since docker-compose.customer.yml / .env are plain text
@@ -121,7 +138,7 @@ def test_is_production_deploy_true_via_baked_build_marker(monkeypatch, tmp_path)
     monkeypatch.delenv("DOCKING_PRO_USE_PREBUILT", raising=False)
     clear_paths_cache()
     try:
-        (tmp_path / ".docking_pro_build_mode").write_text("customer\n", encoding="utf-8")
+        _bake_marker(monkeypatch, tmp_path)
         assert is_production_deploy() is True
     finally:
         clear_paths_cache()
@@ -154,7 +171,7 @@ def test_is_production_deploy_ignores_marker_with_dev_value(monkeypatch, tmp_pat
     monkeypatch.delenv("DOCKING_PRO_USE_PREBUILT", raising=False)
     clear_paths_cache()
     try:
-        (tmp_path / ".docking_pro_build_mode").write_text("dev\n", encoding="utf-8")
+        _bake_marker(monkeypatch, tmp_path, "dev")
         assert is_production_deploy() is False
     finally:
         clear_paths_cache()
@@ -177,7 +194,7 @@ def test_customer_editing_compose_file_cannot_bypass_baked_marker(monkeypatch, t
     monkeypatch.delenv("DOCKING_PRO_LICENSE_SECRET", raising=False)
     clear_paths_cache()
     try:
-        (tmp_path / ".docking_pro_build_mode").write_text("customer\n", encoding="utf-8")
+        _bake_marker(monkeypatch, tmp_path)
         with pytest.raises(ProductionDeployError):
             enforce_production_deploy()
     finally:
@@ -199,7 +216,7 @@ def test_baked_marker_forces_academic_despite_env_tier_claim(monkeypatch, tmp_pa
     monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY", raising=False)
     clear_paths_cache()
     try:
-        (tmp_path / ".docking_pro_build_mode").write_text("customer\n", encoding="utf-8")
+        _bake_marker(monkeypatch, tmp_path)
         assert TierManager.from_env().tier == ProductTier.ACADEMIC
     finally:
         clear_paths_cache()

@@ -17,6 +17,12 @@ from docking_pro.validation.pdb_validator import validate_pdb_file
 from docking_pro.workflow.ensemble_io import extract_ensemble_zip
 
 
+def _accept_upload(path) -> tuple[bool, str]:
+    """15#5: gate for save_uploaded_receptor — reject before replacing."""
+    result = validate_pdb_file(path)
+    return bool(result.ok), result.message
+
+
 def normalize_rcsb_pdb_id(raw: str, *, default: str = "6WV3") -> tuple[str, str | None]:
     """Normalize an RCSB PDB ID to 4 alphanumeric chars (P5-012).
 
@@ -93,10 +99,27 @@ def render_receptor_input(
         )
         saved = None
         if uploaded:
-            try:
-                saved = save_uploaded_receptor(uploaded.getvalue(), uploaded.name, target_name=target_name)
-            except ValueError as exc:
-                st.error(str(exc))
+            # 15#5: write each uploaded file once, not on every rerun, and only
+            # after it validates — a rejected file must not replace the good one.
+            token = str(getattr(uploaded, "file_id", "") or uploaded.name)
+            state_key = wk("pdb_upload_result")
+            cached = st.session_state.get(state_key)
+            if isinstance(cached, dict) and cached.get("token") == token:
+                saved = cached.get("path")
+                if cached.get("error"):
+                    st.error(str(cached["error"]))
+            else:
+                try:
+                    saved = save_uploaded_receptor(
+                        uploaded.getvalue(),
+                        uploaded.name,
+                        target_name=target_name,
+                        validate=_accept_upload,
+                    )
+                    st.session_state[state_key] = {"token": token, "path": saved}
+                except ValueError as exc:
+                    st.error(str(exc))
+                    st.session_state[state_key] = {"token": token, "error": str(exc)}
         if saved:
             validation = validate_pdb_file(saved)
             if not validation.ok:

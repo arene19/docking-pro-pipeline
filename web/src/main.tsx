@@ -21,6 +21,24 @@ import "./styles.css";
 
 const APP_BASENAME = "/app";
 
+/**
+ * Remounts a station-scoped page whenever the active station changes (review
+ * summary PR 12: 14#1, 14#2, 14#9, 13#8). Every piece of page state (the loaded
+ * config, selections, compare rows, admin lists) starts empty for the new
+ * station, and a response still in flight for the previous station lands on
+ * the unmounted instance, so it can never be shown or submitted under the new
+ * station's id. Pages that switch the station themselves (the first-run wizard,
+ * Stations, Export's import) are not wrapped; they guard their own loads.
+ */
+function StationScoped({ children }: { children: ReactNode }) {
+  const { stationId } = useAppState();
+  return <StationScopedFrame key={stationId ?? "__no_station__"}>{children}</StationScopedFrame>;
+}
+
+function StationScopedFrame({ children }: { children: ReactNode }) {
+  return <>{children}</>;
+}
+
 function pathFromLocation(): string {
   const p = window.location.pathname;
   if (p === APP_BASENAME || p === `${APP_BASENAME}/`) return "/";
@@ -144,12 +162,12 @@ function AppRoutes() {
         <Route index element={<FirstRunPage />} />
         <Route path="first-run" element={<FirstRunPage />} />
         <Route path="stations" element={<StationsPage />} />
-        <Route path="setup" element={<SetupPage />} />
-        <Route path="ligands" element={<LigandsPage />} />
-        <Route path="run" element={<RunPage />} />
-        <Route path="results" element={<ResultsPage />} />
+        <Route path="setup" element={<StationScoped><SetupPage /></StationScoped>} />
+        <Route path="ligands" element={<StationScoped><LigandsPage /></StationScoped>} />
+        <Route path="run" element={<StationScoped><RunPage /></StationScoped>} />
+        <Route path="results" element={<StationScoped><ResultsPage /></StationScoped>} />
         <Route path="export" element={<ExportPage />} />
-        <Route path="admin" element={<AdminPage />} />
+        <Route path="admin" element={<StationScoped><AdminPage /></StationScoped>} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

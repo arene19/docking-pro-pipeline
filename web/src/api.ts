@@ -415,7 +415,15 @@ export const api = {
     return request<RunPreflight>(`/stations/${stationId}/run/preflight${qs ? `?${qs}` : ""}`);
   },
   resolveOnboarding: (stationId: string, mode: "demo" | "empty") =>
-    request<{ ok: boolean; mode: string; master?: MasterConfig }>(
+    // station_id/created_station: the demo goes to a station of its own when
+    // this one already holds work, so it is never overwritten (05#3).
+    request<{
+      ok: boolean;
+      mode: string;
+      station_id?: string;
+      created_station?: boolean;
+      master?: MasterConfig;
+    }>(
       `/stations/${stationId}/onboarding/resolve`,
       { method: "POST", body: JSON.stringify({ mode }) },
     ),
@@ -606,6 +614,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ query }),
     }),
+
+  /** 14#10: change one ligand's SMILES, validated and canonicalised server-side. */
+  editLigandSmiles: (stationId: string, name: string, smiles: string) =>
+    request<{ station_id: string; ligand: Record<string, unknown>; master: MasterConfig }>(
+      `/stations/${stationId}/ligands/${encodeURIComponent(name)}/smiles`,
+      { method: "PUT", body: JSON.stringify({ smiles }) },
+    ),
 
   validateAddLigands: (stationId: string, entries: LigandAddEntry[]) =>
     request<LigandAddResult>(`/stations/${stationId}/ligands/validate-add`, {

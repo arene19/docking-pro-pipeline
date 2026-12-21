@@ -17,6 +17,7 @@ import hashlib
 import hmac
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 
 from docking_pro.licensing.tier_manager import ProductTier
 
@@ -36,6 +37,8 @@ _LICENSE_PUBLIC_KEY_B64 = "IaM25zmgpoUWPruhlduq-feGA6gOpvwVO91dQT3gD1g="
 # line from their own docker-compose.customer.yml and self-grant Pro/
 # Enterprise via DOCKING_PRO_TIER alone, with no license key.)
 _BUILD_MODE_MARKER_FILENAME = ".docking_pro_build_mode"
+# Written inside the package by the Dockerfiles, so it moves only if the code does.
+_PACKAGE_BUILD_MODE_FILENAME = "_build_mode"
 
 
 def _license_secret() -> bytes:
@@ -66,21 +69,53 @@ def _ed25519_private_key():
         return None
 
 
-def _is_customer_build() -> bool:
-    """True when this Docker image was built with DOCKING_PRO_BUILD_MODE=customer.
+def _build_mode_marker_paths() -> tuple[Path, ...]:
+    """Fixed places the build marker can live, none of them env-controlled.
 
-    Reads the build-time marker file baked into the image by
-    scripts/publish-image.sh. Returns False (never raises) for local/dev
-    environments where the marker doesn't exist — e.g. running tests outside
-    Docker, or a dev image built without the build-arg.
+    10#5: this used to read ``get_project_root() / .docking_pro_build_mode``,
+    and ``get_project_root()`` honours ``DOCKING_PRO_ROOT`` — which a customer
+    sets in their own compose file. Pointing it at a directory without the
+    marker made ``_is_customer_build()`` False, so with
+    ``DOCKING_PRO_DEPLOY``/``DOCKING_PRO_USE_PREBUILT`` dropped as well,
+    ``is_production_deploy()`` was False, ``DOCKING_PRO_TIER=enterprise`` was
+    honoured with no key, and self-signed HMAC keys were accepted again. That
+    is exactly the bypass the H-06 build marker exists to close.
+
+    The marker is therefore looked for relative to the installed package and at
+    the image's own absolute path, both of which are fixed when the image is
+    built.
     """
-    try:
-        from docking_pro.paths import get_project_root
+    here = Path(__file__).resolve()
+    candidates = [
+        # /app/src/docking_pro/_build_mode — inside the package itself.
+        here.parents[1] / _PACKAGE_BUILD_MODE_FILENAME,
+        # /app/.docking_pro_build_mode, reached through the package, not the env.
+        here.parents[3] / _BUILD_MODE_MARKER_FILENAME,
+        here.parents[2] / _BUILD_MODE_MARKER_FILENAME,
+        # The documented absolute path the Dockerfiles write.
+        Path("/app") / _BUILD_MODE_MARKER_FILENAME,
+    ]
+    seen: list[Path] = []
+    for candidate in candidates:
+        if candidate not in seen:
+            seen.append(candidate)
+    return tuple(seen)
 
-        marker = get_project_root() / _BUILD_MODE_MARKER_FILENAME
-        return marker.is_file() and marker.read_text(encoding="utf-8").strip().lower() == "customer"
-    except OSError:
-        return False
+
+def _is_customer_build() -> bool:
+    """True when this image was built with DOCKING_PRO_BUILD_MODE=customer.
+
+    Reads the build-time marker baked in by scripts/publish-image.sh from a
+    fixed location (see :func:`_build_mode_marker_paths`). Returns False, and
+    never raises, for local/dev environments where no marker exists.
+    """
+    for marker in _build_mode_marker_paths():
+        try:
+            if marker.is_file() and marker.read_text(encoding="utf-8").strip().lower() == "customer":
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def is_production_deploy() -> bool:

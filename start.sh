@@ -91,11 +91,48 @@ _UI_OVERRIDE="${DOCKING_PRO_UI-}"
 _TIER_OVERRIDE="${DOCKING_PRO_TIER-}"
 _IMAGE_OVERRIDE="${DOCKING_PRO_IMAGE-}"
 
-set -a
-# .env is the Windows checkout (CRLF). Strip CR in a temp copy; do not rewrite .env.
-# shellcheck disable=SC1091
-source <(sed 's/\r$//' .env)
-set +a
+# 16#8: .env is data, not shell. Sourcing it ran every value as code under
+# `set -euo pipefail`: a secret containing `$` aborted the launcher with
+# "unbound variable", a value with a space ran its tail as a command, and
+# `set -a` exported the *expanded* value, which then silently overrode compose's
+# own literal parsing of the very same file. Read only the handful of keys this
+# launcher itself needs, literally, and let compose read .env for the rest.
+read_env_key() {
+  [[ -f .env ]] || return 1
+  LC_ALL=C awk -v key="$1" '
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      sub(/^[ \t]*/, "", line)
+      if (line ~ /^#/) next
+      sub(/^export[ \t]+/, "", line)
+      eq = index(line, "=")
+      if (eq == 0) next
+      k = substr(line, 1, eq - 1)
+      gsub(/[ \t]+$/, "", k)
+      if (k != key) next
+      v = substr(line, eq + 1)
+      sub(/^[ \t]+/, "", v)
+      if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
+      else sub(/[ \t]+$/, "", v)
+      last = v
+      found = 1
+    }
+    END { if (found) { print last; exit 0 } exit 1 }
+  ' .env
+}
+
+# Only these reach the launcher'"'"'s own logic; compose reads .env itself for
+# everything else. .env wins over the ambient environment here, which is what
+# `source .env` did; the three documented overrides are restored just below.
+for _key in DOCKING_PRO_UI DOCKING_PRO_TIER DOCKING_PRO_IMAGE DOCKING_PRO_IMAGE_PIN \
+            DOCKING_PRO_API_KEY DOCKING_PRO_API_REQUIRE_KEY DOCKING_PRO_DESKTOP \
+            DOCKING_PRO_USE_PREBUILT COMPOSE_PROFILES; do
+  if _val="$(read_env_key "${_key}")"; then
+    export "${_key}=${_val}"
+  fi
+done
+unset _key _val
 
 if [[ -n "${_UI_OVERRIDE}" ]]; then
   export DOCKING_PRO_UI="${_UI_OVERRIDE}"
@@ -141,9 +178,20 @@ for arg in "$@"; do
     --gpu)
       COMPOSE_GPU=1
       export DOCKING_PRO_GPU=1
-      # Force GPU image even when .env already sets a CPU DOCKING_PRO_IMAGE.
-      if [[ "${DOCKING_PRO_IMAGE:-}" != docking-pro-gpu:* ]]; then
-        export DOCKING_PRO_IMAGE="${DEFAULT_GPU_IMAGE}"
+      # 16#5: the documented rollback (scripts/update-customer.sh) restores the
+      # previous .env and adds DOCKING_PRO_IMAGE_PIN=1. This branch used to force
+      # docking-pro-gpu:${APP_VERSION} regardless, so a GPU customer who rolled
+      # back was put straight back onto the version that failed. Honour the pin,
+      # and otherwise map a CPU tag to the GPU tag of the SAME version rather
+      # than jumping to APP_VERSION.
+      if [[ "${DOCKING_PRO_IMAGE_PIN:-}" == "1" && -n "${DOCKING_PRO_IMAGE:-}" ]]; then
+        info "DOCKING_PRO_IMAGE_PIN=1 — keeping pinned image ${DOCKING_PRO_IMAGE}."
+      elif [[ "${DOCKING_PRO_IMAGE:-}" != docking-pro-gpu:* ]]; then
+        if [[ "${DOCKING_PRO_IMAGE:-}" == docking-pro:* ]]; then
+          export DOCKING_PRO_IMAGE="docking-pro-gpu:${DOCKING_PRO_IMAGE#docking-pro:}"
+        else
+          export DOCKING_PRO_IMAGE="${DEFAULT_GPU_IMAGE}"
+        fi
       fi
       ;;
     --desktop)

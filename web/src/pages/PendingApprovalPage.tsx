@@ -47,7 +47,13 @@ export function PendingApprovalPage() {
   const onLogout = async () => {
     setBusy(true);
     try {
-      if (desktop) await clearDesktopSession();
+      if (desktop) {
+        try {
+          await clearDesktopSession();
+        } catch {
+          /* a failed saved-login delete must not block signing out */
+        }
+      }
       clearPendingApproval();
       await signOut();
       window.location.href = "/app/";

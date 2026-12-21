@@ -301,34 +301,56 @@ def render_station_access_panel() -> None:
     for user in restrictable_users:
         email = user["email"]
         granted = sorted(list_granted_station_ids(email))
-        cols = st.columns([2, 5])
+        widget_key = _user_mgmt_widget_key("_station_access", email)
+        # 15#3: a keyed multiselect keeps its own value across reruns, so a
+        # fresh read of the grants is not a diff base — a grant added since this
+        # widget was created (another admin, the REST API, or the auto-grant
+        # when the user creates a station) would look like a deselection and be
+        # revoked on the next rerun, with no button pressed. Diff against what
+        # the widget was created with, and only on an explicit Save.
+        snapshot_key = f"{widget_key}__snapshot"
+        if snapshot_key not in st.session_state:
+            st.session_state[snapshot_key] = list(granted)
+        snapshot = sorted(st.session_state[snapshot_key])
+        cols = st.columns([2, 4, 1])
         cols[0].markdown(f"**{email}**  \n*{role_display_name(Role(user['role']))}*")
         selected = cols[1].multiselect(
             "Accessible stations",
             options=all_station_ids,
-            default=granted,
-            key=_user_mgmt_widget_key("_station_access", email),
+            default=snapshot,
+            key=widget_key,
             label_visibility="collapsed",
         )
-        if set(selected) != set(granted):
-            added = set(selected) - set(granted)
-            removed = set(granted) - set(selected)
-            for station_id in added:
-                grant_station_access(email, station_id, granted_by=identity.email)
-                _record_admin_event(
-                    "station_access_granted",
-                    identity.email,
-                    {"target_user": email, "station_id": station_id},
-                )
-            for station_id in removed:
-                revoke_station_access(email, station_id)
-                _record_admin_event(
-                    "station_access_revoked",
-                    identity.email,
-                    {"target_user": email, "station_id": station_id},
-                )
-            st.success(f"Updated station access for {email}.")
-            _refresh_user_management_widgets()
+        added_elsewhere = sorted(set(granted) - set(snapshot))
+        if added_elsewhere:
+            cols[1].caption(
+                "Granted since this panel loaded, and left alone here: "
+                + ", ".join(added_elsewhere)
+                + ". Reload the page to edit them."
+            )
+        if not cols[2].button("Save", key=f"{widget_key}__save"):
+            continue
+        added = set(selected) - set(snapshot)
+        removed = set(snapshot) - set(selected)
+        if not added and not removed:
+            cols[1].caption("No changes to save.")
+            continue
+        for station_id in sorted(added):
+            grant_station_access(email, station_id, granted_by=identity.email)
+            _record_admin_event(
+                "station_access_granted",
+                identity.email,
+                {"target_user": email, "station_id": station_id},
+            )
+        for station_id in sorted(removed):
+            revoke_station_access(email, station_id)
+            _record_admin_event(
+                "station_access_revoked",
+                identity.email,
+                {"target_user": email, "station_id": station_id},
+            )
+        st.success(f"Updated station access for {email}.")
+        _refresh_user_management_widgets()
 
 
 def render_api_keys_panel() -> None:

@@ -13,6 +13,8 @@ import os
 import re
 import stat
 import subprocess
+
+from _bash import require_posix_bash
 import tarfile
 from pathlib import Path
 
@@ -140,10 +142,11 @@ def _make_pack(
 def _run_assert(pack: Path) -> subprocess.CompletedProcess[str]:
     assert ASSERT_SCRIPT.is_file()
     return subprocess.run(
-        ["bash", str(ASSERT_SCRIPT), str(pack)],
+        [require_posix_bash(), str(ASSERT_SCRIPT), str(pack)],
         capture_output=True,
         text=True,
         check=False,
+        timeout=120,
     )
 
 
@@ -331,8 +334,12 @@ def test_update_customer_chmod_env_and_skip_image_gate() -> None:
 def test_start_sh_tightens_env_permissions_non_fatally() -> None:
     text = (REPO_ROOT / "start.sh").read_text(encoding="utf-8")
     assert "chmod 600 .env 2>/dev/null || true" in text
-    # Must run before .env is sourced (and after the template may be created).
-    assert text.index("chmod 600 .env") < text.index("source <(sed")
+    # Must run before .env is read (and after the template may be created).
+    # 16#8: start.sh no longer sources .env as shell code -- it reads the few
+    # keys it needs with read_env_key -- so the anchor moved. The requirement
+    # this test exists for, tightening the mode before the file is read, is
+    # unchanged and still asserted.
+    assert text.index("chmod 600 .env") < text.index('read_env_key "${_key}"')
 
 
 def test_update_customer_copies_third_party_notices_when_present() -> None:

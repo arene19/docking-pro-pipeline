@@ -268,8 +268,13 @@ export function LigandsPage() {
   async function setActive(id: string, active: boolean) {
     if (!stationId || !master) return;
     const ligands = { ...(master.ligands || {}) };
-    const prev = ligandInfo(ligands[id] as LigandRow | string);
-    ligands[id] = { ...prev, active };
+    const raw = ligands[id];
+    // 14#10: keep every stored field (source, pubchem_cid, …), as setWarhead does.
+    const base =
+      raw && typeof raw === "object"
+        ? { ...(raw as Record<string, unknown>) }
+        : { ...ligandInfo(raw as LigandRow | string) };
+    ligands[id] = { ...base, active };
     try {
       const updated = await api.putConfig(stationId, { ligands });
       setMaster(updated.master);
@@ -298,11 +303,10 @@ export function LigandsPage() {
 
   async function updateLigandSmiles(id: string, smiles: string) {
     if (!stationId || !master) return;
-    const ligands = { ...(master.ligands || {}) };
-    const prev = ligandInfo(ligands[id] as LigandRow | string);
-    ligands[id] = { ...prev, smiles };
+    // 14#10: validated, canonicalised and duplicate-checked like an added
+    // ligand; the server keeps the entry's other fields.
     try {
-      const updated = await api.putConfig(stationId, { ligands });
+      const updated = await api.editLigandSmiles(stationId, id, smiles);
       setMaster(updated.master);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
