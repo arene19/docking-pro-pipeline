@@ -36,6 +36,10 @@ const API_HEALTH_TIMEOUT_SECS: u64 = 90;
 /// ~30s+ on an unreachable port — which felt like "launcher takes forever" then
 /// a thin-client SSO error when `DOCKING_PRO_DESKTOP_SERVER_URL` pointed at localhost.
 const HEALTH_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// Per-request timeout for the desktop session calls (sign-in hand-off,
+/// silent restore, revoke). ureq 2 has no default timeout, so without this a
+/// hung server would stall the caller forever (12#1).
+const SESSION_HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const STREAMLIT_PORT: u16 = 8501;
 const API_PORT: u16 = 8000;
 /// Timeout for the desktop OAuth round-trip (browser open → IdP → loopback callback).
@@ -152,17 +156,19 @@ fn inject_react_webview_ux_fixes(webview: &Webview<tauri::Wry>) {
     let _ = webview.eval(HISTORY_GUARD_JS);
 }
 
-fn revoke_saved_desktop_session(server_url: &str) {
+fn revoke_saved_desktop_session(server_url: &str) -> Result<(), String> {
     DESKTOP_SESSION_ACTIVE.store(false, Ordering::SeqCst);
     if let Some(token) = session_store::load_session_token() {
         let api_base = server_config::api_url_from_server_url(server_url);
         let endpoint = format!("{api_base}/desktop/session/revoke");
         let _ = ureq::post(&endpoint)
+            .timeout(SESSION_HTTP_TIMEOUT)
             .set("Content-Type", "application/json")
             .set("X-Arene-Desktop", "1")
             .send_json(serde_json::json!({ "desktop_session_token": token }));
     }
-    let _ = session_store::clear_session_token();
+    // 12#6: logout must not report success while the token is still stored.
+    session_store::clear_session_token()
 }
 
 /// If a saved session exists, exchange it for a fresh auth code and navigate.
@@ -185,15 +191,20 @@ fn maybe_restore_desktop_session(webview: &Webview<tauri::Wry>, url: &Url) {
         .get()
         .cloned()
         .unwrap_or_else(|| APP_URL.to_string());
-    let Some(code) = try_silent_desktop_login(&server_url).code() else {
-        return;
-    };
-    let base = server_url.trim_end_matches('/');
-    let redirect = format!("{base}/?desktop_auth_code={code}");
-    if let Ok(parsed) = Url::parse(&redirect) {
-        DESKTOP_SESSION_ACTIVE.store(true, Ordering::SeqCst);
-        let _ = webview.navigate(parsed);
-    }
+    // 12#1: the silent restore retries the server for several seconds; never
+    // do that on the page-load callback, which runs on the UI thread.
+    let webview = webview.clone();
+    thread::spawn(move || {
+        let Some(code) = try_silent_desktop_login(&server_url).code() else {
+            return;
+        };
+        let base = server_url.trim_end_matches('/');
+        let redirect = format!("{base}/?desktop_auth_code={code}");
+        if let Ok(parsed) = Url::parse(&redirect) {
+            DESKTOP_SESSION_ACTIVE.store(true, Ordering::SeqCst);
+            let _ = webview.navigate(parsed);
+        }
+    });
 }
 
 fn apply_window_icon<R, F>(app: &AppHandle<R>, apply: F)
@@ -416,19 +427,53 @@ fn run_native_desktop_sso(app: &AppHandle, provider: &str, remember_login: bool)
 /// In practice this entry point is a fallback; the primary path is the
 /// `on_navigation` interceptor registered in `setup` (ADR-001 Model C step 2)
 /// which catches the navigation that `st.login()` triggers automatically.
+///
+/// 12#1: `async` so Tauri runs it off the main thread; the blocking OAuth wait
+/// (up to `DESKTOP_OAUTH_TIMEOUT_SECS`) runs on a blocking worker, so the window
+/// keeps repainting and "Cancel sign-in" stays clickable.
+/// 12#2: only the page of the chosen app server may call it.
 #[tauri::command]
-fn desktop_sso_login(app: AppHandle, provider: String, remember_login: Option<bool>) -> Result<String, String> {
-    run_native_desktop_sso(&app, &provider, remember_login.unwrap_or(false))
+async fn desktop_sso_login(
+    app: AppHandle,
+    webview: tauri::Webview,
+    provider: String,
+    remember_login: Option<bool>,
+) -> Result<String, String> {
+    require_app_server_origin(&webview)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_native_desktop_sso(&app, &provider, remember_login.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn clear_desktop_session(_app: AppHandle) -> Result<(), String> {
-    let server_url = EFFECTIVE_SERVER_URL
+async fn clear_desktop_session(webview: tauri::Webview) -> Result<(), String> {
+    require_app_server_origin(&webview)?;
+    let server_url = current_server_url();
+    tauri::async_runtime::spawn_blocking(move || revoke_saved_desktop_session(&server_url))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The app server the main window was pointed at (or the default).
+fn current_server_url() -> String {
+    EFFECTIVE_SERVER_URL
         .get()
         .cloned()
-        .unwrap_or_else(|| APP_URL.to_string());
-    revoke_saved_desktop_session(&server_url);
-    Ok(())
+        .unwrap_or_else(|| APP_URL.to_string())
+}
+
+/// 12#2: the session commands hand out login codes and saved-login control,
+/// and `remote.urls` grants IPC to every loopback page. Refuse a caller whose
+/// page is not on the origin of the server this app chose.
+fn require_app_server_origin(webview: &tauri::Webview) -> Result<(), String> {
+    let caller = webview.url().map_err(|e| e.to_string())?;
+    if server_config::same_origin(caller.as_str(), &current_server_url()) {
+        Ok(())
+    } else {
+        Err("This page is not the Arene Docking server this app connected to.".to_string())
+    }
 }
 
 fn current_install_root() -> Option<PathBuf> {
@@ -645,7 +690,12 @@ fn intercept_sso_auth_login(webview: &Webview, url: &Url) -> bool {
             .get()
             .cloned()
             .unwrap_or_else(|| APP_URL.to_string());
-        revoke_saved_desktop_session(&server_url);
+        // 12#1: the revoke POST must not run on the navigation (UI) thread.
+        thread::spawn(move || {
+            if let Err(err) = revoke_saved_desktop_session(&server_url) {
+                eprintln!("[Arene Docking] Sign-out: {err}");
+            }
+        });
         return true;
     }
 
@@ -755,6 +805,7 @@ fn post_id_token_to_server(
     });
     // ureq 2 reports every 4xx/5xx as Error::Status, with the body still readable.
     let response = match ureq::post(&endpoint)
+        .timeout(SESSION_HTTP_TIMEOUT)
         .set("Content-Type", "application/json")
         .set("X-Arene-Desktop", "1")
         .send_json(body)
@@ -854,6 +905,7 @@ fn try_silent_desktop_login(server_url: &str) -> SilentLogin {
             thread::sleep(Duration::from_millis(750));
         }
         let response = match ureq::post(&endpoint)
+            .timeout(SESSION_HTTP_TIMEOUT)
             .set("Content-Type", "application/json")
             .set("X-Arene-Desktop", "1")
             .send_json(serde_json::json!({ "desktop_session_token": token }))
@@ -881,13 +933,16 @@ fn try_silent_desktop_login(server_url: &str) -> SilentLogin {
     SilentLogin::Unavailable
 }
 
+/// 12#1: `async` + blocking worker: the restore retries the server for
+/// several seconds. 12#2: only the chosen app server's page may call it.
 #[tauri::command]
-fn restore_desktop_session() -> Option<String> {
-    let server_url = EFFECTIVE_SERVER_URL
-        .get()
-        .cloned()
-        .unwrap_or_else(|| APP_URL.to_string());
-    try_silent_desktop_login(&server_url).code()
+async fn restore_desktop_session(webview: tauri::Webview) -> Option<String> {
+    require_app_server_origin(&webview).ok()?;
+    let server_url = current_server_url();
+    tauri::async_runtime::spawn_blocking(move || try_silent_desktop_login(&server_url).code())
+        .await
+        .ok()
+        .flatten()
 }
 
 pub fn run() {
@@ -1919,7 +1974,7 @@ fn startup_sequence(
             // Customer open.bat already started Docker and waited for /health.
             // Never run compose here — that is what caused "ports are not available".
             // Re-pick so a leftover :8000 SPA cannot hide the current Ligands drawings.
-            let url = server_config::newest_loopback_app_url(url);
+            let url = server_config::newest_loopback_app_url(url, install_root);
             let _ = EFFECTIVE_SERVER_URL.set(url.clone());
             update_splash_status(app, "Connecting to local services…");
             let api_base = server_config::api_url_from_server_url(&url);
@@ -1973,6 +2028,14 @@ fn startup_sequence(
                 ));
             }
             url.clone()
+        }
+        DesktopMode::InvalidServerUrl { url, error } => {
+            // 12#5: never connect to (or send a login to) a URL the Settings
+            // window itself would refuse.
+            return Err(format!(
+                "DOCKING_PRO_DESKTOP_SERVER_URL is set to {url}, which is not allowed: {error}\n\
+                 Fix it in Settings (or the .env file) and restart Arene Docking."
+            ));
         }
         DesktopMode::RemoteServer { url } => {
             // Thin-client mode: skip Docker, but verify the remote stack is reachable.
@@ -2053,6 +2116,7 @@ fn startup_sequence(
                         );
                         local_url = server_config::newest_loopback_app_url(
                             "http://127.0.0.1:8000/app",
+                            install_root,
                         );
                     }
                 }
@@ -2060,7 +2124,7 @@ fn startup_sequence(
                     wait_for_api_health(app, shutdown)?;
                 }
             }
-            local_url = server_config::newest_loopback_app_url(&local_url);
+            local_url = server_config::newest_loopback_app_url(&local_url, install_root);
             ensure_react_ui_served(&local_url)?;
             let _ = EFFECTIVE_SERVER_URL.set(local_url.clone());
             update_splash_status(app, "Loading workspace UI…");
