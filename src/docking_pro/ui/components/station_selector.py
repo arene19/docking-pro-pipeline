@@ -105,6 +105,17 @@ def _load_station_into_session(station_id: str) -> None:
     clear_paths_cache()
 
 
+def switch_to_station(station_id: str) -> None:
+    """Grant the current user access to a station just created for them and open it.
+
+    The same two steps the create-station form takes, so a caller that creates
+    a station outside this module (the demo onboarding does, 05#3) does not
+    have to reach for the private helpers or lose access to what it made.
+    """
+    _auto_grant_own_station(station_id)
+    _load_station_into_session(station_id)
+
+
 def _render_create_station_form(key_prefix: str) -> None:
     """Render name/description fields and create button."""
     new_name = st.text_input(

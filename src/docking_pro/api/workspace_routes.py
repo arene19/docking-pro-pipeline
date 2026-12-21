@@ -952,14 +952,66 @@ def create_workspace_router() -> APIRouter:
         from docking_pro.shared.onboarding import mark_onboarding_wizard_resolved
 
         if mode == "demo":
-            from docking_pro.workspace.demo_loader import load_demo_project
+            from docking_pro.workspace.demo_loader import (
+                DemoStationNeeded,
+                resolve_demo_target,
+                station_has_user_content,
+            )
 
-            with active_station_context(station_id):
-                clear_paths_cache()
-                load_demo_project(station_id, include_sample_results=True)
+            # 05#3: this used to load the demo straight into the station named
+            # in the path, replacing config_master.yaml wholesale and copying
+            # the sample pack over results/. Replaying the guide on a populated
+            # station therefore destroyed every receptor, ligand, binding box,
+            # docking parameter and report it held, with no confirmation and no
+            # backup. The demo now goes to a station of its own whenever the
+            # named one holds work.
+            needs_new_station = station_has_user_content(station_id)
+            allow_create = True
+            if needs_new_station and caller is not None and getattr(caller, "rbac_enforced", False):
+                # Creating a station is Admin-only (see POST /stations), so a
+                # caller without that permission is told instead of having
+                # their station overwritten.
+                allow_create = has_permission(caller.role, Permission.MANAGE_USERS)
+            def _caller_can_use(candidate: str) -> bool:
+                """Reuse must never hand this caller a station they cannot open."""
+                if caller is None or not getattr(caller, "rbac_enforced", False):
+                    return True
+                from docking_pro.api.auth import visible_station_ids
+
+                return candidate in set(visible_station_ids(caller, [candidate]))
+
+            try:
+                with active_station_context(station_id):
+                    clear_paths_cache()
+                    target_id, created = resolve_demo_target(
+                        station_id,
+                        include_sample_results=True,
+                        allow_create=allow_create,
+                        can_use=_caller_can_use,
+                    )
+            except DemoStationNeeded as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            clear_paths_cache()
+            if created and caller is not None:
+                try:
+                    from docking_pro.db.workspace_db import grant_station_access
+
+                    grant_station_access(caller.email, target_id, granted_by=caller.email)
+                except Exception:
+                    logger.exception(
+                        "Failed to auto-grant demo station %s to %s", target_id, caller.email
+                    )
+            if target_id != station_id:
+                mark_onboarding_wizard_resolved(target_id)
             mark_onboarding_wizard_resolved(station_id)
-            master = _load_master(station_id)
-            return {"ok": True, "mode": "demo", "master": master}
+            master = _load_master(target_id)
+            return {
+                "ok": True,
+                "mode": "demo",
+                "station_id": target_id,
+                "created_station": created,
+                "master": master,
+            }
         if mode == "empty":
             mark_onboarding_wizard_resolved(station_id)
             return {"ok": True, "mode": "empty"}
