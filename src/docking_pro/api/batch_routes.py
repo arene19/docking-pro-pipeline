@@ -104,10 +104,17 @@ class _BatchWorker:
     holder: dict[str, Any] = field(default_factory=dict)
     top_n: int = 0
     receptor_name: str = ""
+    launched: bool = False
 
     @property
     def running(self) -> bool:
-        return self.thread.is_alive()
+        # 04#7: a worker that holds the station's slot but whose thread has not
+        # been started yet still counts as running. Otherwise a second
+        # ``batch/start`` arriving between registration and ``Thread.start()``
+        # sees an idle slot, launches a second queue over the same station, and
+        # replaces this worker in the registry — leaving the first batch running
+        # with nothing tracking or cancelling it.
+        return not self.launched or self.thread.is_alive()
 
 
 def _current_run_has_no_results(station_id: str) -> bool:
@@ -489,9 +496,25 @@ def register_batch_routes(router: APIRouter, *, auth_fn) -> None:
             top_n=int(body.top_n or 0),
             receptor_name=receptor_name,
         )
+        # 04#7: claim the station's slot and re-check in the same critical
+        # section. The early check above only fails fast; on its own it left a
+        # window in which two concurrent starts both passed it and both
+        # launched.
         with _workers_lock:
+            current = _batch_workers.get(station_id)
+            if current is not None and current.running:
+                raise HTTPException(
+                    status_code=409, detail="A batch queue is already running on this station"
+                )
             _batch_workers[station_id] = worker
-        thread.start()
+        try:
+            worker.launched = True
+            thread.start()
+        except BaseException:
+            with _workers_lock:
+                if _batch_workers.get(station_id) is worker:
+                    _batch_workers.pop(station_id, None)
+            raise
         return {
             "mode": "local",
             "running": True,

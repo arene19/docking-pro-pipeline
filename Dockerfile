@@ -169,6 +169,12 @@ RUN ln -s /opt/adfrsuite/bin/prepare_receptor /usr/local/bin/prepare_receptor &&
 
 COPY --from=python-deps /opt/venv /opt/venv
 COPY src ./src
+
+# 10#5: the same build mode, inside the package. is_production_deploy() reads
+# the marker from a fixed location rather than through DOCKING_PRO_ROOT, which a
+# customer's compose file controls, so the marker has to sit somewhere the
+# runtime environment cannot point away from.
+RUN echo "${DOCKING_PRO_BUILD_MODE}" > ./src/docking_pro/_build_mode
 COPY config ./config
 COPY data ./data
 COPY .streamlit ./.streamlit

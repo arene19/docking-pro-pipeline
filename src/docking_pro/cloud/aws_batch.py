@@ -39,15 +39,23 @@ def _s3_client():
 
 _TIER_ENV_VARS = (
     "DOCKING_PRO_TIER",
-    "DOCKING_PRO_LICENSE_KEY",
     "DOCKING_PRO_DEPLOY",
     "DOCKING_PRO_USE_PREBUILT",
     "DOCKING_PRO_FORCE_DOWNGRADE",
 )
 
+# 10#7: the license key itself must not travel in containerOverrides.
+_LICENSE_KEY_ENV = "DOCKING_PRO_LICENSE_KEY"
+_LICENSE_SECRET_REF_ENV = "DOCKING_PRO_LICENSE_SECRET_ARN"
+_FORWARD_KEY_ENV = "DOCKING_PRO_AWS_FORWARD_LICENSE_KEY"
+
+
+def _forward_license_key_requested() -> bool:
+    return os.environ.get(_FORWARD_KEY_ENV, "").strip().lower() in {"1", "true", "yes"}
+
 
 def _tier_environment_overrides() -> list[dict[str, str]]:
-    """Forward the submitter's tier/license env vars to the Batch container.
+    """Forward the submitter's tier env vars to the Batch container.
 
     Without this, an AWS Batch worker resolves its own tier purely from
     whatever environment the job definition/AMI happens to have baked in,
@@ -57,12 +65,45 @@ def _tier_environment_overrides() -> list[dict[str, str]]:
     degraded result with no warning). Only variables actually set in the
     submitting process are forwarded, so unset vars don't blank out
     whatever defaults are baked into the job definition.
+
+    10#7: the tenant's license key used to be forwarded the same way, which put
+    it in ``containerOverrides.environment`` — readable in plaintext by anyone
+    in the AWS account with ``batch:DescribeJobs``, in the console, and in the
+    CloudTrail SubmitJob record, which AWS keeps after the job ends. The key is
+    no longer sent. Give the worker its key through the job definition's
+    ``secrets`` block (a Secrets Manager or SSM ARN resolved by the worker's own
+    IAM role); ``DOCKING_PRO_LICENSE_SECRET_ARN`` is forwarded if set, because
+    an ARN identifies a secret without being one. Installations that knowingly
+    accept the exposure can set ``DOCKING_PRO_AWS_FORWARD_LICENSE_KEY=1``.
     """
     overrides: list[dict[str, str]] = []
     for name in _TIER_ENV_VARS:
         value = os.environ.get(name, "").strip()
         if value:
             overrides.append({"name": name, "value": value})
+
+    secret_ref = os.environ.get(_LICENSE_SECRET_REF_ENV, "").strip()
+    if secret_ref:
+        overrides.append({"name": _LICENSE_SECRET_REF_ENV, "value": secret_ref})
+
+    license_key = os.environ.get(_LICENSE_KEY_ENV, "").strip()
+    if license_key:
+        if _forward_license_key_requested():
+            logger.warning(
+                "Forwarding %s to AWS Batch in plaintext because %s is set: it will be "
+                "readable through batch:DescribeJobs, the console and CloudTrail.",
+                _LICENSE_KEY_ENV,
+                _FORWARD_KEY_ENV,
+            )
+            overrides.append({"name": _LICENSE_KEY_ENV, "value": license_key})
+        elif not secret_ref:
+            logger.warning(
+                "%s is set locally but is not sent to AWS Batch in plaintext (10#7). "
+                "Give the worker its key through the job definition's secrets block, or "
+                "set %s, otherwise the worker may resolve a lower tier than this session.",
+                _LICENSE_KEY_ENV,
+                _LICENSE_SECRET_REF_ENV,
+            )
     return overrides
 
 

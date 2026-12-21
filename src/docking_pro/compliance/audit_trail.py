@@ -270,11 +270,14 @@ def record_station_created_event(
     }
 
 
-def export_audit_certificate_bytes(run_id: str, *, station_id: str | None = None) -> bytes:
-    try:
-        record = load_audit_trail_verified(run_id, station_id=station_id)
-    except (FileNotFoundError, AuditIntegrityError, ValueError) as exc:
-        return f"Audit certificate unavailable: {exc}".encode("utf-8")
+def audit_certificate_text_from_record(record: dict[str, Any]) -> bytes:
+    """Render the canonical text certificate from an already-loaded audit record.
+
+    Deterministic: the same record always gives the same bytes, so a digest over
+    it can be reproduced from ``audit.jsonl`` by anyone holding the run. The PDF
+    certificate is not byte-stable (its PDF metadata carries a creation time),
+    which is why the e-signature digest covers this text (10#8).
+    """
     user_source = record.get("user_source", "env_fallback")
     user_suffix = " (unauthenticated - env fallback)" if user_source == "env_fallback" else ""
     lines = [
@@ -291,6 +294,14 @@ def export_audit_certificate_bytes(run_id: str, *, station_id: str | None = None
     for key, value in (record.get("hashes") or {}).items():
         lines.append(f"  {key}: {value}")
     return "\n".join(lines).encode("utf-8")
+
+
+def export_audit_certificate_bytes(run_id: str, *, station_id: str | None = None) -> bytes:
+    try:
+        record = load_audit_trail_verified(run_id, station_id=station_id)
+    except (FileNotFoundError, AuditIntegrityError, ValueError) as exc:
+        return f"Audit certificate unavailable: {exc}".encode("utf-8")
+    return audit_certificate_text_from_record(record)
 
 
 def audit_certificate_unavailable_reason(

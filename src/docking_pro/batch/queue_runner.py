@@ -277,6 +277,20 @@ def _run_batch_queue_scoped(
         for row in all_rows
         if row.get("status") in ("success", "partial")
     }
+    # 04#6: a resumed checkpoint also carries the previous attempt's failed
+    # rows. Those ligands are retried below, so keeping their old rows wrote
+    # each retried ligand into batch_results.csv twice (once failed, once with
+    # its new outcome) and left a "failed" row behind — which made the
+    # all-success check at the end false, so the checkpoint was never cleared
+    # and the API reported a fully successful resume as failed.
+    stale_rows = [row for row in all_rows if str(row.get("ligand_id")) not in completed_ids]
+    if stale_rows:
+        logger.info(
+            "Resume: dropping %d unfinished row(s) from the checkpoint; those ligands are retried",
+            len(stale_rows),
+        )
+        all_rows = [row for row in all_rows if str(row.get("ligand_id")) in completed_ids]
+
     pending_items = [(lid, smi) for lid, smi in ligand_items if lid not in completed_ids]
     save_batch_checkpoint(
         _checkpoint_payload(
