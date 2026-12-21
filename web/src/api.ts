@@ -607,6 +607,13 @@ export const api = {
       body: JSON.stringify({ query }),
     }),
 
+  /** 14#10: change one ligand's SMILES, validated and canonicalised server-side. */
+  editLigandSmiles: (stationId: string, name: string, smiles: string) =>
+    request<{ station_id: string; ligand: Record<string, unknown>; master: MasterConfig }>(
+      `/stations/${stationId}/ligands/${encodeURIComponent(name)}/smiles`,
+      { method: "PUT", body: JSON.stringify({ smiles }) },
+    ),
+
   validateAddLigands: (stationId: string, entries: LigandAddEntry[]) =>
     request<LigandAddResult>(`/stations/${stationId}/ligands/validate-add`, {
       method: "POST",

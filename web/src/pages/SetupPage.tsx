@@ -368,9 +368,8 @@ export function SetupPage() {
           force_center: [Number(cx), Number(cy), Number(cz)],
           force_size: [Number(sx), Number(sy), Number(sz)],
           use_forced_grid: useForced,
-          detected_pockets: pockets.length ? pockets : undefined,
-          selected_pocket: selectedPocketId ?? undefined,
-          pocket_method: pocketMethod,
+          // 14#5: the typed box is what this button applies. Sending the
+          // selected pocket here made the server apply the pocket instead.
           ensemble_enabled: caps?.features.ensemble ? ensembleEnabled : undefined,
           flexible_residues: flexResidues
             .split(/[,;\s]+/)
@@ -398,6 +397,7 @@ export function SetupPage() {
           prep_complete_side_chains: prepSideChains,
           padding: Number(focusEntry?.padding ?? padding) || undefined,
         });
+        setSelectedPocketId(null);
         setMsg(`Updated grid & advanced receptor fields for ${focusTarget}.`);
       }
       setMaster(updated.master);
