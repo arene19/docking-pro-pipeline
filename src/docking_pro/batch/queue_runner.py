@@ -513,12 +513,24 @@ def main(argv: list[str] | None = None) -> int:
             if not Path(config_path).is_file() or not Path(ligands_csv).is_file():
                 logger.error("S3 prefix %s must contain batch_config.yaml and ligands.csv", args.s3_input_prefix)
                 return 1
-            return _run_from_paths(
+            code = _run_from_paths(
                 config_path,
                 ligands_csv,
                 receptor_name=args.receptor_name,
                 enable_plip=not args.no_plip,
             )
+            if code != 0:
+                return code
+            # 10#4: the container's results/ is gone when the job ends, and the
+            # submitter imports from the S3 prefix, so the worker must put them there.
+            from docking_pro.cloud.aws_batch import ResultsUploadError, upload_results_to_s3
+
+            try:
+                upload_results_to_s3(args.s3_input_prefix, rel("results"), args.receptor_name)
+            except ResultsUploadError as exc:
+                logger.error("%s", exc)
+                return 1
+            return 0
 
     if not config_path or not ligands_csv:
         parser.error("Provide --config and --ligands-csv, or --s3-input-prefix")

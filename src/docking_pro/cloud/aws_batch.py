@@ -261,6 +261,59 @@ def download_s3_prefix(s3_prefix: str, dest: Path) -> None:
         raise FileNotFoundError(f"No objects found at {s3_prefix}")
 
 
+class ResultsUploadError(RuntimeError):
+    """The worker could not put its results where the submitter will look for them."""
+
+
+def upload_results_to_s3(s3_prefix: str, results_dir: Path, receptor_name: str) -> list[str]:
+    """Upload a finished worker's results to the prefix ``import_results_from_s3`` reads.
+
+    10#4: nothing uploaded the worker's output, so a SUCCEEDED job had no results
+    on S3. This runs in the Batch container after the run. It writes
+    ``batch_results.csv`` and the receptor's ``docked_poses/<receptor>/`` files
+    to ``<s3_prefix>/`` using the same relative paths ``import_results_from_s3``
+    copies back under ``results/``. Plain overwrite of fixed keys, so a job image
+    that also uploads the same files is harmless.
+
+    Raises ``ResultsUploadError`` if there is no ``batch_results.csv`` to upload
+    or any upload fails (typically the job role lacking ``s3:PutObject`` on the
+    prefix). It must not be swallowed: the job would then report SUCCEEDED with
+    nothing for the submitter to import.
+    """
+    parsed = urlparse(s3_prefix.rstrip("/") + "/")
+    bucket = parsed.netloc
+    prefix = parsed.path.strip("/")
+    if not bucket or not prefix:
+        raise ResultsUploadError(f"Cannot upload results: invalid S3 prefix {s3_prefix!r}")
+
+    batch_csv = results_dir / "batch_results.csv"
+    if not batch_csv.is_file():
+        raise ResultsUploadError(
+            f"Cannot upload results to s3://{bucket}/{prefix}/: the run wrote no "
+            f"batch_results.csv under {results_dir}"
+        )
+    files = [batch_csv]
+    poses = results_dir / "docked_poses" / receptor_name
+    if poses.is_dir():
+        files.extend(sorted(path for path in poses.rglob("*") if path.is_file()))
+
+    uploaded: list[str] = []
+    try:
+        s3 = _s3_client()
+        for path in files:
+            key = f"{prefix}/{path.relative_to(results_dir).as_posix()}"
+            s3.upload_file(str(path), bucket, key)
+            uploaded.append(key)
+            logger.info("Uploaded batch result s3://%s/%s", bucket, key)
+    except Exception as exc:
+        raise ResultsUploadError(
+            f"Could not upload results to s3://{bucket}/{prefix}/ ({exc}). The job role "
+            f"needs s3:PutObject on arn:aws:s3:::{bucket}/{prefix}/*; without it the "
+            "results never reach the submitter."
+        ) from exc
+    return uploaded
+
+
 def import_results_from_s3(bucket: str, prefix: str, *, station_id: str | None = None) -> Path:
     """Download remote batch results into the active station results directory.
 

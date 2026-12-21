@@ -315,3 +315,80 @@ def test_poll_aws_batch_job_succeeded_without_uploaded_results_is_failed(tmp_sta
     assert status["status"] == "failed"
     assert "results_path" not in status
     assert "batch_results.csv" in status["message"]
+
+
+# --- 10#4: the worker uploads its own results ---------------------------------------
+
+
+def _write_worker_results(results_dir: Path, receptor: str = "REC") -> None:
+    results_dir.mkdir(parents=True, exist_ok=True)
+    (results_dir / "batch_results.csv").write_text("ligand_id\nNEW\n", encoding="utf-8")
+    poses = results_dir / "docked_poses" / receptor
+    poses.mkdir(parents=True, exist_ok=True)
+    (poses / "lig1_docked.pdbqt").write_text("MODEL 1\nENDMDL\n", encoding="utf-8")
+
+
+def test_upload_results_to_s3_writes_to_the_prefix_the_importer_reads(tmp_path) -> None:
+    _write_worker_results(tmp_path)
+    s3 = MagicMock()
+    with patch.object(aws_batch, "_s3_client", return_value=s3):
+        keys = aws_batch.upload_results_to_s3("s3://test-bucket/docking-pro/batch/job1/", tmp_path, "REC")
+    assert sorted(keys) == [
+        "docking-pro/batch/job1/batch_results.csv",
+        "docking-pro/batch/job1/docked_poses/REC/lig1_docked.pdbqt",
+    ]
+    for call in s3.upload_file.call_args_list:
+        assert call.args[1] == "test-bucket"
+
+
+def test_upload_results_to_s3_names_bucket_prefix_and_permission_on_failure(tmp_path) -> None:
+    _write_worker_results(tmp_path)
+    s3 = MagicMock()
+    s3.upload_file.side_effect = RuntimeError("AccessDenied")
+    with patch.object(aws_batch, "_s3_client", return_value=s3):
+        with pytest.raises(aws_batch.ResultsUploadError) as err:
+            aws_batch.upload_results_to_s3("s3://test-bucket/docking-pro/batch/job1/", tmp_path, "REC")
+    message = str(err.value)
+    assert "test-bucket" in message and "docking-pro/batch/job1" in message
+    assert "s3:PutObject" in message and "AccessDenied" in message
+
+
+def test_upload_results_to_s3_without_results_csv_fails(tmp_path) -> None:
+    with patch.object(aws_batch, "_s3_client", return_value=MagicMock()):
+        with pytest.raises(aws_batch.ResultsUploadError, match="batch_results.csv"):
+            aws_batch.upload_results_to_s3("s3://test-bucket/p/", tmp_path, "REC")
+
+
+def _run_worker_main(tmp_station, s3: MagicMock) -> int:
+    """Run queue_runner.main() as the Batch container does, with the run itself stubbed."""
+    from docking_pro.batch import queue_runner
+    from docking_pro.paths import rel
+
+    def fake_download(_prefix: str, dest: Path) -> None:
+        (dest / "batch_config.yaml").write_text("receptor_info: {}\n", encoding="utf-8")
+        (dest / "ligands.csv").write_text("ligand_id,smiles\nA,CC\n", encoding="utf-8")
+
+    def fake_run(*_args, **_kwargs) -> int:
+        _write_worker_results(rel("results"))
+        return 0
+
+    with patch.object(aws_batch, "download_s3_prefix", fake_download), patch.object(
+        queue_runner, "_run_from_paths", fake_run
+    ), patch.object(aws_batch, "_s3_client", return_value=s3):
+        return queue_runner.main(
+            ["--s3-input-prefix", "s3://test-bucket/docking-pro/batch/job1/", "--receptor-name", "REC"]
+        )
+
+
+def test_worker_uploads_results_after_a_successful_run(tmp_station) -> None:
+    s3 = MagicMock()
+    assert _run_worker_main(tmp_station, s3) == 0
+    keys = {call.args[2] for call in s3.upload_file.call_args_list}
+    assert "docking-pro/batch/job1/batch_results.csv" in keys
+
+
+def test_worker_fails_the_job_when_the_upload_fails(tmp_station) -> None:
+    """A SUCCEEDED job with nothing on S3 is the bug; a failed upload must fail the job."""
+    s3 = MagicMock()
+    s3.upload_file.side_effect = RuntimeError("AccessDenied")
+    assert _run_worker_main(tmp_station, s3) == 1
