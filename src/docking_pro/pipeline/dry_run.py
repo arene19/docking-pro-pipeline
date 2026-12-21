@@ -263,8 +263,14 @@ def validate_pipeline_config(
     for target_name, target_info in active_receptors.items():
         pdb_code = str(target_info.get("pdb_id", "")).strip()
         if not pdb_code:
-            result.errors.append(f"Receptor {target_name}: missing pdb_id.")
-            continue
+            # An uploaded receptor has no pdb_id: the API upload route clears it
+            # and sets custom_pdb_path instead (06#4). Rejecting it here made
+            # every validated run refuse uploaded structures.
+            if resolve_custom_receptor_pdb(target_name, target_info) is None:
+                result.errors.append(
+                    f"Receptor {target_name}: needs a pdb_id or an uploaded PDB."
+                )
+                continue
 
         chain_mode, chains = normalize_chain_selection(target_info)
         receptor_base = receptor_basename(target_name, chain_mode, chains)
@@ -272,7 +278,7 @@ def validate_pipeline_config(
         if expected_pdbqt.exists():
             result.messages.append(f"{target_name}: cached receptor PDBQT found.")
 
-        raw_pdb = rel("proteins", "raw", f"{pdb_code}.pdb")
+        raw_pdb = rel("proteins", "raw", f"{pdb_code}.pdb") if pdb_code else None
         custom_pdb = resolve_custom_receptor_pdb(target_name, target_info)
         ensemble_enabled = bool(target_info.get("ensemble_enabled"))
         if custom_pdb:
@@ -280,6 +286,9 @@ def validate_pipeline_config(
             result.messages.append(f"{target_name}: using custom PDB upload.")
         elif ensemble_enabled and target_info.get("ensemble_members"):
             result.messages.append(f"{target_name}: ensemble mode — member PDBs validated separately.")
+            continue
+        elif raw_pdb is None:
+            result.errors.append(f"Receptor {target_name}: needs a pdb_id or an uploaded PDB.")
             continue
         elif not raw_pdb.exists():
             if download_missing_pdb:
