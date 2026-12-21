@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -104,6 +105,7 @@ def test_terminate_subprocess_tree_kills_child_process() -> None:
     assert proc.poll() is not None
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process-group path; Windows uses taskkill (test_local_followups)")
 def test_signal_process_tree_skips_killpg_for_own_process_group(monkeypatch) -> None:
     """BETA-REL-001: never killpg the API/orchestrator process group."""
     import os
@@ -179,6 +181,7 @@ def test_validation_report_overall_pass() -> None:
     assert report.overall_pass is False
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process-group path; Windows uses taskkill (test_local_followups)")
 def test_signal_process_tree_uses_killpg_for_new_session(monkeypatch) -> None:
     """Worker with start_new_session gets killpg (own session ≠ parent pgrp)."""
     import os
@@ -204,6 +207,7 @@ def test_signal_process_tree_uses_killpg_for_new_session(monkeypatch) -> None:
     assert calls == [("killpg", 9001, signal.SIGTERM)]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process-group path; Windows uses taskkill (test_local_followups)")
 def test_signal_process_tree_avoids_killpg_when_same_pgrp(monkeypatch) -> None:
     """When pgid == own pgrp, only kill the pid — never killpg the API group."""
     import os

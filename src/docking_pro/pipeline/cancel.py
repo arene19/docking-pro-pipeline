@@ -181,6 +181,9 @@ def _signal_process_tree(pid: int, sig: int) -> None:
     ``start_new_session=True``), do **not** ``killpg`` — that would terminate the
     API / batch parent. Fall back to signaling only ``pid``.
     """
+    if os.name == "nt":
+        _signal_process_tree_windows(pid, sig)
+        return
     try:
         pgid = os.getpgid(pid)
     except (ProcessLookupError, PermissionError, OSError):
@@ -197,6 +200,35 @@ def _signal_process_tree(pid: int, sig: int) -> None:
         pass
 
 
+def _signal_process_tree_windows(pid: int, sig: int) -> None:
+    """Stop ``pid`` and its children on Windows, which has no process groups.
+
+    ``os.getpgid``, ``os.killpg`` and ``signal.SIGKILL`` do not exist there, so the
+    POSIX path raised ``AttributeError`` and a cancel or timeout never stopped the
+    worker. ``taskkill /T`` ends the whole tree (Vina/GNINA children included);
+    if it is unavailable, ``os.kill`` ends at least the worker itself.
+    """
+    try:
+        result = subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(pid)],
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        if result.returncode == 0:
+            return
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        os.kill(pid, sig)
+    except OSError:
+        pass
+
+
+# Windows has no SIGKILL; os.kill with SIGTERM already calls TerminateProcess there.
+_KILL_SIGNAL = getattr(signal, "SIGKILL", signal.SIGTERM)
+
+
 def terminate_subprocess_tree(proc: Popen, *, wait_timeout: float = 5) -> None:
     """Terminate a subprocess and its descendants (Vina/GNINA workers in the same session)."""
     if proc.poll() is not None:
@@ -205,7 +237,7 @@ def terminate_subprocess_tree(proc: Popen, *, wait_timeout: float = 5) -> None:
     try:
         proc.wait(timeout=wait_timeout)
     except subprocess.TimeoutExpired:
-        _signal_process_tree(proc.pid, signal.SIGKILL)
+        _signal_process_tree(proc.pid, _KILL_SIGNAL)
         proc.wait(timeout=wait_timeout)
 
 
