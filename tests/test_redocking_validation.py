@@ -486,3 +486,161 @@ def test_library_smiles_used_when_ccd_missing(tmp_path, monkeypatch):
     )
     assert source == "library"
     assert smiles == "c1ccccc1"
+
+
+# ---------------------------------------------------------------------------
+# Concurrency: shared temp names and the unlocked sidecar (review 09#5)
+#
+# Two validation requests can overlap inside one station — two users, or one
+# user and a retry, calling ``POST .../validate/redocking`` — and neither the
+# native-ligand extraction nor the sidecar write used to be safe against it.
+# ---------------------------------------------------------------------------
+
+
+def test_save_redocking_result_leaves_no_temp_file_behind(monkeypatch, tmp_path):
+    _reset_paths(monkeypatch, tmp_path)
+    save_redocking_result(RedockingResult(target_name="Target_A", status="pass", rmsd_angstrom=0.5))
+
+    results_dir = tmp_path / "results"
+    leftovers = sorted(p.name for p in results_dir.glob("redocking_validation.json.tmp*"))
+    assert leftovers == []
+
+
+def test_save_redocking_result_serialises_concurrent_writers(monkeypatch, tmp_path):
+    """Every concurrent save survives: no writer overwrites another's result.
+
+    Before 09#5 each caller read the whole sidecar, added its own target and
+    wrote the lot back, so two overlapping saves each published a copy of what
+    they read and the later write silently dropped the earlier target.
+    """
+    import threading as _threading
+
+    _reset_paths(monkeypatch, tmp_path)
+
+    targets = [f"Target_{i:02d}" for i in range(12)]
+    start = _threading.Barrier(len(targets))
+    errors: list[BaseException] = []
+
+    def _save(name: str) -> None:
+        try:
+            start.wait(timeout=30)
+            save_redocking_result(RedockingResult(target_name=name, status="pass", rmsd_angstrom=1.0))
+        except BaseException as exc:  # noqa: BLE001 - surfaced by the assertion below
+            errors.append(exc)
+
+    threads = [_threading.Thread(target=_save, args=(name,)) for name in targets]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+        assert not thread.is_alive()
+
+    assert errors == []
+    assert set(load_redocking_validation_sidecar()) == set(targets)
+
+
+def test_save_redocking_result_waits_for_the_station_guard(monkeypatch, tmp_path):
+    """The read-modify-write is actually serialised, not merely usually lucky."""
+    import threading as _threading
+
+    from docking_pro.validation import receptor_validation as rv
+
+    _reset_paths(monkeypatch, tmp_path)
+    save_redocking_result(RedockingResult(target_name="Target_A", status="pass", rmsd_angstrom=0.5))
+
+    done = _threading.Event()
+
+    def _save() -> None:
+        save_redocking_result(RedockingResult(target_name="Target_B", status="fail", rmsd_angstrom=5.0))
+        done.set()
+
+    with rv._redocking_sidecar_guard():
+        thread = _threading.Thread(target=_save)
+        thread.start()
+        # While the guard is held nothing else may publish the sidecar.
+        assert not done.wait(timeout=1.0)
+        assert set(load_redocking_validation_sidecar()) == {"Target_A"}
+
+    assert done.wait(timeout=30)
+    thread.join(timeout=30)
+    assert set(load_redocking_validation_sidecar()) == {"Target_A", "Target_B"}
+
+
+def test_unreadable_sidecar_is_reported_not_swallowed_silently(monkeypatch, tmp_path, caplog):
+    """A corrupt sidecar still reads as empty, but no longer without a trace."""
+    import logging
+
+    _reset_paths(monkeypatch, tmp_path)
+    path = tmp_path / "results" / "redocking_validation.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{not json", encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING):
+        assert load_redocking_validation_sidecar() == {}
+    assert any("redocking_validation.json" in record.getMessage() for record in caplog.records)
+
+
+def test_native_ligand_extraction_writes_nothing_into_the_station_directory(monkeypatch, tmp_path):
+    """The extraction temp PDB is private, so two requests cannot share it.
+
+    Checked while the file still exists — the old code deleted it in a
+    ``finally``, so looking only after the call would not see it.
+    """
+    from rdkit import Chem
+
+    from docking_pro.validation import receptor_validation as rv
+
+    _reset_paths(monkeypatch, tmp_path)
+
+    seen: list[Path] = []
+    real_from_pdb_file = Chem.MolFromPDBFile
+
+    def _spy(path, *args, **kwargs):
+        seen.append(Path(path))
+        return real_from_pdb_file(path, *args, **kwargs)
+
+    monkeypatch.setattr(rv.Chem, "MolFromPDBFile", _spy)
+    rv._pdb_residue_mol(HSG_PDB, "MK1", "B", 902)
+
+    assert seen, "the extraction never wrote a temp PDB"
+    station = tmp_path.resolve()
+    for path in seen:
+        assert station not in path.resolve().parents, f"{path} is inside the station directory"
+    assert sorted(tmp_path.rglob("_tmp_native_extract_*")) == []
+
+
+@pytest.mark.skipif(find_spec("rdkit") is None, reason="rdkit not available")
+def test_two_concurrent_requests_both_extract_the_native_ligand(monkeypatch, tmp_path):
+    """Two overlapping validate/redocking requests in one station.
+
+    Both used to resolve the same ``_tmp_native_extract_MK1_B_902.pdb`` under
+    the station's ``validation`` directory: one request's write truncated the
+    file the other was parsing, and its ``finally`` deleted the file underneath,
+    so a valid co-crystal ligand came back as "Could not perceive a valid
+    molecule from native ligand".
+    """
+    import threading as _threading
+
+    _reset_paths(monkeypatch, tmp_path)
+
+    start = _threading.Barrier(2)
+    results: list[str | None] = []
+    lock = _threading.Lock()
+
+    def _extract() -> None:
+        start.wait(timeout=30)
+        for _ in range(5):
+            smiles = extract_native_ligand_smiles(HSG_PDB, "MK1", "B", 902, allow_network=False)
+            with lock:
+                results.append(smiles)
+
+    threads = [_threading.Thread(target=_extract) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=120)
+        assert not thread.is_alive()
+
+    assert len(results) == 10
+    assert all(smiles for smiles in results), results
+    assert len(set(results)) == 1, results
