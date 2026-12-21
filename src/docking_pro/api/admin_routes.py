@@ -91,6 +91,19 @@ def _checked_station(caller: ApiCaller | None, station_id: str | None) -> str | 
     return safe
 
 
+def _checked_station_or_full_access(caller: ApiCaller | None, station_id: str | None) -> str | None:
+    """Like :func:`_checked_station`, but a station-restricted caller must name one.
+
+    Without ``station_id`` these routes read the install's default runs folder,
+    which belongs to no granted station, so only roles that see every station
+    may omit it (01#3).
+    """
+    station = _checked_station(caller, station_id)
+    if station is None and _station_scope(caller) is not None:
+        raise HTTPException(status_code=400, detail="station_id is required")
+    return station
+
+
 def _station_scope(caller: ApiCaller | None) -> frozenset[str] | None:
     """Stations an unscoped listing may show this caller.
 
@@ -160,7 +173,9 @@ class StationGrantsBody(BaseModel):
 
 class ApiKeyMintBody(BaseModel):
     label: str = "react-admin"
-    expires_days: int | None = None
+    # 01#6: stored as the key's expires_at and enforced on every lookup.
+    # None mints a key that never expires (what the web UI asks for).
+    expires_days: int | None = Field(default=None, ge=1, le=3650)
 
 
 class RetentionPreviewBody(BaseModel):
@@ -272,11 +287,9 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         from docking_pro.paths import active_station_context, clear_paths_cache, rel
         from docking_pro.workflow.run_manager import list_run_history
 
-        station = _checked_station(caller, station_id)
-        if station is None and _station_scope(caller) is not None:
-            # Unscoped history reads the install's default runs folder, which
-            # belongs to no granted station: only roles that see everything get it.
-            raise HTTPException(status_code=400, detail="station_id is required")
+        # Unscoped history reads the install's default runs folder, which
+        # belongs to no granted station: only roles that see everything get it.
+        station = _checked_station_or_full_access(caller, station_id)
         if station:
             with active_station_context(station):
                 clear_paths_cache()
@@ -299,7 +312,7 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         from docking_pro.compliance.audit_trail import load_audit_trail
         from docking_pro.paths import active_station_context, clear_paths_cache
 
-        station = _checked_station(caller, station_id)
+        station = _checked_station_or_full_access(caller, station_id)
         ctx = active_station_context(station) if station else None
         try:
             if ctx:
@@ -323,7 +336,7 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
             export_audit_certificate_pdf_bytes,
         )
 
-        station = _checked_station(caller, station_id)
+        station = _checked_station_or_full_access(caller, station_id)
         reason = audit_certificate_unavailable_reason(run_id, station_id=station)
         if reason is not None:
             # Never send an empty PDF or a "certificate unavailable" text file as a download.
@@ -430,7 +443,7 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         _require_permission(caller, Permission.VIEW_AUDIT_TRAIL, "E-sign audit certificate")
         from docking_pro.compliance.pack.esign import sign_audit_certificate
 
-        station = _checked_station(caller, body.station_id)
+        station = _checked_station_or_full_access(caller, body.station_id)
         email = _caller_email(caller)
         role = getattr(caller, "role", Role.ADMIN) if caller else Role.ADMIN
         if not isinstance(role, Role):
@@ -904,10 +917,16 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
                 email,
                 label=body.label,
                 created_by=_caller_email(caller),
+                expires_days=body.expires_days,
             )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"api_key": plaintext, "label": body.label, "email": email}
+        return {
+            "api_key": plaintext,
+            "label": body.label,
+            "email": email,
+            "expires_days": body.expires_days,
+        }
 
     @router.delete("/admin/api-keys/{key_hash}")
     def revoke_api_key(

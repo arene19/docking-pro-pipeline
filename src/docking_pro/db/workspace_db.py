@@ -20,7 +20,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +48,15 @@ def _apply_migrations(conn: sqlite3.Connection) -> None:
     if version < 1:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         version = SCHEMA_VERSION
+    # Column-presence migrations (idempotent, so they also repair a DB whose
+    # user_version was bumped by an older build without the column).
+    api_key_cols = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(user_api_keys)").fetchall()
+    }
+    if api_key_cols and "expires_at" not in api_key_cols:
+        # 01#6: per-key expiry. NULL means the key never expires (every key
+        # minted before this column existed).
+        conn.execute("ALTER TABLE user_api_keys ADD COLUMN expires_at TEXT")
     # Future migrations: if version < 2: …; conn.execute("PRAGMA user_version = 2")
 
 
@@ -120,7 +129,8 @@ def init_team_db() -> None:
                 label TEXT,
                 created_at TEXT NOT NULL,
                 created_by TEXT NOT NULL,
-                revoked_at TEXT
+                revoked_at TEXT,
+                expires_at TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_user_api_keys_email ON user_api_keys(email);
             """
@@ -309,6 +319,19 @@ def _normalize_email(email: str) -> str:
     return normalized
 
 
+_LAST_ADMIN_MESSAGE = "Cannot demote the last Admin — promote another user to Admin first."
+
+# SQL condition (one ``?`` = the new role) appended to a role-changing
+# ``UPDATE users ... WHERE email = ?``. It matches only when the write keeps at
+# least one Admin: the row is not an Admin, it stays an Admin, or another Admin
+# exists. Evaluated inside the UPDATE, so no other writer can slip in between.
+_KEEPS_AN_ADMIN_SQL = """(
+    role != 'admin'
+    OR ? = 'admin'
+    OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1
+)"""
+
+
 def upsert_user(
     *,
     email: str,
@@ -355,13 +378,17 @@ def upsert_user(
                 (display_name, now, normalized_email),
             )
         else:
-            conn.execute(
+            # D9: this raw role write must honour the last-Admin guard too.
+            # The condition is evaluated inside the UPDATE, so it is atomic.
+            cursor = conn.execute(
                 """
                 UPDATE users SET role = ?, display_name = COALESCE(?, display_name), updated_at = ?
-                WHERE email = ?
-                """,
-                (role, display_name, now, normalized_email),
+                WHERE email = ? AND """
+                + _KEEPS_AN_ADMIN_SQL,
+                (role, display_name, now, normalized_email, role),
             )
+            if cursor.rowcount == 0:
+                raise ValueError(_LAST_ADMIN_MESSAGE)
 
 
 def set_user_role(email: str, role: str) -> dict[str, int] | None:
@@ -384,6 +411,12 @@ def set_user_role(email: str, role: str) -> dict[str, int] | None:
     new_role = str(role or "").strip().lower()
     init_team_db()
     with _connect() as conn:
+        # D9 (05#5 / 15#6): take the write lock before reading the Admin count.
+        # In sqlite3's default deferred mode two concurrent demotions both read
+        # "2 Admins" and both commit, leaving none. BEGIN IMMEDIATE serialises
+        # the whole check-then-act; the conditional UPDATE below re-checks the
+        # count in the same statement as a second line of defence.
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT role FROM users WHERE email = ?", (normalized_email,)
         ).fetchone()
@@ -395,18 +428,17 @@ def set_user_role(email: str, role: str) -> dict[str, int] | None:
                 "SELECT COUNT(*) AS c FROM users WHERE role = ?", ("admin",)
             ).fetchone()
             if int(admin_count["c"] if admin_count else 0) <= 1:
-                raise ValueError(
-                    "Cannot demote the last Admin — promote another user to Admin first."
-                )
+                raise ValueError(_LAST_ADMIN_MESSAGE)
         # Seat metering: only when a promotion consumes a new billable seat.
         if new_role in BILLABLE_ROLES and current_role not in BILLABLE_ROLES:
             assert_can_add_seat()
         cursor = conn.execute(
-            "UPDATE users SET role = ?, updated_at = ? WHERE email = ?",
-            (new_role, datetime.now(timezone.utc).isoformat(), normalized_email),
+            "UPDATE users SET role = ?, updated_at = ? WHERE email = ? AND "
+            + _KEEPS_AN_ADMIN_SQL,
+            (new_role, datetime.now(timezone.utc).isoformat(), normalized_email, new_role),
         )
         if cursor.rowcount == 0:
-            raise ValueError(f"No user found with email {email!r}")
+            raise ValueError(_LAST_ADMIN_MESSAGE)
     # N-010: pending demotion must revoke credentials at the DB layer so
     # non-UI callers (API, scripts) cannot leave live keys behind.
     if new_role == "pending" and current_role != "pending":
@@ -537,8 +569,18 @@ def mint_user_api_key(
     *,
     label: str | None = None,
     created_by: str,
+    expires_days: int | None = None,
 ) -> str:
-    """Create a new per-user API key. Returns the plaintext key once."""
+    """Create a new per-user API key. Returns the plaintext key once.
+
+    ``expires_days`` (01#6) stores an ``expires_at`` timestamp that
+    :func:`lookup_user_api_key` enforces. ``None`` mints a key that never expires.
+    """
+    if expires_days is not None:
+        if isinstance(expires_days, bool) or not isinstance(expires_days, int):
+            raise ValueError("expires_days must be a whole number of days")
+        if expires_days < 1:
+            raise ValueError("expires_days must be at least 1")
     normalized_email = _normalize_email(email)
     user = get_user(normalized_email)
     if user is None:
@@ -550,14 +592,25 @@ def mint_user_api_key(
     init_team_db()
     plaintext = f"adp_{secrets.token_urlsafe(32)}"
     key_hash = hash_user_api_key(plaintext)
-    now = datetime.now(timezone.utc).isoformat()
+    created = datetime.now(timezone.utc)
+    expires_at = (
+        (created + timedelta(days=expires_days)).isoformat() if expires_days is not None else None
+    )
     with _connect() as conn:
         conn.execute(
             """
-            INSERT INTO user_api_keys (key_hash, email, label, created_at, created_by, revoked_at)
-            VALUES (?, ?, ?, ?, ?, NULL)
+            INSERT INTO user_api_keys
+                (key_hash, email, label, created_at, created_by, revoked_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, NULL, ?)
             """,
-            (key_hash, normalized_email, (label or "").strip() or None, now, _normalize_email(created_by)),
+            (
+                key_hash,
+                normalized_email,
+                (label or "").strip() or None,
+                created.isoformat(),
+                _normalize_email(created_by),
+                expires_at,
+            ),
         )
     return plaintext
 
@@ -578,7 +631,7 @@ def revoke_user_api_key(key_hash: str) -> bool:
 
 
 def lookup_user_api_key(api_key: str) -> dict[str, Any] | None:
-    """Resolve an active (non-revoked) per-user API key to its row."""
+    """Resolve an active (non-revoked, unexpired) per-user API key to its row."""
     if not api_key:
         return None
     init_team_db()
@@ -591,7 +644,22 @@ def lookup_user_api_key(api_key: str) -> dict[str, Any] | None:
             """,
             (key_hash,),
         ).fetchone()
-    return dict(row) if row else None
+    if row is None or _api_key_expired(row["expires_at"]):
+        return None
+    return dict(row)
+
+
+def _api_key_expired(expires_at: str | None) -> bool:
+    """True when ``expires_at`` is set and in the past. Unparseable fails closed."""
+    if not expires_at:
+        return False
+    try:
+        when = datetime.fromisoformat(str(expires_at))
+    except ValueError:
+        return True
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) >= when
 
 
 def lookup_revoked_user_api_key_owner(api_key: str) -> str | None:
@@ -620,7 +688,7 @@ def list_user_api_keys(email: str, *, include_revoked: bool = False) -> list[dic
         if include_revoked:
             rows = conn.execute(
                 """
-                SELECT key_hash, email, label, created_at, created_by, revoked_at
+                SELECT key_hash, email, label, created_at, created_by, revoked_at, expires_at
                 FROM user_api_keys WHERE email = ?
                 ORDER BY created_at DESC
                 """,
@@ -629,7 +697,7 @@ def list_user_api_keys(email: str, *, include_revoked: bool = False) -> list[dic
         else:
             rows = conn.execute(
                 """
-                SELECT key_hash, email, label, created_at, created_by, revoked_at
+                SELECT key_hash, email, label, created_at, created_by, revoked_at, expires_at
                 FROM user_api_keys
                 WHERE email = ? AND revoked_at IS NULL
                 ORDER BY created_at DESC
