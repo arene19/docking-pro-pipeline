@@ -181,6 +181,13 @@ jobs:
   desktop-build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # 16#7: this job had no `needs:`, so a `v*` tag pushed on a commit whose
+    # tests fail still built and uploaded the .deb, AppImage and binary as
+    # release artifacts. Every comparable job gates on `test`. All six listed
+    # here do run on a tag push; desktop-cargo-check is deliberately absent
+    # because its `if:` matches refs/heads only, so requiring it would skip
+    # this job on every tag.
+    needs: [test, customer-deploy, api-smoke, e2e, desktop-launch-smoke, gpu-image-smoke]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
 
     steps:
