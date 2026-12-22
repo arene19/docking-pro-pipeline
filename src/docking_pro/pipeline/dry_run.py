@@ -48,6 +48,20 @@ class DryRunResult:
         return not self.errors
 
 
+def _unparseable_pdb_error(pdb_path: Path, exc: Exception) -> str:
+    """One wording for a PDB that Biopython cannot read (06#12).
+
+    The grid-box call in ``validate_pipeline_config`` already reports a bad file
+    as a validation error; these parses used to raise straight out of dry-run,
+    so the same file crashed the validate and submit routes with a 500 and the
+    CLI preflight with a traceback.
+    """
+    return (
+        f"Could not parse PDB {pdb_path.name} — {exc}. "
+        "The file is truncated or malformed; re-download or re-export it."
+    )
+
+
 def _validate_flex_residues(raw_pdb: Path, flex_list: list[str]) -> list[str]:
     errors: list[str] = []
     if not flex_list:
@@ -56,7 +70,11 @@ def _validate_flex_residues(raw_pdb: Path, flex_list: list[str]) -> list[str]:
         errors.append(f"Cannot validate flexible residues — PDB not found: {raw_pdb.name}")
         return errors
     parser = PDBParser(QUIET=True)
-    structure = parser.get_structure("x", str(raw_pdb))
+    try:
+        structure = parser.get_structure("x", str(raw_pdb))
+    except Exception as exc:  # 06#12
+        errors.append(_unparseable_pdb_error(raw_pdb, exc))
+        return errors
     for token in flex_list:
         match = _FLEX_TOKEN.match(str(token).strip())
         if not match:
@@ -93,7 +111,11 @@ def _validate_required_hbond_residues(raw_pdb: Path, required_residues: list[str
         return errors
 
     parser = PDBParser(QUIET=True)
-    structure = parser.get_structure("x", str(raw_pdb))
+    try:
+        structure = parser.get_structure("x", str(raw_pdb))
+    except Exception as exc:  # 06#12
+        errors.append(_unparseable_pdb_error(raw_pdb, exc))
+        return errors
 
     for token in required_residues:
         raw_token = token.strip()
@@ -178,7 +200,13 @@ def _report_metal_ions(
     """
     if not pdb_path.exists():
         return
-    metals = detect_metal_ions_in_pdb(pdb_path, chain_ids)
+    try:
+        metals = detect_metal_ions_in_pdb(pdb_path, chain_ids)
+    except Exception as exc:  # 06#12
+        # Reported, never swallowed: an empty list here would pass a
+        # metalloprotein through as if it held no ions.
+        result.errors.append(f"{label}: {_unparseable_pdb_error(pdb_path, exc)}")
+        return
     if not metals:
         return
     metal_list = ", ".join(metals[:5])
