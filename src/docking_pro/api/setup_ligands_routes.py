@@ -39,6 +39,7 @@ from docking_pro.paths import (
     rel,
     validate_path_component,
 )
+from docking_pro.shared.residue_names import RESNAME_FORMAT_HELP, is_valid_pdb_resname
 from docking_pro.workspace.manager import sanitize_station_id, station_exists, validate_station_id
 
 logger = get_logger(__name__)
@@ -605,7 +606,16 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
                     _require_feature(Feature.COVALENT_DOCKING, "Covalent docking residue")
                 entry["covalent_residue"] = str(body.covalent_residue).strip()
             if body.native_ligand_resname is not None:
-                entry["native_ligand_resname"] = str(body.native_ligand_resname).strip()
+                resname = str(body.native_ligand_resname).strip()
+                # The name is written into the ChimeraX export script, where it
+                # becomes part of an atom-spec; reject anything that is not a
+                # residue name at the point it enters the config (09#1).
+                if resname and not is_valid_pdb_resname(resname):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"native_ligand_resname is invalid: {RESNAME_FORMAT_HELP}",
+                    )
+                entry["native_ligand_resname"] = resname
             if body.native_ligand_chain is not None:
                 entry["native_ligand_chain"] = str(body.native_ligand_chain).strip() or None
             if body.chain_mode is not None:
