@@ -290,8 +290,11 @@ def test_policy_ph_overrides_the_ph_argument(tmp_path: Path) -> None:
             )
 
     cmd = [str(part) for part in mock_run.call_args[0][0]]
-    assert "--pH" in cmd
-    assert cmd[cmd.index("--pH") + 1] == "6.2"
+    # 07#8: this asserted `--pH`, which Open Babel does not accept and silently
+    # ignores. The policy's pH is still what gets passed; the flag is `-p`.
+    assert "--pH" not in cmd
+    assert "-p" in cmd
+    assert cmd[cmd.index("-p") + 1] == "6.20"
     assert record.protonation_engine == "openbabel"
     assert any("6.20" in note for note in record.notes)
 

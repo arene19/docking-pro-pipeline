@@ -51,7 +51,10 @@ def test_add_hydrogens_pdbfixer_openbabel_fallback_uses_argument_list(tmp_path) 
     # BETA-SCI-003: OpenBabel path strips HETATMs via a staging file first.
     assert any(str(p).endswith("_obabel_input.pdb") or str(p) == str(input_pdb) for p in cmd)
     assert str(output_pdb) in cmd
-    assert "--pH" in cmd and "7.4" in cmd
+    # 07#8: this used to assert `--pH`, which is not an Open Babel option -
+    # obabel accepted it silently and never applied the pH. The option is `-p`.
+    assert "--pH" not in cmd
+    assert "-p" in cmd and "7.40" in cmd
 
 
 def test_add_hydrogens_openbabel_fallback_strips_heterogens(tmp_path) -> None:
