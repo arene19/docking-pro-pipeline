@@ -249,17 +249,31 @@ def _collect_csvs(roots: list[Path]) -> list[Path]:
 
 
 def _iter_screening_csvs(run_dir: Path | None) -> list[Path]:
-    """Prefer archived run-folder CSVs; fall back to live results/ only if needed."""
-    if run_dir is not None:
-        from_run = _collect_csvs([run_dir / "docked_poses", run_dir])
-        if from_run:
-            return from_run
-    try:
-        from docking_pro.paths import rel
+    """Only this run's CSVs. Never the live ``results/`` tree (11#5).
 
-        return _collect_csvs([rel("results", "docked_poses"), rel("results")])
-    except Exception:
+    This used to fall back to ``results/docked_poses`` and ``results/`` whenever
+    the run folder held no ``*_screening_results.csv`` — a run that scored
+    nothing, an archive copy that failed and was only logged, a manual push of a
+    run whose folder has since gone. Those directories are shared and
+    cumulative, so the fallback took whatever the station happened to hold and
+    pushed it to Benchling, CDD or Dotmatics **labelled with this run_id**. The
+    ELN is a system of record and that is a wrong record in it, written by a
+    feature whose whole job is provenance; it is worse than a push that carries
+    nothing, which is at least visibly empty.
+
+    So: no run folder, or no CSVs in it, means no ligands.
+    """
+    if run_dir is None:
+        logger.warning(
+            "ELN push: no run folder resolved — sending no ligands rather than live results"
+        )
         return []
+    from_run = _collect_csvs([run_dir / "docked_poses", run_dir])
+    if not from_run:
+        logger.warning(
+            "ELN push: run folder %s holds no screening CSV — sending no ligands", run_dir
+        )
+    return from_run
 
 
 def _read_csv_rows(path: Path) -> list[dict[str, Any]]:

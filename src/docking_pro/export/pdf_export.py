@@ -461,7 +461,10 @@ def build_pdf_report(
     pdf.set_font("Helvetica", "B", 16)
     pdf.cell(0, 10, "Arene Docking Report", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_font("Helvetica", "", 11)
-    pdf.cell(0, 8, f"Project: {project}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    # 03#7: core Helvetica is Latin-1 only, so "PI3Kα screen" or "β-lactamase"
+    # made fpdf2 raise and the whole report came back a 500. Every other user
+    # string in this file already goes through _pdf_safe; this one did not.
+    pdf.cell(0, 8, _pdf_safe(f"Project: {project}"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     manifest_run_id = resolve_scope_run_id(view_scope, selected_run_id, df)
     if view_scope == "all":

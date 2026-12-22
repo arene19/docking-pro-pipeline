@@ -252,17 +252,26 @@ def _master_config_save_allowed(station_id: str) -> bool:
     return True
 
 
-def _save_master_safe(station_id: str, master: dict[str, Any]) -> None:
+def _save_master_safe(station_id: str, master: dict[str, Any]) -> bool:
+    """Save the station master config. ``False`` when it did not reach disk (15#7).
+
+    This used to return ``None`` either way, having shown an ``st.error``, so a
+    caller could not tell a blocked save from a successful one. Start Docking
+    went on to validate the in-memory config and then run the subprocess against
+    ``config.yaml`` *on disk* — the old ligands, targets and parameters — so the
+    results did not match the settings on screen.
+    """
     if not _master_config_save_allowed(station_id):
-        return
+        return False
     try:
         save_master_config(master, station_id)
     except (MasterConfigSaveBlockedError, UnsafePathError) as exc:
         st.error(str(exc))
-        return
+        return False
     path = master_config_path(station_id)
     if path.is_file():
         st.session_state[f"_master_disk_mtime_{station_id}"] = path.stat().st_mtime_ns
+    return True
 
 
 def _maybe_reload_master_from_disk(station_id: str) -> None:
@@ -1236,11 +1245,15 @@ def _render_main_workspace(ctx: dict[str, Any]) -> None:
 
 
 
-            def _persist_run_config() -> Path:
+            def _persist_run_config() -> Path | None:
+
+                """The config a run will load, or None if the settings could not be saved."""
 
                 synced = _sync_run_config()
 
-                _save_master_safe(active_station, synced)
+                if not _save_master_safe(active_station, synced):
+
+                    return None
 
                 return rel("config.yaml")
 
@@ -1294,11 +1307,27 @@ def _render_main_workspace(ctx: dict[str, Any]) -> None:
 
                                 # so an invalid configuration is never persisted (see HELP["dry_run_validation"]).
 
-                                _save_master_safe(active_station, synced_cfg)
+                                if _save_master_safe(active_station, synced_cfg):
 
-                                write_dry_run_passed(active_station, True)
+                                    write_dry_run_passed(active_station, True)
 
-                                st.success("Dry-run passed — configuration looks ready.")
+                                    st.success("Dry-run passed — configuration looks ready.")
+
+                                else:
+
+                                    # 15#7: the validated config never reached disk, so a
+
+                                    # green light here would be for settings no run will use.
+
+                                    write_dry_run_passed(active_station, False)
+
+                                    st.error(
+
+                                        "Configuration validated, but it could not be saved — "
+
+                                        "a run would still use the previous settings from disk."
+
+                                    )
 
                             else:
 
@@ -1345,6 +1374,26 @@ def _render_main_workspace(ctx: dict[str, Any]) -> None:
                     else:
 
                         config_path = _persist_run_config()
+
+                        if config_path is None:
+
+                            # 15#7: the save was refused, so config.yaml on disk still
+
+                            # describes the previous settings — running now would dock
+
+                            # something other than what is on screen.
+
+                            st.error(
+
+                                "Settings could not be saved, so the run was not started — "
+
+                                "it would have used the previous configuration from disk. "
+
+                                "Fix `config_master.yaml` and refresh the page."
+
+                            )
+
+                            st.stop()
 
                         active_cfg = build_active_config(_get_master(active_station))
 
