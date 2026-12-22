@@ -52,10 +52,15 @@ CNN_SCORING_UI_LABELS: dict[str, str] = {
     "none": "Vina only — classic scoring, no AI",
     "all": "Full AI search — slowest, most thorough",
 }
-POSE_MODE_RE = re.compile(
-    r"^\s*(\d+)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)",
+# One pose-table row: the mode number, then the numeric columns. The match is
+# bound to a single line (``[ \t]``, never ``\s``) so a row with fewer columns
+# than expected cannot run on into the next row (review 07#6).
+POSE_ROW_RE = re.compile(
+    r"^[ \t]*(\d+)((?:[ \t]+-?\d+(?:\.\d+)?)+)(?:[ \t]+\S.*)?[ \t]*$",
     re.MULTILINE,
 )
+# mode, affinity, intramol, CNNscore, CNNaffinity: the four numbers after the mode.
+_FULL_CNN_ROW_COLUMNS = 4
 AFFINITY_RE = re.compile(r"Affinity:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
 CNN_SCORE_RE = re.compile(r"CNNscore:\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
 CNN_AFFINITY_RE = re.compile(r"CNNaffinity:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
@@ -184,10 +189,19 @@ def parse_gnina_log(text: str) -> tuple[list[float], list[float], list[float]]:
     cnn_scores: list[float] = []
     cnn_affinities: list[float] = []
 
-    for match in POSE_MODE_RE.finditer(text):
-        affinities.append(float(match.group(2)))
-        cnn_scores.append(float(match.group(4)))
-        cnn_affinities.append(float(match.group(5)))
+    for match in POSE_ROW_RE.finditer(text):
+        columns = match.group(2).split()
+        # Affinity is the first number after the mode in every GNINA/Vina table
+        # layout. Only a full CNN row carries CNN columns; a shorter row (for
+        # example Vina-only scoring) contributes its affinity and nothing else.
+        if len(columns) >= _FULL_CNN_ROW_COLUMNS and float(columns[2]) >= 0:
+            affinities.append(float(columns[0]))
+            cnn_scores.append(float(columns[2]))
+            cnn_affinities.append(float(columns[3]))
+        elif "." in columns[0]:
+            # A real affinity is printed with decimals; this keeps a stray
+            # "<int> <int>" log line from being read as a pose.
+            affinities.append(float(columns[0]))
 
     if not affinities:
         aff_match = AFFINITY_RE.search(text)
