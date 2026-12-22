@@ -19,6 +19,7 @@ from docking_pro.licensing.tier_manager import get_tier_manager
 from docking_pro.paths import get_active_station, get_project_root, rel, station_root
 
 _AUDIT_JSONL = "audit.jsonl"
+_AUDIT_HEAD = "audit.head.json"
 _SAFE_RUN_ID_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
 _DEV_AUDIT_HMAC_KEY = b"docking-pro-dev-audit-key"
 
@@ -198,6 +199,58 @@ def build_audit_record(
     return record
 
 
+def _audit_head_path(log_path: Path) -> Path:
+    """The signed head pointer that sits next to ``audit.jsonl``."""
+    return log_path.with_name(_AUDIT_HEAD)
+
+
+def _log_lines(path: Path) -> list[str]:
+    return [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _chain_tail(path: Path) -> tuple[int, str | None]:
+    """``(line count, last line's HMAC)`` for an existing log; ``(0, None)`` when absent.
+
+    Refuses to report a tail it cannot chain onto: appending to a log whose
+    last line is unreadable would start a second, disconnected chain, and a
+    log in that state already fails verification on every read.
+    """
+    if not path.is_file():
+        return 0, None
+    lines = _log_lines(path)
+    if not lines:
+        return 0, None
+    try:
+        envelope = json.loads(lines[-1])
+    except json.JSONDecodeError as exc:
+        raise AuditIntegrityError(
+            "Audit log tail is not valid JSON; refusing to append to an unverifiable log"
+        ) from exc
+    signature = str(envelope.get("hmac") or "") if isinstance(envelope, dict) else ""
+    if not signature:
+        raise AuditIntegrityError(
+            "Audit log tail carries no signature; refusing to append to an unverifiable log"
+        )
+    return len(lines), signature
+
+
+def _write_audit_head(log_path: Path, *, run_id: str, count: int, last_hmac: str) -> None:
+    """Replace the head pointer so the log's length and tail are signed too.
+
+    The chain inside the log binds each line to its predecessor, which catches
+    reordering and deletion from the middle. It cannot catch deletion from the
+    *end*, because nothing left in a truncated file points forward. This
+    pointer is that forward reference, and it is signed with the same HMAC
+    key, so it cannot be rewritten to match a shortened log without the key.
+    """
+    record = {"run_id": run_id, "count": count, "last_hmac": last_hmac}
+    envelope = {"record": record, "hmac": _sign_record(record)}
+    head = _audit_head_path(log_path)
+    tmp = head.with_name(head.name + ".tmp")
+    tmp.write_text(_canonical_json(envelope) + "\n", encoding="utf-8")
+    os.replace(tmp, head)
+
+
 def write_audit_trail(
     run_dir: Path,
     config: dict[str, Any],
@@ -205,16 +258,31 @@ def write_audit_trail(
     receptor_paths: list[Path] | None = None,
     authenticated_user: str | None = None,
 ) -> Path:
+    """Append one signed record to the run's log, chained onto the current tail.
+
+    Not safe against two processes appending to the same run's log at the same
+    time: both would claim the same sequence number. One run directory is
+    written by one run, so that race is not reachable through the pipeline.
+    """
+    out = run_dir / _AUDIT_JSONL
+    previous_count, previous_hmac = _chain_tail(out)
     record = build_audit_record(
         run_dir,
         config,
         receptor_paths=receptor_paths,
         authenticated_user=authenticated_user,
     )
-    envelope = {"record": record, "hmac": _sign_record(record)}
-    out = run_dir / _AUDIT_JSONL
+    record["chain"] = {"seq": previous_count + 1, "prev_hmac": previous_hmac}
+    signature = _sign_record(record)
+    envelope = {"record": record, "hmac": signature}
     with open(out, "a", encoding="utf-8") as handle:
         handle.write(_canonical_json(envelope) + "\n")
+    _write_audit_head(
+        out,
+        run_id=str(record.get("run_id") or run_dir.name),
+        count=previous_count + 1,
+        last_hmac=signature,
+    )
     return out
 
 
@@ -236,17 +304,76 @@ def _check_record_binding(record: dict[str, Any], *, run_id: str, station_id: st
         raise AuditIntegrityError("Audit record was written for a different station")
 
 
+def _read_audit_head(log_path: Path) -> dict[str, Any] | None:
+    """The verified head-pointer record, or None when no pointer is on disk."""
+    head = _audit_head_path(log_path)
+    if not head.is_file():
+        return None
+    try:
+        envelope = json.loads(head.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise AuditIntegrityError("Audit head pointer is not valid JSON") from exc
+    record = envelope.get("record") if isinstance(envelope, dict) else None
+    if not isinstance(record, dict):
+        raise AuditIntegrityError("Audit head pointer is missing its record payload")
+    try:
+        _verify_record(record, str(envelope.get("hmac") or ""))
+    except AuditIntegrityError as exc:
+        raise AuditIntegrityError("Audit head pointer failed integrity verification") from exc
+    return record
+
+
+def _check_audit_head(log_path: Path, *, signatures: list[str], chained: bool, run_id: str) -> None:
+    """Check the log against its head pointer, which is what catches truncation."""
+    head = _read_audit_head(log_path)
+    if head is None:
+        if chained:
+            raise AuditIntegrityError(
+                "Audit head pointer is missing for a chained log: lines were removed from the end"
+            )
+        return
+    recorded_run = str(head.get("run_id") or "")
+    if recorded_run and run_id and recorded_run != run_id:
+        raise AuditIntegrityError("Audit head pointer was written for a different run")
+    count = head.get("count")
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        raise AuditIntegrityError("Audit head pointer records no line count")
+    if len(signatures) < count:
+        raise AuditIntegrityError(
+            f"Audit log holds {len(signatures)} lines but its head pointer records "
+            f"{count}: lines were removed from the end"
+        )
+    if signatures[count - 1] != str(head.get("last_hmac") or ""):
+        raise AuditIntegrityError("Audit log line {0} does not match its head pointer".format(count))
+
+
 def _load_signed_envelope(
     path: Path, *, run_id: str | None = None, station_id: str | None = None
 ) -> dict[str, Any]:
-    """Verify every line of the log and return the latest record.
+    """Verify every line of the log, and the log as a whole, returning the latest record.
+
+    Each line's own HMAC covers only that line, so three edits used to pass:
+    removing lines from the end, removing one from the middle, and swapping
+    two. Records written since this check landed carry a ``chain`` block
+    (``seq`` plus the previous line's HMAC), and the run directory carries a
+    signed head pointer naming the log's length and its last signature.
+    Together those bind order, count and tail.
+
+    Records written before the chain existed have no ``chain`` block and no
+    head pointer; such a prefix is accepted so that logs written by earlier
+    versions keep loading. An unchained line *after* a chained one is refused,
+    and once a log has any chained line its head pointer is required, so the
+    only way back to a passing unchained log is to delete every chained line
+    and the pointer with them -- which leaves a visibly stale newest record.
 
     With ``run_id``, every record must also belong to that run and station.
-    Lines removed from the end of the log are not detected.
     """
-    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    lines = _log_lines(path)
     if not lines:
         raise AuditIntegrityError("Audit log is empty")
+    signatures: list[str] = []
+    chained = False
+    previous_hmac: str | None = None
     for number, line in enumerate(lines, start=1):
         try:
             envelope = json.loads(line)
@@ -255,9 +382,34 @@ def _load_signed_envelope(
         record = envelope.get("record") if isinstance(envelope, dict) else None
         if not isinstance(record, dict):
             raise AuditIntegrityError("Audit log entry missing record payload")
-        _verify_record(record, str(envelope.get("hmac") or ""))
+        signature = str(envelope.get("hmac") or "")
+        _verify_record(record, signature)
         if run_id is not None:
             _check_record_binding(record, run_id=run_id, station_id=station_id)
+        chain = record.get("chain")
+        if isinstance(chain, dict):
+            chained = True
+            if chain.get("seq") != number:
+                raise AuditIntegrityError(
+                    f"Audit log line {number} is out of sequence (records position "
+                    f"{chain.get('seq')!r})"
+                )
+            if (chain.get("prev_hmac") or None) != previous_hmac:
+                raise AuditIntegrityError(
+                    f"Audit log line {number} does not chain onto the line before it"
+                )
+        elif chained:
+            raise AuditIntegrityError(
+                f"Audit log line {number} is unchained but follows a chained line"
+            )
+        previous_hmac = signature
+        signatures.append(signature)
+    _check_audit_head(
+        path,
+        signatures=signatures,
+        chained=chained,
+        run_id=str(record.get("run_id") or ""),
+    )
     return record
 
 

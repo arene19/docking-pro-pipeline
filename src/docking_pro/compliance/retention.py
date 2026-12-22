@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from docking_pro.compliance.audit_trail import _AUDIT_JSONL
+from docking_pro.compliance.audit_trail import _AUDIT_HEAD, _AUDIT_JSONL
 from docking_pro.compliance.pack.esign import _ESIGN_JSONL
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import active_station_context, rel
@@ -33,7 +33,9 @@ logger = get_logger(__name__)
 # Compliance records that must outlive a purge. The names are the writers'
 # own constants, so a rename there cannot silently drop a file from this list.
 _PRESERVED_FILENAMES = frozenset(
-    {"manifest.json", "config_snapshot.yaml", _AUDIT_JSONL, _ESIGN_JSONL}
+    # _AUDIT_HEAD is what makes tail truncation of audit.jsonl detectable;
+    # purging it would leave the preserved log unverifiable.
+    {"manifest.json", "config_snapshot.yaml", _AUDIT_JSONL, _AUDIT_HEAD, _ESIGN_JSONL}
 )
 _RETENTION_ENV = "DOCKING_PRO_RETENTION_DAYS"
 
