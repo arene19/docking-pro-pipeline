@@ -170,7 +170,12 @@ def auto_box_from_native_ligand(
     coord_array = np.array(coords)
     min_coords = coord_array.min(axis=0)
     max_coords = coord_array.max(axis=0)
-    center = coord_array.mean(axis=0)
+    # 07#9: the size below is the bounding-box extent, which is sized for a box
+    # centred on the bounding-box midpoint. Using the atom centroid instead left
+    # the padding asymmetric — several Angstrom on one face and none on the
+    # other for an unevenly distributed ligand, so part of the reference ligand
+    # could fall outside the search volume it was sized to contain.
+    center = (min_coords + max_coords) / 2.0
     size = np.array(force_size) if force_size is not None else (max_coords - min_coords) + (2 * padding)
 
     box = {

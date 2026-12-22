@@ -72,7 +72,10 @@ def test_parse_p2rank_output(tmp_path: Path) -> None:
     assert pockets[0].score == 10.4
     assert pockets[0].center == (-1.5809, 8.2592, -15.3101)
     assert pockets[0].residues == ["A:311", "A:312"]
-    assert all(size == 30.0 for size in pockets[0].size)
+    # 07#10: default_size (20.0) is already an edge length. Adding 2*padding to
+    # it gave a 30 A cube here and a 32 A cube at the REST route's default
+    # padding of 6.0 — past MAX_SAFE_BOX_EDGE_A.
+    assert all(size == 20.0 for size in pockets[0].size)
 
 
 def test_parse_p2rank_output_uses_receptor_extent_when_available(tmp_path: Path) -> None:
@@ -118,4 +121,5 @@ def test_parse_p2rank_output_falls_back_to_fixed_size_without_receptor(tmp_path:
     )
 
     pockets = parse_p2rank_output(csv_path, padding=5.0, top_n=1, receptor_pdb=None)
-    assert all(size == 30.0 for size in pockets[0].size)
+    # 07#10: the fixed fallback is the edge length itself, not edge + 2*padding.
+    assert all(size == 20.0 for size in pockets[0].size)

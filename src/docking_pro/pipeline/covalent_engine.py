@@ -92,7 +92,12 @@ def verify_covalent_tether(
             expected_chain, expected_resnum = parse_covalent_residue_token(covalent_residue)
         except ValueError:
             return True, ""
-        chain_in_file = match.group(2)
+        # Compare the chain as written on both sides. The chain is no longer
+        # upper-cased on the way to Meeko (07#13), so a mismatch here is a real
+        # mismatch rather than the case fold; strip only, since Meeko writes a
+        # blank chain as spaces.
+        chain_in_file = str(match.group(2) or "").strip()
+        expected_chain = str(expected_chain or "").strip()
         try:
             resnum_in_file = int(match.group(3))
         except ValueError:

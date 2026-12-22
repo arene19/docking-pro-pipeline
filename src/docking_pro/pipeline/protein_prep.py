@@ -32,6 +32,7 @@ from docking_pro.pipeline.prep_policy import (
     ReceptorPrepPolicy,
     ReceptorPrepRecord,
     classify_heteroresidue,
+    is_modified_polymer_residue,
 )
 
 logger = get_logger(__name__)
@@ -259,6 +260,16 @@ class ChainSelect(Select):
             return resname not in SOLVENT_RESNAMES
 
         if not _is_hetero_residue(residue) and resname not in WATER_RESNAMES:
+            return True
+
+        # 07#2: a modified polymer residue (MSE, SEP, HYP, MLY...) carries a
+        # HETATM flag but is part of the chain. Classifying it sent it to the
+        # "cofactor" catch-all and deleted it under the default policy, leaving
+        # a backbone gap and robbing PDBFixer's replaceNonstandardResidues() of
+        # the residue it exists to convert.
+        if is_modified_polymer_residue(resname):
+            if self.record is not None:
+                self.record.modified_residues_retained.append(resname)
             return True
 
         category = classify_heteroresidue(resname)
