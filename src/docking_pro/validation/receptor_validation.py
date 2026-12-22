@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import tempfile
+import threading
+import uuid
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import numpy as np
 import yaml
@@ -55,6 +60,9 @@ REDOCKING_RMSD_MARGINAL_ANGSTROM = 3.0
 MIN_NATIVE_LIGAND_HEAVY_ATOMS = 5
 
 _REDOCKING_SIDECAR = ("results", "redocking_validation.json")
+# Guard file for the sidecar's read-modify-write; see ``_redocking_sidecar_guard``.
+_REDOCKING_SIDECAR_GUARD = "redocking_validation.json.guard"
+_sidecar_thread_lock = threading.Lock()
 
 
 @dataclass
@@ -369,6 +377,61 @@ def _redocking_sidecar_path() -> Path:
     return rel(*_REDOCKING_SIDECAR)
 
 
+def _os_lock_fd(fd: int) -> None:
+    try:
+        import fcntl
+    except ImportError:  # Windows (dev checkouts only; the backend ships on Linux)
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+
+
+def _os_unlock_fd(fd: int) -> None:
+    try:
+        import fcntl
+    except ImportError:
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+@contextmanager
+def _redocking_sidecar_guard() -> Iterator[None]:
+    """Serialise the sidecar's read-modify-write (review 09#5).
+
+    ``save_redocking_result`` loads the whole sidecar, adds one target and
+    writes it back, so two targets validated at once would each write a copy
+    of what they read and one result would be lost. Held only for that
+    read-modify-write, never for a docking run.
+
+    The guard file is resolved through :func:`docking_pro.paths.rel`, so it is
+    scoped per Docking Station just like the sidecar it protects. An OS file
+    lock covers other processes and is dropped by the kernel if the holder
+    dies; the thread lock covers threads of this process, which is what the
+    API worker and the Streamlit batch threads actually are. This mirrors
+    ``pipeline.run_lock._lock_file_guard``; the two are deliberately separate
+    so a medium-severity fix does not touch the pipeline run lock.
+    """
+    guard = _redocking_sidecar_path().with_name(_REDOCKING_SIDECAR_GUARD)
+    guard.parent.mkdir(parents=True, exist_ok=True)
+    with _sidecar_thread_lock:
+        fd = os.open(str(guard), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            _os_lock_fd(fd)
+            try:
+                yield
+            finally:
+                _os_unlock_fd(fd)
+        finally:
+            os.close(fd)
+
+
 def load_redocking_validation_sidecar() -> dict[str, Any]:
     """Return the cumulative ``results/redocking_validation.json`` sidecar, or ``{}``."""
     path = _redocking_sidecar_path()
@@ -376,7 +439,14 @@ def load_redocking_validation_sidecar() -> dict[str, Any]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except json.JSONDecodeError:
+        # Every writer publishes the file whole (unique temp + ``replace``), so
+        # this should not happen; log it rather than letting every stored
+        # redocking result vanish from the UI without a trace (review 09#5).
+        logger.warning("Redocking sidecar %s is not valid JSON; ignoring it", path)
+        return {}
+    except OSError:
+        logger.warning("Redocking sidecar %s could not be read; ignoring it", path)
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -387,14 +457,26 @@ def save_redocking_result(result: RedockingResult) -> Path:
     Target-scoped (not per-run) — mirrors the shape of ``receptor_prep.json``
     but keyed by target since a redocking check is "valid until the structure
     or grid setup changes", not tied to any one docking run.
+
+    The load/mutate/write is serialised per station and the temp file carries a
+    unique suffix, so two targets validated at the same time cannot lose a
+    result or publish a half-written sidecar (review 09#5).
     """
     path = _redocking_sidecar_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    existing = load_redocking_validation_sidecar()
-    existing[result.target_name] = result.to_dict()
-    tmp_path = path.with_suffix(".json.tmp")
-    tmp_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
-    tmp_path.replace(path)
+    with _redocking_sidecar_guard():
+        existing = load_redocking_validation_sidecar()
+        existing[result.target_name] = result.to_dict()
+        tmp_path = path.with_suffix(f".json.tmp.{uuid.uuid4().hex}")
+        try:
+            tmp_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+            tmp_path.replace(path)
+        except BaseException:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+            raise
     return path
 
 
@@ -462,14 +544,18 @@ def _pdb_residue_mol(
         def accept_residue(self, residue) -> bool:
             return residue is target_residue
 
-    tmp_dir = rel("validation")
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    tmp_pdb = tmp_dir / f"_tmp_native_extract_{resname}_{chain}_{resnum}.pdb"
+    # A private temp directory, not a fixed name in the shared station
+    # directory: two overlapping validation requests in one station used to
+    # resolve the same path, so one request's write truncated the file the
+    # other was parsing and its cleanup deleted the file underneath
+    # (review 09#5). ``calculate_docking_rmsd`` already works this way.
     try:
-        io = PDBIO()
-        io.set_structure(structure)
-        io.save(str(tmp_pdb), _SingleResidueSelect())
-        mol = Chem.MolFromPDBFile(str(tmp_pdb), removeHs=False, sanitize=False)
+        with tempfile.TemporaryDirectory(prefix="native_extract_") as tmp_dir:
+            tmp_pdb = Path(tmp_dir) / f"{resname}_{chain}_{resnum}.pdb"
+            io = PDBIO()
+            io.set_structure(structure)
+            io.save(str(tmp_pdb), _SingleResidueSelect())
+            mol = Chem.MolFromPDBFile(str(tmp_pdb), removeHs=False, sanitize=False)
         if mol is None:
             return None
         try:
@@ -479,11 +565,6 @@ def _pdb_residue_mol(
         return mol
     except Exception:
         return None
-    finally:
-        try:
-            tmp_pdb.unlink()
-        except OSError:
-            pass
 
 
 def _assign_smiles_onto_coords(template_smiles: str, pdb_mol: Chem.Mol) -> str | None:
@@ -1269,71 +1350,72 @@ def validate_receptor(
 
         validation_dir = rel("validation")
         validation_dir.mkdir(parents=True, exist_ok=True)
-        temp_lig = validation_dir / f"_tmp_{target_name}_{ref_ligand_name or 'pose'}.pdb"
         receptor_for_contacts = (
             paths["protonated_pdb"] if paths["protonated_pdb"].is_file() else raw_pdb
         )
 
-        if _pdbqt_to_temp_pdb(pose_path, temp_lig):
-            pocket_res = _residues_near_ligand(
-                raw_pdb,
-                native_res,
-                cutoff=5.0,
-                ligand_chain_id=ligand_instance_chain,
-                protein_chain_id=chain,
-            )
-            recovered = []
-            for residue in pocket_res[:12]:
-                dist = _min_ligand_residue_distance(
-                    temp_lig, receptor_for_contacts, chain, residue["resnum"]
+        # A private temp directory rather than a fixed name under the shared
+        # station ``validation`` directory: two overlapping validations of one
+        # target resolved the same path, so each overwrote the pose the other
+        # was measuring contacts against (review 09#5).
+        with tempfile.TemporaryDirectory(prefix="pose_contacts_") as pose_tmp_dir:
+            temp_lig = Path(pose_tmp_dir) / f"{target_name}_{ref_ligand_name or 'pose'}.pdb"
+            if _pdbqt_to_temp_pdb(pose_path, temp_lig):
+                pocket_res = _residues_near_ligand(
+                    raw_pdb,
+                    native_res,
+                    cutoff=5.0,
+                    ligand_chain_id=ligand_instance_chain,
+                    protein_chain_id=chain,
                 )
-                if dist is not None and dist <= contact_cutoff:
-                    recovered.append(f"{residue['resname']}{residue['resnum']}({dist:.2f}Å)")
+                recovered = []
+                for residue in pocket_res[:12]:
+                    dist = _min_ligand_residue_distance(
+                        temp_lig, receptor_for_contacts, chain, residue["resnum"]
+                    )
+                    if dist is not None and dist <= contact_cutoff:
+                        recovered.append(f"{residue['resname']}{residue['resnum']}({dist:.2f}Å)")
 
-            report.checks.append(
-                CheckResult(
-                    "pocket_contacts",
-                    f"Docked pose contacts pocket (≤{contact_cutoff:.0f} Å to native-neighbor residues)",
-                    bool(recovered),
-                    "Contacts: " + ", ".join(recovered)
-                    if recovered
-                    else "No pocket residue within cutoff — pose may be misaligned or pocket definition too strict",
-                    recovered,
+                report.checks.append(
+                    CheckResult(
+                        "pocket_contacts",
+                        f"Docked pose contacts pocket (≤{contact_cutoff:.0f} Å to native-neighbor residues)",
+                        bool(recovered),
+                        "Contacts: " + ", ".join(recovered)
+                        if recovered
+                        else "No pocket residue within cutoff — pose may be misaligned or pocket definition too strict",
+                        recovered,
+                    )
                 )
-            )
 
-            contacts_to_check = key_contacts if key_contacts is not None else key_contacts_from_config(
-                receptor_info
-            )
-            for contact in contacts_to_check:
-                ch = contact.get("chain", chain)
-                rn = int(contact["resnum"])
-                label = contact.get("label", f"{contact.get('resname', '')}{rn}")
-                dist = _min_ligand_residue_distance(temp_lig, receptor_for_contacts, ch, rn)
-                if dist is None:
-                    report.checks.append(
-                        CheckResult(
-                            f"optional_contact_{ch}_{rn}",
-                            f"Key residue: {label}",
-                            False,
-                            f"Residue {ch}:{rn} not found",
+                contacts_to_check = key_contacts if key_contacts is not None else key_contacts_from_config(
+                    receptor_info
+                )
+                for contact in contacts_to_check:
+                    ch = contact.get("chain", chain)
+                    rn = int(contact["resnum"])
+                    label = contact.get("label", f"{contact.get('resname', '')}{rn}")
+                    dist = _min_ligand_residue_distance(temp_lig, receptor_for_contacts, ch, rn)
+                    if dist is None:
+                        report.checks.append(
+                            CheckResult(
+                                f"optional_contact_{ch}_{rn}",
+                                f"Key residue: {label}",
+                                False,
+                                f"Residue {ch}:{rn} not found",
+                            )
                         )
-                    )
-                else:
-                    ok = dist <= contact_cutoff
-                    report.checks.append(
-                        CheckResult(
-                            f"optional_contact_{ch}_{rn}",
-                            f"Key residue: {label}",
-                            ok,
-                            f"min heavy-atom distance = {dist:.2f} Å (≤ {contact_cutoff:.1f} Å = contact)",
-                            round(dist, 2),
+                    else:
+                        ok = dist <= contact_cutoff
+                        report.checks.append(
+                            CheckResult(
+                                f"optional_contact_{ch}_{rn}",
+                                f"Key residue: {label}",
+                                ok,
+                                f"min heavy-atom distance = {dist:.2f} Å (≤ {contact_cutoff:.1f} Å = contact)",
+                                round(dist, 2),
+                            )
                         )
-                    )
-            try:
-                temp_lig.unlink()
-            except OSError:
-                pass
 
         if receptor_for_contacts.is_file():
             plip_out = validation_dir / f"{target_name}_{ref_ligand_name or 'pose'}_plip.csv"
