@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -11,6 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from matplotlib.figure import Figure
 
 from docking_pro.logging_config import get_logger
 from docking_pro.export.limitations import SCORE_DISCLAIMER
@@ -23,8 +25,20 @@ logger = get_logger(__name__)
 DOCKING_SCORE_AXIS_LABEL = "Docking score (kcal/mol, heuristic)"
 
 
+# 09#2: the figures themselves are now built on `matplotlib.figure.Figure`, which
+# pyplot never registers, so no two callers can share a "current figure". What
+# stays global is the style: `plt.rcParams` and seaborn's theme are process-wide
+# and are read as each artist is created. `generate_publication_figures` is
+# therefore serialized on this lock, so one caller cannot restyle another's
+# figures mid-draw.
+_STYLE_LOCK = threading.Lock()
+
+
 def set_academic_style() -> None:
-    """Set standard matplotlib parameters for academic publishing."""
+    """Set standard matplotlib parameters for academic publishing.
+
+    Mutates process-global state; callers hold ``_STYLE_LOCK``.
+    """
     plt.rcParams.update(
         {
             "font.family": "sans-serif",
@@ -218,7 +232,8 @@ def _ligand_bar_color(name: str) -> str:
 def generate_cnn_affinity_heatmap(mat: pd.DataFrame, out_dir: Path, suffix: str) -> Path | None:
     if mat is None or mat.empty:
         return None
-    fig, ax = plt.subplots(figsize=(max(6.4, 1.4 * mat.shape[1] + 3.5), max(5.5, 0.38 * mat.shape[0] + 2.8)))
+    fig = Figure(figsize=(max(6.4, 1.4 * mat.shape[1] + 3.5), max(5.5, 0.38 * mat.shape[0] + 2.8)))
+    ax = fig.subplots()
     sns.heatmap(
         mat,
         annot=True,
@@ -243,10 +258,9 @@ def generate_cnn_affinity_heatmap(mat: pd.DataFrame, out_dir: Path, suffix: str)
         color="#555555",
         wrap=True,
     )
-    plt.tight_layout()
+    fig.tight_layout()
     out_path = out_dir / f"publication_cnn_affinity_heatmap_{suffix}.png"
-    plt.savefig(out_path, dpi=300)
-    plt.close()
+    fig.savefig(out_path, dpi=300)
     logger.info("Saved CNN heatmap: %s", out_path)
     return out_path
 
@@ -260,7 +274,8 @@ def generate_cnn_ranks_by_target(mat: pd.DataFrame, out_dir: Path, suffix: str) 
     n = len(targets)
     ncols = 1 if n == 1 else (2 if n <= 4 else 3)
     nrows = int(np.ceil(n / ncols))
-    fig, axes = plt.subplots(nrows, ncols, figsize=(5.2 * ncols, 4.1 * nrows), squeeze=False)
+    fig = Figure(figsize=(5.2 * ncols, 4.1 * nrows))
+    axes = fig.subplots(nrows, ncols, squeeze=False)
     for idx, target in enumerate(targets):
         ax = axes[idx // ncols][idx % ncols]
         series = mat[target].dropna().sort_values(ascending=True)
@@ -292,8 +307,7 @@ def generate_cnn_ranks_by_target(mat: pd.DataFrame, out_dir: Path, suffix: str) 
     fig.suptitle("Ranked CNN affinity per target", fontweight="semibold", y=1.04)
     fig.tight_layout()
     out_path = out_dir / f"publication_cnn_ranks_by_target_{suffix}.png"
-    plt.savefig(out_path, dpi=300, bbox_inches="tight")
-    plt.close()
+    fig.savefig(out_path, dpi=300, bbox_inches="tight")
     logger.info("Saved CNN ranks: %s", out_path)
     return out_path
 
@@ -415,7 +429,8 @@ def generate_heatmap_figure(df: pd.DataFrame, out_dir: Path, suffix: str, primar
         df_sorted = df
 
     heatmap_data = df_sorted.set_index(ligand_col)[receptor_cols]
-    fig, ax = plt.subplots(figsize=(6, 8))
+    fig = Figure(figsize=(6, 8))
+    ax = fig.subplots()
     sns.heatmap(
         heatmap_data,
         annot=True,
@@ -430,7 +445,7 @@ def generate_heatmap_figure(df: pd.DataFrame, out_dir: Path, suffix: str, primar
     ax.set_title("Molecular Docking Target Affinity Heatmap", pad=15, fontweight="bold")
     ax.set_xlabel("Biological Targets", fontweight="semibold")
     ax.set_ylabel("Evaluated Compounds", fontweight="semibold")
-    plt.xticks(rotation=15, ha="right")
+    plt.setp(ax.get_xticklabels(), rotation=15, ha="right")
     fig.text(
         0.5,
         -0.02,
@@ -440,10 +455,9 @@ def generate_heatmap_figure(df: pd.DataFrame, out_dir: Path, suffix: str, primar
         fontsize=7,
         wrap=True,
     )
-    plt.tight_layout()
+    fig.tight_layout()
     out_path = out_dir / f"publication_heatmap_{suffix}.png"
-    plt.savefig(out_path, dpi=300)
-    plt.close()
+    fig.savefig(out_path, dpi=300)
     logger.info("Saved heatmap figure: %s", out_path)
 
 
@@ -476,7 +490,8 @@ def generate_stereoselectivity_figure(
         return
 
     pair_df = pd.DataFrame(paired_data)
-    fig, ax = plt.subplots(figsize=(8, 5))
+    fig = Figure(figsize=(8, 5))
+    ax = fig.subplots()
     x = np.arange(len(pair_df))
     width = 0.35
     ax.bar(
@@ -514,10 +529,9 @@ def generate_stereoselectivity_figure(
         fontsize=7,
         wrap=True,
     )
-    plt.tight_layout()
+    fig.tight_layout()
     out_path = out_dir / f"publication_stereoselectivity_{suffix}.png"
-    plt.savefig(out_path, dpi=300)
-    plt.close()
+    fig.savefig(out_path, dpi=300)
     logger.info("Saved stereoselectivity figure: %s", out_path)
 
 
@@ -563,7 +577,8 @@ def generate_admet_table_figure(df: pd.DataFrame, out_dir: Path, suffix: str) ->
     table_data = table_data.sort_values(by="Compound").reset_index(drop=True)
 
     fig_w = 8.5 if len(headers) <= 5 else 11.0
-    fig, ax = plt.subplots(figsize=(fig_w, len(table_data) * 0.35 + 1.4))
+    fig = Figure(figsize=(fig_w, len(table_data) * 0.35 + 1.4))
+    ax = fig.subplots()
     ax.axis("off")
     ax.axis("tight")
     tbl = ax.table(cellText=table_data.values, colLabels=table_data.columns, loc="center", cellLoc="center")
@@ -593,10 +608,9 @@ def generate_admet_table_figure(df: pd.DataFrame, out_dir: Path, suffix: str) ->
         style="italic",
         color="#555555",
     )
-    plt.tight_layout(rect=(0, 0.06, 1, 1))
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     out_path = out_dir / f"publication_admet_table_{suffix}.png"
-    plt.savefig(out_path, dpi=300)
-    plt.close()
+    fig.savefig(out_path, dpi=300)
     logger.info("Saved ADMET table figure: %s", out_path)
 
 
@@ -649,7 +663,8 @@ def generate_fingerprint_figure(
     top_residues = rf_df.groupby("Residue")["Total_Contacts"].sum().sort_values(ascending=False).index.tolist()
     summary_df = rf_df.groupby("Residue")[["Hydrogen Bonds", "Hydrophobic Contacts"]].sum().loc[top_residues]
 
-    fig, ax = plt.subplots(figsize=(10, 5))
+    fig = Figure(figsize=(10, 5))
+    ax = fig.subplots()
     x = np.arange(len(summary_df))
     width = 0.6
     ax.bar(
@@ -680,10 +695,9 @@ def generate_fingerprint_figure(
     sns.despine(ax=ax, top=True, right=True)
     ax.yaxis.grid(True, linestyle="--", alpha=0.5)
     ax.set_axisbelow(True)
-    plt.tight_layout()
+    fig.tight_layout()
     out_path = out_dir / f"publication_residue_interactions_{suffix}.png"
-    plt.savefig(out_path, dpi=300)
-    plt.close()
+    fig.savefig(out_path, dpi=300)
     logger.info("Saved fingerprint figure: %s", out_path)
 
 
@@ -693,7 +707,26 @@ def generate_publication_figures(
     output_dir: str | Path | None = None,
     selected_ligands: set[str] | None = None,
 ) -> Path:
-    """Generate the full publication figure set for the active station."""
+    """Generate the full publication figure set for the active station.
+
+    Serialized: the route behind this is a sync ``def``, so FastAPI runs it in
+    its threadpool and two requests can be inside it at once, while the
+    matplotlib style it sets up is process-global (09#2).
+    """
+    with _STYLE_LOCK:
+        return _generate_publication_figures(
+            config_path=config_path,
+            output_dir=output_dir,
+            selected_ligands=selected_ligands,
+        )
+
+
+def _generate_publication_figures(
+    *,
+    config_path: str | Path | None = None,
+    output_dir: str | Path | None = None,
+    selected_ligands: set[str] | None = None,
+) -> Path:
     selected_ligands = selected_ligands or set()
     config = load_config(config_path)
     receptor_names = list((config.get("receptors") or {}).keys())

@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
 import pandas as pd
 import pytest
 
@@ -21,10 +22,17 @@ from docking_pro.viz.publication_plots import (
 
 
 def _capture_saved_figure():
+    """Capture the figure each generator saves.
+
+    This used to read `plt.gcf()`, which only worked because the figures were
+    pyplot's process-global "current figure" - the thing 09#2 is about. The
+    figure now arrives as `self` on `Figure.savefig`, so the harness no longer
+    depends on global state. Every assertion below is unchanged.
+    """
     captured: list = []
 
-    def _savefig(*args, **kwargs):
-        captured.append(plt.gcf())
+    def _savefig(self, *args, **kwargs):
+        captured.append(self)
 
     return captured, _savefig
 
@@ -44,7 +52,7 @@ def test_heatmap_figure_axis_labels(tmp_path) -> None:
     df = pd.DataFrame({"Ligand": ["warfarin_S", "aspirin"], "VKORC1": [-8.1, -7.2]})
     captured, savefig = _capture_saved_figure()
 
-    with patch.object(plt, "savefig", side_effect=savefig):
+    with patch.object(Figure, "savefig", savefig):
         generate_heatmap_figure(df, tmp_path, "unit", primary_target="VKORC1")
 
     assert captured, "heatmap figure was not saved"
@@ -69,7 +77,7 @@ def test_stereoselectivity_figure_axis_labels(tmp_path) -> None:
     )
     captured, savefig = _capture_saved_figure()
 
-    with patch.object(plt, "savefig", side_effect=savefig):
+    with patch.object(Figure, "savefig", savefig):
         generate_stereoselectivity_figure(df, tmp_path, "unit", "VKORC1")
 
     assert captured
@@ -92,7 +100,7 @@ def test_fingerprint_figure_axis_labels(tmp_path) -> None:
     )
     captured, savefig = _capture_saved_figure()
 
-    with patch.object(plt, "savefig", side_effect=savefig):
+    with patch.object(Figure, "savefig", savefig):
         generate_fingerprint_figure(df, tmp_path, "unit", target_receptor="VKORC1")
 
     assert captured
@@ -119,7 +127,7 @@ def test_admet_table_includes_heuristic_columns_and_caption(tmp_path) -> None:
         ]
     )
     captured, savefig = _capture_saved_figure()
-    with patch.object(plt, "savefig", side_effect=savefig):
+    with patch.object(Figure, "savefig", savefig):
         generate_admet_table_figure(df, tmp_path, "unit")
 
     assert captured
@@ -157,7 +165,7 @@ def test_cnn_heatmap_includes_rank_within_column_disclaimer(tmp_path) -> None:
 
     mat = pd.DataFrame({"CA_IX": [6.1, 5.2]}, index=["warfarin_S", "warfarin_R"])
     captured, savefig = _capture_saved_figure()
-    with patch.object(plt, "savefig", side_effect=savefig):
+    with patch.object(Figure, "savefig", savefig):
         generate_cnn_affinity_heatmap(mat, tmp_path, "unit")
     assert captured
     blob = " ".join(t.get_text() for t in captured[0].texts)
