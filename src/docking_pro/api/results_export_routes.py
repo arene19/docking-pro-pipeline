@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import csv
 import json
+import os
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
+from starlette.background import BackgroundTask
 from pydantic import BaseModel
 
 from docking_pro.api.auth import (
@@ -30,6 +34,19 @@ from docking_pro.logging_config import get_logger
 from docking_pro.paths import active_station_context, clear_paths_cache, rel
 from docking_pro.workspace.manager import station_exists, validate_station_id
 from docking_pro.workflow.station_io import station_zip_max_bytes
+
+# 03#9: the SDF route had no cap, so one request could turn a whole screening
+# library into RDKit molecules and one joined string in the API process.
+_DEFAULT_SDF_POSE_CAP = 5000
+
+
+def _sdf_pose_cap() -> int:
+    raw = os.environ.get("DOCKING_PRO_SDF_MAX_POSES", str(_DEFAULT_SDF_POSE_CAP)).strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return _DEFAULT_SDF_POSE_CAP
+    return max(1, value)
 
 logger = get_logger(__name__)
 
@@ -1670,6 +1687,26 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
             clear_paths_cache()
             from docking_pro.viz import pose_interactions as pose_tools
 
+            # 03#9: top_n=0 means every ligand, and each pose becomes an RDKit
+            # molecule before the whole file is joined into one string, encoded,
+            # saved and returned — gigabytes of the API process's memory on a
+            # real screening library. The PyMOL route caps top_n at 200; this
+            # one had no cap at all.
+            pose_cap = _sdf_pose_cap()
+            per_ligand = max(1, int(poses_per_ligand))
+            requested_top_n = max(0, top_n)
+            capped_scope = False
+            if requested_top_n <= 0:
+                requested_top_n = max(1, pose_cap // per_ligand)
+                capped_scope = True
+            elif requested_top_n * per_ligand > pose_cap:
+                raise HTTPException(
+                    status_code=413,
+                    detail=(
+                        f"That would export {requested_top_n * per_ligand} poses; the limit is "
+                        f"{pose_cap}. Lower top_n or poses_per_ligand, or narrow the scope."
+                    ),
+                )
             selection, notes = _select_export_poses(
                 station_id,
                 view_scope=view_scope,
@@ -1678,9 +1715,13 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                 stem=stem,
                 models=models,
                 run_id=run_id,
-                top_n=max(0, top_n),
+                top_n=requested_top_n,
                 poses_per_ligand=poses_per_ligand,
             )
+            if capped_scope and len(selection) >= pose_cap:
+                notes = list(notes) + [
+                    f"Capped at {pose_cap} poses; pass top_n to choose which ligands to export."
+                ]
             if not selection:
                 reason = " ".join(notes) or "this scope has no docked poses."
                 return _empty_export(reason, "chemical/x-mdl-sdfile")
@@ -1930,7 +1971,7 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
         selected_run_id: str | None,
         timezone_name: str | None,
     ) -> Response:
-        from docking_pro.export.export_paths import build_export_basename, save_export_copy
+        from docking_pro.export.export_paths import build_export_basename
 
         basename = build_export_basename(
             station_id,
@@ -1952,10 +1993,25 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
             "pymol_pml": "pml",
         }.get(kind, "bin")
         filename = f"{basename}.{ext}"
-        saved = save_export_copy(payload, filename)
+        # 03#10: every download used to write a second, permanent copy into
+        # workspaces/<station>/results/exports/, and nothing ever deleted one, so
+        # repeatedly exporting a large table filled the station's disk — which
+        # then breaks runs and job-store writes. Capping it was the other option;
+        # not writing it is what was chosen, because the copy was never an audit
+        # record: nothing in the tree reads the directory back, no audit event is
+        # written for it, and it is in neither the station zip nor the install
+        # backup. The user already has the file, in their browser's downloads.
+        #
+        # The directory itself stays, and so does everything in it: the Streamlit
+        # export panel writes there on an explicit Save, which is a feature and
+        # is untouched. What stops is the automatic copy nobody asked for.
+        #
+        # X-Arene-Export-Path goes with it. web/src/api.ts reads that header and
+        # web/src/download.ts renders "Project copy: <path>"; with no header, it
+        # falls back to its Downloads-folder sentence, which it already has for
+        # any server that sends none.
         headers = {
             "Content-Disposition": f'attachment; filename="{filename}"',
-            "X-Arene-Export-Path": str(saved),
             "X-Arene-Export-Filename": filename,
         }
         return Response(content=payload, media_type=media_type, headers=headers)
@@ -2235,22 +2291,33 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
         station_id = _station_guard(station_id, caller)
         _require_export_permission(caller)
         # Local project backup is available on Pro+ (REST API), not only Enterprise.
-        from docking_pro.workflow.station_io import export_station_zip
+        from docking_pro.workflow.station_io import export_station_zip_to_path
 
         email = caller.email if caller and api_rbac_active() else None
         role = caller.role if caller and api_rbac_active() else None
+        # 11#15: build the archive on disk and stream it, so a multi-GB station
+        # cannot push the API process (which also runs the docking jobs) into an
+        # OOM kill. The temp copy is deleted once the response has been sent.
+        temp_dir = Path(tempfile.mkdtemp(prefix="station_export_"))
+        dest = temp_dir / f"{station_id}_backup.zip"
         try:
-            payload = export_station_zip(station_id, caller_email=email, caller_role=role)
+            export_station_zip_to_path(
+                station_id, dest, caller_email=email, caller_role=role
+            )
         except PermissionError as exc:
+            shutil.rmtree(temp_dir, ignore_errors=True)
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except FileNotFoundError as exc:
+            shutil.rmtree(temp_dir, ignore_errors=True)
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except Exception as exc:
+            shutil.rmtree(temp_dir, ignore_errors=True)
             raise HTTPException(status_code=500, detail=str(exc)) from exc
-        return Response(
-            content=payload,
+        return FileResponse(
+            dest,
             media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{station_id}_backup.zip"'},
+            filename=f"{station_id}_backup.zip",
+            background=BackgroundTask(shutil.rmtree, temp_dir, ignore_errors=True),
         )
 
     @router.post("/stations/import-zip")

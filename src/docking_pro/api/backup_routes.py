@@ -7,6 +7,9 @@ grant for every project. Other callers get the same station list as GET /station
 from __future__ import annotations
 
 import json
+import os
+import threading
+import uuid
 import zipfile
 from collections.abc import Iterable
 from datetime import datetime, timezone
@@ -22,6 +25,95 @@ from docking_pro.paths import get_project_root
 logger = get_logger(__name__)
 
 _SECRET_NAMES = {".env", "credentials.json", ".env.customer", ".env.local"}
+
+# 02#5: two backups in the same second used to compute the same filename and
+# write the same zip with no lock, so the download was truncated, and if an
+# install-wide write finished last a station-scoped caller was served the
+# install-wide zip. Each backup now gets a unique name and they are serialised.
+_BACKUP_WRITE_LOCK = threading.Lock()
+
+# 02#6 said every backup stays on disk forever. How many to keep: 0, the
+# default, keeps every one.
+#
+# Setting this is not only a policy choice about this app's own backups. The
+# hand-run backup-projects.bat / .sh write the same arene-projects-*.zip name
+# into the same backups/ folder, and _prune_old_backups cannot tell the two
+# apart — so on a host-rooted install a non-zero value deletes zips the user
+# made with the double-click tool as well.
+#
+# Pruning is opt-in: PR #7 (compliance data loss) introduces a retention model
+# that is time-based, gated on the compliance pack, and aware of legal holds,
+# and it lands before this. A count-based sweep here cannot see any of that, so
+# an install configured to keep material for N days — or to hold specific runs
+# indefinitely — could still have its backups deleted by this. An admin who
+# wants the disk bounded today sets DOCKING_PRO_BACKUP_RETENTION explicitly.
+_DEFAULT_BACKUP_RETENTION = 0
+_RETENTION_ENV = "DOCKING_PRO_BACKUP_RETENTION"
+_PARTIAL_SUFFIX = ".partial"
+
+
+def _backup_retention() -> int:
+    raw = os.environ.get(_RETENTION_ENV, str(_DEFAULT_BACKUP_RETENTION)).strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return _DEFAULT_BACKUP_RETENTION
+    return max(0, value)
+
+
+def _prune_old_backups(dest_dir: Path, keep: Path) -> None:
+    """Delete all but the newest ``_backup_retention()`` zips in ``dest_dir``.
+
+    ``keep`` is never deleted, whatever the retention setting.
+
+    It cannot be said that only this package's own backups are considered, and
+    an earlier version of this docstring claimed exactly that. The hand-run
+    ``backup-projects.bat`` (line 14) and ``backup-projects.sh`` (line 8) write
+    ``backups/arene-projects-<stamp>.zip`` — independently, the same name in the
+    same folder this sweeps. Nothing in the name distinguishes them, so on a
+    host-rooted install a non-zero retention deletes zips this application never
+    wrote. That is why the default is 0; see ``_DEFAULT_BACKUP_RETENTION``.
+    """
+    retention = _backup_retention()
+    if retention < 1:
+        return
+    # A single unreadable entry must not cancel the sweep (see the same note in
+    # export_paths._prune_export_copies): a briefly locked file would otherwise
+    # make this silently do nothing.
+    dated: list[tuple[float, Path]] = []
+    try:
+        candidates = list(dest_dir.glob("arene-projects-*.zip"))
+    except OSError:
+        return
+    for path in candidates:
+        try:
+            if not path.is_file():
+                continue
+            dated.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    # ``keep`` is held out of the list rather than skipped inside the slice: on
+    # a timestamp tie it could otherwise fall into the delete slice itself and
+    # the skip would leave everything in place (see the same note in
+    # export_paths._prune_export_copies).
+    zips = [
+        path
+        for _, path in sorted(dated, key=lambda item: item[0], reverse=True)
+        if path != keep
+    ]
+    for path in zips[max(retention - 1, 0):]:
+        try:
+            path.unlink()
+            logger.info("Pruned old project backup %s (retention %s)", path.name, retention)
+        except OSError as exc:
+            logger.warning("Could not prune old backup %s: %s", path, exc)
+
+
+def _sidecar_for(dest_dir: Path) -> dict[str, Any]:
+    try:
+        return json.loads((dest_dir / "last_backup.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def _exclude_from_project_backup(path: Path) -> bool:
@@ -54,21 +146,51 @@ def backup_dir() -> Path:
 
 
 def last_backup_status() -> dict[str, Any]:
+    """Describe the newest **complete** backup, and what it covers.
+
+    02#6: a zip left behind by a failed write was reported as the latest good
+    backup, so an admin believed a valid backup existed. Partial writes now live
+    under ``*.zip.partial`` and are skipped here. The sidecar's scope is also
+    reported, because a station-scoped backup is not an install backup and used
+    to be presented as one.
+
+    The backup folder is shared with the hand-run ``backup-projects`` scripts,
+    which write the same file name, so the newest zip here is not necessarily
+    one this application wrote. That is why the scope is reported only when the
+    sidecar names this very file (``describes_latest``): a backup the launcher
+    wrote is still a real backup and is reported as the newest one, but no scope
+    from a different backup is ever attached to it.
+    """
     latest: Path | None = None
+    latest_dir: Path | None = None
     for folder in _backup_candidates():
         if not folder.is_dir():
             continue
         for path in folder.glob("arene-projects-*.zip"):
+            if path.name.endswith(_PARTIAL_SUFFIX) or not path.is_file():
+                continue
             if latest is None or path.stat().st_mtime > latest.stat().st_mtime:
                 latest = path
+                latest_dir = folder
     if latest is None:
-        return {"exists": False, "path": None, "filename": None, "created_at": None}
+        return {
+            "exists": False,
+            "path": None,
+            "filename": None,
+            "created_at": None,
+            "scope": None,
+            "stations": [],
+        }
     stamp = datetime.fromtimestamp(latest.stat().st_mtime, tz=timezone.utc).replace(microsecond=0)
+    sidecar = _sidecar_for(latest_dir) if latest_dir is not None else {}
+    describes_latest = str(sidecar.get("filename") or "") == latest.name
     return {
         "exists": True,
         "path": str(latest),
         "filename": latest.name,
         "created_at": stamp.isoformat(),
+        "scope": (sidecar.get("scope") if describes_latest else None),
+        "stations": (list(sidecar.get("stations") or []) if describes_latest else []),
     }
 
 
@@ -160,34 +282,52 @@ def create_projects_backup(station_ids: Iterable[str] | None = None) -> Path:
     root = get_project_root()
     dest_dir = backup_dir()
     stamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
-    dest = dest_dir / f"arene-projects-{stamp}.zip"
+    # 02#5: a per-second stamp collides on a double-click or on two callers with
+    # different scopes; the unique suffix makes each caller's file its own.
+    dest = dest_dir / f"arene-projects-{stamp}-{uuid.uuid4().hex[:8]}.zip"
+    staging = dest.with_name(dest.name + _PARTIAL_SUFFIX)
     sources = [("workspaces", root / "workspaces"), ("runs", root / "runs"), ("results", root / "results")]
-    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for prefix, folder in sources:
-            if not folder.is_dir():
-                continue
-            for path in folder.rglob("*"):
-                if not path.is_file():
-                    continue
-                relative = path.relative_to(folder)
-                if allowed is not None and (not relative.parts or relative.parts[0] not in allowed):
-                    continue
-                if "__pycache__" in path.parts or path.suffix == ".pyc" or _exclude_from_project_backup(path):
-                    continue
-                zf.write(path, arcname=f"{prefix}/{relative.as_posix()}")
-    sidecar = dest_dir / "last_backup.json"
-    sidecar.write_text(
-        json.dumps(
-            {
-                "created_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-                "filename": dest.name,
-                "bytes": dest.stat().st_size,
-            },
-            indent=2,
+    with _BACKUP_WRITE_LOCK:
+        try:
+            with zipfile.ZipFile(staging, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for prefix, folder in sources:
+                    if not folder.is_dir():
+                        continue
+                    for path in folder.rglob("*"):
+                        if not path.is_file():
+                            continue
+                        relative = path.relative_to(folder)
+                        if allowed is not None and (not relative.parts or relative.parts[0] not in allowed):
+                            continue
+                        if "__pycache__" in path.parts or path.suffix == ".pyc" or _exclude_from_project_backup(path):
+                            continue
+                        zf.write(path, arcname=f"{prefix}/{relative.as_posix()}")
+            # 02#6: the archive only becomes a backup once it is complete. A
+            # failed write leaves nothing that status can mistake for one.
+            os.replace(staging, dest)
+        except BaseException:
+            try:
+                staging.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+
+        sidecar = dest_dir / "last_backup.json"
+        sidecar.write_text(
+            json.dumps(
+                {
+                    "created_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+                    "filename": dest.name,
+                    "bytes": dest.stat().st_size,
+                    "scope": "all" if allowed is None else "stations",
+                    "stations": sorted(allowed) if allowed is not None else [],
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
         )
-        + "\n",
-        encoding="utf-8",
-    )
+        _prune_old_backups(dest_dir, keep=dest)
     return dest
 
 

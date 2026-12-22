@@ -6,6 +6,7 @@ import io
 import os
 import re
 import shutil
+import tempfile
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -146,13 +147,29 @@ def _read_export_payload(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def export_station_zip(
+def _needs_sanitizing(path: Path) -> bool:
+    """True when the file is rewritten on the way into the archive, not copied."""
+    return path.suffix == ".log" and "logs" in path.parts
+
+
+def export_station_zip_to_path(
     station_id: str,
+    dest: Path | str,
     *,
     caller_email: str | None = None,
     caller_role: Role | None = None,
-) -> bytes:
-    """Package a station workspace into a zip archive."""
+) -> Path:
+    """Write a station workspace to ``dest`` as a zip, one file at a time.
+
+    11#15: the in-memory version read every file whole into an ``io.BytesIO``
+    archive and then copied the archive again with ``buffer.read()``, so peak
+    RSS was roughly two to three times the station's size. A real campaign's
+    station (docked poses, ``vina_maps``, figures) is easily several GB, and
+    this runs in the same process as the docking jobs — an OOM kill there takes
+    in-flight runs with it. Writing to disk and streaming the file back keeps
+    memory flat; only the sanitized log files are held in memory, and only one
+    at a time.
+    """
     if not get_tier_manager().is_feature_enabled(Feature.REST_API):
         raise PermissionError("Station zip export requires Pro or Enterprise.")
     _check_export_permission(station_id, caller_email=caller_email, caller_role=caller_role)
@@ -160,8 +177,9 @@ def export_station_zip(
     if not root.exists():
         raise FileNotFoundError(f"Station not found: {station_id}")
 
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(
             "station_manifest.yaml",
             yaml.safe_dump(
@@ -175,9 +193,33 @@ def export_station_zip(
         for path in root.rglob("*"):
             if not path.is_file() or not _should_export_file(path, root):
                 continue
-            archive.writestr(str(path.relative_to(root)), _read_export_payload(path))
-    buffer.seek(0)
-    return buffer.read()
+            arcname = str(path.relative_to(root))
+            if _needs_sanitizing(path):
+                archive.writestr(arcname, _read_export_payload(path))
+            else:
+                archive.write(path, arcname=arcname)
+    return dest
+
+
+def export_station_zip(
+    station_id: str,
+    *,
+    caller_email: str | None = None,
+    caller_role: Role | None = None,
+) -> bytes:
+    """Package a station workspace into a zip archive, as bytes.
+
+    Kept for callers that need the bytes themselves (the Streamlit download
+    button). It builds the archive on disk first, so it no longer holds two
+    copies at once; prefer :func:`export_station_zip_to_path` where the archive
+    can be streamed instead (11#15).
+    """
+    with tempfile.TemporaryDirectory(prefix="station_export_") as tmp_dir:
+        dest = Path(tmp_dir) / f"{station_id}.zip"
+        export_station_zip_to_path(
+            station_id, dest, caller_email=caller_email, caller_role=caller_role
+        )
+        return dest.read_bytes()
 
 
 def _validate_imported_station(temp_root: Path) -> None:

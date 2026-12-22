@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -205,4 +206,6 @@ def test_zip_route_succeeds_for_every_station_the_list_shows(install) -> None:
         for sid in listed_ids:
             resp = zip_fn(station_id=sid, x_api_key="k")
             assert resp.status_code == 200
-            assert resp.body[:2] == b"PK"
+            # 11#15: the archive is streamed from disk now, so the response
+            # carries a path rather than the bytes themselves.
+            assert Path(resp.path).read_bytes()[:2] == b"PK"

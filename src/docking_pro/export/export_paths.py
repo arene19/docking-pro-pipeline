@@ -1,12 +1,10 @@
-"""Stable, searchable export filenames + station workspace copies."""
+"""Stable, searchable export filenames."""
 
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 from docking_pro.export.timezone_utils import export_now
-from docking_pro.paths import rel
 
 
 def _safe_token(value: str | None, *, fallback: str = "na") -> str:
@@ -38,12 +36,3 @@ def build_export_basename(
             stamp,
         ]
     )
-
-
-def save_export_copy(payload: bytes, filename: str) -> Path:
-    """Write ``payload`` under ``workspaces/<station>/results/exports/``."""
-    out_dir = rel("results", "exports")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / Path(filename).name
-    path.write_bytes(payload)
-    return path

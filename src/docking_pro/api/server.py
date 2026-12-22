@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -18,6 +19,7 @@ from typing import Any
 
 import yaml
 
+from docking_pro.api.body_limit import BodyLimitMiddleware
 from docking_pro.api.auth import (
     api_rbac_active,
     assert_api_caller_can_run,
@@ -29,6 +31,7 @@ from docking_pro.api.auth import (
     verify_and_resolve_api_caller,
 )
 from docking_pro.api.job_store import (
+    prune_expired_jobs,
     CorruptJobStoreError,
     JobStoreWriteError,
     clear_jobs,
@@ -488,6 +491,55 @@ def _map_manifest_to_job_status(manifest_status: str | None) -> str:
 
 _TERMINAL_JOB_STATUSES = frozenset({"completed", "completed_with_errors", "failed", "cancelled"})
 
+# 02#8: `_jobs` was never pruned, so every job ever submitted stayed in memory
+# with its full ligand list, and `_queue_position` and `/jobs/active` scanned all
+# of it under `_jobs_lock` on every poll. Finished jobs are on disk and every
+# read falls back to the store, so memory only has to hold the recent ones.
+_DEFAULT_MAX_TERMINAL_JOBS_IN_MEMORY = 200
+
+
+def _max_terminal_jobs_in_memory() -> int:
+    return _env_int(
+        "DOCKING_PRO_MAX_TERMINAL_JOBS_IN_MEMORY",
+        default=_DEFAULT_MAX_TERMINAL_JOBS_IN_MEMORY,
+    )
+
+
+def _job_sort_key(job: dict[str, Any]) -> str:
+    for field in ("completed_at", "started_at", "submitted_at", "created_at"):
+        value = job.get(field)
+        if value:
+            return str(value)
+    return ""
+
+
+def _prune_jobs_in_memory() -> None:
+    """Drop expired and surplus finished jobs from `_jobs`. Call under `_jobs_lock`.
+
+    Expiry uses the job store's own TTL, so memory and disk agree on what has
+    aged out. Past that, the newest `_max_terminal_jobs_in_memory()` finished
+    jobs are kept and the rest are dropped from memory only — they stay in the
+    store and are still served from it.
+    """
+    kept = prune_expired_jobs(_jobs)
+    if len(kept) != len(_jobs):
+        _jobs.clear()
+        _jobs.update(kept)
+
+    limit = _max_terminal_jobs_in_memory()
+    if limit < 1:
+        return
+    terminal = [
+        (job_id, job)
+        for job_id, job in _jobs.items()
+        if str(job.get("status", "")).strip().lower() in _TERMINAL_JOB_STATUSES
+    ]
+    if len(terminal) <= limit:
+        return
+    terminal.sort(key=lambda item: _job_sort_key(item[1]))
+    for job_id, _job in terminal[: len(terminal) - limit]:
+        _jobs.pop(job_id, None)
+
 
 def _set_job_fields(job_id: str, **fields: Any) -> None:
     with _jobs_lock:
@@ -497,6 +549,9 @@ def _set_job_fields(job_id: str, **fields: Any) -> None:
         job.update(fields)
         _jobs[job_id] = job
         upsert_job(job_id, job)
+        # Only once the store write has succeeded: a job that is not persisted
+        # must not be dropped from memory (02#8).
+        _prune_jobs_in_memory()
 
 
 def _set_job_fields_unless_finished(job_id: str, **fields: Any) -> str | None:
@@ -1110,6 +1165,9 @@ def create_app(*, recover_jobs: bool = False):
         raise ImportError("Install pydantic to use the Arene Docking API.")
 
     app = FastAPI(title="Arene Docking API", version=_product_version())
+    # 02#2: reject oversized bodies before FastAPI resolves File(...) params and
+    # spools them to disk. Added first so it wraps everything else.
+    app.add_middleware(BodyLimitMiddleware)
     sanitize_tier_artifacts()
     _log_startup_warnings()
     startup_error = _startup_api_security_error()
@@ -1305,12 +1363,21 @@ def create_app(*, recover_jobs: bool = False):
             raise HTTPException(status_code=404, detail="Job not found")
         _assert_job_owner(owner_job, api_key=x_api_key, caller=caller)
 
-        def event_stream():
+        def _read_job() -> dict[str, Any] | None:
+            with _jobs_lock:
+                return _jobs.get(job_id) or store_get_job(job_id)
+
+        async def event_stream():
+            # 02#3: this used to be a sync generator, so Starlette ran every
+            # tick in the shared anyio threadpool (40 threads by default) and
+            # each tick blocked in time.sleep(1) — about 40 open streams on long
+            # jobs occupied every worker thread, and /health, /jobs and every
+            # other `def` route hung behind them. As an async generator the wait
+            # costs no thread at all, and only the job read briefly borrows one.
             last_payload: dict[str, Any] | None = None
             deadline = time.time() + 3600
             while time.time() < deadline:
-                with _jobs_lock:
-                    job = _jobs.get(job_id) or store_get_job(job_id)
+                job = await asyncio.to_thread(_read_job)
                 if not job:
                     yield f"data: {json.dumps({'error': 'Job not found'})}\n\n"
                     return
@@ -1332,7 +1399,7 @@ def create_app(*, recover_jobs: bool = False):
                     last_payload = payload
                 if str(job.get("status", "")) in terminal:
                     return
-                time.sleep(1)
+                await asyncio.sleep(1)
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
 
