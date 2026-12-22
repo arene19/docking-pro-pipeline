@@ -131,7 +131,7 @@ def test_push_hits_unconfigured_returns_ok_false(
     monkeypatch.delenv(CDD_VAULT_ID_ENV, raising=False)
     monkeypatch.delenv(CDD_PROTOCOL_ID_ENV, raising=False)
     monkeypatch.delenv(CDD_READOUT_DEFINITION_ENV, raising=False)
-    with patch("docking_pro.integrations.eln.cdd.requests.post") as post:
+    with patch("docking_pro.integrations.eln.cdd.safe_post") as post:
         result = connector.push_hits(sample_payload)
     assert result.ok is False
     assert "not configured" in (result.error or "")
@@ -147,7 +147,7 @@ def test_push_hits_success(connector: CddConnector, monkeypatch, sample_payload)
         "objects": [{"id": "row_a"}, {"id": "row_b"}],
     }
     with patch(
-        "docking_pro.integrations.eln.cdd.requests.post",
+        "docking_pro.integrations.eln.cdd.safe_post",
         return_value=mock_response,
     ) as post:
         result = connector.push_hits(sample_payload)
@@ -181,7 +181,7 @@ def test_push_hits_default_base_url(connector: CddConnector, monkeypatch, sample
     mock_response.status_code = 201
     mock_response.json.return_value = {"id": "ok_1"}
     with patch(
-        "docking_pro.integrations.eln.cdd.requests.post",
+        "docking_pro.integrations.eln.cdd.safe_post",
         return_value=mock_response,
     ) as post:
         result = connector.push_hits(sample_payload)
@@ -198,7 +198,7 @@ def test_push_hits_http_4xx_returns_ok_false(
     mock_response.reason = "Bad Request"
     mock_response.text = '{"error": "invalid protocol"}'
     with patch(
-        "docking_pro.integrations.eln.cdd.requests.post",
+        "docking_pro.integrations.eln.cdd.safe_post",
         return_value=mock_response,
     ):
         result = connector.push_hits(sample_payload)
@@ -214,7 +214,7 @@ def test_push_hits_network_error_does_not_raise(
 
     _configure(monkeypatch)
     with patch(
-        "docking_pro.integrations.eln.cdd.requests.post",
+        "docking_pro.integrations.eln.cdd.safe_post",
         side_effect=_requests.Timeout("timed out"),
     ):
         result = connector.push_hits(sample_payload)
@@ -235,7 +235,7 @@ def test_push_hits_empty_ligands_still_posts_metadata(
     mock_response.status_code = 201
     mock_response.json.return_value = {"id": "meta_1"}
     with patch(
-        "docking_pro.integrations.eln.cdd.requests.post",
+        "docking_pro.integrations.eln.cdd.safe_post",
         return_value=mock_response,
     ) as post:
         result = connector.push_hits(payload)

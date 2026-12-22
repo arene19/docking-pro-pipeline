@@ -29,11 +29,10 @@ import os
 from typing import Any
 from urllib.parse import urljoin
 
-import requests
-
 from docking_pro.integrations.eln.base import ElnConnector, ElnPushResult
 from docking_pro.integrations.eln.dispatch import register_connector
 from docking_pro.integrations.eln.payload import HitExportPayload, HitLigand
+from docking_pro.integrations.safe_http import safe_post
 from docking_pro.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -289,7 +288,10 @@ class CddConnector(ElnConnector):
                 readout_map=readout_map,
             )
             url = urljoin(base_url, _protocol_data_path(vault_id, protocol_id))
-            response = requests.post(
+            # safe_post re-checks every redirect hop, pins the connection to
+            # the checked IP, and drops X-CDD-Token on any cross-host hop
+            # (requests itself strips only Authorization) — 11#2.
+            response = safe_post(
                 url,
                 json=body,
                 headers={
@@ -298,6 +300,8 @@ class CddConnector(ElnConnector):
                     "Accept": "application/json",
                 },
                 timeout=_POST_TIMEOUT_S,
+                allow_localhost_http=True,
+                credential_headers=("X-CDD-Token",),
             )
             if response.status_code >= 400:
                 detail = (response.text or "").strip()[:500]

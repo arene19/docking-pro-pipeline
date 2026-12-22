@@ -20,11 +20,10 @@ import os
 from typing import Any
 from urllib.parse import urljoin
 
-import requests
-
 from docking_pro.integrations.eln.base import ElnConnector, ElnPushResult
 from docking_pro.integrations.eln.dispatch import register_connector
 from docking_pro.integrations.eln.payload import HitExportPayload, HitLigand
+from docking_pro.integrations.safe_http import safe_get, safe_post
 from docking_pro.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -153,11 +152,12 @@ class BenchlingConnector(ElnConnector):
             api_key = _env(BENCHLING_API_KEY_ENV)
             schema_id = _resolve_schema_id()
             url = urljoin(base_url, f"{_ASSAY_RESULT_SCHEMAS_PATH}/{schema_id}")
-            response = requests.get(
+            response = safe_get(
                 url,
                 auth=(api_key, ""),
                 headers={"Accept": "application/json"},
                 timeout=_GET_TIMEOUT_S,
+                allow_localhost_http=True,
             )
             if response.status_code >= 400:
                 detail = (response.text or "").strip()[:500]
@@ -209,12 +209,15 @@ class BenchlingConnector(ElnConnector):
                 assay_results.append(entry)
 
             url = urljoin(base_url, _ASSAY_RESULTS_PATH)
-            response = requests.post(
+            # safe_post: every redirect hop re-checked, IP pinned, Basic auth
+            # dropped on a cross-host hop (11#2).
+            response = safe_post(
                 url,
                 json={"assayResults": assay_results},
                 auth=(api_key, ""),
                 headers={"Content-Type": "application/json", "Accept": "application/json"},
                 timeout=_POST_TIMEOUT_S,
+                allow_localhost_http=True,
             )
             if response.status_code >= 400:
                 detail = (response.text or "").strip()[:500]

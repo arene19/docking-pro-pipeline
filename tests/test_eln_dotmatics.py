@@ -127,7 +127,7 @@ def test_push_hits_unconfigured_returns_ok_false(
     monkeypatch.delenv(DOTMATICS_API_TOKEN_ENV, raising=False)
     monkeypatch.delenv(DOTMATICS_STUDY_ID_ENV, raising=False)
     monkeypatch.delenv(DOTMATICS_PROJECT_ID_ENV, raising=False)
-    with patch("docking_pro.integrations.eln.dotmatics.requests.post") as post:
+    with patch("docking_pro.integrations.eln.dotmatics.safe_post") as post:
         result = connector.push_hits(sample_payload)
     assert result.ok is False
     assert "not configured" in (result.error or "")
@@ -140,7 +140,7 @@ def test_push_hits_success(connector: DotmaticsConnector, monkeypatch, sample_pa
     mock_response.status_code = 200
     mock_response.json.return_value = {"id": "dm_res_abc"}
     with patch(
-        "docking_pro.integrations.eln.dotmatics.requests.post",
+        "docking_pro.integrations.eln.dotmatics.safe_post",
         return_value=mock_response,
     ) as post:
         result = connector.push_hits(sample_payload)
@@ -171,7 +171,7 @@ def test_push_hits_custom_endpoint_and_basic_auth(
     mock_response.status_code = 201
     mock_response.json.return_value = {"resultId": "dm_custom_1"}
     with patch(
-        "docking_pro.integrations.eln.dotmatics.requests.post",
+        "docking_pro.integrations.eln.dotmatics.safe_post",
         return_value=mock_response,
     ) as post:
         result = connector.push_hits(sample_payload)
@@ -196,7 +196,7 @@ def test_push_hits_applies_optional_field_map(
     mock_response.status_code = 200
     mock_response.json.return_value = {"id": "dm_mapped"}
     with patch(
-        "docking_pro.integrations.eln.dotmatics.requests.post",
+        "docking_pro.integrations.eln.dotmatics.safe_post",
         return_value=mock_response,
     ) as post:
         result = connector.push_hits(sample_payload)
@@ -220,7 +220,7 @@ def test_push_hits_http_4xx_returns_ok_false(
     mock_response.reason = "Bad Request"
     mock_response.text = '{"error": "invalid study"}'
     with patch(
-        "docking_pro.integrations.eln.dotmatics.requests.post",
+        "docking_pro.integrations.eln.dotmatics.safe_post",
         return_value=mock_response,
     ):
         result = connector.push_hits(sample_payload)
@@ -236,7 +236,7 @@ def test_push_hits_network_error_does_not_raise(
 
     _configure(monkeypatch)
     with patch(
-        "docking_pro.integrations.eln.dotmatics.requests.post",
+        "docking_pro.integrations.eln.dotmatics.safe_post",
         side_effect=_requests.Timeout("timed out"),
     ):
         result = connector.push_hits(sample_payload)
@@ -257,7 +257,7 @@ def test_push_hits_empty_ligands_still_posts_metadata(
     mock_response.status_code = 201
     mock_response.json.return_value = {"id": "dm_meta"}
     with patch(
-        "docking_pro.integrations.eln.dotmatics.requests.post",
+        "docking_pro.integrations.eln.dotmatics.safe_post",
         return_value=mock_response,
     ) as post:
         result = connector.push_hits(payload)

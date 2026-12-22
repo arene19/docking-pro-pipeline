@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import ipaddress
 import json
 import os
 import threading
@@ -12,15 +11,15 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlparse
 
 import requests as _requests
-from requests.adapters import HTTPAdapter
 
+from docking_pro.integrations import safe_http
 from docking_pro.integrations.url_safety import (
-    ip_is_blocked,
+    UnsafeURLError,
     is_customer_deploy,
-    resolve_host_ips,
+    redact_url,
     validate_public_https_url,
 )
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
@@ -61,12 +60,28 @@ def _host_matches_allowlist(host: str, allowlist: list[str]) -> bool:
     return False
 
 
-def _resolve_host_ips(hostname: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
-    return resolve_host_ips(hostname)
+class WebhookDeliveryError(ValueError):
+    """A webhook was not delivered. The message never contains the URL path."""
 
 
-def _ip_is_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    return ip_is_blocked(ip)
+def describe_webhook_error(exc: BaseException) -> str:
+    """Loggable summary of a delivery failure (11#4).
+
+    ``str()`` of a ``requests`` error embeds the full URL ("... for url: ..."
+    or "Max retries exceeded with url: /services/T…/B…/<secret>"), and Slack
+    and Teams put the webhook secret in that path. Log the status code or the
+    exception type instead; our own errors are already redacted.
+    """
+    if isinstance(exc, (WebhookDeliveryError, UnsafeURLError)):
+        return str(exc)
+    if isinstance(exc, _requests.HTTPError) and exc.response is not None:
+        return f"HTTP {exc.response.status_code}"
+    return type(exc).__name__
+
+
+def _webhook_host_allowed(host: str) -> bool:
+    allowlist = _parse_webhook_allowlist()
+    return not allowlist or _host_matches_allowlist(host, allowlist)
 
 
 def validate_webhook_url(url: str) -> str | None:
@@ -166,7 +181,7 @@ def resolve_webhook_url(station_id: str | None = None) -> str | None:
         return None
     validated = validate_webhook_url(raw_url)
     if validated is None:
-        logger.warning("Webhook URL rejected (invalid or unsafe): %s", raw_url)
+        logger.warning("Webhook URL rejected (invalid or unsafe): %s", redact_url(raw_url))
         return None
     return validated
 
@@ -200,102 +215,37 @@ def sign_webhook_payload(payload: dict[str, Any], secret: bytes) -> str:
     return f"sha256={digest}"
 
 
-def _safe_ips_for_host(hostname: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
-    """Re-resolve and filter blocked IPs immediately before connect (anti-TOCTOU)."""
-    ips = _resolve_host_ips(hostname)
-    return [ip for ip in ips if not _ip_is_blocked(ip)]
-
-
-def _post_url_with_pinned_ip(webhook_url: str, pinned_ip: str) -> tuple[str, str]:
-    """Rewrite URL host to a literal IP; return (url, original_hostname)."""
-    parsed = urlparse(webhook_url)
-    host = parsed.hostname or ""
-    # Bracket IPv6 literals for URL netloc.
-    try:
-        ip_obj = ipaddress.ip_address(pinned_ip)
-        netloc_host = f"[{pinned_ip}]" if ip_obj.version == 6 else pinned_ip
-    except ValueError:
-        netloc_host = pinned_ip
-    if parsed.port:
-        netloc = f"{netloc_host}:{parsed.port}"
-    else:
-        netloc = netloc_host
-    return urlunparse(parsed._replace(netloc=netloc)), host
-
-
-class _SNIHostAdapter(HTTPAdapter):
-    """HTTPS adapter that keeps SNI/cert validation on the original hostname.
-
-    Used when connecting to a DNS-pinned literal IP so cert checks still use
-    the customer-configured hostname (anti-TOCTOU without breaking TLS).
-    """
-
-    def __init__(self, server_hostname: str, **kwargs: Any) -> None:
-        self._server_hostname = server_hostname
-        super().__init__(**kwargs)
-
-    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):  # type: ignore[no-untyped-def]
-        pool_kwargs["assert_hostname"] = self._server_hostname
-        pool_kwargs["server_hostname"] = self._server_hostname
-        return super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
-
-
 def _post_webhook(webhook_url: str, payload: dict[str, Any]) -> None:
-    # Re-validate immediately before send (closes DNS-rebinding window).
+    # Config-time check (allowlist, scheme). safe_http re-checks every hop at
+    # send time, resolves strictly and pins the connection to the checked IP.
     if validate_webhook_url(webhook_url) is None:
-        raise ValueError(f"Webhook URL became unsafe at send time: {webhook_url}")
+        raise WebhookDeliveryError(f"Webhook URL became unsafe at send time: {redact_url(webhook_url)}")
 
-    parsed = urlparse(webhook_url)
-    hostname = (parsed.hostname or "").strip().lower()
     headers: dict[str, str] = {"Content-Type": "application/json"}
     secret = webhook_signing_secret()
     body = json.dumps(payload, separators=(",", ":"), sort_keys=True)
     if not secret:
         if webhook_signing_required():
-            raise ValueError(
+            raise WebhookDeliveryError(
                 f"{WEBHOOK_SECRET_ENV} is required for signed webhook delivery — "
                 "refusing to send an unsigned payload."
             )
     else:
+        # The HMAC covers only this body, so it is not a reusable credential;
+        # it stays on a redirect the endpoint itself chose.
         headers[_SIGNATURE_HEADER] = sign_webhook_payload(payload, secret)
 
-    # Pin to a currently-safe resolved IP when the host is a name (not literal).
-    post_url = webhook_url
-    original_host = hostname
-    use_sni_adapter = False
-    try:
-        ipaddress.ip_address(hostname)
-        is_literal = True
-    except ValueError:
-        is_literal = False
-
-    if hostname and not is_literal and hostname != "localhost":
-        safe_ips = _safe_ips_for_host(hostname)
-        all_ips = _resolve_host_ips(hostname)
-        if not all_ips:
-            raise ValueError(
-                f"Webhook host {hostname} did not resolve — refusing send "
-                "(fail-closed against DNS rebinding)"
-            )
-        if any(_ip_is_blocked(ip) for ip in all_ips):
-            raise ValueError(f"Webhook host {hostname} resolves to a blocked address")
-        if not safe_ips:
-            raise ValueError(f"Webhook host {hostname} has no safe resolved addresses")
-        pinned = str(safe_ips[0])
-        post_url, original_host = _post_url_with_pinned_ip(webhook_url, pinned)
-        headers["Host"] = original_host
-        # HTTPS also pins the IP; SNI/cert validation stays on original_host.
-        use_sni_adapter = parsed.scheme.lower() == "https"
-
-    session = _requests.Session()
-    if use_sni_adapter:
-        session.mount("https://", _SNIHostAdapter(original_host))
-    session.post(
-        post_url,
+    response = safe_http.safe_post(
+        webhook_url,
         data=body.encode("utf-8"),
         headers=headers,
         timeout=_POST_TIMEOUT_S,
-    ).raise_for_status()
+        allow_localhost_http=True,
+        host_check=_webhook_host_allowed,
+    )
+    if response.status_code in (301, 302, 303, 307, 308):
+        raise WebhookDeliveryError(f"HTTP {response.status_code} redirect with no Location")
+    response.raise_for_status()
 
 
 def notify_run_webhook_async(payload: dict[str, Any], webhook_url: str) -> None:
@@ -320,7 +270,7 @@ def notify_run_webhook_async(payload: dict[str, Any], webhook_url: str) -> None:
                         attempt,
                         _WEBHOOK_MAX_ATTEMPTS,
                         payload.get("run_id"),
-                        exc,
+                        describe_webhook_error(exc),
                         delay,
                     )
                     time.sleep(delay)
@@ -328,7 +278,7 @@ def notify_run_webhook_async(payload: dict[str, Any], webhook_url: str) -> None:
             "Webhook delivery failed for run %s after %d attempts: %s",
             payload.get("run_id"),
             _WEBHOOK_MAX_ATTEMPTS,
-            last_exc,
+            describe_webhook_error(last_exc) if last_exc is not None else "unknown error",
         )
 
     thread = threading.Thread(target=_worker, name="docking-pro-webhook", daemon=True)
@@ -363,7 +313,7 @@ def maybe_notify_run_webhook(
         return
     validated_url = validate_webhook_url(webhook_url)
     if not validated_url:
-        logger.warning("Webhook delivery skipped for unsafe URL: %s", webhook_url)
+        logger.warning("Webhook delivery skipped for unsafe URL: %s", redact_url(webhook_url))
         return
     if webhook_signing_required() and webhook_signing_secret() is None:
         logger.warning(

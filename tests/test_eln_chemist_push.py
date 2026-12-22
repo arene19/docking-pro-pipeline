@@ -342,7 +342,7 @@ def test_push_uses_real_connector_without_network(
     mock_resp.text = ""
 
     with patch(
-        "docking_pro.integrations.eln.benchling.requests.post",
+        "docking_pro.integrations.eln.benchling.safe_post",
         return_value=mock_resp,
     ):
         res = enterprise_client.post(
