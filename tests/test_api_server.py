@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -203,13 +204,15 @@ def test_job_poll_lifecycle(monkeypatch, tmp_path) -> None:
     clear_paths_cache()
     server._reset_job_runtime()
     job_id = "job123456789"
+    # Relative: a fixed date ages past the job TTL.
+    finished = datetime.now(timezone.utc) - timedelta(hours=1)
     server._jobs[job_id] = {
         "job_id": job_id,
         "status": "completed",
         "run_id": "run_20260101_120000",
         "error": None,
-        "created_at": "2026-01-01T00:00:00+00:00",
-        "completed_at": "2026-01-01T00:01:00+00:00",
+        "created_at": (finished - timedelta(minutes=1)).isoformat(),
+        "completed_at": finished.isoformat(),
         "submitted_api_key": "secret-key",
     }
     summary = rel("runs", "run_20260101_120000", "docking_summary_report.txt")

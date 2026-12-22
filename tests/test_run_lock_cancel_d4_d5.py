@@ -24,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -789,7 +790,9 @@ def test_cancel_of_a_job_that_finished_after_the_snapshot_keeps_it_finished(api_
 
     def _owner_check_then_job_completes(job, **kwargs):
         real_assert_owner(job, **kwargs)
-        server._set_job_fields("job_b", status="completed", completed_at="2026-12-14T00:00:00+00:00")
+        # Relative: a fixed date ages past the job TTL, and a pruned job cannot show its status.
+        finished = datetime.now(timezone.utc) - timedelta(hours=1)
+        server._set_job_fields("job_b", status="completed", completed_at=finished.isoformat())
 
     monkeypatch.setattr(server, "_assert_job_owner", _owner_check_then_job_completes)
     response = client.post("/jobs/job_b/cancel")
