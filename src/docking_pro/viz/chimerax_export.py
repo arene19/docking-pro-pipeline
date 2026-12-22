@@ -19,8 +19,22 @@ from docking_pro.logging_config import get_logger
 from docking_pro.paths import rel
 from docking_pro.pipeline.config_utils import load_config
 from docking_pro.pipeline.protein_prep import normalize_chain_selection, receptor_basename
+from docking_pro.shared.residue_names import is_valid_pdb_resname
 
 logger = get_logger(__name__)
+
+
+def _cxc_safe_path(value: str) -> str:
+    """Return ``value`` for use inside a quoted ``.cxc`` path, or raise.
+
+    A ``.cxc`` line is terminated by a newline and a path argument is delimited
+    by ``"``; neither can be escaped, so a value carrying one is rejected rather
+    than written into the script (09#1).
+    """
+    text = str(value)
+    if any(ch in text for ch in ('"', "\n", "\r")):
+        raise ValueError(f"path is not writable into a ChimeraX script: {text!r}")
+    return text
 
 AMINO_ACIDS = {
     "ALA",
@@ -264,8 +278,8 @@ def generate_universal_cxc(
     """Write a portable ChimeraX script with publication styling."""
     cxc_lines = [
         "# Load models (Model #1 = Protein, Model #2 = Clean Ligand)",
-        f'open "{receptor_pdb_rel}"',
-        f'open "{docked_pose_rel}"',
+        f'open "{_cxc_safe_path(receptor_pdb_rel)}"',
+        f'open "{_cxc_safe_path(docked_pose_rel)}"',
         "",
         "# Graphical styling & Quality",
         "set bgColor white",
@@ -287,11 +301,23 @@ def generate_universal_cxc(
         "",
     ]
 
-    if raw_crystal_rel and native_resname:
+    if raw_crystal_rel and native_resname and not is_valid_pdb_resname(native_resname):
+        # The name is interpolated into an atom-spec, which has no escape
+        # syntax, so an unusable name means no reference block rather than a
+        # script that carries the name's contents as commands (09#1). The name
+        # itself is deliberately kept out of the script, comments included.
+        logger.warning(
+            "Native crystal reference omitted from %s: native_ligand_resname is not a "
+            "PDB residue name (1-3 letters or digits)",
+            output_cxc_path.name,
+        )
+        cxc_lines.append("# Native crystal reference omitted: invalid native_ligand_resname")
+        cxc_lines.append("")
+    elif raw_crystal_rel and native_resname:
         cxc_lines.extend(
             [
                 "# Load native crystal reference as Model #3",
-                f'open "{raw_crystal_rel}"',
+                f'open "{_cxc_safe_path(raw_crystal_rel)}"',
                 "hide #3 atoms",
                 f"show #3:{native_resname}",
                 f"style #3:{native_resname} stick",
