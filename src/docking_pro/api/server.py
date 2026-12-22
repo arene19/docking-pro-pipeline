@@ -1181,6 +1181,19 @@ def create_app(*, recover_jobs: bool = False):
     async def job_store_write_handler(_request: Request, exc: JobStoreWriteError):
         return JSONResponse(status_code=503, content={"detail": str(exc)})
 
+    # Legal holds fail closed: an unreadable hold store blocks retention and
+    # hold edits until it is fixed (review finding 10#3).
+    from docking_pro.compliance.pack.retention_policy import LegalHoldStoreError
+    from docking_pro.compliance.retention import LegalHoldCheckError
+
+    @app.exception_handler(LegalHoldStoreError)
+    async def legal_hold_store_handler(_request: Request, exc: LegalHoldStoreError):
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+    @app.exception_handler(LegalHoldCheckError)
+    async def legal_hold_check_handler(_request: Request, exc: LegalHoldCheckError):
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return _health_payload()

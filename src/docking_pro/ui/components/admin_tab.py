@@ -480,6 +480,7 @@ def _render_esign_subsection(active_station: str) -> None:
 
 def _render_legal_hold_subsection(active_station: str) -> None:
     from docking_pro.compliance.pack.retention_policy import (
+        LegalHoldStoreError,
         clear_legal_hold,
         list_holds,
         set_legal_hold,
@@ -491,7 +492,11 @@ def _render_legal_hold_subsection(active_station: str) -> None:
         "Holds are stored under `workspaces/_compliance/legal_holds.json`."
     )
 
-    holds = list_holds()
+    try:
+        holds = list_holds()
+    except LegalHoldStoreError as exc:
+        st.error(f"Legal holds cannot be read, so retention purge is blocked: {exc}")
+        return
     if holds:
         st.dataframe(
             pd.DataFrame(
@@ -641,7 +646,12 @@ def _render_retention_section(active_station: str) -> None:
         st.caption("Applying the retention policy requires the Admin role (delete-stations permission).")
         return
 
-    from docking_pro.compliance.retention import apply_retention_policy, get_retention_days, preview_retention
+    from docking_pro.compliance.retention import (
+        LegalHoldCheckError,
+        apply_retention_policy,
+        get_retention_days,
+        preview_retention,
+    )
 
     st.caption(
         "Retention is **manual only** — there is no cron or startup auto-purge. "
@@ -669,7 +679,11 @@ def _render_retention_section(active_station: str) -> None:
     station_scope = active_station if scope == "Active station only" else None
 
     if st.button("Preview retention purge", key="retention_preview_btn"):
-        preview = preview_retention(int(retention_days), station_id=station_scope)
+        try:
+            preview = preview_retention(int(retention_days), station_id=station_scope)
+        except LegalHoldCheckError as exc:
+            st.error(str(exc))
+            return
         st.session_state["_retention_preview"] = {
             "retention_days": int(retention_days),
             "station_id": station_scope,
@@ -699,12 +713,16 @@ def _render_retention_section(active_station: str) -> None:
             st.dataframe(pd.DataFrame(candidates), use_container_width=True, hide_index=True)
             if st.button("Confirm and apply retention purge", type="primary", key="retention_confirm_btn"):
                 run_ids = frozenset(row["Run"] for row in candidates)
-                result = apply_retention_policy(
-                    int(retention_days),
-                    station_id=preview_state.get("station_id"),
-                    run_ids=run_ids,
-                    dry_run=False,
-                )
+                try:
+                    result = apply_retention_policy(
+                        int(retention_days),
+                        station_id=preview_state.get("station_id"),
+                        run_ids=run_ids,
+                        dry_run=False,
+                    )
+                except LegalHoldCheckError as exc:
+                    st.error(str(exc))
+                    return
                 if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
                     from docking_pro.compliance.audit_events import record_audit_event
 

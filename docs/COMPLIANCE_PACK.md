@@ -17,7 +17,7 @@ to work under `Feature.AUDIT_TRAIL`.
 | Per-run HMAC-signed `audit.jsonl` | `compliance/audit_trail.py` |
 | Text / PDF audit certificates | `export_audit_certificate_*` |
 | Cross-run signed audit-event stream | `compliance/audit_events.py` |
-| Bulk retention purge (audit tombstones kept) | `compliance/retention.py` |
+| Bulk retention purge (keeps `manifest.json`, `config_snapshot.yaml`, `audit.jsonl`, `esign.jsonl`) | `compliance/retention.py` |
 
 Set `DOCKING_PRO_AUDIT_HMAC_KEY` in production. Optional:
 `DOCKING_PRO_RETENTION_DAYS`, `DOCKING_PRO_AUDIT_STRICT`.
@@ -56,6 +56,10 @@ CLI alternatives (same checks): see [IQOQ_RUNBOOK.md](IQOQ_RUNBOOK.md).
 | `DOCKING_PRO_AUDIT_EVENT_RETENTION_DAYS` | Optional central `audit_events` retention; schedule `apply_audit_event_retention()` externally |
 
 E-sign meanings are fixed in code (`reviewed` / `approved` / `released_for_archive`). The signing PIN is a **shared install secret**, not a per-user password store. Legal holds live at `workspaces/_compliance/legal_holds.json`.
+
+Legal holds fail closed. If `legal_holds.json` exists but cannot be read (locked, half-written, invalid JSON), retention preview and purge stop with an error (HTTP 503 from the API), and holds cannot be added or cleared until the file is restored. A missing file means no holds.
+
+`apply_audit_event_retention()` writes every matching `audit_events` row verbatim, signature included, to `workspaces/_compliance/audit_events_archive/audit_events_before_<UTC stamp>.jsonl`. It re-reads that archive and deletes only the rows found in it, so a short or failed archive deletes nothing. Each archived line can be re-verified with `verify_audit_event`. Archives are never overwritten: a second purge in the same second gets a `_1`, `_2`, … suffix.
 
 ## Explicit non-claims
 

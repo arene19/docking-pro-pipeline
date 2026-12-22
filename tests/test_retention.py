@@ -127,7 +127,9 @@ def test_purge_preserves_audit_and_manifest_removes_bulk(retention_workspace) ->
     assert envelope.get("hmac")
 
     remaining = {path.name for path in run_dir.iterdir()}
-    assert remaining == set(_PRESERVED_FILENAMES)
+    # This run was never e-signed, so esign.jsonl is preserved-if-present only.
+    assert remaining == {"manifest.json", "config_snapshot.yaml", "audit.jsonl"}
+    assert remaining <= set(_PRESERVED_FILENAMES)
 
 
 def test_preview_retention_all_runs_eligible(retention_workspace) -> None:
