@@ -7,7 +7,6 @@ structure, run-compare, and station-zip helpers without Streamlit.
 from __future__ import annotations
 
 import csv
-import glob
 import json
 from pathlib import Path
 from typing import Any
@@ -51,6 +50,17 @@ def _safe_run_id(run_id: str) -> str:
         return sanitize_run_id(run_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _optional_safe_run_id(run_id: str | None) -> str | None:
+    """Validate an optional run-id query value; blank means "none given".
+
+    Any value that reaches ``rel("runs", run_id, ...)`` must pass through here
+    (or ``_safe_run_id``) so ``../<other station>/runs/<id>`` cannot escape.
+    """
+    if run_id is None or not str(run_id).strip():
+        return None
+    return _safe_run_id(str(run_id))
 
 
 def _require_feature(feature: Feature, label: str) -> None:
@@ -113,7 +123,7 @@ def _normalize_results_scope(view_scope: str, selected_run_id: str | None) -> tu
             status_code=400,
             detail="view_scope must be comparable|all|latest|selected",
         )
-    selected = (selected_run_id or "").strip() or None
+    selected = _optional_safe_run_id(selected_run_id)
     if scope == "selected" and not selected:
         raise HTTPException(status_code=400, detail="selected_run_id required when view_scope=selected")
     return scope, selected
@@ -298,8 +308,16 @@ def _scoped_pose_files(scope: str, selected_run_id: str | None) -> list[tuple[st
 
 
 def _pose_pdbqt_path(target: str, stem: str, run_id: str | None) -> Path | None:
-    names = [f"{stem}.pdbqt"]
-    if not stem.endswith("_docked"):
+    """Exact-name pose lookup: never a prefix glob (``foo`` must not get ``foo_bar``).
+
+    ``stem`` is either a pose file stem (``lig_T_docked``) or a ligand id, whose
+    engine output is ``{ligand}_{target}_docked.pdbqt`` (docking_engine/gnina_engine).
+    """
+    names = [f"{stem}_{target}_docked.pdbqt", f"{stem}.pdbqt"]
+    # ``{stem}_docked.pdbqt`` is the legacy per-target name. Skip it when the stem
+    # already ends in ``_<target>``: that file is ligand ``stem[:-len(target)-1]``'s
+    # current pose, not this ligand's.
+    if not stem.endswith("_docked") and not stem.endswith(f"_{target}"):
         names.append(f"{stem}_docked.pdbqt")
     roots: list[Path] = []
     if run_id:
@@ -689,6 +707,8 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
             raise HTTPException(status_code=400, detail="view_scope must be comparable|all|latest|selected")
         if scope == "selected" and not selected_run_id:
             raise HTTPException(status_code=400, detail="selected_run_id required when view_scope=selected")
+        # The id is joined into runs/<id>/manifest.json below: refuse "..", separators.
+        selected_run_id = _optional_safe_run_id(selected_run_id)
         with active_station_context(station_id):
             clear_paths_cache()
             from docking_pro.shared.matrix_results import build_multi_target_long_table
@@ -1066,6 +1086,7 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
         caller = auth_fn(x_api_key)
         station_id = _station_guard(station_id, caller)
         scope = (view_scope or "all").strip().lower()
+        selected_run_id = _optional_safe_run_id(selected_run_id)
         with active_station_context(station_id):
             clear_paths_cache()
             from docking_pro.export.report_export import build_export_dataframe
@@ -1106,6 +1127,7 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
             raise HTTPException(status_code=400, detail="view_scope must be comparable|all|latest|selected")
         if scope == "selected" and not selected_run_id:
             raise HTTPException(status_code=400, detail="Choose a run to export.")
+        selected_run_id = _optional_safe_run_id(selected_run_id)
         with active_station_context(station_id):
             clear_paths_cache()
             from docking_pro.export.report_export import build_export_dataframe
@@ -1388,28 +1410,24 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
         target: str,
         stem: str,
         x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+        run_id: str | None = None,
     ):
-        """Download docked pose PDBQT (ligand detail drawer)."""
+        """Download docked pose PDBQT (ligand detail drawer).
+
+        Exact file names only, looked up in ``runs/<run_id>/docked_poses`` first
+        when the row's run is given. There is no prefix fallback: a ligand
+        without its own pose gets 404, not a longer-named ligand's pose.
+        """
         caller = auth_fn(x_api_key)
         station_id = _station_guard(station_id, caller)
         _require_export_permission(caller)
         safe_target = Path(target).name
         safe_stem = Path(stem).name
+        safe_run = _optional_safe_run_id(run_id)
         with active_station_context(station_id):
             clear_paths_cache()
-            pose_path = rel("results", "docked_poses", safe_target, f"{safe_stem}.pdbqt")
-            if not pose_path.is_file():
-                alt = rel("results", "docked_poses", safe_target, f"{safe_stem}_docked.pdbqt")
-                pose_path = alt if alt.is_file() else pose_path
-            if not pose_path.is_file():
-                # Fall back to ligand-prefix search
-                folder = rel("results", "docked_poses", safe_target)
-                esc_stem = glob.escape(safe_stem)
-                matches = sorted(folder.glob(f"{esc_stem}*_docked.pdbqt")) if folder.is_dir() else []
-                if not matches:
-                    matches = sorted(folder.glob(f"{esc_stem}*.pdbqt")) if folder.is_dir() else []
-                pose_path = matches[0] if matches else pose_path
-            if not pose_path.is_file():
+            pose_path = _pose_pdbqt_path(safe_target, safe_stem, safe_run)
+            if pose_path is None:
                 raise HTTPException(status_code=404, detail="Pose PDBQT not found")
             return FileResponse(
                 path=str(pose_path),
@@ -1777,6 +1795,7 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
         caller = auth_fn(x_api_key)
         station_id = _station_guard(station_id, caller)
         _require_feature(Feature.PLIP, "PLIP analysis")
+        selected_run_id = _optional_safe_run_id(selected_run_id)
         with active_station_context(station_id):
             clear_paths_cache()
             import pandas as pd
@@ -1886,7 +1905,10 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
             raise HTTPException(status_code=400, detail="view_scope must be comparable|all|latest|selected")
         if scope == "selected" and not selected_run_id:
             raise HTTPException(status_code=400, detail="Choose a run to export.")
-        kwargs: dict[str, Any] = {"view_scope": scope, "selected_run_id": selected_run_id}
+        kwargs: dict[str, Any] = {
+            "view_scope": scope,
+            "selected_run_id": _optional_safe_run_id(selected_run_id),
+        }
         if timezone_name and timezone_name.strip():
             kwargs["timezone_name"] = timezone_name.strip()
         if plip_cutoff_a is not None:
@@ -2138,6 +2160,7 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
 
     def _methods_run_id(view_scope: str | None, run_id: str | None) -> str | None:
         """Resolve the run the methods paragraph describes, matching CSV/Excel/PDF."""
+        run_id = _optional_safe_run_id(run_id)
         if not view_scope:
             return run_id
         scope = view_scope.strip().lower()

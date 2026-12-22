@@ -251,12 +251,26 @@ def neutralize_spreadsheet_formulas(value: Any) -> Any:
     return value
 
 
+def _may_hold_text(series: pd.Series) -> bool:
+    """True for columns that can carry cell text.
+
+    pandas 3 stores text as the ``str`` (StringDtype) dtype, so a bare
+    ``dtype == object`` test misses every text column there.
+    """
+    dtype = series.dtype
+    return (
+        pd.api.types.is_object_dtype(dtype)
+        or pd.api.types.is_string_dtype(dtype)
+        or isinstance(dtype, pd.CategoricalDtype)
+    )
+
+
 def _neutralize_export_frame(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return df
     working = df.copy()
     for column in working.columns:
-        if working[column].dtype == object:
+        if _may_hold_text(working[column]):
             working[column] = working[column].map(neutralize_spreadsheet_formulas)
     return working
 _ADMET_EXPORT_COLUMNS = frozenset(
@@ -761,7 +775,7 @@ def export_excel_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
             width = max(len(column), 12)
             worksheet.column_dimensions[get_column_letter(idx)].width = min(width + 2, 40)
 
-        caveats_df = pd.DataFrame({"Run Caveats": caveat_lines})
+        caveats_df = _neutralize_export_frame(pd.DataFrame({"Run Caveats": caveat_lines}))
         caveats_df.to_excel(writer, index=False, sheet_name="Run Caveats")
         caveats_worksheet = writer.sheets["Run Caveats"]
         caveats_worksheet.column_dimensions["A"].width = 110

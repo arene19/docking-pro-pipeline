@@ -75,6 +75,24 @@ def drop_old_rows_sharing_parent(
     return df_old[~old_parents.isin(parents)]
 
 
+def _is_cleared_pose(
+    pose_path: Path, target_name: str, ligand_names: set[str], parent_ids: set[str]
+) -> bool:
+    """True when ``pose_path`` is the pose of a ligand being cleared (or its enumerant).
+
+    The pose globs below are prefix matches: ``foo_*_docked.pdbqt`` also finds
+    ``foo_bar``'s pose, an unrelated ligand that must not be deleted.
+    """
+    from docking_pro.export.ligand_provenance import resolve_parent_ligand_id
+
+    suffix = f"_{target_name}_docked.pdbqt"
+    name = pose_path.name
+    if not name.endswith(suffix):
+        return False
+    ligand = name[: -len(suffix)]
+    return ligand in ligand_names or resolve_parent_ligand_id(ligand) in parent_ids
+
+
 def _clear_run_scoped_artifacts(ligand_names: list[str], target_names: list[str]) -> None:
     """Remove flat results rows and pose files for the current run scope."""
     from docking_pro.export.ligand_provenance import resolve_parent_ligand_id
@@ -112,6 +130,8 @@ def _clear_run_scoped_artifacts(ligand_names: list[str], target_names: list[str]
                 rel("results", "docked_poses", esc_target, f"{esc_ligand}_*_docked.pdbqt"),
             ):
                 for pose_path in glob.glob(str(pattern)):
+                    if not _is_cleared_pose(Path(pose_path), target_name, pose_ligand_names, parent_set):
+                        continue
                     try:
                         Path(pose_path).unlink(missing_ok=True)
                     except OSError:

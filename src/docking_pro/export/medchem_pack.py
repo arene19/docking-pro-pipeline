@@ -521,9 +521,12 @@ def build_medchem_pack_zip(
         return buf.getvalue()
 
 
-def export_medchem_pack_pdf_bytes(**kwargs: Any) -> bytes:
-    return build_medchem_pack_pdf(**kwargs)
+def export_medchem_pack_pdf_bytes(project_name: str | None = None, **kwargs: Any) -> bytes:
+    # Same leading positional ``project_name`` as the builder: the API routes
+    # pass the project positionally, and a ``**kwargs``-only wrapper made every
+    # call raise TypeError (HTTP 500).
+    return build_medchem_pack_pdf(project_name, **kwargs)
 
 
-def export_medchem_pack_zip_bytes(**kwargs: Any) -> bytes:
-    return build_medchem_pack_zip(**kwargs)
+def export_medchem_pack_zip_bytes(project_name: str | None = None, **kwargs: Any) -> bytes:
+    return build_medchem_pack_zip(project_name, **kwargs)

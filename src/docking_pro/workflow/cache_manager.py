@@ -111,6 +111,8 @@ def find_ligand_cache_files(ligand_name: str) -> list[dict]:
     pose_pattern = rel("results", "docked_poses", "*", f"{glob.escape(ligand_name)}_*_docked.pdbqt")
     for pose_path in sorted(glob.glob(str(pose_pattern))):
         target = Path(pose_path).parent.name
+        if Path(pose_path).name != f"{ligand_name}_{target}_docked.pdbqt":
+            continue  # the glob is a prefix match: "foo_*" also finds foo_bar's poses
         _add(f"Docked pose ({target})", Path(pose_path))
 
     for csv_path in sorted(glob.glob(str(rel("results", "docked_poses", "*", "*_screening_results.csv")))):
