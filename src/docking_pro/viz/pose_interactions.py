@@ -940,13 +940,33 @@ def detect_interactions(receptor_text: str, pose: PoseMol, *, prefer_plip: bool 
 
 
 def ligand_2d(mol: Any) -> dict[str, Any]:
-    """Heavy-atom 2D coordinates and bonds; atom ``id`` is the index in ``mol``."""
+    """2D coordinates and bonds for depiction; atom ``id`` is the index in ``mol``.
+
+    Hydrogens are dropped where ``RemoveHs`` drops them. Any that it keeps - an
+    isotopic H such as a deuterium, or one defining double-bond stereochemistry -
+    stays in the depiction and carries its real index, rather than shifting every
+    id after it (09#10).
+    """
     from rdkit import Chem
     from rdkit.Chem import rdDepictor
 
-    heavy_ids = [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() > 1]
-    work = Chem.RWMol(Chem.RemoveHs(mol, sanitize=False))
-    # RemoveHs keeps heavy-atom order, so position k in ``work`` is heavy_ids[k].
+    # 09#10: the mapping is read back off the atoms instead of assuming that
+    # position k in ``work`` is the k'th heavy atom of ``mol``. RemoveHs defaults
+    # to removeIsotopes=False and removeDefiningBondStereo=False, so a kept H
+    # shifted every id after it - the atom loop silently labelled the wrong
+    # atoms, and the bond loop ran off the end of the list with an IndexError
+    # that the route turns into 422 "2D depiction failed".
+    tagged = Chem.Mol(mol)
+    for atom in tagged.GetAtoms():
+        atom.SetIntProp("_origIdx", atom.GetIdx())
+    work = Chem.RWMol(Chem.RemoveHs(tagged, sanitize=False))
+
+    def _orig_idx(position: int) -> int:
+        atom = work.GetAtomWithIdx(position)
+        if atom.HasProp("_origIdx"):
+            return int(atom.GetIntProp("_origIdx"))
+        return position
+
     try:
         work.UpdatePropertyCache(strict=False)
         Chem.SetHybridization(work)
@@ -960,7 +980,7 @@ def ligand_2d(mol: Any) -> dict[str, Any]:
         p = conf.GetAtomPosition(k)
         atoms.append(
             {
-                "id": heavy_ids[k] if k < len(heavy_ids) else k,
+                "id": _orig_idx(k),
                 "element": atom.GetSymbol(),
                 "x": round(p.x, 3),
                 "y": round(-p.y, 3),  # SVG y grows downwards
@@ -973,7 +993,7 @@ def ligand_2d(mol: Any) -> dict[str, Any]:
     for bond in work.GetBonds():
         a, b = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
         order = 1.5 if bond.GetIsAromatic() else float(bond.GetBondTypeAsDouble() or 1.0)
-        bonds.append({"a": heavy_ids[a], "b": heavy_ids[b], "order": order})
+        bonds.append({"a": _orig_idx(a), "b": _orig_idx(b), "order": order})
     try:
         smiles = Chem.MolToSmiles(work)
     except Exception:
