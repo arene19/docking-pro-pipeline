@@ -250,8 +250,15 @@ def enumerate_stereoisomers(
     With ``only_unassigned=True`` the centers the library already specifies are
     left alone and only undefined ones are expanded, so docking never silently
     substitutes an isomer the chemist did specify.
+
+    The caller's name is kept as given (08#6). Stripping a trailing ``_R``,
+    ``_S`` or ``_isoN`` made ``drug_R`` and ``drug_S`` — a common way to name
+    two library compounds — both expand to the keys ``drug_R``/``drug_S``, so
+    one compound was silently overwritten and its variants pointed at the wrong
+    parent. ``generate_rs_enantiomer_pair`` still strips, since naming a pair
+    from one member of it is what that function is for.
     """
-    base_name = _strip_suffix(base_name.strip())
+    base_name = base_name.strip()
     if not base_name:
         raise ValueError("Base name is required.")
     mol = Chem.MolFromSmiles(str(smiles).strip())
@@ -351,9 +358,21 @@ def expand_ligands_with_stereoisomers(
             "explicit stereoisomer(s) and reported the best-scoring one. The crystal "
             "pose and activity may belong to a different isomer."
         )
-        for variant_name, variant_smiles in entries:
-            expanded[variant_name] = variant_smiles
-            base_map[variant_name] = base_name
+        for index, (variant_name, variant_smiles) in enumerate(entries, start=1):
+            # 08#6: never let one compound's variant overwrite another's.
+            name = variant_name
+            if name in expanded or (name in ligands and name != base_name):
+                name = f"{base_name}_iso{index}"
+                suffix = 0
+                while name in expanded or (name in ligands and name != base_name):
+                    suffix += 1
+                    name = f"{base_name}_iso{index}_{suffix}"
+                _emit_stereo_warning(
+                    f"{base_name}: stereoisomer name {variant_name} was already taken, "
+                    f"so this isomer was docked as {name}."
+                )
+            expanded[name] = variant_smiles
+            base_map[name] = base_name
     return expanded, base_map
 
 

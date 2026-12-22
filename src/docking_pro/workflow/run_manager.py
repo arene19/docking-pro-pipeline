@@ -733,8 +733,74 @@ def sweep_interrupted_runs_all_stations(
     return recovered
 
 
+def _copy_rows_for_run(source: Path, target: Path, run_id: str) -> bool:
+    """Copy only ``run_id``'s rows of a cumulative CSV. False if it can't be scoped."""
+    try:
+        import pandas as pd
+
+        frame = pd.read_csv(source)
+    except Exception:
+        return False
+    if "run_id" not in frame.columns:
+        return False
+    frame[frame["run_id"].astype(str) == str(run_id)].to_csv(target, index=False)
+    return True
+
+
+def _archive_target_poses(target_src: Path, target_dst: Path, run_id: str) -> list[str]:
+    """Copy one target's poses for this run only (11#13)."""
+    wanted: set[str] | None = None
+    screening_csv = target_src / f"{target_src.name}_screening_results.csv"
+    if screening_csv.is_file():
+        try:
+            import pandas as pd
+
+            frame = pd.read_csv(screening_csv)
+            if "run_id" in frame.columns and "docked_pdbqt" in frame.columns:
+                rows = frame[frame["run_id"].astype(str) == str(run_id)]
+                wanted = {
+                    Path(str(value)).name
+                    for value in rows["docked_pdbqt"].tolist()
+                    if str(value).strip() and str(value) != "nan"
+                }
+        except Exception:
+            wanted = None
+    if wanted is None:
+        logger.warning(
+            "No run-scoped screening rows for %s; archiving every pose in it", target_src.name
+        )
+
+    copied: list[str] = []
+    target_dst.mkdir(parents=True, exist_ok=True)
+    for item in sorted(target_src.iterdir()):
+        if item.is_dir():
+            continue
+        destination = target_dst / item.name
+        try:
+            if item.suffix.lower() == ".csv":
+                if not _copy_rows_for_run(item, destination, run_id):
+                    shutil.copy2(item, destination)
+            elif wanted is not None and item.name not in wanted:
+                continue
+            else:
+                shutil.copy2(item, destination)
+            copied.append(str(destination))
+        except OSError as exc:
+            logger.warning("Could not archive %s: %s", item, exc)
+    return copied
+
+
 def archive_run_outputs(run_dir: Path) -> list[str]:
-    """Copy key result artifacts into the immutable run folder."""
+    """Copy this run's result artifacts into the immutable run folder.
+
+    11#13: the station's ``results/`` tree is cumulative, so copying it whole put
+    every earlier run's rows and poses inside this run's archive. An archive that
+    claims to be one run's record has to hold one run's rows, or an export, a
+    comparison or an audit reads another run's numbers as this one's. Rows are
+    filtered by ``run_id`` and poses by this run's screening rows; anything that
+    cannot be scoped is copied whole, with a warning.
+    """
+    run_id = run_dir.name
     copied: list[str] = []
     for name in RUN_ARTIFACTS:
         if name in {"config_snapshot.yaml", "manifest.json"}:
@@ -747,6 +813,9 @@ def archive_run_outputs(run_dir: Path) -> list[str]:
             continue
         target = run_dir / Path(name).name
         try:
+            if source.suffix.lower() == ".csv" and _copy_rows_for_run(source, target, run_id):
+                copied.append(str(target))
+                continue
             shutil.copy2(source, target)
             copied.append(str(target))
         except OSError as exc:
@@ -779,11 +848,15 @@ def archive_run_outputs(run_dir: Path) -> list[str]:
         poses_dst = run_dir / "docked_poses"
         if poses_dst.exists():
             shutil.rmtree(poses_dst)
-        try:
-            shutil.copytree(poses_src, poses_dst)
-            copied.append(str(poses_dst))
-        except OSError as exc:
-            logger.warning("Could not archive docked poses: %s", exc)
+        poses_dst.mkdir(parents=True, exist_ok=True)
+        for target_src in sorted(path for path in poses_src.iterdir() if path.is_dir()):
+            copied.extend(_archive_target_poses(target_src, poses_dst / target_src.name, run_id))
+        for loose in sorted(path for path in poses_src.iterdir() if path.is_file()):
+            try:
+                shutil.copy2(loose, poses_dst / loose.name)
+                copied.append(str(poses_dst / loose.name))
+            except OSError as exc:
+                logger.warning("Could not archive %s: %s", loose, exc)
 
     return copied
 

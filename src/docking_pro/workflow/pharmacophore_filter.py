@@ -6,7 +6,10 @@ import re
 
 import pandas as pd
 
+from docking_pro.logging_config import get_logger
 from docking_pro.pipeline.analysis import key_interactions_from_row, match_plip_rows
+
+logger = get_logger(__name__)
 
 RESIDUE_TOKEN_RE = re.compile(r"([A-Za-z0-9]+:\d+|[A-Za-z]{3}\d+)")
 
@@ -96,16 +99,24 @@ def row_passes_hbond_filter(row: pd.Series, required_residues: list[str]) -> boo
             chain, resnum_raw = normalized.split(":", 1)
             if resnum_raw.isdigit():
                 resnum = int(resnum_raw)
-                # PLIP cells may omit chain information for H-bond contacts.
-                # In that case, allow `A:217` to match `ASP217`-style tokens.
-                if any(
-                    (
-                        k == f"{chain}:{resnum}"
-                        or k.startswith(f"{chain}:")
-                        or (re.match(r"^[A-Z]{3}\d+$", k) and k.endswith(str(resnum)))
-                    )
-                    for k in found_keys
-                ):
+                # PLIP cells may omit chain information for H-bond contacts, so
+                # `A:217` may legitimately arrive as `ASP217`.
+                #
+                # 11#8: this used to also accept any key starting with the
+                # chain, so a pose whose only H-bond was `A:99` satisfied a
+                # requirement for `A:217`, and a suffix test accepted `ASP1217`
+                # for residue 217 (and `ASP217` for `A:17`). Compare the parsed
+                # residue number instead.
+                if any(k == f"{chain}:{resnum}" for k in found_keys):
+                    continue
+                unqualified_numbers = set()
+                for key in found_keys:
+                    if ":" in key:
+                        continue
+                    match_key = re.match(r"^[A-Z]{3}0*(\d+)$", key)
+                    if match_key:
+                        unqualified_numbers.add(int(match_key.group(1)))
+                if resnum in unqualified_numbers:
                     continue
         if not (_token_match_keys(token) & found_keys):
             return False
@@ -119,10 +130,29 @@ def filter_dataframe_by_required_hbonds(df: pd.DataFrame, required_residues: lis
     return df[mask].copy()
 
 
-def _plip_row_for_ligand(plip_df: pd.DataFrame, ligand_id: str, target_name: str) -> dict | None:
+def _plip_row_for_ligand(
+    plip_df: pd.DataFrame,
+    ligand_id: str,
+    target_name: str,
+    run_id: str | None = None,
+) -> dict | None:
+    """Return the PLIP row that describes this ligand in **this** run.
+
+    11#9: ``results/interaction_profile.csv`` accumulates across runs under the
+    default additive policy, and ``match_plip_rows`` filters on ligand and
+    receptor only — so the last row could belong to an earlier run with a
+    different box, exhaustiveness or receptor conformer, and that row decided
+    whether the ligand was kept. When a run id is known, rows of other runs are
+    not eligible; no row for this run reads as "not scored", never as the old
+    run's contacts.
+    """
     match = match_plip_rows(plip_df, ligand_id, target_name or None)
     if match.empty:
         return None
+    if run_id and "run_id" in match.columns:
+        match = match[match["run_id"].astype(str) == str(run_id)]
+        if match.empty:
+            return None
     return match.iloc[-1].to_dict()
 
 
@@ -132,8 +162,16 @@ def filter_screening_by_required_hbonds(
     target_name: str,
     required_residues: list[str],
     plip_df: pd.DataFrame | None = None,
+    run_id: str | None = None,
+    reasons: dict[str, str] | None = None,
 ) -> tuple[pd.DataFrame, list[str]]:
-    """Drop screening rows whose best pose lacks required H-bond contacts."""
+    """Drop screening rows whose best pose lacks required H-bond contacts.
+
+    ``run_id`` scopes the PLIP profile to this run (11#9). ``reasons``, when
+    given, is filled with why each dropped ligand was dropped, so a ligand that
+    PLIP never scored in this run is reported as unscored rather than as one
+    that simply lacks the contact.
+    """
     if screening_df.empty or not required_residues:
         return screening_df, []
 
@@ -144,8 +182,9 @@ def filter_screening_by_required_hbonds(
 
     passed_names: list[str] = []
     skipped: list[str] = []
+    unscored = 0
     for ligand_id in screening_df[ligand_col].astype(str).unique():
-        plip_row = _plip_row_for_ligand(plip_df, ligand_id, target_name)
+        plip_row = _plip_row_for_ligand(plip_df, ligand_id, target_name, run_id)
         check_row = pd.Series(
             {
                 "H_Bond_Residues": plip_row.get("H_Bond_Residues", "None") if plip_row else "None",
@@ -160,6 +199,24 @@ def filter_screening_by_required_hbonds(
             passed_names.append(ligand_id)
         else:
             skipped.append(ligand_id)
+            if plip_row is None:
+                unscored += 1
+                if reasons is not None:
+                    reasons[ligand_id] = "PLIP recorded no interactions for it in this run"
+            elif reasons is not None:
+                reasons[ligand_id] = "missing required H-bond to " + ", ".join(required_residues)
+
+    if unscored and unscored == len(skipped) and not passed_names:
+        # Every ligand was dropped for want of PLIP data, not for want of the
+        # contact: say so once, loudly, instead of reporting an empty hit list
+        # as though the pharmacophore had been evaluated (11#9).
+        logger.warning(
+            "Post-dock pharmacophore filter had no PLIP rows for run %s on %s: "
+            "all %s ligand(s) were dropped as unscored, not as non-binders",
+            run_id or "(unknown)",
+            target_name or "(unknown target)",
+            unscored,
+        )
 
     filtered = screening_df[screening_df[ligand_col].astype(str).isin(passed_names)].copy()
     return filtered, skipped

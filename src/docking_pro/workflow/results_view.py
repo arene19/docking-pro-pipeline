@@ -84,9 +84,12 @@ def _comparable_subset(df: pd.DataFrame, selected_run_id: str | None = None) -> 
     working = df
     run_id = selected_run_id or latest_run_id()
     if run_id and "run_id" in working.columns:
-        scoped = working[working["run_id"].astype(str) == str(run_id)]
-        if not scoped.empty:
-            working = scoped
+        # 11#16: fail closed, as the latest/selected scopes do. Falling back to
+        # the whole additive frame presented an older run's rows, under a banner
+        # claiming one parameter fingerprint from the current run.
+        working = working[working["run_id"].astype(str) == str(run_id)]
+        if working.empty:
+            return working
     fp_col = _fingerprint_column(working)
     if fp_col is None:
         return working

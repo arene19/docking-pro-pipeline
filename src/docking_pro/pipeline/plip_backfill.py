@@ -43,14 +43,26 @@ def _load_screening_pairs() -> list[tuple[str, str, str, str]]:
 
 
 def _default_receptor_pdb(target_name: str) -> str:
+    """Return this target's protonated receptor, or "" when there isn't one.
+
+    08#3: a loose substring match, and then "the alphabetically first receptor
+    in the workspace", profiled the pose against a different protein and wrote
+    the result under this target's name with ``PLIP_Status=ok``. Only a file
+    named for this target counts, and a miss skips the job instead.
+    """
     protonated = rel("proteins", "protonated")
-    if protonated.is_dir():
-        for path in sorted(protonated.glob("*.pdb")):
-            if target_name.replace("_", "") in path.stem.replace("_", ""):
-                return str(path)
-        matches = sorted(protonated.glob("*.pdb"))
-        if matches:
-            return str(matches[0])
+    if not protonated.is_dir():
+        return ""
+    wanted = target_name.replace("_", "").lower()
+    for path in sorted(protonated.glob("*.pdb")):
+        stem = path.stem.replace("_", "").lower()
+        # Receptor prep appends chain/member suffixes, so allow a prefix of the
+        # target's own name but never another target's file.
+        if stem == wanted or stem.startswith(wanted):
+            return str(path)
+    logger.warning(
+        "No protonated receptor found for target %s — skipping PLIP backfill for it", target_name
+    )
     return ""
 
 
