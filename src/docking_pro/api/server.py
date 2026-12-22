@@ -276,6 +276,16 @@ def _redact_error_text(text: str, known_smiles: list[str] | None = None) -> str:
     return redacted
 
 
+def _store_error_detail(exc: Exception, public_detail: str) -> str:
+    """503 detail for a job-store or legal-hold failure (N-009).
+
+    The exception text holds server paths and OS error text: it always goes to
+    the log, and to the caller only while API redaction is off.
+    """
+    logger.error("%s: %s", type(exc).__name__, exc)
+    return public_detail if _api_redact_enabled() else str(exc)
+
+
 def _redact_job_response(job: dict[str, Any]) -> dict[str, Any]:
     sanitized = dict(job)
     # Never return submitter key material (hash or legacy plaintext) to clients.
@@ -812,6 +822,27 @@ def _initiate_graceful_shutdown() -> None:
     logger.info("API graceful shutdown initiated")
 
 
+def _fail_job_from_worker(job_id: str, temp_config: str, error: str) -> None:
+    """Record a job failure from the worker thread. Never raises (review 02#7).
+
+    An exception here would end the thread and stall every queued job. When the
+    job store cannot be written, the in-memory job still reads as failed.
+    """
+    try:
+        _set_job_fields(
+            job_id,
+            status="failed",
+            error=error,
+            completed_at=datetime.now(timezone.utc).isoformat(),
+        )
+    except Exception:
+        logger.exception("Could not record that job %s failed", job_id)
+    try:
+        Path(temp_config).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not remove temp config %s", temp_config, exc_info=True)
+
+
 def _worker_loop() -> None:
     global _current_job_id
     while True:
@@ -820,25 +851,14 @@ def _worker_loop() -> None:
             break
         job_id, temp_config, run_options, station_id = item
         if _api_shutdown_requested:
-            _set_job_fields(
-                job_id,
-                status="failed",
-                error="Job interrupted — API server is shutting down",
-                completed_at=datetime.now(timezone.utc).isoformat(),
-            )
-            Path(temp_config).unlink(missing_ok=True)
+            _fail_job_from_worker(job_id, temp_config, "Job interrupted — API server is shutting down")
             continue
         _current_job_id = job_id
         try:
             _execute_job(job_id, temp_config, run_options, station_id)
         except Exception as exc:
-            _set_job_fields(
-                job_id,
-                status="failed",
-                error=str(exc),
-                completed_at=datetime.now(timezone.utc).isoformat(),
-            )
-            Path(temp_config).unlink(missing_ok=True)
+            logger.exception("API worker failed on job %s", job_id)
+            _fail_job_from_worker(job_id, temp_config, str(exc))
         finally:
             _current_job_id = None
 
@@ -1175,11 +1195,21 @@ def create_app(*, recover_jobs: bool = False):
 
     @app.exception_handler(CorruptJobStoreError)
     async def corrupt_job_store_handler(_request: Request, exc: CorruptJobStoreError):
-        return JSONResponse(status_code=503, content={"detail": str(exc)})
+        detail = _store_error_detail(
+            exc,
+            "The job store is corrupt, so the request was not saved. "
+            "Ask an administrator to check the server log.",
+        )
+        return JSONResponse(status_code=503, content={"detail": detail})
 
     @app.exception_handler(JobStoreWriteError)
     async def job_store_write_handler(_request: Request, exc: JobStoreWriteError):
-        return JSONResponse(status_code=503, content={"detail": str(exc)})
+        detail = _store_error_detail(
+            exc,
+            "The job store could not be written, so the request was not saved. "
+            "Ask an administrator to check the server log.",
+        )
+        return JSONResponse(status_code=503, content={"detail": detail})
 
     # Legal holds fail closed: an unreadable hold store blocks retention and
     # hold edits until it is fixed (review finding 10#3).
@@ -1188,11 +1218,21 @@ def create_app(*, recover_jobs: bool = False):
 
     @app.exception_handler(LegalHoldStoreError)
     async def legal_hold_store_handler(_request: Request, exc: LegalHoldStoreError):
-        return JSONResponse(status_code=503, content={"detail": str(exc)})
+        detail = _store_error_detail(
+            exc,
+            "Legal holds could not be checked, so the operation was stopped. "
+            "Ask an administrator to check the server log.",
+        )
+        return JSONResponse(status_code=503, content={"detail": detail})
 
     @app.exception_handler(LegalHoldCheckError)
     async def legal_hold_check_handler(_request: Request, exc: LegalHoldCheckError):
-        return JSONResponse(status_code=503, content={"detail": str(exc)})
+        detail = _store_error_detail(
+            exc,
+            "Legal holds could not be checked, so the operation was stopped. "
+            "Ask an administrator to check the server log.",
+        )
+        return JSONResponse(status_code=503, content={"detail": detail})
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -1538,7 +1578,10 @@ def create_app(*, recover_jobs: bool = False):
                     ),
                 }
                 if job_status == "completed_with_errors":
-                    payload["warning"] = job.get("error") or "Pipeline completed with errors"
+                    warning = job.get("error") or "Pipeline completed with errors"
+                    if _api_redact_enabled():
+                        warning = _redact_error_text(str(warning), _known_smiles_from_job(job))
+                    payload["warning"] = warning
                 return payload
             finally:
                 clear_paths_cache()
