@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Release gate: test the exact image that ships, before it is saved or pushed.
+#
+# Usage: scripts/smoke-test-image.sh <image>
+#
+# Nothing from this checkout's src/ is mounted, so the image's own code, config,
+# data and web/dist are what runs. Only tests/ is mounted (read-only); the
+# image has none (.dockerignore). Three checks:
+#   1. the image is a customer build of this checkout's VERSION, with web/dist;
+#   2. a pytest smoke suite, run by the image's Python against the image's code;
+#   3. the image's own CMD boots in the customer env and /health answers 200.
+# Used by scripts/publish-image.sh (before docker save / push) and by CI on a
+# customer-mode build. Exit 0 only when all three pass.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+TAG="[smoke-test-image]"
+info() { printf '%s %s\n' "${TAG}" "$*"; }
+fail() { printf '%s FAIL: %s\n' "${TAG}" "$*" >&2; exit 1; }
+
+IMAGE="${1:-}"
+[[ -n "${IMAGE}" ]] || fail "usage: $0 <image>"
+docker image inspect "${IMAGE}" >/dev/null 2>&1 || fail "${IMAGE} is not a local image"
+VERSION="$(tr -d ' \t\r\n' < VERSION)"
+
+# Tests that exercise code the customer image runs and read nothing from the
+# repo root (no launchers, docs or Dockerfiles), so they hold without a checkout.
+SMOKE_TESTS=(
+  tests/test_license_manager.py
+  tests/test_tier_manager.py
+  tests/test_customer_deploy_boot.py::test_production_academic_boots_without_signing_secret
+  tests/test_customer_deploy_boot.py::test_production_rejects_license_secret
+  tests/test_customer_deploy_boot.py::test_production_pro_requires_license_key
+  tests/test_customer_deploy_boot.py::test_production_pro_boots_with_valid_license
+)
+
+# ── 1. What the image is ─────────────────────────────────────────────────────
+info "${IMAGE}: checking build mode, VERSION and web/dist..."
+docker run --rm --network none -e EXPECT_VERSION="${VERSION}" "${IMAGE}" sh -c '
+  mode="$(tr -d " \r\n" < /app/.docking_pro_build_mode 2>/dev/null || true)"
+  [ "${mode}" = "customer" ] || { echo "build mode is \"${mode:-missing}\", not customer"; exit 1; }
+  ver="$(tr -d " \t\r\n" < /app/VERSION 2>/dev/null || true)"
+  [ "${ver}" = "${EXPECT_VERSION}" ] || { echo "/app/VERSION is \"${ver}\", this checkout is ${EXPECT_VERSION}"; exit 1; }
+  [ -s /app/web/dist/index.html ] || { echo "/app/web/dist/index.html is missing or empty"; exit 1; }
+' || fail "${IMAGE} is not a customer build of ${VERSION} with the React UI (see above)"
+
+# ── 2. pytest smoke suite against the image's code ──────────────────────────
+# tests/conftest.py puts /app/src (the image's code) first on sys.path.
+# DOCKING_PRO_ROOT points at an empty folder so the tests choose the deploy
+# mode themselves, as in the dev-image CI run; the baked customer marker is
+# covered by check 1 and the boot in check 3.
+info "${IMAGE}: running the pytest smoke suite inside the image (no source mounts)..."
+docker run --rm --network none \
+  -v "$(pwd)/tests:/app/tests:ro" \
+  -e HOME=/tmp -e DOCKING_PRO_ROOT=/tmp/smoke-root -e PYTHONDONTWRITEBYTECODE=1 \
+  "${IMAGE}" sh -c 'mkdir -p /tmp/smoke-root && cd /app && exec python -m pytest -q --tb=short -p no:cacheprovider "$@"' \
+  smoke "${SMOKE_TESTS[@]}" \
+  || fail "${IMAGE}: pytest smoke suite failed (see above)"
+
+# ── 3. The image's own CMD boots in the customer env ────────────────────────
+info "${IMAGE}: booting the API in the customer env..."
+cid="$(docker run -d \
+  -e DOCKING_PRO_DEPLOY=customer -e DOCKING_PRO_USE_PREBUILT=true \
+  -e DOCKING_PRO_TIER=academic -e DOCKING_PRO_UI=react \
+  -e DOCKING_PRO_API_KEY="smoke-$$-${RANDOM}" -e DOCKING_PRO_API_REQUIRE_KEY=1 \
+  -e MPLCONFIGDIR=/tmp/matplotlib -e GNINA_GPU=0 \
+  "${IMAGE}")" || fail "${IMAGE}: docker run failed"
+trap 'docker rm -f "${cid}" >/dev/null 2>&1 || true' EXIT
+healthy=0
+for _ in $(seq 1 60); do
+  if [[ "$(docker inspect -f '{{.State.Running}}' "${cid}" 2>/dev/null || echo false)" != "true" ]]; then
+    docker logs "${cid}" 2>&1 | tail -n 40 >&2 || true
+    fail "${IMAGE}: the API container exited during boot (log above)"
+  fi
+  if docker exec "${cid}" python -c "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)" >/dev/null 2>&1; then
+    healthy=1
+    break
+  fi
+  sleep 2
+done
+if [[ "${healthy}" -ne 1 ]]; then
+  docker logs "${cid}" 2>&1 | tail -n 40 >&2 || true
+  fail "${IMAGE}: /health did not answer 200 within 120 s (log above)"
+fi
+info "PASS ${IMAGE}: customer build of ${VERSION}, smoke suite green, API boots in the customer env."

@@ -32,10 +32,21 @@ case "$1" in
   info|version) exit 0 ;;
   load)
     [ "${FAKE_DOCKER_FAIL_LOAD:-0}" = "1" ] && { echo "fake: load failed" >&2; exit 1; }
+    # With FAKE_DOCKER_STORE, a "tar" holds the tags it provides, one per line.
+    [ -n "${FAKE_DOCKER_STORE:-}" ] && { cat "$3"; echo; } >> "${FAKE_DOCKER_STORE}"
     echo "Loaded image: fake"; exit 0 ;;
   image)
-    [ "$2" = "inspect" ] || exit 0
-    [ "${FAKE_DOCKER_FAIL_INSPECT:-0}" = "1" ] && exit 1
+    case "$2" in
+      inspect)
+        [ "${FAKE_DOCKER_FAIL_INSPECT:-0}" = "1" ] && exit 1
+        [ -n "${FAKE_DOCKER_STORE:-}" ] || exit 0
+        grep -qxF "$3" "${FAKE_DOCKER_STORE}" 2>/dev/null; exit $? ;;
+      ls)
+        # image ls -q <repo>
+        [ -n "${FAKE_DOCKER_STORE:-}" ] || exit 0
+        grep "^$4:" "${FAKE_DOCKER_STORE}" 2>/dev/null | sed 's/.*/0123456789ab/'
+        exit 0 ;;
+    esac
     exit 0 ;;
   inspect) printf '%s\n' "${FAKE_OWN_IMAGE:-}"; exit 0 ;;
   ps)
@@ -130,7 +141,7 @@ def _tool_bin_without_rsync(tmp_path: Path, fake: Path) -> str:
     tools.mkdir()
     for name in (
         "bash", "sh", "awk", "sed", "tr", "cp", "basename", "dirname", "date",
-        "tail", "od", "mv", "chmod", "cat", "rm", "mkdir", "env", "head",
+        "tail", "od", "mv", "chmod", "cat", "rm", "mkdir", "env", "head", "cmp", "grep",
     ):
         found = shutil.which(name)
         if found:
@@ -360,7 +371,7 @@ def test_update_from_pack_bat_sets_image_only_after_load_and_inspect() -> None:
     load = main.index('docker load -i "!SRC!\\docking-pro-image.tar"')
     inspect = main.index('docker image inspect "!NEW_IMAGE!"')
     stop = main.index("docker compose -f docker-compose.customer.yml down")
-    copy = main.index("robocopy")
+    copy = main.index('robocopy "!SRC!" "%CD%"')
     sei = main.index('-File "scripts\\set-env-image.ps1"')
     # Image loaded and checked before anything is stopped or copied; .env last.
     assert load < inspect < stop < copy < sei
@@ -371,7 +382,7 @@ def test_update_from_pack_bat_sets_image_only_after_load_and_inspect() -> None:
         assert "set-env-image" not in body, label
         assert "exit /b 1" in body, label
     # Existing guarantees: keep .env and customer data.
-    assert "/XD workspaces runs results backups .git /XF .env" in text
+    assert '/XD workspaces runs results backups .git "!SRC!\\config" "!SRC!\\data" /XF .env' in text
     assert "Updated !OLD_VERSION! -^> !NEW_VERSION!. Image: !CUR_IMAGE!." in text
     assert "docking-pro-enterprise-v1.0.4" in text
     assert "v1.0.3" not in text
@@ -457,3 +468,356 @@ def test_open_bat_checks_config_image_before_attaching_on_8000() -> None:
     # Still never touches other containers or processes on :8000.
     assert "docker rm -f" not in text
     assert "PORT_8000_CONTAINER_CONFLICT" in text and "PORT_8000_PROCESS_CONFLICT" in text
+
+
+# ── Review 16#1: customer config/ and data/ survive an upgrade ──────────────
+# ── Review 16#2: GPU installs get the GPU image, or nothing changes ─────────
+
+CUSTOMER_YAML = "docking_params:\n  exhaustiveness: 64  # customer edit\n"
+PACK_YAML = "docking_params:\n  exhaustiveness: 16\n"
+SNAPSHOT_GLOB = "backups/pre-upgrade-1.0.3-*"
+
+
+def _add_customer_config_and_data(install: Path) -> None:
+    (install / "config").mkdir()
+    (install / "config" / "default.yaml").write_text(CUSTOMER_YAML, encoding="utf-8")
+    (install / "config" / "lab.yaml").write_text("mine: true\n", encoding="utf-8")
+    (install / "data" / "ccd_cache").mkdir(parents=True)
+    (install / "data" / "ccd_cache" / "ABC.cif").write_text("customer ABC\n", encoding="utf-8")
+
+
+def _add_pack_config_and_data(pack: Path) -> None:
+    (pack / "config").mkdir()
+    (pack / "config" / "default.yaml").write_text(PACK_YAML, encoding="utf-8")
+    (pack / "config" / "product.example.yaml").write_text("new: file\n", encoding="utf-8")
+    (pack / "data" / "ccd_cache").mkdir(parents=True)
+    (pack / "data" / "ccd_cache" / "ABC.cif").write_text("vendor ABC\n", encoding="utf-8")
+    (pack / "data" / "ccd_cache" / "NEW.cif").write_text("vendor NEW\n", encoding="utf-8")
+    (pack / "data" / "examples").mkdir()
+    (pack / "data" / "examples" / "sample.txt").write_text("sample\n", encoding="utf-8")
+
+
+def _assert_config_and_data_kept(install: Path, env_before: bytes) -> None:
+    cfg = install / "config"
+    assert (cfg / "default.yaml").read_text(encoding="utf-8") == CUSTOMER_YAML
+    assert (cfg / "default.yaml.pack-1.0.4").read_text(encoding="utf-8") == PACK_YAML
+    assert (cfg / "lab.yaml").read_text(encoding="utf-8") == "mine: true\n"
+    assert (cfg / "product.example.yaml").read_text(encoding="utf-8") == "new: file\n"
+    data = install / "data"
+    assert (data / "ccd_cache" / "ABC.cif").read_text(encoding="utf-8") == "customer ABC\n"
+    assert (data / "ccd_cache" / "NEW.cif").read_text(encoding="utf-8") == "vendor NEW\n"
+    assert (data / "examples" / "sample.txt").read_text(encoding="utf-8") == "sample\n"
+    assert not (data / "ccd_cache" / "ABC.cif.pack-1.0.4").exists()
+    snaps = sorted(install.glob(SNAPSHOT_GLOB))
+    assert len(snaps) == 1, snaps
+    assert (snaps[0] / "config" / "default.yaml").read_text(encoding="utf-8") == CUSTOMER_YAML
+    assert (snaps[0] / ".env").read_bytes() == env_before
+
+
+def _image_pack(tmp_path: Path, *, gpu_tar: bool) -> Path:
+    """A pack whose fake tars provide the tags they are named for."""
+    pack = _make_new_pack(tmp_path)
+    (pack / "docking-pro-image.tar").write_text("docking-pro:1.0.4\n", encoding="utf-8")
+    if gpu_tar:
+        (pack / "docking-pro-gpu-image.tar").write_text("docking-pro-gpu:1.0.4\n", encoding="utf-8")
+    return pack
+
+
+def _gpu_install(tmp_path: Path, signal: str) -> tuple[Path, bytes, Path]:
+    """An install that runs GPU by `signal`; returns (install, .env bytes, image store)."""
+    install, _ = _make_old_install(tmp_path)
+    store = tmp_path / "images.txt"
+    store.write_text("docking-pro:1.0.3\n", encoding="utf-8")
+    env = (install / ".env").read_bytes()
+    if signal == "env-image":
+        env = env.replace(b"docking-pro:1.0.3", b"docking-pro-gpu:1.0.3")
+        store.write_text("docking-pro-gpu:1.0.3\n", encoding="utf-8")
+    elif signal == "env-gpu-flag":
+        env += b"DOCKING_PRO_GPU=1\r\n"
+    elif signal == "gpu-image-loaded":
+        store.write_text("docking-pro:1.0.3\ndocking-pro-gpu:1.0.3\n", encoding="utf-8")
+    (install / ".env").write_bytes(env)
+    return install, env, store
+
+
+def _run_update_sh(tmp_path: Path, install: Path, pack: Path, **extra: str) -> subprocess.CompletedProcess[str]:
+    fake = tmp_path / "fakebin"
+    if not fake.is_dir():
+        _fake_bin(tmp_path)
+    env = _env(tmp_path, fake, **extra)
+    shutil.copy2(ROOT / "update-from-pack.sh", install / "update-from-pack.sh")
+    return subprocess.run(
+        ["bash", str(install / "update-from-pack.sh"), str(pack)],
+        cwd=install, env=env, capture_output=True, text=True, check=False,
+    )
+
+
+def _first(calls: list[str], pred) -> int:
+    return next(i for i, c in enumerate(calls) if pred(c))
+
+
+@posix_only
+@pytest.mark.parametrize("copier", ["default", "cp-fallback"])
+def test_update_from_pack_sh_keeps_customer_config_and_data(tmp_path: Path, copier: str) -> None:
+    install, env_before = _make_old_install(tmp_path)
+    _add_customer_config_and_data(install)
+    pack = _make_new_pack(tmp_path)
+    _add_pack_config_and_data(pack)
+    fake = _fake_bin(tmp_path)
+    extra = {}
+    if copier == "cp-fallback":
+        extra["PATH"] = _tool_bin_without_rsync(tmp_path, fake)
+    result = _run_update_sh(tmp_path, install, pack, **extra)
+    assert result.returncode == 0, result.stdout + result.stderr
+    _assert_config_and_data_kept(install, env_before)
+    assert "The new pack changes config/default.yaml" in result.stdout
+    assert "default.yaml.pack-1.0.4" in result.stdout
+    # The rest of the pack still lands.
+    assert (install / "VERSION").read_text(encoding="utf-8").strip() == "1.0.4"
+    assert "new start" in (install / "start.sh").read_text(encoding="utf-8")
+
+
+@posix_only
+@pytest.mark.parametrize("signal", ["env-image", "env-gpu-flag", "gpu-image-loaded"])
+def test_update_from_pack_sh_gpu_install_loads_gpu_image_first(tmp_path: Path, signal: str) -> None:
+    install, _, store = _gpu_install(tmp_path, signal)
+    pack = _image_pack(tmp_path, gpu_tar=True)
+    result = _run_update_sh(tmp_path, install, pack, FAKE_DOCKER_STORE=str(store))
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = _docker_calls(tmp_path)
+    gpu_load = _first(calls, lambda c: c.startswith("load -i") and c.endswith("docking-pro-gpu-image.tar"))
+    gpu_check = _first(calls, lambda c: c == "image inspect docking-pro-gpu:1.0.4")
+    down = _first(calls, lambda c: c.startswith("compose") and c.endswith(" down"))
+    assert gpu_load < gpu_check < down, calls
+    image = "docking-pro-gpu:1.0.4" if signal == "env-image" else "docking-pro:1.0.4"
+    assert f"DOCKING_PRO_IMAGE={image}\r\n".encode() in (install / ".env").read_bytes()
+    assert f"Image: {image}." in result.stdout
+
+
+@posix_only
+@pytest.mark.parametrize("signal", ["env-image", "env-gpu-flag"])
+def test_update_from_pack_sh_gpu_install_without_gpu_tar_changes_nothing(tmp_path: Path, signal: str) -> None:
+    install, env_before, store = _gpu_install(tmp_path, signal)
+    pack = _image_pack(tmp_path, gpu_tar=False)
+    result = _run_update_sh(tmp_path, install, pack, FAKE_DOCKER_STORE=str(store))
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "docking-pro-gpu-image.tar" in result.stderr
+    assert "Nothing was changed" in result.stderr
+    assert (install / ".env").read_bytes() == env_before
+    assert (install / "VERSION").read_text(encoding="utf-8").strip() == "1.0.3"
+    assert "old start" in (install / "start.sh").read_text(encoding="utf-8")
+    assert not (install / "backups").exists()
+    assert not any(c.startswith("compose") or c.startswith("load") for c in _docker_calls(tmp_path))
+
+
+@posix_only
+def test_update_from_pack_sh_cpu_install_with_gpu_image_warns_without_gpu_tar(tmp_path: Path) -> None:
+    """A GPU image is loaded (./start.sh --gpu) but .env is CPU: upgrade, and say --gpu needs the GPU pack."""
+    install, _, store = _gpu_install(tmp_path, "gpu-image-loaded")
+    pack = _image_pack(tmp_path, gpu_tar=False)
+    result = _run_update_sh(tmp_path, install, pack, FAKE_DOCKER_STORE=str(store))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert b"DOCKING_PRO_IMAGE=docking-pro:1.0.4\r\n" in (install / ".env").read_bytes()
+    assert "no docking-pro-gpu-image.tar" in result.stdout
+    assert "--gpu needs docking-pro-gpu:1.0.4" in result.stdout
+
+
+@posix_only
+def test_update_from_pack_sh_cpu_install_skips_pack_gpu_tar(tmp_path: Path) -> None:
+    """Guard: a CPU-only install does not load the (large) GPU tar."""
+    install, _ = _make_old_install(tmp_path)
+    store = tmp_path / "images.txt"
+    store.write_text("docking-pro:1.0.3\n", encoding="utf-8")
+    pack = _image_pack(tmp_path, gpu_tar=True)
+    result = _run_update_sh(tmp_path, install, pack, FAKE_DOCKER_STORE=str(store))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not any("docking-pro-gpu" in c for c in _docker_calls(tmp_path) if c.startswith("load"))
+    assert b"DOCKING_PRO_IMAGE=docking-pro:1.0.4\r\n" in (install / ".env").read_bytes()
+
+
+def test_update_from_pack_bat_checks_gpu_image_before_changing_anything() -> None:
+    text = _bat("update-from-pack.bat").replace("\r\n", "\n")
+    main = text[text.index("\n:main\n") : text.index("\n:legacy_resume\n")]
+    detect = main.index('call :detect_gpu "!SRC!"')
+    refuse = main.index('if "!GPU_INSTALL!"=="2" if "!LOAD_GPU!"=="0" goto gpu_tar_missing')
+    cpu_load = main.index('docker load -i "!SRC!\\docking-pro-image.tar"')
+    gpu_load = main.index("call :load_gpu_image")
+    stop = main.index("docker compose -f docker-compose.customer.yml down")
+    assert detect < refuse < cpu_load < gpu_load < stop
+    assert "if errorlevel 1 goto gpu_load_failed" in main[gpu_load:stop]
+    detect_body = _label_body(text, "detect_gpu")
+    assert '"docking-pro-gpu:"' in detect_body and "DOCKING_PRO_GPU" in text
+    assert "docker image ls -q docking-pro-gpu" in detect_body
+    assert "docking-pro-gpu-image.tar" in detect_body
+    load_body = _label_body(text, "load_gpu_image")
+    assert 'docker load -i "!GPU_TAR!"' in load_body
+    assert 'docker image inspect "!NEW_GPU_IMAGE!"' in load_body
+    for label in ("gpu_tar_missing", "gpu_load_failed", "gpu_tar_missing_after_copy", "env_image_missing"):
+        body = _label_body(text, label)
+        assert "set-env-image" not in body, label
+        assert "exit /b 1" in body, label
+    # Legacy (pre-1.0.4 copy already copied the files): load the GPU image too.
+    legacy = text[text.index("\n:legacy_resume\n") : text.index("\n:apply_image\n")]
+    assert legacy.index('call :detect_gpu "%CD%"') < legacy.index("call :load_gpu_image")
+    # .env must end up naming a loaded image.
+    apply = text[text.index("\n:apply_image\n") : text.index("\n:read_env_image\n")]
+    assert apply.index("-File \"scripts\\set-env-image.ps1\"") < apply.index('docker image inspect "!CHECK_IMAGE!"')
+
+
+def test_update_from_pack_bat_snapshots_and_merges_config_and_data() -> None:
+    text = _bat("update-from-pack.bat").replace("\r\n", "\n")
+    main = text[text.index("\n:main\n") : text.index("\n:legacy_resume\n")]
+    snap = main.index('robocopy "config" "!SNAP!\\config"')
+    env_snap = main.index('copy /y ".env" "!SNAP!\\.env"')
+    stop = main.index("docker compose -f docker-compose.customer.yml down")
+    copy = main.index('robocopy "!SRC!" "%CD%"')
+    assert snap < env_snap < stop < copy
+    assert 'set "SNAP=backups\\pre-upgrade-!OLD_VERSION!-!STAMP!"' in main
+    # The bulk copy skips config/ and data/; they only gain new files.
+    copy_line = main[copy:].split("\n", 1)[0]
+    assert '"!SRC!\\config" "!SRC!\\data"' in copy_line
+    for d in ("config", "data"):
+        line = next(ln for ln in main.splitlines() if ln.startswith(f'robocopy "!SRC!\\{d}" "{d}"'))
+        assert "/XC /XN /XO" in line, line
+    keep = _label_body(text, "keep_config")
+    assert 'fc /b "%~1" "config\\%~2"' in keep
+    assert '"config\\%~2.pack-!NEW_VERSION!"' in keep
+
+
+# ── update-from-pack.bat end to end (Windows only: cmd, robocopy, powershell) ──
+
+def _script_maker():
+    try:
+        from pip._vendor.distlib.scripts import ScriptMaker
+    except ImportError:
+        return None
+    return ScriptMaker
+
+
+WINDOWS = sys.platform == "win32" and shutil.which("robocopy") is not None and _script_maker() is not None
+windows_only = pytest.mark.skipif(not WINDOWS, reason="needs cmd.exe, robocopy and pip's launcher (Windows)")
+
+# A batch file that runs docker.cmd/.bat without `call` never returns, so the
+# fake must be an .exe: pip's console-script launcher running main() below.
+FAKE_DOCKER_PY = r'''
+import os, sys
+
+
+def main():
+    _main(sys.argv[1:])
+
+
+def _main(args):
+    with open(os.environ["FAKE_DOCKER_LOG"], "a", encoding="utf-8") as log:
+        log.write(" ".join(args) + "\n")
+    store = os.environ["FAKE_DOCKER_STORE"]
+    tags = open(store, encoding="utf-8").read().split() if os.path.exists(store) else []
+    if args[:1] == ["load"]:
+        with open(store, "a", encoding="utf-8") as fh:
+            fh.write(open(args[2], encoding="utf-8").read() + "\n")
+        print("Loaded image: fake")
+    elif args[:2] == ["image", "inspect"]:
+        sys.exit(0 if args[2] in tags else 1)
+    elif args[:2] == ["image", "ls"]:
+        for t in tags:
+            if t.startswith(args[-1] + ":"):
+                print("0123456789ab")
+    sys.exit(0)
+'''
+
+
+def _run_update_bat(tmp_path: Path, install: Path, pack: Path, store: Path) -> subprocess.CompletedProcess[str]:
+    fake = tmp_path / "fakebin"
+    fake.mkdir(exist_ok=True)
+    (fake / "fake_docker_win.py").write_text(FAKE_DOCKER_PY, encoding="utf-8")
+    maker = _script_maker()(None, str(fake), add_launchers=True)
+    maker.executable = sys.executable
+    maker.variants = {""}
+    maker.make("docker = fake_docker_win:main")
+    shutil.copy2(ROOT / "update-from-pack.bat", install / "update-from-pack.bat")
+    (install / "scripts").mkdir(exist_ok=True)
+    shutil.copy2(ROOT / "scripts" / "set-env-image.ps1", pack / "scripts" / "set-env-image.ps1")
+    system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DOCKING_PRO") and k != "ARENE_UPDATE_INSTALL_DIR"}
+    env["PATH"] = os.pathsep.join(
+        [str(fake), rf"{system_root}\System32", rf"{system_root}\System32\WindowsPowerShell\v1.0"]
+    )
+    env["FAKE_DOCKER_LOG"] = str(tmp_path / "docker.log")
+    env["FAKE_DOCKER_STORE"] = str(store)
+    env["PYTHONPATH"] = str(fake)
+    return subprocess.run(
+        ["cmd.exe", "/d", "/c", str(install / "update-from-pack.bat"), str(pack)],
+        cwd=install, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        check=False, timeout=180,
+    )
+
+
+@windows_only
+def test_update_from_pack_bat_keeps_customer_config_and_data(tmp_path: Path) -> None:
+    install, env_before = _make_old_install(tmp_path)
+    _add_customer_config_and_data(install)
+    store = tmp_path / "images.txt"
+    store.write_text("docking-pro:1.0.3\n", encoding="utf-8")
+    pack = _image_pack(tmp_path, gpu_tar=False)
+    _add_pack_config_and_data(pack)
+    result = _run_update_bat(tmp_path, install, pack, store)
+    assert result.returncode == 0, result.stdout + result.stderr
+    _assert_config_and_data_kept(install, env_before)
+    assert "The new pack changes config\\default.yaml" in result.stdout
+    assert (install / "VERSION").read_text(encoding="utf-8").strip() == "1.0.4"
+    assert b"DOCKING_PRO_IMAGE=docking-pro:1.0.4\r\n" in (install / ".env").read_bytes()
+
+
+@windows_only
+def test_update_from_pack_bat_copies_version_even_when_timestamps_match(tmp_path: Path) -> None:
+    """robocopy's size+timestamp quick check must not leave a stale VERSION behind.
+
+    "1.0.3" and "1.0.4" are the same size, so a pack VERSION stamped at the same
+    moment as the install's looks unchanged to robocopy (/IS and /IT do not
+    override that check). set-env-image.ps1 reads the INSTALL's VERSION, so a
+    skipped VERSION leaves .env pinned to the old image while this script
+    reports success. update-from-pack.sh avoids this with rsync --ignore-times.
+    """
+    install, _ = _make_old_install(tmp_path)
+    store = tmp_path / "images.txt"
+    store.write_text("docking-pro:1.0.3\n", encoding="utf-8")
+    pack = _image_pack(tmp_path, gpu_tar=False)
+    old = (install / "VERSION").stat()
+    os.utime(pack / "VERSION", ns=(old.st_atime_ns, old.st_mtime_ns))
+    assert (pack / "VERSION").stat().st_mtime_ns == old.st_mtime_ns
+    assert (pack / "VERSION").stat().st_size == old.st_size
+    result = _run_update_bat(tmp_path, install, pack, store)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (install / "VERSION").read_text(encoding="utf-8").strip() == "1.0.4"
+    assert b"DOCKING_PRO_IMAGE=docking-pro:1.0.4\r\n" in (install / ".env").read_bytes()
+
+
+@windows_only
+@pytest.mark.parametrize("signal", ["env-image", "env-gpu-flag", "gpu-image-loaded"])
+def test_update_from_pack_bat_gpu_install_loads_gpu_image_first(tmp_path: Path, signal: str) -> None:
+    install, _, store = _gpu_install(tmp_path, signal)
+    pack = _image_pack(tmp_path, gpu_tar=True)
+    result = _run_update_bat(tmp_path, install, pack, store)
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = _docker_calls(tmp_path)
+    gpu_load = _first(calls, lambda c: c.startswith("load -i") and c.endswith("docking-pro-gpu-image.tar"))
+    gpu_check = _first(calls, lambda c: c == "image inspect docking-pro-gpu:1.0.4")
+    down = _first(calls, lambda c: c.startswith("compose") and c.endswith(" down"))
+    assert gpu_load < gpu_check < down, calls
+    image = "docking-pro-gpu:1.0.4" if signal == "env-image" else "docking-pro:1.0.4"
+    assert f"DOCKING_PRO_IMAGE={image}\r\n".encode() in (install / ".env").read_bytes()
+
+
+@windows_only
+@pytest.mark.parametrize("signal", ["env-image", "env-gpu-flag"])
+def test_update_from_pack_bat_gpu_install_without_gpu_tar_changes_nothing(tmp_path: Path, signal: str) -> None:
+    install, env_before, store = _gpu_install(tmp_path, signal)
+    pack = _image_pack(tmp_path, gpu_tar=False)
+    result = _run_update_bat(tmp_path, install, pack, store)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "docking-pro-gpu-image.tar" in result.stdout
+    assert "Nothing was changed" in result.stdout
+    assert (install / ".env").read_bytes() == env_before
+    assert (install / "VERSION").read_text(encoding="utf-8").strip() == "1.0.3"
+    assert not (install / "backups").exists()
+    assert not any(c.startswith("compose") or c.startswith("load") for c in _docker_calls(tmp_path))

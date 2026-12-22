@@ -181,8 +181,10 @@ The launchers apply the same rule on every start: an older
 pack's `VERSION`; newer tags, custom images and pinned installs are left alone.
 They also recreate this install's API container when it still runs another
 image. **Manual upgrade (fallback):** `docker compose -f docker-compose.customer.yml down`,
-`docker load -i docking-pro-image.tar`, copy the new files over your install
-except `.env`, then start the launcher; it updates `DOCKING_PRO_IMAGE` for you.
+`docker load -i docking-pro-image.tar` (GPU installs: also
+`docker load -i docking-pro-gpu-image.tar`), copy the new files over your
+install except `.env`, `config/` and `data/` (add only files you do not have
+there), then start the launcher; it updates `DOCKING_PRO_IMAGE` for you.
 
 **No new desktop binary needed** if only the Python/Docker stack changed.
 

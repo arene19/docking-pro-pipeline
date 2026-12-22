@@ -45,6 +45,14 @@ else
   docker build --build-arg DOCKING_PRO_BUILD_MODE=customer -t "${IMAGE}" .
 fi
 
+# Release gate: test THIS image (its own code, no source mounts) before it is
+# saved or pushed. CI's pytest runs a dev-mode image with the checkout mounted
+# over /app, so it never sees what ships.
+if ! bash scripts/smoke-test-image.sh "${IMAGE}"; then
+  echo "[publish-image] ERROR: ${IMAGE} failed scripts/smoke-test-image.sh; not saving or pushing it." >&2
+  exit 1
+fi
+
 echo "Saving offline bundle: ${TAR_NAME}"
 docker save "${IMAGE}" -o "${TAR_NAME}"
 # Release gate: refuse to continue if the saved image carries a secret file or value.
