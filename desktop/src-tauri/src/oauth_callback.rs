@@ -160,7 +160,17 @@ pub fn wait_for_callback(
             return Err(OAuthError::Timeout);
         }
         match listener.accept() {
-            Ok((stream, _)) => return handle_callback_stream(stream, expected_state),
+            // 12#4: this used to return on the *first* connection, whatever it
+            // was. Any page in the user's browser doing
+            // fetch('http://127.0.0.1:<port>/x') ended sign-in with "no code",
+            // and the listener was then dropped, so the real redirect got
+            // connection refused. Only a plausible callback finishes the wait;
+            // anything else is answered and ignored, and the loop keeps its
+            // deadline and its cancel check.
+            Ok((stream, _)) => match handle_connection(stream, expected_state) {
+                ConnectionOutcome::Finished(result) => return result,
+                ConnectionOutcome::Ignored => {}
+            },
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(200));
             }
@@ -169,15 +179,101 @@ pub fn wait_for_callback(
     }
 }
 
+/// How long to wait for a connection to send its request line before giving up
+/// on it. An accepted socket that sends nothing — a browser preconnect, say —
+/// used to block `read_line` forever, and with it the IPC call waiting on the
+/// sign-in result, because the listener's deadline was never checked again.
+const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What a single accepted connection means for the wait (12#4).
+enum ConnectionOutcome {
+    /// A real callback, an IdP error, or a hard failure: stop waiting.
+    Finished(Result<CallbackParams, OAuthError>),
+    /// Not ours. Answered and closed; keep waiting for the real redirect.
+    Ignored,
+}
+
+fn handle_connection(stream: TcpStream, expected_state: &str) -> ConnectionOutcome {
+    // The listener is non-blocking and on Windows the accepted socket inherits
+    // that, which would make reading the request fail with WouldBlock whenever
+    // the bytes arrive a moment late. Make the stream blocking and bound it with
+    // a read timeout instead, so neither platform can hang or race here.
+    if stream.set_nonblocking(false).is_err() {
+        return ConnectionOutcome::Ignored;
+    }
+    let _ = stream.set_read_timeout(Some(REQUEST_READ_TIMEOUT));
+
+    let request_line = match read_request_line(&stream) {
+        Ok(line) => line,
+        // Sent nothing in time, or sent something unreadable: not the redirect.
+        Err(_) => return ConnectionOutcome::Ignored,
+    };
+
+    if !is_callback_request(&request_line) {
+        respond_not_found(stream);
+        return ConnectionOutcome::Ignored;
+    }
+
+    match respond_and_parse(stream, &request_line, expected_state) {
+        // A wrong state is by definition not our IdP's redirect, so it must not
+        // end sign-in: a page that guesses the port could otherwise stop every
+        // login. The parse layer still reports it, and the real redirect is
+        // still accepted when it arrives.
+        Err(OAuthError::StateMismatch { .. }) => ConnectionOutcome::Ignored,
+        // Likewise a /callback with neither code nor error: a genuine redirect
+        // always carries one.
+        Err(OAuthError::Http(ref message)) if message.starts_with("No code") => {
+            ConnectionOutcome::Ignored
+        }
+        other => ConnectionOutcome::Finished(other),
+    }
+}
+
+/// True for `GET /callback...`, the only request that can be the IdP redirect.
+fn is_callback_request(request_line: &str) -> bool {
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("");
+    let route = path.split('?').next().unwrap_or("");
+    method.eq_ignore_ascii_case("GET") && (route == "/callback" || route == "/callback/")
+}
+
+fn read_request_line(stream: &TcpStream) -> std::io::Result<String> {
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut request_line = String::new();
+    reader.read_line(&mut request_line)?;
+    Ok(request_line)
+}
+
+fn respond_not_found(mut stream: TcpStream) {
+    let body = "<html><body><h2>Not found.</h2></body></html>";
+    let response = format!(
+        "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(response.as_bytes());
+}
+
+/// Read a connection's request line and handle it as a callback.
+///
+/// Kept with its original signature and semantics so the tests written against
+/// it still apply; the production path reaches `respond_and_parse` through
+/// `handle_connection`, which decides whether a connection is a callback at all,
+/// so this is now only a test entry point.
+#[cfg(test)]
 fn handle_callback_stream(
-    mut stream: TcpStream,
+    stream: TcpStream,
     expected_state: &str,
 ) -> Result<CallbackParams, OAuthError> {
-    let mut reader = BufReader::new(stream.try_clone().unwrap());
-    let mut request_line = String::new();
-    reader
-        .read_line(&mut request_line)
-        .map_err(|e| OAuthError::Http(e.to_string()))?;
+    let request_line = read_request_line(&stream).map_err(|e| OAuthError::Http(e.to_string()))?;
+    respond_and_parse(stream, &request_line, expected_state)
+}
+
+fn respond_and_parse(
+    mut stream: TcpStream,
+    request_line: &str,
+    expected_state: &str,
+) -> Result<CallbackParams, OAuthError> {
 
     // Parse: "GET /callback?code=...&state=... HTTP/1.1"
     let path = request_line
@@ -804,5 +900,133 @@ mod tests {
                 "Error message {msg:?} should contain {expected_substr:?}"
             );
         }
+    }
+
+    // ── 12#4: only a plausible callback ends the wait ─────────────────────────
+
+    fn send_request(port: u16, raw: &[u8]) -> std::thread::JoinHandle<()> {
+        let raw = raw.to_vec();
+        std::thread::spawn(move || {
+            if let Ok(mut stream) = std::net::TcpStream::connect(format!("127.0.0.1:{port}")) {
+                let _ = stream.write_all(&raw);
+                let mut sink = Vec::new();
+                let _ = std::io::Read::read_to_end(&mut stream, &mut sink);
+            }
+        })
+    }
+
+    #[test]
+    fn is_callback_request_accepts_only_get_callback() {
+        assert!(is_callback_request("GET /callback?code=a&state=b HTTP/1.1"));
+        assert!(is_callback_request("GET /callback HTTP/1.1"));
+        assert!(is_callback_request("get /callback/?code=a HTTP/1.1"));
+        assert!(!is_callback_request("GET /x HTTP/1.1"));
+        assert!(!is_callback_request("GET / HTTP/1.1"));
+        assert!(!is_callback_request("POST /callback?code=a HTTP/1.1"));
+        assert!(!is_callback_request("GET /callback-other?code=a HTTP/1.1"));
+        assert!(!is_callback_request(""));
+    }
+
+    /// The finding's first case: a page doing fetch('http://127.0.0.1:<port>/x')
+    /// used to end sign-in with "no code", after which the listener was dropped
+    /// and the real redirect got connection refused.
+    #[test]
+    fn a_stray_request_does_not_end_sign_in() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let stray = send_request(port, b"GET /x HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        let real = {
+            let handle = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(400));
+                let mut stream =
+                    std::net::TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+                stream
+                    .write_all(
+                        b"GET /callback?code=THE_CODE&state=EXPECTED HTTP/1.1\r\nHost: x\r\n\r\n",
+                    )
+                    .unwrap();
+            });
+            handle
+        };
+
+        let result = wait_for_callback(listener, "EXPECTED", Duration::from_secs(20));
+        let _ = stray.join();
+        let _ = real.join();
+
+        let params = result.expect("the real redirect must still be accepted");
+        assert_eq!(params.code, "THE_CODE");
+    }
+
+    /// A page that guesses the port and the path must not be able to stop a
+    /// login either: a mismatched state is not our redirect.
+    #[test]
+    fn a_wrong_state_callback_does_not_end_sign_in() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let bogus = send_request(
+            port,
+            b"GET /callback?code=X&state=WRONG HTTP/1.1\r\nHost: x\r\n\r\n",
+        );
+        let real = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            let mut stream = std::net::TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+            stream
+                .write_all(b"GET /callback?code=GOOD&state=EXPECTED HTTP/1.1\r\nHost: x\r\n\r\n")
+                .unwrap();
+        });
+
+        let result = wait_for_callback(listener, "EXPECTED", Duration::from_secs(20));
+        let _ = bogus.join();
+        let _ = real.join();
+
+        assert_eq!(result.expect("sign-in must survive a bogus state").code, "GOOD");
+    }
+
+    /// A genuine IdP error still ends the wait: it is a real answer.
+    #[test]
+    fn an_idp_error_still_ends_the_wait() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let sender = send_request(
+            port,
+            b"GET /callback?error=access_denied&error_description=no HTTP/1.1\r\nHost: x\r\n\r\n",
+        );
+        let result = wait_for_callback(listener, "EXPECTED", Duration::from_secs(20));
+        let _ = sender.join();
+        assert!(
+            matches!(result, Err(OAuthError::IdpError(_))),
+            "expected IdpError, got {result:?}"
+        );
+    }
+
+    /// The finding's second case: an accepted socket that sends nothing used to
+    /// block `read_line` forever, hanging the IPC call waiting on sign-in. The
+    /// read timeout bounds it, so the wait ends on its own deadline instead.
+    /// Takes about as long as REQUEST_READ_TIMEOUT by design.
+    #[test]
+    fn a_silent_connection_cannot_hang_the_wait() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let idle = std::thread::spawn(move || {
+            let stream = std::net::TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+            std::thread::sleep(REQUEST_READ_TIMEOUT + Duration::from_secs(3));
+            drop(stream);
+        });
+
+        let started = std::time::Instant::now();
+        let result = wait_for_callback(listener, "EXPECTED", Duration::from_secs(8));
+        let elapsed = started.elapsed();
+        let _ = idle.join();
+
+        assert!(
+            matches!(result, Err(OAuthError::Timeout)),
+            "expected the wait's own Timeout, got {result:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(30),
+            "the wait must end on its deadline, not hang: took {elapsed:?}"
+        );
     }
 }

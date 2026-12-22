@@ -1039,42 +1039,39 @@ pub fn run() {
                 window.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {
                         api.prevent_close();
-                        LIFECYCLE.shutdown.store(true, Ordering::SeqCst);
                         let app = app_for_close.clone();
                         thread::spawn(move || {
-                            join_startup_thread();
                             // Local Docker / local attach: ask whether to stop services (or cancel).
                             // Thin-client / remote: quit immediately without the Docker prompt.
-                            let choice = if offers_docker_stop {
-                                prompt_stop_services(&app)
-                            } else {
-                                Some(false)
-                            };
-                            match choice {
-                                None => {
-                                    // User dismissed the quit dialog — keep the app open.
-                                    LIFECYCLE.shutdown.store(false, Ordering::SeqCst);
-                                    if let Some(main) = app.get_webview_window("main") {
+                            let app_for_prompt = app.clone();
+                            let app_for_show = app.clone();
+                            let app_for_stop = app.clone();
+                            run_close_sequence(
+                                &LIFECYCLE,
+                                offers_docker_stop,
+                                || prompt_stop_services(&app_for_prompt),
+                                join_startup_thread,
+                                || {
+                                    if let Some(main) = app_for_show.get_webview_window("main") {
                                         let _ = main.show();
                                         let _ = main.set_focus();
                                     }
-                                }
-                                Some(stop) => {
+                                },
+                                |stop| {
                                     if stop {
-                                        LIFECYCLE
-                                            .stop_services_on_exit
-                                            .store(true, Ordering::SeqCst);
                                         if let Err(err) = docker_compose_down() {
                                             show_error(
-                                                &app,
+                                                &app_for_stop,
                                                 &format!("Could not stop Docker services:\n{err}"),
                                             );
-                                        } else {
-                                            LIFECYCLE.services_stopped.store(true, Ordering::SeqCst);
+                                            return false;
                                         }
                                     }
-                                    app.exit(0);
-                                }
+                                    true
+                                },
+                            );
+                            if LIFECYCLE.shutdown.load(Ordering::SeqCst) {
+                                app.exit(0);
                             }
                         });
                     }
@@ -1110,6 +1107,53 @@ pub fn run() {
                 exit_cleanup();
             }
         });
+}
+
+/// Decide and carry out what closing the window means (12#3).
+///
+/// The order is the whole point. This used to set `shutdown` and join the
+/// startup thread **before** asking the user anything. Clicking X while startup
+/// was still waiting for Docker or the health checks therefore cancelled
+/// startup; choosing Cancel in the quit dialog then cleared `shutdown` and
+/// showed the window again, but nothing restarted startup, so the app sat on
+/// the splash with no navigation and no error and only a relaunch got out of
+/// it.
+///
+/// Asking first means Cancel costs nothing: startup was never interrupted and
+/// carries on. The trade-off, taken deliberately, is that startup may finish
+/// and navigate the window while the quit dialog is open — harmless beside an
+/// app that cannot be recovered without a relaunch, and the alternative fix
+/// (restarting `startup_sequence` on Cancel) risks starting Docker twice.
+///
+/// Effects are passed in so the ordering can be tested without a window:
+/// `shutdown` is set only on the paths that really quit, and `join` is called
+/// only after the user has confirmed.
+fn run_close_sequence(
+    lifecycle: &LifecycleState,
+    offers_docker_stop: bool,
+    prompt: impl FnOnce() -> Option<bool>,
+    join: impl FnOnce(),
+    show_main: impl FnOnce(),
+    stop_services: impl FnOnce(bool) -> bool,
+) {
+    let choice = if offers_docker_stop { prompt() } else { Some(false) };
+    match choice {
+        None => {
+            // The user dismissed the quit dialog: nothing was cancelled, so
+            // there is nothing to undo and startup is still running.
+            show_main();
+        }
+        Some(stop) => {
+            lifecycle.shutdown.store(true, Ordering::SeqCst);
+            join();
+            if stop {
+                lifecycle.stop_services_on_exit.store(true, Ordering::SeqCst);
+                if stop_services(true) {
+                    lifecycle.services_stopped.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+    }
 }
 
 fn join_startup_thread() {
@@ -2191,6 +2235,124 @@ fn prompt_stop_services(app: &AppHandle) -> Option<bool> {
     }
 
     rx.recv().unwrap_or(None)
+}
+
+#[cfg(test)]
+mod close_sequence_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn fresh_lifecycle() -> LifecycleState {
+        LifecycleState {
+            shutdown: AtomicBool::new(false),
+            stop_services_on_exit: AtomicBool::new(false),
+            services_stopped: AtomicBool::new(false),
+            startup_thread: Mutex::new(None),
+        }
+    }
+
+    /// 12#3: the bug. Clicking X during startup and then choosing Cancel used to
+    /// leave the app on the splash forever, because startup had already been
+    /// cancelled and joined before the user was asked, and nothing restarted it.
+    #[test]
+    fn cancel_does_not_touch_startup() {
+        let lifecycle = fresh_lifecycle();
+        let joined = Cell::new(false);
+        let shown = Cell::new(false);
+
+        run_close_sequence(
+            &lifecycle,
+            true,
+            || None, // the user dismissed the quit dialog
+            || joined.set(true),
+            || shown.set(true),
+            |_| panic!("services must not be stopped when the user cancels"),
+        );
+
+        assert!(!joined.get(), "startup must not be joined when the user cancels");
+        assert!(
+            !lifecycle.shutdown.load(Ordering::SeqCst),
+            "shutdown must never be set on the cancel path: setting and clearing it \
+             is what cancelled startup irrecoverably"
+        );
+        assert!(shown.get(), "the window must come back");
+    }
+
+    #[test]
+    fn quitting_without_stopping_services_shuts_down_and_joins() {
+        let lifecycle = fresh_lifecycle();
+        let joined = Cell::new(false);
+
+        run_close_sequence(
+            &lifecycle,
+            true,
+            || Some(false),
+            || joined.set(true),
+            || panic!("the window must not be re-shown when quitting"),
+            |_| panic!("services must not be stopped when the user said to leave them"),
+        );
+
+        assert!(lifecycle.shutdown.load(Ordering::SeqCst));
+        assert!(joined.get(), "startup must be joined before quitting");
+        assert!(!lifecycle.stop_services_on_exit.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn quitting_and_stopping_services_records_the_outcome() {
+        let lifecycle = fresh_lifecycle();
+        let order = Cell::new(Vec::new());
+
+        run_close_sequence(
+            &lifecycle,
+            true,
+            || Some(true),
+            || {
+                let mut seen = order.take();
+                seen.push("join");
+                order.set(seen);
+            },
+            || panic!("the window must not be re-shown when quitting"),
+            |stop| {
+                assert!(stop);
+                let mut seen = order.take();
+                seen.push("stop");
+                order.set(seen);
+                true
+            },
+        );
+
+        assert_eq!(order.take(), vec!["join", "stop"], "join before stopping Docker");
+        assert!(lifecycle.shutdown.load(Ordering::SeqCst));
+        assert!(lifecycle.stop_services_on_exit.load(Ordering::SeqCst));
+        assert!(lifecycle.services_stopped.load(Ordering::SeqCst));
+    }
+
+    /// A failure to stop Docker must not be recorded as services_stopped: the
+    /// next launch decides what to start from that flag.
+    #[test]
+    fn a_failed_docker_stop_is_not_recorded_as_stopped() {
+        let lifecycle = fresh_lifecycle();
+        run_close_sequence(&lifecycle, true, || Some(true), || {}, || {}, |_| false);
+        assert!(lifecycle.stop_services_on_exit.load(Ordering::SeqCst));
+        assert!(!lifecycle.services_stopped.load(Ordering::SeqCst));
+    }
+
+    /// Thin-client and remote modes quit without the Docker prompt at all.
+    #[test]
+    fn remote_mode_quits_without_prompting() {
+        let lifecycle = fresh_lifecycle();
+        let joined = Cell::new(false);
+        run_close_sequence(
+            &lifecycle,
+            false,
+            || panic!("remote mode must not prompt about Docker"),
+            || joined.set(true),
+            || {},
+            |_| panic!("remote mode has no services to stop"),
+        );
+        assert!(lifecycle.shutdown.load(Ordering::SeqCst));
+        assert!(joined.get());
+    }
 }
 
 #[cfg(test)]
