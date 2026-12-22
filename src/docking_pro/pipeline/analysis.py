@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -499,14 +499,25 @@ def _run_plip_analysis_impl(
     temp_prefix = stem.split("_docked")[0] if "_docked" in stem else stem.split("_")[0]
     ligand_record_name = ligand_display_name or temp_prefix
     target_name = target_display_name or Path(receptor_pdb).stem
-    temp_ligand_pdb = rel("results", f"temp_{temp_prefix}_ligand.pdb")
-    temp_complex_pdb = rel("results", f"temp_{temp_prefix}_{target_name}_complex.pdb")
+
+    # 08#8: these files used to be `results/temp_<temp_prefix>_*`, and the prefix
+    # collides - `lig_1` and `lig_2` both reduce to `lig` - so two analyses of
+    # different ligands shared one set of pose files. The cleanup below then
+    # globbed `temp_<prefix>_pose*.pdb` and deleted the other call's poses.
+    # Sequential station runs never noticed; `plip_backfill.backfill_missing_plip`
+    # can run while a station run is profiling, and that pairing yields
+    # interactions computed from the wrong pose. A private directory per call
+    # removes both the sharing and the destructive glob. `temp_prefix` stays as
+    # the fallback ligand record name, which is all it is still used for.
+    temp_dir = Path(tempfile.mkdtemp(prefix="plip_"))
+    temp_ligand_pdb = temp_dir / "ligand.pdb"
+    temp_complex_pdb = temp_dir / f"{target_name}_complex.pdb"
 
     try:
         pose_limit = max(1, int(max_poses))
         pose_stats: list[dict] = []
         for pose_index in range(pose_limit):
-            pose_pdb = rel("results", f"temp_{temp_prefix}_pose{pose_index}.pdb")
+            pose_pdb = temp_dir / f"pose{pose_index}.pdb"
             if pose_index == 0 and not _pdbqt_model_to_pdb(pdbqt_path, pose_pdb, model_index=0):
                 with open(pdbqt_path, encoding="utf-8") as fin, open(temp_ligand_pdb, "w", encoding="utf-8") as fout:
                     for line in fin:
@@ -606,14 +617,9 @@ def _run_plip_analysis_impl(
         return failure
 
     finally:
-        for path in glob.glob(str(rel("results", f"temp_{temp_prefix}_pose*.pdb"))):
-            Path(path).unlink(missing_ok=True)
-        for path in (temp_ligand_pdb, temp_complex_pdb):
-            if path.exists():
-                try:
-                    path.unlink()
-                except OSError:
-                    pass
+        # The whole private directory goes, so nothing can reach another call's
+        # files (08#8).
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def _plip_subprocess_result(
@@ -1158,9 +1164,25 @@ def generate_summary_report(
         from docking_pro.shared.score_direction import sort_best_first
 
         df_sorted = sort_best_first(df, score_column=score_col)
-        for _, row in df_sorted.iterrows():
+
+        # 08#9: the scores are coerced once, here, and every line below reads
+        # this Series rather than the raw cells. Two shapes used to abort the
+        # whole report instead of printing one [FAIL] line:
+        #   * an engine failure path that writes a frame with no score column at
+        #     all (only `ligand_name` and `error`) - `row.get` then returned None
+        #     and `np.isfinite(None)` raised TypeError;
+        #   * a non-numeric cell such as "n/a", which makes the column object
+        #     dtype and raises the same way.
+        # A missing column is treated as "no ligand has a score", which is what
+        # such a frame means.
+        if score_col in df_sorted.columns:
+            scores = pd.to_numeric(df_sorted[score_col], errors="coerce")
+        else:
+            scores = pd.Series(np.nan, index=df_sorted.index, dtype="float64")
+
+        for idx, row in df_sorted.iterrows():
             ligand_name = row["ligand_name"]
-            affinity = row.get(score_col, row.get("best_affinity"))
+            affinity = scores.loc[idx]
             row_success = bool(row.get("success", True)) if "success" in df_sorted.columns else True
             if (not row_success) or (not np.isfinite(affinity)):
                 err = str(row.get("error", "") if "error" in df_sorted.columns else "")
@@ -1172,11 +1194,14 @@ def generate_summary_report(
             rmsd_str = f" | RMSD: {rmsd_results[rmsd_key]:.2f} Å" if rmsd_key in rmsd_results else ""
             lines.append(f"        {ligand_name:<25} {score_label} = {affinity:.2f}{rmsd_str}")
 
-        finite_df = df_sorted[np.isfinite(pd.to_numeric(df_sorted[score_col], errors="coerce"))] if not df_sorted.empty else df_sorted
+        finite_df = df_sorted[np.isfinite(scores)] if not df_sorted.empty else df_sorted
         if not finite_df.empty:
             best = finite_df.iloc[0]
+            # Reading the raw cell here raised `ValueError: Unknown format code
+            # 'f'` on a numeric string, which the mask above accepts (08#9).
+            best_score = scores.loc[finite_df.index[0]]
             lines.append(
-                f"\n  => Best binder: {best['ligand_name']} ({score_label} = {best[score_col]:.2f})"
+                f"\n  => Best binder: {best['ligand_name']} ({score_label} = {best_score:.2f})"
             )
         elif not df_sorted.empty:
             lines.append("\n  => No successful dockings for this target.")
