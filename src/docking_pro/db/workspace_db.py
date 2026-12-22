@@ -113,6 +113,14 @@ def init_team_db() -> None:
                 expires_at REAL NOT NULL
             );
 
+            -- 01#5: one row per id_token already spent at /desktop/auth, so the
+            -- same token cannot be presented twice. Rows are dropped once the
+            -- token they describe has expired and replay is moot.
+            CREATE TABLE IF NOT EXISTS desktop_id_token_uses (
+                token_id TEXT PRIMARY KEY,
+                expires_at REAL NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS desktop_session_tokens (
                 token_hash TEXT PRIMARY KEY,
                 provider TEXT NOT NULL,
@@ -389,6 +397,98 @@ def upsert_user(
             )
             if cursor.rowcount == 0:
                 raise ValueError(_LAST_ADMIN_MESSAGE)
+
+
+def provision_user_checking_seats(
+    *,
+    email: str,
+    role: str,
+    display_name: str | None = None,
+    consumes_seat: bool,
+) -> None:
+    """Upsert a user, taking a billable seat atomically when one is consumed.
+
+    01#7: SCIM provisioning used to call ``assert_scim_can_add_seat()`` and then
+    ``upsert_user()`` as two separate transactions. Okta and Entra provision in
+    parallel, so N concurrent ``POST /Users`` at limit-1 each counted seats on
+    their own connection, each saw room, and all N then wrote — putting the
+    install over the seat entitlement it is licensed for.
+
+    Counting and writing happen here in one ``BEGIN IMMEDIATE`` transaction, on
+    one connection, so concurrent provisioning serialises: the second caller
+    counts the first caller's row and is refused.
+
+    ``consumes_seat`` is the caller's judgement about whether this change takes a
+    new billable seat (a new billable user, or a non-billable user becoming
+    billable). When it is false the seat check is skipped entirely, exactly as
+    before.
+
+    Raises ``PermissionError`` with metering's own message when the quota is
+    exhausted; the metering module staying absent or unimplemented is a no-op,
+    as in ``docking_pro.identity_gov.scim.assert_scim_can_add_seat``.
+    """
+    normalized_email = _normalize_email(email)
+    init_team_db()
+    now = datetime.now(timezone.utc).isoformat()
+
+    seat_limit: int | None = None
+    billable_roles: frozenset[str] = frozenset()
+    if consumes_seat:
+        try:
+            from docking_pro.identity_gov.metering import (
+                BILLABLE_ROLES,
+                load_entitlements,
+                metering_enforcement_active,
+            )
+        except ImportError:
+            pass
+        else:
+            try:
+                if metering_enforcement_active():
+                    seat_limit = load_entitlements().seats
+                    billable_roles = frozenset(BILLABLE_ROLES)
+            except NotImplementedError:
+                seat_limit = None
+
+    with _connect() as conn:
+        # One writer at a time: everything from here to the commit is serialised
+        # against other provisioning, which is the whole point of the fix.
+        conn.execute("BEGIN IMMEDIATE")
+        if seat_limit is not None and billable_roles:
+            placeholders = ",".join("?" for _ in billable_roles)
+            used_row = conn.execute(
+                f"SELECT COUNT(*) AS c FROM users WHERE role IN ({placeholders})",
+                tuple(sorted(billable_roles)),
+            ).fetchone()
+            used = int(used_row["c"] if used_row else 0)
+            # An existing billable user keeps the seat it already holds.
+            if used >= int(seat_limit):
+                conn.rollback()
+                raise PermissionError(
+                    f"License seat limit reached ({used}/{seat_limit} seats in use). "
+                    "Demote or remove a billable user (admin/manager/chemist), or raise "
+                    "DOCKING_PRO_LICENSE_SEATS / entitlements JSON, before approving another."
+                )
+        existing = conn.execute(
+            "SELECT email FROM users WHERE email = ?", (normalized_email,)
+        ).fetchone()
+        if existing is None:
+            conn.execute(
+                """
+                INSERT INTO users (email, role, display_name, created_at, updated_at, last_login_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (normalized_email, role, display_name, now, now, None),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE users SET role = ?, display_name = COALESCE(?, display_name), updated_at = ?
+                WHERE email = ?
+                """,
+                (role, display_name, now, normalized_email),
+            )
+        conn.commit()
 
 
 def set_user_role(email: str, role: str) -> dict[str, int] | None:
@@ -858,6 +958,44 @@ def store_desktop_auth_code(code: str, claims: dict[str, Any], ttl_secs: int = 6
             "INSERT OR REPLACE INTO desktop_auth_codes (code, claims_json, expires_at) VALUES (?, ?, ?)",
             (code, _json.dumps(claims), expires_at),
         )
+
+
+def claim_desktop_id_token(token_id: str, expires_at: float) -> bool:
+    """Record an id_token as spent. ``False`` if it was already spent (01#5).
+
+    ``POST /desktop/auth`` is unauthenticated apart from a rate limit, and the
+    nonce it checks the token against is supplied by the caller in the same
+    request — the server never issued it, so the "possible replay attack" branch
+    could not fire for the caller presenting the token. Anyone holding a still
+    valid id_token for this client_id (from a log, a proxy, or a shared web SSO
+    client) could therefore exchange it for a desktop auth code and a 30-day
+    remember-me token, long outliving the token's own ~1 h lifetime.
+
+    Issuing the nonce server-side would need a protocol change and a new desktop
+    build. Spending each token once needs neither and closes the replay: the
+    desktop's own exchange consumes the token, so a captured copy is refused.
+
+    ``token_id`` identifies the token itself — ``jti`` where the IdP sends one,
+    otherwise issuer, subject and issued-at together — not the nonce, which the
+    caller controls.
+    """
+    init_team_db()
+    now = _time.time()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM desktop_id_token_uses WHERE expires_at <= ?", (now,))
+        already = conn.execute(
+            "SELECT 1 FROM desktop_id_token_uses WHERE token_id = ?", (token_id,)
+        ).fetchone()
+        if already is not None:
+            conn.commit()
+            return False
+        conn.execute(
+            "INSERT INTO desktop_id_token_uses (token_id, expires_at) VALUES (?, ?)",
+            (token_id, float(expires_at)),
+        )
+        conn.commit()
+    return True
 
 
 def consume_desktop_auth_code(code: str) -> dict[str, Any] | None:
