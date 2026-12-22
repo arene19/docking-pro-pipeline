@@ -218,17 +218,56 @@ def write_audit_trail(
     return out
 
 
-def _load_signed_envelope(path: Path) -> dict[str, Any]:
-    text = path.read_text(encoding="utf-8").strip()
-    if not text:
+def _check_record_binding(record: dict[str, Any], *, run_id: str, station_id: str | None) -> None:
+    """Refuse a correctly signed record that was written for another run (10#9).
+
+    A station differs legitimately when it was imported under a new id: its
+    records keep the old one. So a station mismatch is refused only while the
+    recorded station still exists on this install.
+    """
+    if str(record.get("run_id") or "") != run_id:
+        raise AuditIntegrityError("Audit record was written for a different run")
+    recorded = str(record.get("station_id") or "").strip()
+    if not recorded or not station_id or recorded == station_id:
+        return
+    from docking_pro.workspace.manager import station_exists
+
+    if station_exists(recorded):
+        raise AuditIntegrityError("Audit record was written for a different station")
+
+
+def _load_signed_envelope(
+    path: Path, *, run_id: str | None = None, station_id: str | None = None
+) -> dict[str, Any]:
+    """Verify every line of the log and return the latest record.
+
+    With ``run_id``, every record must also belong to that run and station.
+    Lines removed from the end of the log are not detected.
+    """
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not lines:
         raise AuditIntegrityError("Audit log is empty")
-    envelope = json.loads(text.splitlines()[-1])
-    record = envelope.get("record")
-    signature = envelope.get("hmac")
-    if not isinstance(record, dict):
-        raise AuditIntegrityError("Audit log entry missing record payload")
-    _verify_record(record, str(signature or ""))
+    for number, line in enumerate(lines, start=1):
+        try:
+            envelope = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise AuditIntegrityError(f"Audit log line {number} is not valid JSON") from exc
+        record = envelope.get("record") if isinstance(envelope, dict) else None
+        if not isinstance(record, dict):
+            raise AuditIntegrityError("Audit log entry missing record payload")
+        _verify_record(record, str(envelope.get("hmac") or ""))
+        if run_id is not None:
+            _check_record_binding(record, run_id=run_id, station_id=station_id)
     return record
+
+
+def _load_bound_record(path: Path, station_id: str | None) -> dict[str, Any]:
+    """Load ``<runs>/<run_id>/audit.jsonl`` for the station it was requested from."""
+    return _load_signed_envelope(
+        path,
+        run_id=path.parent.name,
+        station_id=(station_id or get_active_station() or "").strip() or None,
+    )
 
 
 def load_audit_trail(run_id: str, *, station_id: str | None = None) -> dict[str, Any] | None:
@@ -239,8 +278,8 @@ def load_audit_trail(run_id: str, *, station_id: str | None = None) -> dict[str,
     if not path.is_file():
         return None
     try:
-        return _load_signed_envelope(path)
-    except (AuditIntegrityError, json.JSONDecodeError, KeyError):
+        return _load_bound_record(path, station_id)
+    except (AuditIntegrityError, KeyError):
         return None
 
 
@@ -249,7 +288,7 @@ def load_audit_trail_verified(run_id: str, *, station_id: str | None = None) -> 
     path = _audit_jsonl_path(run_id, station_id=station_id)
     if not path.is_file():
         raise FileNotFoundError(f"No audit log for run {run_id!r}")
-    return _load_signed_envelope(path)
+    return _load_bound_record(path, station_id)
 
 
 def record_station_created_event(
