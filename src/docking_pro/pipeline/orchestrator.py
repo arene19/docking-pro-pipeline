@@ -1214,7 +1214,7 @@ def _run_pipeline_locked(
                     )
                     df_target = collapse_ensemble_screening_results(
                         combined,
-                        scoring_engine=str(dock_cfg.get("scoring_engine", "vina")),
+                        scoring_engine=scoring_engine,
                     )
                     if df_target is not None and not df_target.empty:
                         csv_path = target_output / f"{target_name}_screening_results.csv"
@@ -1279,14 +1279,20 @@ def _run_pipeline_locked(
                 if tautomer_base_map:
                     enumerant_path = run_dir / f"{target_name}_pre_collapse_screening.csv"
                     df_target.to_csv(enumerant_path, index=False)
-                    df_target = collapse_tautomer_screening_results(df_target, tautomer_base_map)
+                    df_target = collapse_tautomer_screening_results(
+                        df_target, tautomer_base_map, scoring_engine=scoring_engine
+                    )
                 else:
                     enumerant_path = run_dir / f"{target_name}_pre_collapse_screening.csv"
                     if not df_target.empty:
                         df_target.to_csv(enumerant_path, index=False)
-                df_target = collapse_protonation_screening_results(df_target)
+                df_target = collapse_protonation_screening_results(
+                    df_target, scoring_engine=scoring_engine
+                )
                 if stereo_base_map:
-                    df_target = collapse_stereoisomer_screening_results(df_target, stereo_base_map)
+                    df_target = collapse_stereoisomer_screening_results(
+                        df_target, stereo_base_map, scoring_engine=scoring_engine
+                    )
                 # Rewrite campaign CSV after H-bond filter + tautomer/protonation
                 # collapse so on-disk matches in-memory winners (BETA-S-001).
                 if df_target is not None:

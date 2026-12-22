@@ -83,16 +83,17 @@ def test_apply_dimorphite_dominant_aspirin_carboxylate() -> None:
 
 
 def test_collapse_protonation_prefers_best_cnn_affinity() -> None:
+    """With GNINA the highest CNN affinity (pK) wins, even against a better Vina score (D2)."""
     df = pd.DataFrame(
         [
-            {"ligand_name": "lig_prot_1", "best_affinity": -9.5, "best_cnn_affinity": -6.0},
-            {"ligand_name": "lig_prot_2", "best_affinity": -8.0, "best_cnn_affinity": -7.5},
+            {"ligand_name": "lig_prot_1", "best_affinity": -9.5, "best_cnn_affinity": 6.0},
+            {"ligand_name": "lig_prot_2", "best_affinity": -8.0, "best_cnn_affinity": 7.5},
         ]
     )
-    collapsed = collapse_protonation_screening_results(df)
+    collapsed = collapse_protonation_screening_results(df, scoring_engine="gnina")
     assert len(collapsed) == 1
     assert collapsed.iloc[0]["ligand_name"] == "lig"
-    assert collapsed.iloc[0]["best_cnn_affinity"] == -7.5
+    assert collapsed.iloc[0]["best_cnn_affinity"] == 7.5
 
 
 def test_collapse_protonation_raises_without_score_columns() -> None:
@@ -102,17 +103,20 @@ def test_collapse_protonation_raises_without_score_columns() -> None:
 
 
 def test_collapse_protonation_cnn_only_sorts_before_dedup() -> None:
-    """P2-001: GNINA-only rows must sort on best_cnn_affinity, not keep input order."""
+    """P2-001: GNINA-only rows must sort on best_cnn_affinity, not keep input order.
+
+    CNN affinity is a pK: the higher value is the better protomer (D2).
+    """
     df = pd.DataFrame(
         [
-            {"ligand_name": "lig_prot_1", "best_cnn_affinity": -6.0},
-            {"ligand_name": "lig_prot_2", "best_cnn_affinity": -7.5},
+            {"ligand_name": "lig_prot_1", "best_cnn_affinity": 6.0},
+            {"ligand_name": "lig_prot_2", "best_cnn_affinity": 7.5},
         ]
     )
     collapsed = collapse_protonation_screening_results(df)
     assert len(collapsed) == 1
     assert collapsed.iloc[0]["ligand_name"] == "lig"
-    assert collapsed.iloc[0]["best_cnn_affinity"] == -7.5
+    assert collapsed.iloc[0]["best_cnn_affinity"] == 7.5
 
 
 def _fake_dimorphite_module(variants: list[str]):

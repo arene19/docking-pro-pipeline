@@ -450,22 +450,23 @@ def _count_pdbqt_models(pdbqt_path: Path) -> int:
     return max(count, 1)
 
 
-def _scores_from_run(run_id: str) -> dict[str, float]:
+def _scores_from_run(run_id: str) -> tuple[dict[str, float], str]:
+    """Return ``({ligand: best score across targets}, score_column)`` for a run.
+
+    "Best" follows the score column: max for GNINA CNN affinity, min for Vina.
+    """
+    from docking_pro.shared.score_direction import VINA_SCORE_COLUMN
+    from docking_pro.workflow.run_manager import manifest_best_ligand_scores
+
     safe = _safe_run_id(run_id)
     manifest_path = rel("runs", safe, "manifest.json")
     if not manifest_path.is_file():
-        return {}
+        return {}, VINA_SCORE_COLUMN
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return {}
-    scores: dict[str, float] = {}
-    for ligand_id, target_scores in (manifest.get("outputs", {}).get("ligand_scores") or {}).items():
-        if isinstance(target_scores, dict):
-            values = [v for v in target_scores.values() if v is not None]
-            if values:
-                scores[str(ligand_id)] = float(min(values))
-    return scores
+        return {}, VINA_SCORE_COLUMN
+    return manifest_best_ligand_scores(manifest)
 
 
 def _run_engine_signature(run_id: str) -> dict[str, str]:
@@ -718,6 +719,7 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
 
             # Scoped affinity series for live bar preview when PNGs are campaign-wide
             scoped_series: dict[str, list[dict[str, Any]]] = {}
+            scoped_series_meta: dict[str, dict[str, Any]] = {}
             if scope != "all":
                 import glob as _glob
 
@@ -735,29 +737,33 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                     df = filter_dataframe_by_scope(df, scope, selected_run_id)
                     if df.empty or "ligand_name" not in df.columns:
                         continue
+                    from docking_pro.shared.score_direction import (
+                        higher_is_better,
+                        primary_score_column,
+                        score_label,
+                        sort_best_first,
+                    )
+
                     engine = ""
                     if "scoring_engine" in df.columns and df["scoring_engine"].notna().any():
                         engine = str(df["scoring_engine"].dropna().astype(str).iloc[0]).lower()
-                    if engine == "gnina" and "best_cnn_affinity" in df.columns and df["best_cnn_affinity"].notna().any():
-                        score_col = "best_cnn_affinity"
-                    elif "best_affinity" in df.columns:
-                        score_col = "best_affinity"
-                    elif "best_cnn_affinity" in df.columns:
-                        score_col = "best_cnn_affinity"
-                    else:
-                        score_col = None
+                    score_col = primary_score_column(df, engine)
                     if not score_col:
                         continue
-                    chart = (
-                        df[["ligand_name", score_col]]
-                        .dropna()
-                        .drop_duplicates(subset="ligand_name")
-                        .sort_values(score_col)
-                    )
+                    # Sort best-first *before* dropping duplicate ligands, so each
+                    # ligand keeps its best row (CNN affinity: highest wins).
+                    chart = sort_best_first(
+                        df[["ligand_name", score_col]].dropna(), score_column=score_col
+                    ).drop_duplicates(subset="ligand_name", keep="first")
                     scoped_series[target] = [
                         {"ligand": str(r.ligand_name), "score": float(getattr(r, score_col))}
                         for r in chart.itertuples(index=False)
                     ]
+                    scoped_series_meta[target] = {
+                        "score_column": score_col,
+                        "score_label": score_label(score_col),
+                        "higher_is_better": higher_is_better(score_col),
+                    }
 
             from docking_pro.workflow.results_view import latest_run_id, ranking_gate_reasons
 
@@ -795,6 +801,7 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                 "affinity_assets": affinity_assets,
                 "heatmap_assets": heatmap_assets,
                 "scoped_affinity_series": scoped_series,
+                "scoped_affinity_series_meta": scoped_series_meta,
                 "matrix": {"targets": matrix_targets, "rows": matrix_rows},
                 "pdb_quality": _pdb_quality_rows(receptors if isinstance(receptors, dict) else {}),
                 "receptor_prep": prep_rows,
@@ -1807,12 +1814,20 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
             raise HTTPException(status_code=400, detail="Choose two different runs")
         with active_station_context(station_id):
             clear_paths_cache()
-            scores_a = _scores_from_run(a)
-            scores_b = _scores_from_run(b)
+            from docking_pro.shared.score_direction import higher_is_better, score_label
+
+            scores_a, column_a = _scores_from_run(a)
+            scores_b, column_b = _scores_from_run(b)
             sig_a = _run_engine_signature(a)
             sig_b = _run_engine_signature(b)
             warnings: list[str] = []
-            if sig_a.get("scoring_engine") != sig_b.get("scoring_engine"):
+            same_scale = column_a == column_b
+            if not same_scale:
+                warnings.append(
+                    f"The runs are scored on different scales ({score_label(column_a)} vs "
+                    f"{score_label(column_b)}); deltas are withheld."
+                )
+            elif sig_a.get("scoring_engine") != sig_b.get("scoring_engine"):
                 warnings.append(
                     f"Scoring engines differ ({sig_a['scoring_engine']} vs {sig_b['scoring_engine']}); "
                     "deltas are directional only."
@@ -1827,7 +1842,7 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                 va = scores_a.get(lig)
                 vb = scores_b.get(lig)
                 delta = None
-                if va is not None and vb is not None:
+                if same_scale and va is not None and vb is not None:
                     delta = round(vb - va, 3)
                 rows.append(
                     {
@@ -1837,10 +1852,14 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                         "Delta_kcal_mol": delta,
                     }
                 )
+            # Biggest improvement first: a drop in kcal/mol, a rise in CNN affinity.
+            # The *_kcal_mol keys are kept for API compatibility; score_column
+            # and score_label say what the numbers really are.
+            sign = -1.0 if higher_is_better(column_a) else 1.0
             rows.sort(
                 key=lambda r: (
                     r["Delta_kcal_mol"] is None,
-                    r["Delta_kcal_mol"] if r["Delta_kcal_mol"] is not None else 0,
+                    sign * (r["Delta_kcal_mol"] or 0),
                 ),
             )
             return {
@@ -1851,6 +1870,9 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                 "signature_b": sig_b,
                 "warnings": warnings,
                 "rows": rows,
+                "score_column": column_a if same_scale else None,
+                "score_label": score_label(column_a) if same_scale else None,
+                "higher_is_better": higher_is_better(column_a) if same_scale else None,
             }
 
     def _export_kwargs(

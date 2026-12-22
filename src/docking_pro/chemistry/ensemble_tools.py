@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from docking_pro.shared.score_direction import primary_score_column, sort_best_first
+
 
 def collapse_ensemble_screening_results(
     df: pd.DataFrame | None,
@@ -16,11 +18,8 @@ def collapse_ensemble_screening_results(
         return df if df is not None else pd.DataFrame()
 
     working = df.copy()
-    engine = (scoring_engine or "vina").lower().strip()
-    sort_col = "best_affinity"
-    if engine == "gnina" and "best_cnn_affinity" in working.columns and working["best_cnn_affinity"].notna().any():
-        sort_col = "best_cnn_affinity"
-    elif "best_affinity" not in working.columns:
+    sort_col = primary_score_column(working, scoring_engine)
+    if sort_col is None:
         return working
 
     spread_rows: list[dict] = []
@@ -37,11 +36,13 @@ def collapse_ensemble_screening_results(
         )
     spread_df = pd.DataFrame(spread_rows) if spread_rows else pd.DataFrame()
 
+    # GNINA CNN affinity is higher-is-better, Vina kcal/mol lower-is-better.
     method = (scoring or "best").lower().strip()
-    if method == "worst":
-        working = working.sort_values(sort_col, ascending=False)
-    else:
-        working = working.sort_values(sort_col)
+    working = sort_best_first(
+        working,
+        score_column=sort_col,
+        worst_first=method == "worst",
+    )
 
     collapsed = working.drop_duplicates("ligand_name", keep="first").copy()
     if not spread_df.empty:

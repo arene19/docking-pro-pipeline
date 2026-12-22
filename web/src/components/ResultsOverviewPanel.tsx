@@ -36,7 +36,13 @@ function finiteScores(rows: Array<{ ligand: string; score: number }>) {
 }
 
 /** Affinity distribution — scales to large libraries. */
-function AffinityHistogram({ rows }: { rows: Array<{ ligand: string; score: number }> }) {
+function AffinityHistogram({
+  rows,
+  scoreLabel = "ΔG (kcal/mol)",
+}: {
+  rows: Array<{ ligand: string; score: number }>;
+  scoreLabel?: string;
+}) {
   const clean = finiteScores(rows);
   if (!clean.length) return <p className="muted">No affinities in this scope.</p>;
   const scores = clean.map((r) => r.score);
@@ -69,7 +75,7 @@ function AffinityHistogram({ rows }: { rows: Array<{ ligand: string; score: numb
       </div>
       <div className="affinity-hist-axis">
         <span>{min.toFixed(1)}</span>
-        <span className="muted">ΔG (kcal/mol)</span>
+        <span className="muted">{scoreLabel}</span>
         <span>{max.toFixed(1)}</span>
       </div>
       <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.82rem" }}>
@@ -80,10 +86,19 @@ function AffinityHistogram({ rows }: { rows: Array<{ ligand: string; score: numb
 }
 
 /** Named top hits for follow-up. */
-function TopHitsBars({ rows, limit = 20 }: { rows: Array<{ ligand: string; score: number }>; limit?: number }) {
+function TopHitsBars({
+  rows,
+  limit = 20,
+  higherIsBetter = false,
+}: {
+  rows: Array<{ ligand: string; score: number }>;
+  limit?: number;
+  /** GNINA CNN affinity: a higher score is the better hit. */
+  higherIsBetter?: boolean;
+}) {
   const clean = finiteScores(rows)
     .slice()
-    .sort((a, b) => a.score - b.score)
+    .sort((a, b) => (higherIsBetter ? b.score - a.score : a.score - b.score))
     .slice(0, limit);
   if (!clean.length) return <p className="muted">No top hits yet.</p>;
   const scores = clean.map((r) => r.score);
@@ -93,7 +108,8 @@ function TopHitsBars({ rows, limit = 20 }: { rows: Array<{ ligand: string; score
   return (
     <div className="mini-bars">
       {clean.map((r) => {
-        const pct = Math.max(8, ((max - r.score) / span) * 100);
+        // Longest bar = best hit, whichever direction the score runs.
+        const pct = Math.max(8, ((higherIsBetter ? r.score - min : max - r.score) / span) * 100);
         return (
           <div key={r.ligand} className="mini-bar-row" title={`${r.ligand}: ${r.score.toFixed(2)}`}>
             <span className="mini-bar-label">{r.ligand}</span>
@@ -159,6 +175,7 @@ export function ResultsOverviewPanel({
     [data, previewTarget],
   );
   const scoped = data?.scoped_affinity_series?.[previewTarget] || [];
+  const scopedMeta = data?.scoped_affinity_series_meta?.[previewTarget];
 
   if (error) return <div className="error">{error}</div>;
   if (!data) return <div className="card muted">Loading overview…</div>;
@@ -203,7 +220,7 @@ export function ResultsOverviewPanel({
                   How scores spread across the library (lower / more negative = stronger).
                 </p>
                 {scoped.length > 0 ? (
-                  <AffinityHistogram rows={scoped} />
+                  <AffinityHistogram rows={scoped} scoreLabel={scopedMeta?.score_label} />
                 ) : affinity && viewScope === "all" ? (
                   <AssetThumb
                     stationId={stationId}
@@ -221,7 +238,7 @@ export function ResultsOverviewPanel({
                   Strongest named ligands in this scope — open Hits / Export for the full list.
                 </p>
                 {scoped.length > 0 ? (
-                  <TopHitsBars rows={scoped} limit={20} />
+                  <TopHitsBars rows={scoped} limit={20} higherIsBetter={Boolean(scopedMeta?.higher_is_better)} />
                 ) : (
                   <p className="muted">No scored ligands in this scope yet.</p>
                 )}

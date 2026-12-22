@@ -367,7 +367,12 @@ def _emit_stereo_warning(message: str) -> None:
         pass
 
 
-def collapse_stereoisomer_screening_results(df, base_map: dict[str, str] | None = None):
+def collapse_stereoisomer_screening_results(
+    df,
+    base_map: dict[str, str] | None = None,
+    *,
+    scoring_engine: str = "vina",
+):
     """Keep the best-scoring stereoisomer row per parent ligand.
 
     Delegates to the tautomer collapse, which is generic once an explicit
@@ -375,4 +380,4 @@ def collapse_stereoisomer_screening_results(df, base_map: dict[str, str] | None 
     """
     from docking_pro.chemistry.tautomer_tools import collapse_tautomer_screening_results
 
-    return collapse_tautomer_screening_results(df, base_map)
+    return collapse_tautomer_screening_results(df, base_map, scoring_engine=scoring_engine)

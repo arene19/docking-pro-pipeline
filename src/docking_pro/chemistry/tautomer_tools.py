@@ -90,27 +90,27 @@ def base_ligand_id(ligand_name: str, base_map: dict[str, str] | None = None) -> 
     return ligand_name
 
 
-def collapse_tautomer_screening_results(df, base_map: dict[str, str] | None = None):
-    """Keep the best-scoring tautomer row per base ligand."""
-    import pandas as pd
+def collapse_tautomer_screening_results(
+    df,
+    base_map: dict[str, str] | None = None,
+    *,
+    scoring_engine: str = "vina",
+):
+    """Keep the best-scoring tautomer row per base ligand.
+
+    "Best" follows the run's scoring engine: highest CNN affinity for GNINA,
+    lowest Vina affinity otherwise (see ``shared.score_direction``).
+    """
+    from docking_pro.shared.score_direction import primary_score_column, sort_best_first
 
     if df is None or df.empty or "ligand_name" not in df.columns:
         return df
     working = df.copy()
     working["_base_ligand"] = working["ligand_name"].astype(str).map(lambda name: base_ligand_id(name, base_map))
-    has_best_affinity = "best_affinity" in working.columns
-    has_best_cnn_affinity = (
-        "best_cnn_affinity" in working.columns and working["best_cnn_affinity"].notna().any()
-    )
-    if not has_best_affinity and not has_best_cnn_affinity:
+    score_col = primary_score_column(working, scoring_engine)
+    if score_col is None:
         raise ValueError("Tautomer collapse requires best_cnn_affinity and/or best_affinity columns.")
-
-    sort_cols: list[str] = []
-    if has_best_cnn_affinity:
-        sort_cols.append("best_cnn_affinity")
-    if has_best_affinity:
-        sort_cols.append("best_affinity")
-    working = working.sort_values(sort_cols, na_position="last")
+    working = sort_best_first(working, score_column=score_col)
     collapsed = working.drop_duplicates("_base_ligand", keep="first").copy()
     collapsed["ligand_name"] = collapsed["_base_ligand"]
     collapsed = collapsed.drop(columns=["_base_ligand"])

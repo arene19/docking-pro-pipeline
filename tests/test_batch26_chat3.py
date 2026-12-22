@@ -133,26 +133,26 @@ def test_collapse_ensemble_scoring_worst() -> None:
 
 
 def test_collapse_ensemble_gnina_prefers_best_cnn_affinity() -> None:
-    """P2-021: GNINA path sorts on best_cnn_affinity."""
+    """P2-021: GNINA path sorts on best_cnn_affinity, highest (pK) first (D2)."""
     df = pd.DataFrame(
         [
             {
                 "ligand_name": "lig1",
                 "best_affinity": -9.0,
-                "best_cnn_affinity": -6.0,
+                "best_cnn_affinity": 6.0,
                 "ensemble_member": "frame_a",
             },
             {
                 "ligand_name": "lig1",
                 "best_affinity": -8.0,
-                "best_cnn_affinity": -7.5,
+                "best_cnn_affinity": 7.5,
                 "ensemble_member": "frame_b",
             },
         ]
     )
     collapsed = collapse_ensemble_screening_results(df, scoring_engine="gnina")
     assert len(collapsed) == 1
-    assert collapsed.iloc[0]["best_cnn_affinity"] == -7.5
+    assert collapsed.iloc[0]["best_cnn_affinity"] == 7.5
     assert collapsed.iloc[0]["ensemble_member"] == "frame_b"
 
 

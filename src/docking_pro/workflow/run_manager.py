@@ -173,6 +173,9 @@ def build_run_manifest(
     auditable after the fact, so they are recorded even for failed runs.
     """
     screening_results = screening_results or {}
+    score_column = _manifest_score_column(
+        screening_results, (config.get("docking_params") or {}).get("scoring_engine")
+    )
     ligand_scores: dict[str, dict[str, float | None]] = {}
     for target_name, df in screening_results.items():
         if df is None or getattr(df, "empty", True):
@@ -181,7 +184,7 @@ def build_run_manifest(
             ligand_id = str(row.get("ligand_name", ""))
             if not ligand_id:
                 continue
-            score = _manifest_ligand_score(row)
+            score = _manifest_ligand_score(row, score_column)
             ligand_scores.setdefault(ligand_id, {})[target_name] = score
 
     now = datetime.now(timezone.utc).isoformat()
@@ -207,6 +210,8 @@ def build_run_manifest(
         },
         "outputs": {
             "ligand_scores": ligand_scores,
+            # Which column ligand_scores holds, so readers know its direction.
+            "ligand_score_column": score_column,
             "artifact_dir": str(run_dir),
         },
     }
@@ -229,20 +234,76 @@ def build_run_manifest(
     return manifest
 
 
-def _manifest_ligand_score(row: Any) -> float | None:
-    """Prefer GNINA CNN affinity when present, else Vina best_affinity."""
-    for key in ("best_cnn_affinity", "best_affinity"):
-        value = row.get(key)
-        if value is None:
+def _manifest_score_column(screening_results: dict[str, Any], scoring_engine: Any) -> str:
+    """One score column for the whole run, so ligand_scores never mixes kinds.
+
+    GNINA CNN affinity (higher is better) when the run is GNINA and any target
+    holds CNN values, else Vina ``best_affinity`` (lower is better).
+    """
+    from docking_pro.shared.score_direction import (
+        CNN_SCORE_COLUMN,
+        VINA_SCORE_COLUMN,
+        primary_score_column,
+    )
+
+    for df in screening_results.values():
+        if df is None or getattr(df, "empty", True):
             continue
-        try:
-            number = float(value)
-        except (TypeError, ValueError):
-            continue
-        if number != number:  # NaN
-            continue
-        return number
-    return None
+        if primary_score_column(df, scoring_engine) == CNN_SCORE_COLUMN:
+            return CNN_SCORE_COLUMN
+    return VINA_SCORE_COLUMN
+
+
+def _manifest_ligand_score(row: Any, score_column: str = "best_affinity") -> float | None:
+    """Return the row's ``score_column`` value, or None when missing or NaN.
+
+    No fallback to another column: a CNN affinity and a Vina kcal/mol run in
+    opposite directions and must not share one ``ligand_scores`` map.
+    """
+    value = row.get(score_column)
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number:  # NaN
+        return None
+    return number
+
+
+def manifest_score_column(manifest: dict[str, Any]) -> str:
+    """Column a manifest's ``ligand_scores`` were taken from.
+
+    Manifests written before ``ligand_score_column`` existed preferred CNN
+    affinity whenever a GNINA run produced one, so infer it from the engine.
+    """
+    from docking_pro.shared.score_direction import CNN_SCORE_COLUMN, VINA_SCORE_COLUMN
+
+    outputs = manifest.get("outputs") or {}
+    recorded = outputs.get("ligand_score_column")
+    if recorded in (CNN_SCORE_COLUMN, VINA_SCORE_COLUMN):
+        return str(recorded)
+    params = (manifest.get("inputs") or {}).get("docking_params") or {}
+    engine = str(params.get("scoring_engine") or "vina").lower().strip()
+    cnn_mode = str(params.get("cnn_scoring") or "rescore").lower().strip()
+    if engine == "gnina" and cnn_mode != "none":
+        return CNN_SCORE_COLUMN
+    return VINA_SCORE_COLUMN
+
+
+def manifest_best_ligand_scores(manifest: dict[str, Any]) -> tuple[dict[str, float], str]:
+    """Return ``({ligand: best score across targets}, score_column)`` for a run."""
+    from docking_pro.shared.score_direction import best_score
+
+    column = manifest_score_column(manifest)
+    scores: dict[str, float] = {}
+    for ligand_id, target_scores in ((manifest.get("outputs") or {}).get("ligand_scores") or {}).items():
+        if isinstance(target_scores, dict):
+            best = best_score(target_scores.values(), column)
+            if best is not None:
+                scores[str(ligand_id)] = best
+    return scores, column
 
 
 def _resolve_active_ligands(

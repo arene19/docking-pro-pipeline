@@ -9,7 +9,8 @@ import streamlit as st
 
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.ui.components.upgrade_panel import render_upgrade_panel
-from docking_pro.workflow.run_manager import list_run_history
+from docking_pro.shared.score_direction import VINA_SCORE_COLUMN, higher_is_better, score_label
+from docking_pro.workflow.run_manager import list_run_history, manifest_best_ligand_scores
 
 
 def _run_engine_signature(history_item: dict) -> dict[str, str]:
@@ -55,27 +56,22 @@ def _render_engine_mismatch_banner(sig_a: dict[str, str], sig_b: dict[str, str],
         )
 
 
-def _scores_from_manifest(run_id: str) -> dict[str, float]:
+def _scores_from_manifest(run_id: str) -> tuple[dict[str, float], str]:
+    """Return ``({ligand: best score across targets}, score_column)`` for a run."""
     history = list_run_history(limit=50)
     match = next((item for item in history if item.get("run_id") == run_id), None)
     if not match:
-        return {}
+        return {}, VINA_SCORE_COLUMN
     manifest_path = match.get("path")
     if not manifest_path:
-        return {}
+        return {}, VINA_SCORE_COLUMN
     try:
         from pathlib import Path
 
         manifest = json.loads(Path(manifest_path).joinpath("manifest.json").read_text(encoding="utf-8"))
-        scores: dict[str, float] = {}
-        for ligand_id, target_scores in (manifest.get("outputs", {}).get("ligand_scores") or {}).items():
-            if isinstance(target_scores, dict):
-                values = [v for v in target_scores.values() if v is not None]
-                if values:
-                    scores[str(ligand_id)] = float(min(values))
-        return scores
+        return manifest_best_ligand_scores(manifest)
     except Exception:
-        return {}
+        return {}, VINA_SCORE_COLUMN
 
 
 def render_run_comparison_panel() -> None:
@@ -121,22 +117,33 @@ def render_run_comparison_panel() -> None:
     sig_b = _run_engine_signature(history_by_id.get(run_b, {}))
     _render_engine_mismatch_banner(sig_a, sig_b, run_a, run_b)
 
-    scores_a = _scores_from_manifest(run_a)
-    scores_b = _scores_from_manifest(run_b)
+    scores_a, column_a = _scores_from_manifest(run_a)
+    scores_b, column_b = _scores_from_manifest(run_b)
+    if column_a != column_b:
+        st.warning(
+            f"`{run_a}` is scored as {score_label(column_a)} and `{run_b}` as "
+            f"{score_label(column_b)}. These run in opposite directions, so no deltas are shown."
+        )
+        return
     shared = sorted(set(scores_a) & set(scores_b))
     if not shared:
         st.warning("No shared ligands between the selected runs.")
         return
 
+    unit = "pK" if higher_is_better(column_a) else "kcal_mol"
     rows = []
     for ligand_id in shared:
         delta = scores_b[ligand_id] - scores_a[ligand_id]
         rows.append(
             {
                 "Ligand": ligand_id,
-                f"{run_a}_kcal_mol": scores_a[ligand_id],
-                f"{run_b}_kcal_mol": scores_b[ligand_id],
-                "Delta_kcal_mol": round(delta, 3),
+                f"{run_a}_{unit}": scores_a[ligand_id],
+                f"{run_b}_{unit}": scores_b[ligand_id],
+                f"Delta_{unit}": round(delta, 3),
             }
         )
-    st.dataframe(pd.DataFrame(rows).sort_values("Delta_kcal_mol"), use_container_width=True, hide_index=True)
+    # Biggest improvement first: a drop in kcal/mol, a rise in CNN affinity.
+    table = pd.DataFrame(rows).sort_values(
+        f"Delta_{unit}", ascending=not higher_is_better(column_a), kind="mergesort"
+    )
+    st.dataframe(table, use_container_width=True, hide_index=True)
