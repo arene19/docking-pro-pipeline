@@ -494,6 +494,47 @@ def _obabel() -> str:
     return resolve_tool_path("obabel") or "obabel"
 
 
+def _validated_ph(pH: float) -> float:
+    """The pH to protonate at, or a hard failure (07#8).
+
+    Open Babel reads this value with ``strtod``, which does not report an error:
+    anything it cannot parse silently becomes 0.0, which would protonate the
+    receptor as if in strong acid while the manifest recorded whatever was asked
+    for. Rejecting it here means a configuration mistake stops the run instead.
+    """
+    try:
+        value = float(pH)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Protonation pH is not a number: {pH!r}") from exc
+    if not math.isfinite(value) or not 0.0 <= value <= 14.0:
+        raise ValueError(f"Protonation pH is out of range (0-14): {value}")
+    return value
+
+
+def _obabel_protonate_command(input_path: Path, output_path: Path, pH: float) -> list[str]:
+    """Open Babel's pH-dependent protonation command (07#8).
+
+    The option is ``-p <pH>``. ``--pH`` is not an Open Babel option at all:
+    ``obabel`` has no whitelist for long options, so it stored ``--pH`` under
+    that name in its general-options map and nothing ever read it. The call was
+    accepted without error or a non-zero exit, and the pH was silently dropped -
+    leaving ``-h``, which adds hydrogens in their neutral form, so Asp, Glu, Lys
+    and His came out in the wrong charge states.
+
+    ``-h`` is deliberately not passed alongside ``-p``. Open Babel applies ``-h``
+    first and then skips ``-p`` with only a warning, so the two together mean no
+    pH model at all - exactly the behaviour being fixed.
+    """
+    return [
+        _obabel(),
+        str(input_path),
+        "-O",
+        str(output_path),
+        "-p",
+        f"{float(pH):.2f}",
+    ]
+
+
 # Receptor preparation has to be reproducible: the same input PDB and the same
 # policy must give byte-identical output, or a benchmark number cannot be
 # republished and two users comparing the same target see different scores.
@@ -690,14 +731,13 @@ def add_hydrogens_pdbfixer(
         add_run_warning(warning)
         if record is not None:
             record.protonation_engine = "openbabel"
-            record.notes.append(
-                f"PDBFixer unavailable — hydrogens added by OpenBabel at pH {float(pH):.2f}; "
-                "missing residues and side-chain atoms were NOT rebuilt"
-            )
             record.missing_residues_modelled = []
             record.missing_side_chains_completed = []
+        # 07#8: the pH note is appended after the command succeeds, not before,
+        # so the manifest cannot claim a protonation that never ran.
+        ph_value = _validated_ph(pH)
         if retain_heterogens:
-            cmd = [_obabel(), str(input_pdb), "-O", str(output_pdb), "-h", "--pH", str(pH)]
+            cmd = _obabel_protonate_command(input_pdb, output_pdb, ph_value)
             run_system_command(cmd, check=True)
         else:
             # Strip HETATMs before OpenBabel so the fallback matches PDBFixer defaults.
@@ -716,12 +756,18 @@ def add_hydrogens_pdbfixer(
                 )
                 logger.warning(heterogen_warning)
                 add_run_warning(heterogen_warning)
-            cmd = [_obabel(), str(staging), "-O", str(output_pdb), "-h", "--pH", str(pH)]
+            cmd = _obabel_protonate_command(staging, output_pdb, ph_value)
             run_system_command(cmd, check=True)
             try:
                 staging.unlink(missing_ok=True)
             except OSError:
                 pass
+        if record is not None:
+            record.notes.append(
+                f"PDBFixer unavailable — hydrogens added by OpenBabel at pH "
+                f"{ph_value:.2f} (obabel -p); missing residues and side-chain atoms "
+                "were NOT rebuilt"
+            )
 
     oxt_fixed = _fix_implausible_terminal_oxt(output_pdb)
     if record is not None:
