@@ -318,7 +318,9 @@ def register_eln_station_routes(router: APIRouter, *, auth_fn) -> None:
                 caller=caller,
             )
             result = connector.push_hits(payload)
-            _maybe_audit_eln_push("benchling", safe, station_id, result)
+            _maybe_audit_eln_push(
+                "benchling", safe, station_id, result, user_id=_caller_user_id(caller)
+            )
             from docking_pro.integrations.eln.dispatch import public_eln_error
 
             public_error = public_eln_error(getattr(result, "error", None))

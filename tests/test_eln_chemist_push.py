@@ -260,6 +260,39 @@ def test_push_succeeds_with_confirm(
     assert manifest["eln_push"]["benchling"]["external_id"] == "arslt_test123"
 
 
+def test_push_audit_event_names_the_api_caller(
+    enterprise_client, tmp_path, monkeypatch, _isolate_eln_registry
+) -> None:
+    """Review 04#10: the event recorded the server process, not who pushed."""
+    from docking_pro.api import workspace_routes
+    from docking_pro.api.auth import ApiCaller
+    from docking_pro.licensing.rbac import Role
+
+    monkeypatch.setenv(ELN_ENABLED_ENV, "benchling")
+    register_connector("benchling", _PushFake(configured=True))
+    station_id, run_id = _make_station_with_run(enterprise_client, tmp_path)
+    caller = ApiCaller(
+        email="chemist@example.com",
+        role=Role.ADMIN,
+        granted_station_ids=frozenset({station_id}),
+        api_key=HEADERS["X-API-Key"],
+    )
+    monkeypatch.setattr(workspace_routes, "verify_and_resolve_api_caller", lambda _key: caller)
+    users: list[str] = []
+    monkeypatch.setattr(
+        "docking_pro.compliance.audit_events.record_audit_event",
+        lambda _event_type, user, _detail: users.append(user),
+    )
+
+    res = enterprise_client.post(
+        f"/stations/{station_id}/runs/{run_id}/eln/benchling/push?confirm=true",
+        headers=HEADERS,
+    )
+
+    assert res.status_code == 200, res.text
+    assert users == ["chemist@example.com"]
+
+
 def test_push_rejects_incomplete_run(
     enterprise_client, tmp_path, monkeypatch, _isolate_eln_registry
 ) -> None:

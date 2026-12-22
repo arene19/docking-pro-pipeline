@@ -169,7 +169,7 @@ def maybe_push_eln_hits(
                 logger.warning("ELN connector %r push failed for run %s: %s", key, run_id, exc)
                 result = ElnPushResult(ok=False, error=str(exc))
             results.append(result)
-            _maybe_audit_eln_push(key, run_id, station_id, result)
+            _maybe_audit_eln_push(key, run_id, station_id, result, user_id=user_id)
             _stamp_eln_push(
                 manifest_path,
                 key,
@@ -188,7 +188,10 @@ def _maybe_audit_eln_push(
     run_id: str,
     station_id: str | None,
     result: ElnPushResult,
+    *,
+    user_id: str | None = None,
 ) -> None:
+    """Record the push in the audit trail, under ``user_id`` when a caller is known."""
     if not get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
         return
     try:
@@ -197,14 +200,14 @@ def _maybe_audit_eln_push(
 
         record_audit_event(
             "eln_push",
-            resolve_run_user(),
+            (user_id or "").strip() or resolve_run_user(),
             {
                 "run_id": run_id,
                 "station_id": station_id,
                 "connector": connector_key,
                 "ok": result.ok,
                 "external_id": result.external_id,
-                "error": result.error,
+                "error": public_eln_error(result.error),
             },
         )
     except Exception as exc:
