@@ -15,8 +15,17 @@ function apiKey(): string | null {
   return localStorage.getItem(API_KEY_LS) || sessionStorage.getItem(API_KEY_SESSION);
 }
 
-/** Persist API key. remember=true → localStorage (survives relaunch); false → this browser session only. */
-export function setApiKey(key: string, remember = true) {
+/** The key requests are sent with, if any. */
+export function storedApiKey(): string | null {
+  return apiKey();
+}
+
+/**
+ * Persist API key. remember=true → localStorage (survives relaunch); false (the
+ * default, 13#10) → this browser session only, so a long-lived key does not stay
+ * on a shared PC after the browser closes.
+ */
+export function setApiKey(key: string, remember = false) {
   const trimmed = key.trim();
   sessionStorage.removeItem(API_KEY_SESSION);
   localStorage.removeItem(API_KEY_LS);
@@ -179,14 +188,14 @@ async function parseErrorDetail(res: Response): Promise<string> {
 async function request<T>(
   path: string,
   init: RequestInit = {},
-  opts: { authLost?: boolean } = {},
+  opts: { authLost?: boolean; apiKey?: string } = {},
 ): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const key = apiKey();
+  const key = opts.apiKey ?? apiKey();
   if (key) headers.set("X-API-Key", key);
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   if (!res.ok) await failAuthenticated(res, opts.authLost !== false);
@@ -368,6 +377,12 @@ export const api = {
     ),
   health: () => request<{ status: string }>("/health"),
   listStations: () => request<StationList>("/stations"),
+  /**
+   * 13#6: try a key without storing it. A rejected key throws here and does not
+   * end the current session (no AUTH_LOST, stored key untouched).
+   */
+  probeApiKey: (key: string) =>
+    request<StationList>("/stations", {}, { apiKey: key.trim(), authLost: false }),
   createStation: (name: string, description = "") =>
     request<{ id: string; meta?: Record<string, unknown> }>("/stations", {
       method: "POST",

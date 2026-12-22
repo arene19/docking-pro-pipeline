@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, clearApiKey, setApiKey } from "../api";
+import { api } from "../api";
+import { clearDesktopSession, isDesktopShell } from "../desktop";
 import { triggerDownload } from "../download";
 import { useAppState } from "../state";
 import { TIER_ROWS_FALLBACK } from "../tierRows";
@@ -44,7 +45,45 @@ function machineExportZoneLabel(now = new Date()): string {
 
 export function SettingsPage() {
   const navigate = useNavigate();
-  const { stationId, tierHint } = useAppState();
+  const { stationId, tierHint, switchApiKey, signOut } = useAppState();
+  const [keyMsg, setKeyMsg] = useState<string | null>(null);
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const [keyBusy, setKeyBusy] = useState(false);
+
+  async function saveApiKey() {
+    const el = document.getElementById("settings-api-key") as HTMLInputElement | null;
+    if (!el?.value.trim()) return;
+    setKeyBusy(true);
+    setKeyMsg(null);
+    setKeyError(null);
+    try {
+      // 13#6: probed first; a different key also drops the previous user's state.
+      await switchApiKey(el.value);
+      el.value = "";
+      setKeyMsg("API key saved for this browser session.");
+    } catch (e) {
+      setKeyError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setKeyBusy(false);
+    }
+  }
+
+  async function clearKeyAndSignOut() {
+    // 13#7: clearing the key is a sign-out, so it is not silently re-injected.
+    setKeyBusy(true);
+    try {
+      if (isDesktopShell()) {
+        try {
+          await clearDesktopSession();
+        } catch {
+          /* still clear the local session */
+        }
+      }
+      await signOut();
+    } finally {
+      setKeyBusy(false);
+    }
+  }
   const [timezone, setTimezone] = useState(
     () => localStorage.getItem(TZ_KEY) || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
   );
@@ -102,19 +141,15 @@ export function SettingsPage() {
             placeholder="Paste DOCKING_PRO_API_KEY"
             id="settings-api-key"
           />
-          <button
-            type="button"
-            onClick={() => {
-              const el = document.getElementById("settings-api-key") as HTMLInputElement | null;
-              if (el?.value) setApiKey(el.value);
-            }}
-          >
+          <button type="button" disabled={keyBusy} onClick={() => void saveApiKey()}>
             Save
           </button>
-          <button type="button" className="secondary" onClick={() => clearApiKey()}>
-            Clear
+          <button type="button" className="secondary" disabled={keyBusy} onClick={() => void clearKeyAndSignOut()}>
+            Clear and sign out
           </button>
         </div>
+        {keyMsg && <p className="muted">{keyMsg}</p>}
+        {keyError && <p className="error-text">{keyError}</p>}
       </div>
 
       <div className="card">

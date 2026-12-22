@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   api,
-  setApiKey,
   sanitizeStationId,
   type FirstRunStatus,
   type Station,
@@ -18,7 +17,7 @@ function firstRunPromptSessionKey(stationId: string) {
 
 export function StationsPage() {
   const navigate = useNavigate();
-  const { stationId, setStationId, bootstrapped, tierHint } = useAppState();
+  const { stationId, setStationId, bootstrapped, tierHint, switchApiKey } = useAppState();
   const isProPlus = tierHint === "pro" || tierHint === "enterprise";
   const [listing, setListing] = useState<StationList | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -724,17 +723,25 @@ export function StationsPage() {
             type="password"
             placeholder="X-API-Key"
             id="api-key-input"
-            onBlur={(e) => {
-              if (e.target.value.trim()) setApiKey(e.target.value);
-            }}
           />
           <button
             type="button"
             className="secondary"
+            disabled={loading}
             onClick={() => {
+              // 13#6: no save-on-blur; the key is probed first, and a different
+              // key also drops the previous user's identity, job and station.
               const el = document.getElementById("api-key-input") as HTMLInputElement | null;
-              if (el?.value) setApiKey(el.value);
-              void refresh();
+              const value = el?.value.trim();
+              if (!value) return;
+              setError(null);
+              void switchApiKey(value)
+                .then(() => {
+                  if (el) el.value = "";
+                  setMsg("API key saved for this browser session.");
+                  return refresh();
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
             }}
           >
             Save key

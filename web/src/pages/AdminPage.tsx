@@ -91,7 +91,8 @@ export function AdminPage() {
   const [userStations, setUserStations] = useState<string[]>([]);
   const [stationsReadyEmail, setStationsReadyEmail] = useState<string | null>(null);
   const [allStations, setAllStations] = useState<Array<{ id: string; name: string }>>([]);
-  const [mintedKey, setMintedKey] = useState<string | null>(null);
+  /** 13#5: a minted key is shown only under the user it was minted for. */
+  const [mintedKey, setMintedKey] = useState<{ email: string; key: string } | null>(null);
   const selectedUserRef = useRef("");
   const userDetailGen = useRef(0);
   const [apiKeys, setApiKeys] = useState<Record<string, unknown>[]>([]);
@@ -1137,6 +1138,7 @@ export function AdminPage() {
                             <button
                               type="button"
                               className="secondary"
+                              disabled={busy}
                               onClick={() => openManagedUser(email, String(u.role || "chemist"))}
                             >
                               Select
@@ -1185,20 +1187,24 @@ export function AdminPage() {
                       disabled={busy}
                       onClick={() =>
                         void withBusy(async () => {
-                          const res = await api.mintUserApiKey(selectedUser);
-                          setMintedKey(res.api_key);
-                          const keys = await api.listUserApiKeys(selectedUser);
-                          setApiKeys(keys.keys || []);
-                          setMsg("API key minted — copy it now; it will not be shown again.");
+                          // 13#5: the key belongs to the user it was minted for,
+                          // even if the selection changes while it is in flight.
+                          const email = selectedUser;
+                          const gen = userDetailGen.current;
+                          const res = await api.mintUserApiKey(email);
+                          setMintedKey({ email, key: res.api_key });
+                          setMsg(`API key minted for ${email} — copy it now; it will not be shown again.`);
+                          const keys = await api.listUserApiKeys(email);
+                          if (userDetailGen.current === gen) setApiKeys(keys.keys || []);
                         })
                       }
                     >
                       Mint API key
                     </button>
                   </div>
-                  {mintedKey && (
+                  {mintedKey && mintedKey.email === selectedUser && (
                     <p>
-                      <code>{mintedKey}</code>
+                      <code>{mintedKey.key}</code>
                     </p>
                   )}
                   {selectedUserIsAdmin && (
@@ -1261,12 +1267,15 @@ export function AdminPage() {
                                 type="button"
                                 className="secondary"
                                 style={{ marginLeft: 8 }}
+                                disabled={busy}
                                 onClick={() =>
                                   void withBusy(async () => {
+                                    const email = selectedUser;
+                                    const gen = userDetailGen.current;
                                     await api.revokeApiKey(hash);
-                                    const keys = await api.listUserApiKeys(selectedUser);
-                                    setApiKeys(keys.keys || []);
-                                    setMsg("API key revoked.");
+                                    setMsg(`API key revoked for ${email}.`);
+                                    const keys = await api.listUserApiKeys(email);
+                                    if (userDetailGen.current === gen) setApiKeys(keys.keys || []);
                                   })
                                 }
                               >
