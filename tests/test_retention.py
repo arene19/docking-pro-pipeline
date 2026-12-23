@@ -128,7 +128,14 @@ def test_purge_preserves_audit_and_manifest_removes_bulk(retention_workspace) ->
 
     remaining = {path.name for path in run_dir.iterdir()}
     # This run was never e-signed, so esign.jsonl is preserved-if-present only.
-    assert remaining == {"manifest.json", "config_snapshot.yaml", "audit.jsonl"}
+    # audit.head.json rides along with audit.jsonl: without it the preserved log
+    # can be truncated undetectably.
+    assert remaining == {
+        "manifest.json",
+        "config_snapshot.yaml",
+        "audit.jsonl",
+        "audit.head.json",
+    }
     assert remaining <= set(_PRESERVED_FILENAMES)
 
 
