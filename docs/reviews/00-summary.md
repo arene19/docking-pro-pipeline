@@ -92,15 +92,15 @@ each cluster once, at the location named.
 | 06#8 | `update_lock_run_id` truncates the lock file in place, so a concurrent start reads it as empty and steals a live lock (**D5**) | `pipeline/run_lock.py:264-268, 229-246` | confirmed |
 | 06#11 | A redock-validation request clears a running job's cancel flag and detaches its subprocess (**D4**) | `pipeline/cancel.py:68-82`, `api/setup_ligands_routes.py:752-758` | confirmed |
 | 07#2 | Modified polymer residues (MSE, SEP, HYP…) classified "cofactor" and deleted from the chain, leaving backbone gaps | `pipeline/protein_prep.py:255-267`, `prep_policy.py:84-99` | confirmed |
-| 07#3 | Meeko's `write_string` success flag discarded: a failed prep writes an empty PDBQT, caches it, reports `tool="meeko"` | `pipeline/ligand_prep.py:226-229, 266-274` | confirmed |
+| 07#3 | Meeko's `write_string` success flag discarded: a failed prep writes an empty PDBQT, caches it, reports `tool="meeko"` | `pipeline/ligand_prep.py:226-229, 266-274` | confirmed (traced 2026-12-23) |
 | 07#4 | Stale Meeko output promoted into a different cache key — wrong flexible side-chains docked, still labelled FLEX | `pipeline/docking_engine.py:472-484, 511-522` | confirmed |
 | 07#5 | fpocket scores never read: the reported pocket "score" is an atom count, and ranking follows it | `pipeline/pocket_detection.py:107-118, 139, 150` | confirmed |
 | 07#6 | GNINA pose-table regex matches across line breaks; fewer than 5 numeric columns misparses and the CSV sorts worst-first | `pipeline/gnina_engine.py:54-57, 210-213, 635-636` | plausible |
 | 07#7 | Covalent docking runs in-process with no timeout and no cancel check | `pipeline/covalent_engine.py:141, 193-234` | confirmed |
 | 07#12 | Custom tether SMARTS/indices are not in the cache key, so a corrected tether reuses the old conjugate | `pipeline/covalent_prep.py:190-196, 206` | confirmed |
 | 08#3 | PLIP backfill falls back to an arbitrary receptor PDB, writing another protein's interactions under the target's name with `PLIP_Status=ok` | `pipeline/plip_backfill.py:45-54` | confirmed |
-| 08#4 | PLIP subprocess pipes never drained until exit: a chatty run stalls the full 600 s and loses the result | `pipeline/analysis.py:596-625` | plausible |
-| 08#5 | `_analyze_plip_complex` takes an arbitrary interaction set, so a cofactor's contacts can be reported as the ligand's | `pipeline/analysis.py:293-330` | plausible |
+| 08#4 | PLIP subprocess pipes never drained until exit: a chatty run stalls the full 600 s and loses the result | `pipeline/analysis.py:596-625` | confirmed (traced 2026-12-23) |
+| 08#5 | `_analyze_plip_complex` takes an arbitrary interaction set, so a cofactor's contacts can be reported as the ligand's | `pipeline/analysis.py:293-330` | confirmed (traced 2026-12-23) |
 | 09#3 | Setup checklist's re-dock RMSD compares an arbitrary library ligand's pose against the crystal native ligand, failing a correctly configured receptor | `validation/receptor_validation.py:1163-1193, 1383-1396` | confirmed |
 | 10#2 | Retention purge deletes the e-signature records (`esign.jsonl` is not on the keep list) | `compliance/retention.py:28, 220-244` | confirmed |
 | 10#3 | Legal hold fails open: an unreadable or corrupt hold file, or any error in the check, lets held runs be purged | `compliance/pack/retention_policy.py:121-132` | confirmed |
@@ -141,7 +141,7 @@ each cluster once, at the location named.
 |---|---|---|---|
 | 01#3 | Station-restricted Managers read audit trails and certificates, and e-sign runs, by omitting `station_id` | `api/admin_routes.py:302-310, 326-335, 433-449` | confirmed |
 | 01#4 | SCIM deactivate/DELETE of the last Admin returns 500 and leaves the departed user Admin (**D9**) | `api/scim_router.py:94-96`, `db/workspace_db.py:393-400` | confirmed |
-| 01#5 | `/desktop/auth` checks the id_token nonce against a caller-supplied value: a live id_token becomes a 30-day session | `api/server.py:1523-1538`, `shared/desktop_sso.py:361-365` | plausible |
+| 01#5 | `/desktop/auth` checks the id_token nonce against a caller-supplied value: a live id_token becomes a 30-day session | `api/server.py:1523-1538`, `shared/desktop_sso.py:361-365` | confirmed (traced 2026-12-23) |
 | 01#6 | `expires_days` on API-key minting is accepted and ignored, so every minted key is permanent | `api/admin_routes.py:161-163, 903-907` | confirmed |
 | 01#7 | Concurrent SCIM provisioning can exceed the licensed seat count | `api/scim_router.py:113-118, 133-140` | confirmed (traced 2026-12-23) |
 | 02#5 | Backup filenames have one-second resolution: concurrent backups write the same zip, and a station-scoped caller can get the install-wide one | `api/backup_routes.py:162-165, 201-215` | confirmed |
@@ -163,7 +163,7 @@ each cluster once, at the location named.
 | 06#5 | In covalent mode, one ligand whose prep fails aborts the entire target | `pipeline/orchestrator.py:1086-1101` | confirmed |
 | 06#9 | Stale-lock reclaim deletes whatever file is present, so two reclaimers both hold the lock (**D5**) | `pipeline/run_lock.py:229-246` | confirmed |
 | 06#10 | `clear_stale_lock` releases without a pid, deleting a lock acquired since the check (**D5**) | `pipeline/run_lock.py:337-342`, `ui/app.py:502-503` | confirmed |
-| 06#12 | A malformed PDB makes dry-run raise instead of reporting an error — HTTP 500 on validate/submit | `pipeline/dry_run.py:95-96, 150-151, 315, 443` | plausible |
+| 06#12 | A malformed PDB makes dry-run raise instead of reporting an error — HTTP 500 on validate/submit | `pipeline/dry_run.py:95-96, 150-151, 315, 443` | confirmed (traced 2026-12-23) |
 | 06#13 | Concurrent station-config writes lose each other's edits (unlocked read-modify-write) | `pipeline/config_utils.py:242-271` | confirmed |
 | 07#8 | `--pH` is not an Open Babel option: the protonation fallback ignores the requested pH while the manifest claims it applied | `pipeline/protein_prep.py:688, 707` | confirmed (traced 2026-12-23) |
 | 07#9 | Box centre is the centroid while size is the bounding-box extent, so the box sits off-centre | `pipeline/grid_box.py:170-174`, `pocket_detection.py:56-59` | confirmed |
@@ -174,7 +174,7 @@ each cluster once, at the location named.
 | 08#6 | Ligands named `…_R` / `…_S` / `…_isoN` collide after stereo expansion; one compound is silently dropped | `chemistry/enantiomer_tools.py:98-101, 254, 307-357` | confirmed |
 | 08#7 | `merge_mode="replace"` is byte-identical to `"additive"`, so the latest-run-only policy keeps older PLIP rows | `pipeline/analysis.py:487-498` | confirmed |
 | 08#8 | PLIP temp files shared between ligands with a common prefix; the cleanup glob deletes another analysis's pose files | `pipeline/analysis.py:429-433, 525-532` | confirmed (traced 2026-12-23) |
-| 08#9 | `generate_summary_report` raises `TypeError` instead of reporting a failed ligand | `pipeline/analysis.py:1056-1065` | plausible |
+| 08#9 | `generate_summary_report` raises `TypeError` instead of reporting a failed ligand | `pipeline/analysis.py:1056-1065` | confirmed (traced 2026-12-23) |
 | 08#10 | Failed CCD fetches are cached but never honoured, so every lookup retries the network (8 s per residue) | `chemistry/ccd_cache.py:164-177` | confirmed |
 | 09#1 | Native-ligand residue name written unescaped into the portable ChimeraX script (script injection) | `viz/chimerax_export.py:290-300` | confirmed |
 | 09#2 | Publication figures use pyplot's process-global current figure from concurrent request threads | `viz/publication_plots.py:221-249 et al.` | confirmed (traced 2026-12-23) |
@@ -184,13 +184,13 @@ each cluster once, at the location named.
 | 09#7 | Halogen bonds detected on distance alone, with every protein N counted as an acceptor | `viz/pose_interactions.py:579-592` | confirmed |
 | 09#8 | Every protein nitrogen treated as an H-bond donor, including proline backbone N (which has no H) | `viz/pose_interactions.py:465, 489-495` | confirmed |
 | 09#9 | Hydrophobic whitelist and non-zero-charge salt bridges diverge from the PLIP defaults the module claims to mirror | `viz/pose_interactions.py:95, 496-519, 558-578` | confirmed |
-| 09#10 | `ligand_2d` assumes `RemoveHs` strips every hydrogen; the unguarded bond loop mislabels atom ids or raises `IndexError` | `viz/pose_interactions.py:751-785` | plausible |
+| 09#10 | `ligand_2d` assumes `RemoveHs` strips every hydrogen; the unguarded bond loop mislabels atom ids or raises `IndexError` | `viz/pose_interactions.py:751-785` | confirmed (traced 2026-12-23) |
 | 10#8 | The e-signature digest covers a PDF that is never delivered | `compliance/pack/esign.py:378-419` | confirmed (traced 2026-12-23) |
 | 10#9 | Audit-trail verification checks only the last line and doesn't bind the record to the run requested | `compliance/audit_trail.py:221-252` | confirmed |
 | 10#10 | Cloud job IDs have one-second resolution, so concurrent submissions overwrite each other's inputs and S3 folder | `cloud/job_submitter.py:36-42, 208-209` | confirmed |
 | 11#3 | url_safety blocklist misses IPv4-mapped IPv6 (`[::ffff:10.0.0.5]`), `::`, NAT64 | `integrations/url_safety.py:10-22, 30-31` | confirmed |
 | 11#4 | Webhook URLs carrying a secret (Slack/Teams) are written to logs in full on failure | `integrations/webhooks.py:298, 318-331` | confirmed |
-| 11#5 | An ELN push for a run with no archived CSVs sends the live `results/` hits under that run's ID | `integrations/eln/payload.py:251-262` | plausible |
+| 11#5 | An ELN push for a run with no archived CSVs sends the live `results/` hits under that run's ID | `integrations/eln/payload.py:251-262` | confirmed (traced 2026-12-23) |
 | 11#9 | Post-dock H-bond filter reads the cumulative station-wide PLIP profile with no run scoping, and takes `iloc[-1]` | `workflow/pharmacophore_filter.py:122-126, 148` | confirmed (settled 2026-12-23) |
 | 11#10 | Ensemble ZIP deleted before validation (**D6**) | `workflow/ensemble_io.py:45-62` | confirmed |
 | 11#11 | `ensemble_members` never confined to the station (**D7**) | `workflow/ensemble_io.py:85-101` | confirmed |
@@ -214,7 +214,7 @@ each cluster once, at the location named.
 | 14#10 | Inline ligand edits bypass SMILES validation and drop stored provenance | `web/src/pages/LigandsPage.tsx:268-310` | confirmed |
 | 15#5 | A receptor PDB upload overwrites the existing custom PDB before it is validated | `ui/components/receptor_input.py:94-98` | confirmed |
 | 15#6 | Two admins demoting each other can leave zero Admins (**D9**) | `db/workspace_db.py:386-407` | confirmed (traced 2026-12-23) |
-| 15#7 | Start Docking still launches when the settings save is blocked, so the run uses the stale on-disk config | `ui/app.py:253-260, 1237-1243` | plausible |
+| 15#7 | Start Docking still launches when the settings save is blocked, so the run uses the stale on-disk config | `ui/app.py:253-260, 1237-1243` | confirmed (traced 2026-12-23) |
 | 16#5 | A pinned rollback still runs the new image when started with `--gpu` | `start.sh:141-147` | confirmed |
 | 16#6 | `assert-customer-pack.sh`'s React UI check passes on a string in app source, so an image with no `web/dist` passes | `scripts/assert-customer-pack.sh:172, 194` | confirmed |
 | 16#7 | Tag-triggered `desktop-build` has no `needs:`, so it uploads release artifacts even when tests fail | `.github/workflows/ci.yml:181-226` | confirmed |
@@ -226,22 +226,28 @@ each cluster once, at the location named.
 
 ## 3. Plausible findings that need a repro
 
-10 findings are still marked plausible in §2, each with one unproven step. Groups (a) and (c)
-were emptied on 2026-12-23 and are kept below only so their answers stay findable; (b) is
-down to two, one of which needs hardware this machine does not have. **Before planning work
-for any of the 10, grep `tests/` for its id first**: groups (a), (b) and (d) each turned out
-to have landed fixes and cited tests already, and "plausible" in the confidence column has
-consistently meant *nobody re-checked*, not *not fixed*.
+**2 findings are still marked plausible in §2, and neither can be closed here.** 07#6 needs a
+machine with GNINA; 10#4 needs someone to say whether the deployed worker role holds
+`s3:PutObject`. Every other group is empty: (a) and (c) were emptied on 2026-12-23, (b) on
+the same day once the tools were installed, and (d) below.
+
+**Before planning work on either, grep `tests/` for its id first — in a worktree at
+`origin/main`, not in the main checkout**, which sits on a feature branch and will tell you
+there is no such test. All four groups turned out to have landed fixes and cited tests
+already, and "plausible" in the confidence column has consistently meant *nobody
+re-checked*, not *not fixed*.
 
 This line read "29", then "22", during 2026-12-23. The arithmetic of both corrections:
 13#2 and 13#6 were already **confirmed** in §2 when #56 settled their sub-question (so the
 29 was stale by two before that day); 04#3, 06#6, 11#9, 04#9 and 06#4 were settled and moved
 to confirmed (29 − 2 − 5 = 22); then group (a)'s nine — 01#7, 02#4, 02#7, 05#5, 08#8, 09#2,
-09#5, 13#3, 15#6 — were traced and moved as well, 22 − 9 = 13; and then group (b)'s 03#7,
+09#5, 13#3, 15#6 — were traced and moved as well, 22 − 9 = 13; then group (b)'s 03#7,
 10#8 and 07#8 were settled once the tools were installed (and, for fpdf2, once someone
-noticed it had been installed for nine days), 13 − 3 = 10.
-149 confirmed + 10 plausible = 159, which is what §2's confidence column now holds
-(132 plain `confirmed`, 15 `traced`, 1 `repro'd`, 1 `settled`).
+noticed it had been installed for nine days), 13 − 3 = 10; and then group (d)'s eight —
+08#4, 08#5, 01#5, 06#12, 08#9, 09#10, 11#5, 15#7 — were mutation-checked and moved,
+10 − 8 = 2.
+157 confirmed + 2 plausible = 159, which is what §2's confidence column now holds
+(131 plain `confirmed`, 24 `traced`, 1 `repro'd`, 1 `settled`).
 Counted from the column each time, never carried forward from this sentence.
 
 **a. Needs a concurrency repro — EMPTIED 2026-12-23, and the group's own premise was
@@ -286,10 +292,10 @@ so no row from before it is comparable with one after.
 | (b) 03#7 | **yes** | `α` and `β` really do raise `FPDFUnicodeEncodingException` on core Helvetica (fpdf2 2.9.0); `_pdf_safe` degrades them to `?`. Checked wider than the finding asked: the report was regenerated with non-Latin-1 in the project name, the ligand id, the target, the heuristic band, the PLIP string, and all five at once — **every case produced a valid `%PDF`**. The comment's claim that every other user string already reaches `_pdf_safe` holds, some directly and some via `_fit_text`, which calls it internally. |
 | (b) 10#8 | **yes** | Two builds from byte-identical input differ in `/CreationDate` *and* `/ID`. I first read that as a second, independent cause the comment omits — **wrong**: pinning the creation date makes the `/ID` identical and the bytes reproducible, so the `/ID` is derived from the timestamp. The comment is exactly right as written, and hashing the canonical text rather than the PDF is the correct fix. |
 | (b) 07#8 | **yes** | All three claims confirmed on Open Babel 3.1.0. `--pH 2.0` and `--pH 12.0` give output byte-identical to passing no pH option at all, with `rc=0` and no complaint. `-p 2.0` → `CC(=O)O`, `-p 12.0` → `CC(=O)[O-]`, so `-p` genuinely changes protonation. And `-h` with `-p` emits *"Both -p and -h options are set. All implicit hydrogens (-h) will be added without considering pH"* and returns the **neutral** form — the pH model really is discarded. |
-| (b) 07#3 | no | meeko 0.7.1 is now installed and `PDBQTWriterLegacy.write_string` is present, so this is answerable here; not yet traced. |
+| (b) 07#3 | **yes** | Both halves measured on the installed meeko 0.7.1. Structure: `PDBQTWriterLegacy.write_string` has **four** `return` statements and **zero** `raise` statements; three of the four are failure paths and each sets `pdbqt_string = ""` before returning, so a caller that ignores the flag gets an empty string and no exception. Behaviour: a setup whose atom charges are NaN returns `is_ok=False`, **0 bytes**, and *"atom number 0 has non finite charge"* — it returns, it does not raise. So `ligand_prep.py:230`'s comment and its guard are both right. Mutating the guard to ignore the flag fails `test_meeko_empty_output_is_not_a_success` and `test_meeko_failure_flag_falls_back_to_openbabel`. |
 | (b) 07#6 | **not here** | GNINA is a CUDA binary with no pip distribution. `vina==1.2.7` is also unavailable: the build fails with *"Boost library location was not found!"* and there is no Windows wheel. These two are genuinely blocked on this machine. |
 
-→ What remains: trace 07#3 here; 07#6 needs a machine with GNINA.
+→ What remains: nothing here. 07#6 needs a machine with GNINA.
 
 **c. Needs a reachability trace rather than a run.** *This group is now empty.*
 → It was the cheapest group: each was one more grep-and-read, no environment needed, and
@@ -459,15 +465,55 @@ lives in `tests/test_api_server.py`, which errors at collection in plain mode �
 its entries sit in the plain failure floor per-test — so this whole answer rests on the
 stubbed suite leg and the plain leg says nothing about it.**
 
-**d. Needs a realistic input or deployment fact.** 08#4 (does PLIP exceed the pipe buffer
-on a typical receptor?), 08#5 (does the prepared receptor retain HETATM?), 08#9 (does any
-live writer emit a frame with no numeric score column?), 09#4, 09#9, 09#10 (how much is
-lost on a real pose), 10#4 (does the deployed job-definition image wrap the command with
-its own upload?), 11#2 (DNS rebinding needs an attacker-controlled base URL), 11#5,
-12#2 (does a non-installed process on :8001 occur in practice?), 12#4 (Windows socket
-inheritance), 15#7, 16#1, 16#2 (is there a GPU customer today?), 16#8.
-→ Answer from deployment knowledge, not from code. 10#4 and 16#2 are the two worth
-settling first, because both decide whether a shipped install is already broken.
+**d. Needs a realistic input or deployment fact — EMPTIED 2026-12-23 but for 10#4, and the
+group's premise was wrong in the same way (a)'s was.** 08#4, 08#5, 01#5, 06#12, 08#9, 09#10,
+11#5 and 15#7 are now confirmed in §2. The group also used to name 09#4, 09#9, 11#2, 12#2,
+12#4, 16#1, 16#2 and 16#8, all of which were already **confirmed** in §2 and did not belong
+in a list of plausible findings at all.
+
+The heading said "answer from deployment knowledge, not from code", and that was the error:
+**every one of the eight already had a landed fix and a cited test naming it by id.** What was
+missing was not deployment knowledge but anyone re-running the tests that were already there.
+Each was settled by removing what its fix installed and running its own cited test — 15
+mutations in all, counting 07#3's, every one load-bearing. No product code changed.
+
+The method matters as much as the result, so it is written down: a **clean pre-mutation run
+of the six cited files first** (72 passed, 0 failed, 0 skipped at main `4996b07`), which is
+what makes any later failure attributable; the expected fallout **pre-registered before the
+harness ran**; each mutation restored from a `cp -p` copy and never `git checkout`; the
+anchor asserted to occur **exactly once** in the file; and, after writing, the file re-read
+and the intended function's line range found with `ast` so the replacement is proved to sit
+inside the function meant — `ast` rather than `inspect.getsource` on purpose, so no product
+module is imported and no import side effect can hide a miss.
+
+The first column is written `(d) <id>` on purpose: a bare `| <id> |` is the shape of a §2
+finding row, and a recount grepping for that shape would report more findings than there are.
+
+| group (d) finding | the belief the test pins, and what the check examined |
+|---|---|
+| (d) 08#4 | *That the PLIP child's output goes to a real file, not to a pipe nobody drains.* Putting `subprocess.PIPE` back on `stdout`/`stderr` fails `test_plip_subprocess_streams_are_not_undrained_pipes` — the test asserts on the handle itself, which is the only thing a deadlock test can assert without actually deadlocking the suite. |
+| (d) 08#5 | *That the interaction set reported is the docked pose's, never a cofactor's.* Early-returning the first set PLIP reported fails both cited cases: the cofactor case and `test_unidentifiable_pose_reports_no_interactions`, so the fail-closed half is guarded too, not just the matching half. |
+| (d) 08#9 | *That a frame with no numeric score column prints one `[FAIL]` line instead of aborting the report.* Removing the single `pd.to_numeric` coercion fails **6** cases — wider than predicted, including `test_a_numeric_string_score_is_still_read_as_a_score` and `test_the_whole_report_still_lands_on_disk`. Both of the shapes the comment names (a missing column, and a non-numeric cell such as `"n/a"`) are covered. |
+| (d) 01#5 | *That one id_token can be exchanged exactly once.* **The fix has two halves and so does its coverage.** Removing the refusal in `_spend_id_token_once` fails only `test_handle_desktop_auth_request_rejects_a_replayed_token`; `test_an_id_token_can_only_be_spent_once` exercises the DB primitive `claim_desktop_id_token` directly, so it takes a second mutation — removing the already-spent row check — and then both fall. A single mutation here would have under-reported the coverage. |
+| (d) 06#12 | *That an unparseable receptor PDB is reported as a validation error, not raised out of dry-run.* All **three** `except Exception  # 06#12` sites mutated separately to stop catching: flex-residue validation fails 2 cases, required-H-bond validation 2, and the metal-ion report 4 — including `test_metal_parse_failure_is_not_reported_as_no_metals`, so the dangerous shape (a metalloprotein passing as holding no ions) is guarded, not just the error wording. |
+| (d) 09#10 | *That an id names the atom it claims, even when `RemoveHs` keeps a hydrogen.* Two mutations, both from the pre-fix code: the guarded **atom-loop** mapping (silently wrong ids) and the unguarded **bond-loop** `heavy_ids[a]` (the reported `IndexError`). Each fails 5 of the 10 cases — the two deuterium tests and the two deuterated SMILES. The three non-deuterium SMILES stay green, which is what scopes the fallout to the mechanism rather than to the file. |
+| (d) 11#5 | *That an ELN push for a run with no archived CSVs sends nothing, never the station's live hits under that run's id.* Restoring the pre-fix fallback to `rel("results", ...)` fails `test_an_eln_push_for_a_run_with_no_csvs_sends_nothing`, while `test_an_eln_push_still_sends_the_run_s_own_hits` stays green — so the guard is not simply refusing everything. |
+| (d) 15#7 | *That a blocked settings save stops the run instead of docking the config still on disk.* **Three** mutations, because the handler is inline in a large Streamlit render function and two of its tests are therefore source-ordering assertions rather than behavioural ones (the same category as (a) 13#3, and the strongest available for inline Streamlit code, not a weak one). Making `_save_master_safe` return `None` either way fails `test_save_master_safe_reports_a_blocked_save`; replacing the call site's `st.stop()` with `pass` fails the Start-Docking ordering test; and marking the dry run passed before the save fails the dry-run ordering test. |
+
+**Two mutations broke nothing on the first attempt and both were the mutation, not the test.**
+09#10's first attempt made `_orig_idx` return its argument — and `_origIdx == position` measures
+equal for all four fixtures, so it was a provable no-op. 11#5's first attempt wrote the
+fallback as `Path("results")`, which resolves against the process CWD while the test plants
+its live tree under `tmp_path`. Both were fixed in one step by taking the pre-fix body
+**verbatim out of git** (`git log -S"<text>" -- <path>`, then `git show <commit>^:<path>`)
+instead of writing from memory of what the old shape must have been. Do that first next time;
+it removes the whole class of error.
+
+→ What remains: **10#4 only, and it is a question for a human, not a measurement.** Its fix
+is the reverted commit `a02411c` (which reverted `c1ef09e`), and whether reverting was right
+depends on whether the deployed worker role holds `s3:PutObject`. It is the one finding the
+summary says to settle first, because it decides whether a shipped install is already broken,
+and it must not be landed on a guess.
 
 ---
 
