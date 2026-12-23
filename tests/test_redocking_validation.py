@@ -39,7 +39,20 @@ from docking_pro.validation.receptor_validation import (
 
 HSG_PDB = Path(__file__).resolve().parents[1] / "test_data" / "smoke_test" / "1HSG.pdb"
 
-_TOOLS_AVAILABLE = bool(shutil.which("obabel")) and find_spec("meeko") is not None and find_spec("rdkit") is not None
+# The gate and the message it prints are derived from ONE dict, so a skip line can
+# never again name a tool that is in fact installed. It used to: the reason on
+# `test_extract_native_ligand_smiles_produces_valid_drug_like_molecule` read
+# "rdkit not available" while this gate needs obabel AND meeko AND rdkit, so on a
+# host with rdkit present and obabel absent the suite told whoever was triaging
+# the skip list to go and install the one dependency that was already there.
+_REQUIRED_TOOLS = {
+    "obabel": bool(shutil.which("obabel")),
+    "meeko": find_spec("meeko") is not None,
+    "rdkit": find_spec("rdkit") is not None,
+}
+_TOOLS_AVAILABLE = all(_REQUIRED_TOOLS.values())
+_MISSING_TOOLS = sorted(name for name, present in _REQUIRED_TOOLS.items() if not present)
+_TOOLS_REASON = "needs " + ", ".join(_MISSING_TOOLS) if _MISSING_TOOLS else "all tools present"
 
 
 # ---------------------------------------------------------------------------
@@ -157,7 +170,7 @@ def test_find_native_ligand_rejects_solvent_resnames_directly():
         assert find_native_ligand_for_redocking(HSG_PDB, {"native_ligand_resname": resname}) is None
 
 
-@pytest.mark.skipif(not _TOOLS_AVAILABLE, reason="rdkit not available")
+@pytest.mark.skipif(not _TOOLS_AVAILABLE, reason=_TOOLS_REASON)
 def test_extract_native_ligand_smiles_produces_valid_drug_like_molecule():
     from rdkit import Chem
 
@@ -359,7 +372,7 @@ def _redock_receptor_info(**overrides) -> dict:
     return info
 
 
-@pytest.mark.skipif(not _TOOLS_AVAILABLE, reason="obabel/meeko/rdkit not available in this environment")
+@pytest.mark.skipif(not _TOOLS_AVAILABLE, reason=_TOOLS_REASON)
 def test_validate_target_redocking_perfect_pose_passes(monkeypatch, tmp_path):
     """Feeding back the exact crystal coordinates as the 'docked' pose must
     classify as a pass with ~0 Å RMSD — validates the full plumbing end to end
@@ -380,7 +393,7 @@ def test_validate_target_redocking_perfect_pose_passes(monkeypatch, tmp_path):
     assert load_redocking_result("HIV_Protease_Redock") == result
 
 
-@pytest.mark.skipif(not _TOOLS_AVAILABLE, reason="obabel/meeko/rdkit not available in this environment")
+@pytest.mark.skipif(not _TOOLS_AVAILABLE, reason=_TOOLS_REASON)
 def test_validate_target_redocking_unposed_conformer_is_not_a_pass(monkeypatch, tmp_path):
     """Returning the freshly-embedded (unposed) ligand conformer as the
     'docked' pose is a stand-in for a badly-docked/undersampled result — it
@@ -399,7 +412,7 @@ def test_validate_target_redocking_unposed_conformer_is_not_a_pass(monkeypatch, 
     assert result.rmsd_angstrom > REDOCKING_RMSD_PASS_ANGSTROM
 
 
-@pytest.mark.skipif(not _TOOLS_AVAILABLE, reason="obabel/meeko/rdkit not available in this environment")
+@pytest.mark.skipif(not _TOOLS_AVAILABLE, reason=_TOOLS_REASON)
 def test_validate_target_redocking_no_docked_pose_produced_is_error(monkeypatch, tmp_path):
     _reset_paths(monkeypatch, tmp_path)
 
@@ -644,3 +657,25 @@ def test_two_concurrent_requests_both_extract_the_native_ligand(monkeypatch, tmp
     assert len(results) == 10
     assert all(smiles for smiles in results), results
     assert len(set(results)) == 1, results
+
+
+# ── the tool gate must not misreport which tool is missing ───────────────────
+
+
+def test_the_tool_gate_names_exactly_the_tools_that_are_absent() -> None:
+    """The skip reason is read by whoever triages the skip list, and it used to
+    say "rdkit not available" for a gate that needs obabel and meeko too. On this
+    host rdkit is installed, so that line sent the reader after a dependency that
+    was already present. Assert the message against the live probes rather than
+    against a hard-coded list, so it cannot drift from the gate again.
+    """
+    for name, present in _REQUIRED_TOOLS.items():
+        if present:
+            assert name not in _TOOLS_REASON, (
+                f"{name} is installed but the skip reason still names it: {_TOOLS_REASON!r}"
+            )
+        else:
+            assert name in _TOOLS_REASON, (
+                f"{name} is missing but the skip reason does not name it: {_TOOLS_REASON!r}"
+            )
+    assert _TOOLS_AVAILABLE == (not _MISSING_TOOLS)
