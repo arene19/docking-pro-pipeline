@@ -107,6 +107,20 @@ def init_team_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_audit_events_created ON audit_events(created_at);
             CREATE INDEX IF NOT EXISTS idx_audit_events_type ON audit_events(event_type);
 
+            -- How far each run's audit.jsonl reached, kept OUTSIDE the run
+            -- folder so that deleting the folder cannot erase the record that
+            -- the run existed. Not an audit event: event retention must never
+            -- purge it.
+            CREATE TABLE IF NOT EXISTS audit_trail_heads (
+                station_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                line_count INTEGER NOT NULL,
+                head_hmac TEXT NOT NULL,
+                signature TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (station_id, run_id)
+            );
+
             CREATE TABLE IF NOT EXISTS desktop_auth_codes (
                 code TEXT PRIMARY KEY,
                 claims_json TEXT NOT NULL,
@@ -851,6 +865,75 @@ def insert_audit_event(
             (event_type, user, detail_json, created_at, hmac),
         )
     return int(cursor.lastrowid)
+
+
+def upsert_audit_trail_head(
+    *,
+    station_id: str,
+    run_id: str,
+    line_count: int,
+    head_hmac: str,
+    signature: str,
+    updated_at: str,
+) -> None:
+    """Record how far a run's audit log reached, outside that run's folder.
+
+    Keyed on (station_id, run_id) and replaced in place, so the row tracks the
+    log's current end rather than accumulating one row per append.
+    """
+    init_team_db()
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO audit_trail_heads
+                (station_id, run_id, line_count, head_hmac, signature, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (station_id, run_id, int(line_count), head_hmac, signature, updated_at),
+        )
+
+
+def get_audit_trail_head(*, station_id: str, run_id: str) -> dict[str, Any] | None:
+    """The anchor row for one run, or ``None`` when there is no team DB at all.
+
+    An install with no ``_team.db`` pays nothing for this feature: the file is
+    never created just to answer a read.
+    """
+    if not team_db_path().is_file():
+        return None
+    init_team_db()
+    with _connect() as conn:
+        row = conn.execute(
+            """
+            SELECT station_id, run_id, line_count, head_hmac, signature, updated_at
+            FROM audit_trail_heads WHERE station_id = ? AND run_id = ?
+            """,
+            (station_id, run_id),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def list_audit_trail_heads(*, station_id: str | None = None) -> list[dict[str, Any]]:
+    """Every anchor row, newest first; optionally for one station only.
+
+    This is what makes a deleted run folder visible: the row outlives the
+    folder, so a caller can list the runs this install says it wrote and
+    compare that against what is on disk.
+    """
+    if not team_db_path().is_file():
+        return []
+    init_team_db()
+    sql = (
+        "SELECT station_id, run_id, line_count, head_hmac, signature, updated_at "
+        "FROM audit_trail_heads"
+    )
+    params: tuple[Any, ...] = ()
+    if station_id is not None:
+        sql += " WHERE station_id = ?"
+        params = (station_id,)
+    sql += " ORDER BY updated_at DESC, run_id DESC"
+    with _connect() as conn:
+        return [dict(row) for row in conn.execute(sql, params).fetchall()]
 
 
 def query_audit_events(
