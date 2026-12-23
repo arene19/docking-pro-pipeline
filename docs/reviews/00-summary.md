@@ -29,7 +29,7 @@ each cluster once, at the location named.
 
 | Cluster | Reported by | One fix, here |
 |---|---|---|
-| **D1. Station isolation via process-wide env var** (reopens P3-019) | 01#1, 02#1, 03#1, 04#1, 05#2; referenced by 09#2, 11#7, 15#2 | `paths.py:47-55` — `get_active_station` reads `os.environ["DOCKING_PRO_STATION"]` before the per-request ContextVar, and `active_station_context` writes that global per request. Fix in `paths.py`; the other seven entries disappear with it. The project's own regression test `tests/test_paths_station_isolation.py` is currently marked expected-to-fail. |
+| **D1. Station isolation via process-wide env var** (reopens P3-019) | 01#1, 02#1, 03#1, 04#1, 05#2; referenced by 09#2, 11#7, 15#2 | `paths.py:47-55` — `get_active_station` reads `os.environ["DOCKING_PRO_STATION"]` before the per-request ContextVar, and `active_station_context` writes that global per request. Fix in `paths.py`; the other seven entries disappear with it. Landed in `2d8e6e7`, which reversed the precedence and stopped the context manager touching `os.environ`. The project's own regression test `tests/test_paths_station_isolation.py` carries no `xfail` and no `skipif`: `2d8e6e7` dropped the marker that `7e0cf4e` had added, and all 5 of its cases pass. Mutation-checked on 2026-12-24: reverse-patching just that commit's `paths.py` hunks fails exactly three of the five, as its message claims, and each of the three guards fails only its own cases — precedence (case 4), the per-request env write (cases 2 and 3) and the worker hand-over (case 5). The concurrency case falls only to the first two together, since cross-contamination needs the other thread's station in the environment *and* the environment read first. |
 | **D2. GNINA score direction inverted** (higher is better, sorted ascending) | 08#1, 08#2, 03#6, 03#8; adjacent: 07#6 | Four variant-collapse helpers, the summary report, the affinity plot, run comparison and the results overview each sort `best_cnn_affinity` the wrong way. One shared "which direction wins for this engine" helper, then call it everywhere. |
 | **D3. Ligand / target / receptor names used as file paths unchecked** | 04#2, 04#3, 06#6, 11#6, 15#4, 05#1; below-cap in 07 | A sanitizer exists at `setup_ligands_routes.py:43-52` and is called at exactly one of the many sinks. Centralise it and add a containment check inside `rel()` (`paths.py:117-122`), which today is a plain `joinpath`. |
 | **D4. Process-global cancel flag** | 02#4, 04#4, 04#8, 06#11 | `pipeline/cancel.py` keeps one module-level `threading.Event` and one `_active_proc` for the whole process. 04#8 and 06#11 are the same bug seen from two areas. |
@@ -544,7 +544,7 @@ file, so they are cheaper together than apart.
 
 | PR | Contents | Why first |
 |---|---|---|
-| **PR 1. Station isolation** | D1: `paths.py:47-55` prefer the ContextVar, drop the per-request `os.environ` write; re-enable `tests/test_paths_station_isolation.py` | One file. Clears 8 findings across 7 areas, two of them critical, and underpins the station-bleed symptoms elsewhere. |
+| **PR 1. Station isolation** | D1: `paths.py:47-55` prefer the ContextVar, drop the per-request `os.environ` write; re-enable `tests/test_paths_station_isolation.py` | Landed in `2d8e6e7`: `paths.py` and `pipeline_utils.py`, plus the re-enabled regression test. The plan here called it one file; the worker hand-over needed a second. It closed the five D1 ids (01#1, 02#1, 03#1, 04#1, 05#2), two of them critical, and underpinned the station-bleed symptoms elsewhere — the three further entries the §1 row lists are referenced by D1, not closed by it, and 15#2 is D5's, which landed with PR 7. All five read `confirmed` in §2, and §1 carries the mutation evidence: the regression test's 5 cases are load-bearing, three of them failing against the pre-fix `paths.py` exactly as the fix commit claims. |
 | **PR 2. GNINA score direction** | D2: 08#1, 08#2, 03#6, 03#8 — one engine-aware "better" helper; 07#6 regex fix alongside | Two criticals. Silently reports the worst compound as the best, in reports, exports and variant selection. No crash, so nothing surfaces it. |
 | **PR 3. Compliance data loss** | 10#1, 10#2, 10#3 | One critical plus two highs, all unrecoverable deletion, all in the retention path. |
 | **PR 4. Docking hangs and stale conjugates** | 07#1, 07#11, 07#7, 07#3, 07#4, 07#12 | Two criticals. 07#1 discards finished work; 07#11 docks the previous conjugate while labelling it covalent. |
@@ -589,7 +589,9 @@ file, so they are cheaper together than apart.
 - **PR 1 and PR 2 before anything else.** Both are small, both clear several findings at
   once, and both currently produce wrong output that nothing in the product surfaces.
 - **Each PR wants a regression test**, since much of this was reported as "the test hides
-  it": `tests/test_paths_station_isolation.py` is marked expected-to-fail, the Vina batch
+  it": `tests/test_paths_station_isolation.py` was marked expected-to-fail until `2d8e6e7` fixed D1 and dropped the
+  marker (§1; mutation-checked 2026-12-24, all 5 cases load-bearing) — the four claims that follow have had no
+  such check and are listed as written: the Vina batch
   test patches out the function that deadlocks, the covalent-prep test writes the output
   file itself so the real `-o` is never exercised, the formula-escaping test covers only
   the single-value helper, and the pocket-detection test encodes the same wrong fpocket
