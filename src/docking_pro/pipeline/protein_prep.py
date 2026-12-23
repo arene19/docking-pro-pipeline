@@ -104,8 +104,19 @@ def preferred_receptor_prep_tool() -> str:
     """Return the highest-fidelity receptor PDBQT tool that is actually runnable.
 
     Resolves against the same PATH the tools are invoked with (see
-    :func:`resolve_tool_path`), so the reported preference cannot disagree
-    with what :func:`protein_to_pdbqt` manages to run.
+    :func:`resolve_tool_path`).
+
+    THE GUARANTEE IS CONDITIONAL, and this docstring used to overstate it.
+    :func:`protein_to_pdbqt` does not dispatch on this function: ``_try_meeko``
+    runs unconditionally with ``resolve_tool_path(...) or "mk_prepare_receptor.py"``,
+    and that bare-name fallback is resolved by the OS against the *parent*
+    process's real PATH. So the two agree only where
+    :func:`clean_subprocess_env`'s PATH can actually resolve the tools — that is,
+    on POSIX. Off POSIX that PATH is ``":".join(...)`` over ``/usr/local/bin``,
+    ``/usr/bin`` and ``/bin``, which yields no usable entry at all, this function
+    reports ``"openbabel"`` whatever is installed, and a run can still come back
+    tagged ``"meeko"``. Measured on Windows 2026-12-23; see
+    tests/test_pipeline_utils.py and docs/reviews/HANDOVER-C-environment.txt.
     """
     if resolve_tool_path("mk_prepare_receptor.py"):
         return "meeko"

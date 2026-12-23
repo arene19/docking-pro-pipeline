@@ -660,3 +660,96 @@ def test_transfer_still_copies_files_inside_the_source_station(two_stations) -> 
     assert report.copied_ligands == ["Lig 1"]
     assert (station_root(dest) / "proteins" / "custom" / "My Target.pdb").read_text() == "HEADER    OK\n"
     assert (station_root(dest) / "ligands" / "Lig 1.sdf").is_file()
+
+
+# ---------------------------------------------------------------------------
+# 05#1 — the read-back route, traced 2026-12-23
+#
+# §3c asked "which route hands a copied file back to the caller?". It is
+# GET /stations/{id}/poses/{target}/{stem}/pdb with include_receptor, which
+# returns the receptor file's whole text as ``receptor_pdb`` plus its absolute
+# server path as ``receptor_path``. It gets there through
+# results_export_routes._receptor_for_target -> resolve_protonated_receptor,
+# whose documented tie-break step 2 is the configured ``custom_pdb_path``.
+# GET /stations/{id}/exports/pymol.pml is the second such route: it hands the
+# same text to viz.pose_interactions.pymol_script, which embeds it in a
+# cmd.read_pdbstr(...) line ("Receptor and poses are embedded", its docstring).
+#
+# The first test pins that the route really does hand the file back, so the
+# question is answered rather than argued. The second pins what stops it: with
+# a station active, resolve_custom_receptor_pdb -> _custom_path_allowed refuses
+# a custom_pdb_path outside that station, and every API route runs inside
+# active_station_context. Transfer's own _source_inside guard is pinned by
+# test_transfer_does_not_copy_files_from_outside_the_source_station above.
+# ---------------------------------------------------------------------------
+
+CANARY = "SECRET-CANARY-7f3a"
+_CANARY_PDB = (
+    f"REMARK {CANARY}\n"
+    "ATOM      1  N   LYS A   1       0.000   0.000   0.000  1.00  0.00           N\n"
+    "ATOM      2  CA  LYS A   1       1.500   0.000   0.000  1.00  0.00           C\n"
+    "END\n"
+)
+_POSE_PDBQT = (
+    "MODEL 1\n"
+    "REMARK VINA RESULT:    -7.500      0.000      0.000\n"
+    "ATOM      1  C   UNL     1       1.000   1.000   1.000  1.00  0.00     0.000 C \n"
+    "ENDMDL\n"
+)
+
+
+def _station_with_pose_and_custom_receptor(client, custom_pdb_path: str) -> str:
+    """A station holding one pose file and a master config naming a custom receptor."""
+    station_id = _new_station(client, "Readback")
+    _plant(station_root(station_id) / "results" / "docked_poses" / "T1" / "lig_T1_docked.pdbqt", _POSE_PDBQT)
+    master = yaml.safe_load((station_root(station_id) / "config_master.yaml").read_text(encoding="utf-8")) or {}
+    master["receptors"] = {
+        "T1": {"active": True, "chain": "A", "source": "upload", "custom_pdb_path": custom_pdb_path}
+    }
+    _write_master(station_id, master)
+    clear_paths_cache()
+    return station_id
+
+
+def test_pose_pdb_route_hands_an_in_station_custom_receptor_back_to_the_caller(client) -> None:
+    """05#1 read side: the pose route returns the receptor file verbatim."""
+    station_id = _new_station(client, "Readback")
+    _plant(station_root(station_id) / "results" / "docked_poses" / "T1" / "lig_T1_docked.pdbqt", _POSE_PDBQT)
+    custom = _plant(station_root(station_id) / "proteins" / "custom" / "T1.pdb", _CANARY_PDB)
+    master = yaml.safe_load((station_root(station_id) / "config_master.yaml").read_text(encoding="utf-8")) or {}
+    master["receptors"] = {
+        "T1": {"active": True, "chain": "A", "source": "upload", "custom_pdb_path": str(custom)}
+    }
+    _write_master(station_id, master)
+    clear_paths_cache()
+
+    res = client.get(
+        f"/stations/{station_id}/poses/T1/lig_T1_docked/pdb?include_receptor=true", headers=HEADERS
+    )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert CANARY in (body.get("receptor_pdb") or ""), "the route did not return the receptor text"
+    assert body.get("receptor_path") == str(custom)
+
+
+def test_pose_pdb_route_refuses_a_custom_receptor_outside_the_station(client, tmp_path) -> None:
+    """05#1: an out-of-station custom_pdb_path reaches no response field.
+
+    ``_custom_path_allowed`` confines it whenever a station is active, which is
+    every API route. Without that guard the test above becomes an arbitrary-file
+    read through the same two response fields.
+    """
+    outside = _plant(tmp_path / "server_secret.pdb", _CANARY_PDB)
+    station_id = _station_with_pose_and_custom_receptor(client, str(outside))
+    # No proteins/custom/T1.pdb, so the canonical in-station fallback cannot mask this.
+    assert not (station_root(station_id) / "proteins" / "custom" / "T1.pdb").exists()
+
+    res = client.get(
+        f"/stations/{station_id}/poses/T1/lig_T1_docked/pdb?include_receptor=true", headers=HEADERS
+    )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert CANARY not in (body.get("receptor_pdb") or ""), "the out-of-station file leaked"
+    assert body.get("receptor_path") is None
