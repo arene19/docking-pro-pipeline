@@ -15,9 +15,16 @@ from docking_pro.pipeline.analysis import generate_interaction_heatmap, match_pl
 logger = get_logger(__name__)
 
 
-def _load_screening_pairs() -> list[tuple[str, str, str, str]]:
-    """Return (target, ligand_id, docked_pdbqt, receptor_pdb) for successful docks."""
-    pairs: list[tuple[str, str, str, str]] = []
+def _load_screening_pairs() -> list[tuple[str, str, str, str, str]]:
+    """Return (target, ligand_id, docked_pdbqt, receptor_pdb, run_id) for successful docks.
+
+    11#9: the run id comes from the pose's own screening row
+    (``docking_engine`` writes it at ``df_new["run_id"] = run_id``), so a
+    backfilled profile row is attributed to the run that produced the pose
+    rather than left unattributed. An older screening CSV with no ``run_id``
+    column yields ``""`` and behaves as before.
+    """
+    pairs: list[tuple[str, str, str, str, str]] = []
     pattern = rel("results", "docked_poses", "*", "*_screening_results.csv")
     for csv_path in glob.glob(str(pattern)):
         target_name = Path(csv_path).parent.name
@@ -38,7 +45,10 @@ def _load_screening_pairs() -> list[tuple[str, str, str, str]]:
             if not receptor_pdb or not Path(receptor_pdb).is_file():
                 receptor_pdb = _default_receptor_pdb(target_name)
             if receptor_pdb:
-                pairs.append((target_name, ligand_id, docked, receptor_pdb))
+                pose_run_id = str(row.get("run_id", "") or "").strip()
+                if pose_run_id.lower() == "nan":
+                    pose_run_id = ""
+                pairs.append((target_name, ligand_id, docked, receptor_pdb, pose_run_id))
     return pairs
 
 
@@ -67,19 +77,34 @@ def _default_receptor_pdb(target_name: str) -> str:
 
 
 def find_missing_plip_jobs() -> list[dict[str, str]]:
-    """List docked ligands that have no matching row in interaction_profile.csv."""
+    """List docked ligands that have no matching row in interaction_profile.csv.
+
+    11#9: "has a row" is not enough — the row must describe the run that
+    produced the pose. Both CSVs hold at most one row per
+    (receptor, ligand): the profile writer drops the pair's older row and
+    ``drop_old_rows_sharing_parent`` does the same for screening results. So an
+    ``ok`` row left by an earlier run suppressed the backfill for a pose this
+    run never profiled, and the post-dock filter then had nothing of its own to
+    read. When both run ids are known and differ, the pose counts as missing so
+    the row is rewritten for this run.
+    """
     plip_path = rel("results", "interaction_profile.csv")
     plip_df = pd.read_csv(plip_path) if plip_path.is_file() else pd.DataFrame()
 
     missing: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
-    for target_name, ligand_id, docked, receptor_pdb in _load_screening_pairs():
+    for target_name, ligand_id, docked, receptor_pdb, pose_run_id in _load_screening_pairs():
         key = (target_name, ligand_id)
         if key in seen:
             continue
         seen.add(key)
         if not plip_df.empty and "Ligand" in plip_df.columns:
             match = match_plip_rows(plip_df, ligand_id, target_name)
+            if pose_run_id and not match.empty:
+                if "run_id" in match.columns:
+                    match = match[match["run_id"].astype(str) == str(pose_run_id)]
+                else:
+                    match = match.iloc[0:0]
             if not match.empty and match.iloc[-1].get("PLIP_Status") == "ok":
                 continue
         missing.append(
@@ -88,6 +113,7 @@ def find_missing_plip_jobs() -> list[dict[str, str]]:
                 "ligand_id": ligand_id,
                 "docked_pdbqt": docked,
                 "receptor_pdb": receptor_pdb,
+                "run_id": pose_run_id,
             }
         )
     return missing
@@ -104,6 +130,10 @@ def backfill_missing_plip(*, regenerate_heatmap: bool = True) -> list[str]:
         result = run_plip_analysis(
             job["receptor_pdb"],
             job["docked_pdbqt"],
+            # 11#9: stamp the run that produced the pose. An unattributed row
+            # leaves the profile with no run_id column at all, and the
+            # post-dock H-bond filter cannot tell such a row from this run's.
+            run_id=job.get("run_id") or None,
             target_display_name=job["target_name"],
             ligand_display_name=job["ligand_id"],
             max_poses=get_limits().plip_max_poses,

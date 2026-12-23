@@ -323,6 +323,54 @@ def test_unscored_ligand_is_reported_as_unscored(station) -> None:
     assert "no interactions" in reasons["lig"].lower()
 
 
+def test_profile_without_a_run_id_column_is_not_trusted(station) -> None:
+    """11#9: the run scoping must not be a no-op on a profile that has no run_id column.
+
+    That shape is reachable, not hypothetical: it is what ``plip_backfill``
+    wrote for every row before it stamped them, and what any
+    ``interaction_profile.csv`` written before the 11#9 fix looks like. With
+    the column absent the filter used to fall through to ``iloc[-1]`` — the
+    exact pre-fix behaviour — so an earlier run's contact passed a ligand in
+    this run.
+    """
+    screening = pd.DataFrame([{"ligand_name": "lig", "best_affinity": -8.0}])
+    legacy = pd.DataFrame(
+        [
+            {
+                "Receptor": "T",
+                "Ligand": "lig",
+                "H_Bond_Residues": "ASP217",
+                "Key_Interactions": "ASP217",
+            }
+        ]
+    )
+    assert "run_id" not in legacy.columns
+
+    reasons: dict[str, str] = {}
+    kept, skipped = pf.filter_screening_by_required_hbonds(
+        screening,
+        target_name="T",
+        required_residues=["ASP217"],
+        plip_df=legacy,
+        run_id="run_B",
+        reasons=reasons,
+    )
+    assert skipped == ["lig"], "an unattributed PLIP row satisfied a run_B filter (11#9)"
+    assert kept.empty
+    assert "no interactions" in reasons["lig"].lower()
+
+    # With no run id requested there is nothing to scope against, so the same
+    # row still reads normally — this must not become "always drop everything".
+    kept_unscoped, skipped_unscoped = pf.filter_screening_by_required_hbonds(
+        screening,
+        target_name="T",
+        required_residues=["ASP217"],
+        plip_df=legacy,
+    )
+    assert skipped_unscoped == []
+    assert len(kept_unscoped) == 1
+
+
 # --------------------------------------------------------------------------- 11#13
 
 
