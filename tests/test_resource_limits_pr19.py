@@ -303,6 +303,82 @@ def test_backup_status_reports_what_the_backup_covers(backup_root) -> None:
     assert last_backup_status()["scope"] == "all"
 
 
+def test_two_backups_that_tie_on_mtime_report_the_newer_one(backup_root) -> None:
+    """The long-standing flake in the test above, pinned.
+
+    ``last_backup_status`` picked the newest zip with a strict ``>`` on
+    ``st_mtime``. Two backups written inside one filesystem timestamp tick tie,
+    and the comparison then keeps whichever ``glob`` yielded first - so the scope
+    reported for "the latest backup" was decided by directory order. The names
+    carry a random suffix (02#5), so that order is not creation order and the
+    answer was not even reproducible run to run.
+
+    It hardly ever fires where mtimes are sub-second, which is why this lived as
+    an intermittent failure rather than a bug report. The tie is forced here
+    instead of waited for.
+    """
+    from docking_pro.api.backup_routes import create_projects_backup, last_backup_status
+
+    first = create_projects_backup({"st-1"})
+    second = create_projects_backup(None)
+    os.utime(first, ns=(second.stat().st_atime_ns, second.stat().st_mtime_ns))
+    assert first.stat().st_mtime_ns == second.stat().st_mtime_ns, "the fixture failed to tie"
+
+    status = last_backup_status()
+    assert status["filename"] == second.name, (
+        "a tie reported the older backup: "
+        f"{status['filename']} rather than {second.name}"
+    )
+    assert status["scope"] == "all"
+
+
+@pytest.mark.parametrize("sidecar_names_the_first", [True, False])
+def test_a_tie_is_broken_by_the_sidecar_not_by_name_or_directory_order(
+    backup_root, sidecar_names_the_first: bool
+) -> None:
+    """Isolates the sidecar key from the other two things that could decide a tie.
+
+    Both parameters matter, and each one kills a different wrong implementation:
+
+    * ``True`` - the sidecar names the zip that sorts **first**, so breaking the
+      tie by filename (which would take the larger name) picks the other one.
+    * ``False`` - the sidecar names the zip that sorts **last**, so breaking the
+      tie by directory order (which is what the old strict ``>`` did, keeping
+      whichever ``glob`` yielded first) picks the other one.
+
+    Either case alone can pass against one of those two mistakes by luck; the
+    pair cannot pass against either.
+    """
+    import json
+
+    from docking_pro.api.backup_routes import backup_dir, last_backup_status
+
+    folder = backup_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    sorts_first = folder / "arene-projects-20260101_000000-aaaaaaaa.zip"
+    sorts_last = folder / "arene-projects-20260101_000000-zzzzzzzz.zip"
+    for path in (sorts_first, sorts_last):
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr("note.txt", "hello")
+    os.utime(sorts_last, ns=(sorts_first.stat().st_atime_ns, sorts_first.stat().st_mtime_ns))
+    assert sorts_first.stat().st_mtime_ns == sorts_last.stat().st_mtime_ns, "fixture failed to tie"
+    assert sorts_first.name < sorts_last.name, "the fixture no longer orders these by name"
+
+    described = sorts_first if sidecar_names_the_first else sorts_last
+    (folder / "last_backup.json").write_text(
+        json.dumps({"filename": described.name, "scope": "stations", "stations": ["st-1"]}),
+        encoding="utf-8",
+    )
+
+    status = last_backup_status()
+    assert status["filename"] == described.name, (
+        "the tie was decided by name or directory order rather than by the sidecar: got "
+        f"{status['filename']}, expected {described.name}"
+    )
+    assert status["scope"] == "stations"
+    assert status["stations"] == ["st-1"]
+
+
 # --------------------------------------------------------------------------- 03#9
 
 

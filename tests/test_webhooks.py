@@ -113,16 +113,59 @@ def test_resolve_webhook_url_falls_back_to_env(tmp_path, monkeypatch) -> None:
 def test_notify_run_webhook_async_does_not_raise_on_failure(
     mock_resolve, mock_session_cls, mock_sleep
 ) -> None:
+    """Hardened against a latent race. Carried on the open-findings list as a
+    known flake, but **it did not reproduce on the machine this was written on**:
+    30 isolated runs and 12 whole-file runs, zero failures, under load from two
+    concurrent suite runs. So this is not a fix for a measured failure, and the
+    claim is deliberately not made.
+
+    What is wrong with the old synchronisation is visible by reading it:
+
+    * ``join(timeout=5)`` returns whether or not the thread finished and nothing
+      checked which, so a worker still retrying after five seconds let the
+      assertions run anyway and the test failed on a short ``call_count``. That
+      is the one mechanism that would present exactly as the reported
+      intermittent failure, and it needs only a loaded machine.
+    * The worker was matched *by thread name*, so a webhook worker left behind by
+      an earlier test was joined as well - harmless in itself, but it means the
+      test never actually knew which thread it had waited for.
+
+    Not a race, and worth saying because the first draft of this docstring got it
+    wrong: ``Thread.start()`` registers the thread synchronously, so the worker is
+    always in ``threading.enumerate()`` by the time the fire-and-forget call
+    returns. The loop could not have missed it.
+
+    So: wait for a worker that is new *to this call*, then assert the join
+    actually completed rather than letting a timeout pass for success. The retry
+    sleeps are mocked, so the worker is fast and the deadline is not reached in
+    practice.
+    """
+    import threading
+    import time
+
     mock_session = MagicMock()
     mock_session_cls.return_value = mock_session
     mock_session.request.side_effect = requests.exceptions.Timeout
-    notify_run_webhook_async({"text": "hello", "run_id": "run_1"}, "https://example.com/hook")
-    # Join the daemon thread so the mocked post is exercised before the test ends.
-    import threading
 
-    for thread in threading.enumerate():
-        if thread.name == "docking-pro-webhook":
-            thread.join(timeout=5)
+    before = set(threading.enumerate())
+    notify_run_webhook_async({"text": "hello", "run_id": "run_1"}, "https://example.com/hook")
+
+    deadline = time.monotonic() + 10
+    worker = None
+    while worker is None and time.monotonic() < deadline:
+        fresh = [
+            t
+            for t in threading.enumerate()
+            if t not in before and t.name == "docking-pro-webhook"
+        ]
+        worker = fresh[0] if fresh else None
+        if worker is None:
+            time.sleep(0.01)
+    assert worker is not None, "the webhook worker thread never started"
+
+    worker.join(timeout=10)
+    assert not worker.is_alive(), "the webhook worker did not finish within the deadline"
+
     assert mock_session.request.call_count == 3
     assert mock_sleep.call_count == 2
 
