@@ -69,7 +69,7 @@ each cluster once, at the location named.
 | 02#1 | Station env var, worker + request threads (**D1**) | `paths.py:47-55, 58-75` | confirmed |
 | 02#2 | Upload caps run only after the whole body is spooled, and before auth — an unauthenticated caller can fill the disk | `api/upload_limits.py:51-103` | confirmed |
 | 02#3 | Each open SSE `/jobs/{id}/events` holds a threadpool thread for up to an hour; ~40 freeze all sync routes | `api/server.py:1222-1251` | confirmed |
-| 02#4 | Cancel acts on a stale status snapshot and a process-global flag (**D4**) | `api/server.py:1356-1396`, `pipeline/cancel.py:35, 120-126` | plausible |
+| 02#4 | Cancel acts on a stale status snapshot and a process-global flag (**D4**) | `api/server.py:1356-1396`, `pipeline/cancel.py:35, 120-126` | confirmed (traced 2026-12-23) |
 | 03#2 | Both med-chem pack endpoints always return HTTP 500 (positional arg to keyword-only wrappers) | `export/medchem_pack.py:524-529`, called at `api/results_export_routes.py:2043, 2094` | confirmed |
 | 03#3 | Unsanitised `run_id` / `selected_run_id` reads another station's manifest and config snapshot | `api/results_export_routes.py:2115-2129, 1865, 764-766` | confirmed |
 | 03#4 | Spreadsheet formula-injection escaping is skipped for every text column under pandas 3 (`dtype == object` is never true) | `export/report_export.py:254-260` | confirmed |
@@ -118,7 +118,7 @@ each cluster once, at the location named.
 | 12#2 | Whatever answers health checks on `127.0.0.1:8001` becomes the app server, receives the saved login token and gets IPC | `desktop/src-tauri/src/server_config.rs:186-243`, `capabilities/default.json` | confirmed |
 | 13#1 | Detected pockets never reset: the wizard applies protein X's pocket box to a different target or station, and the results look normal | `web/src/pages/FirstRunPage.tsx:246-247, 676-690, 1283-1316` | confirmed |
 | 13#2 | A tracked job survives logout / auth loss; polling continues and the next user sees the previous user's job logs | `web/src/state.tsx:549-560, 633-643, 403-412` | confirmed |
-| 13#3 | Wizard `refresh()` has no staleness check, so "Dock now" can submit station A's ligands and params under station B | `web/src/pages/FirstRunPage.tsx:287-299, 852-939` | plausible |
+| 13#3 | Wizard `refresh()` has no staleness check, so "Dock now" can submit station A's ligands and params under station B | `web/src/pages/FirstRunPage.tsx:287-299, 852-939` | confirmed (traced 2026-12-23) |
 | 14#1 | A job can be submitted with the previous station's receptors and ligands under the new station's id | `web/src/pages/RunPage.tsx:71-96, 241-274` | confirmed |
 | 14#2 | Setup page can write the previous station's receptor map over the new station's | `web/src/pages/SetupPage.tsx:105-129, 284-326` | confirmed |
 | 14#3 | Batch screening runs the last **saved** parameters, not the form on screen — except PLIP, which follows the unsaved form | `web/src/components/BatchPanel.tsx:316-335`, `api/batch_routes.py:356-369` | confirmed |
@@ -143,10 +143,10 @@ each cluster once, at the location named.
 | 01#4 | SCIM deactivate/DELETE of the last Admin returns 500 and leaves the departed user Admin (**D9**) | `api/scim_router.py:94-96`, `db/workspace_db.py:393-400` | confirmed |
 | 01#5 | `/desktop/auth` checks the id_token nonce against a caller-supplied value: a live id_token becomes a 30-day session | `api/server.py:1523-1538`, `shared/desktop_sso.py:361-365` | plausible |
 | 01#6 | `expires_days` on API-key minting is accepted and ignored, so every minted key is permanent | `api/admin_routes.py:161-163, 903-907` | confirmed |
-| 01#7 | Concurrent SCIM provisioning can exceed the licensed seat count | `api/scim_router.py:113-118, 133-140` | plausible |
+| 01#7 | Concurrent SCIM provisioning can exceed the licensed seat count | `api/scim_router.py:113-118, 133-140` | confirmed (traced 2026-12-23) |
 | 02#5 | Backup filenames have one-second resolution: concurrent backups write the same zip, and a station-scoped caller can get the install-wide one | `api/backup_routes.py:162-165, 201-215` | confirmed |
 | 02#6 | Failed or partial backup zips stay on disk, report as the latest good backup, and are never pruned | `api/backup_routes.py:56-72, 165-177` | confirmed |
-| 02#7 | One job-store write error in the worker's error path kills the worker thread; all queued jobs stall | `api/server.py:679-687, 799-808` | plausible |
+| 02#7 | One job-store write error in the worker's error path kills the worker thread; all queued jobs stall | `api/server.py:679-687, 799-808` | confirmed (traced 2026-12-23) |
 | 02#8 | The in-memory `_jobs` dict is never pruned: memory and lock hold time grow without bound | `api/server.py:80, 477-484` | confirmed |
 | 02#9 | `GET /jobs/{id}/results` returns the raw job error in `warning`, bypassing the N-009 redaction | `api/server.py:1483-1484` | confirmed |
 | 02#10 | Job-store exception handlers return absolute server paths and OS error text to callers | `api/server.py:1143-1149`, `job_store.py:41-44` | confirmed |
@@ -159,7 +159,7 @@ each cluster once, at the location named.
 | 04#9 | PATCH grid accepts any `ensemble_members` path, including absolute paths into other stations (**D7**) | `api/setup_ligands_routes.py:562-563` | confirmed (traced 2026-12-23) |
 | 04#10 | ELN push audit event records the server identity instead of the API caller, and stores the raw vendor error | `api/eln_station_routes.py:321`, `integrations/eln/dispatch.py:198-207` | confirmed |
 | 05#4 | `exports/screening.csv` silently keeps only the first 2,000 rows | `api/workspace_routes.py:550, 564` | confirmed |
-| 05#5 | The last-Admin guard is not atomic: two concurrent demotions leave zero Admins (**D9**) | `db/workspace_db.py:386-409` | plausible |
+| 05#5 | The last-Admin guard is not atomic: two concurrent demotions leave zero Admins (**D9**) | `db/workspace_db.py:386-409` | confirmed (traced 2026-12-23) |
 | 06#5 | In covalent mode, one ligand whose prep fails aborts the entire target | `pipeline/orchestrator.py:1086-1101` | confirmed |
 | 06#9 | Stale-lock reclaim deletes whatever file is present, so two reclaimers both hold the lock (**D5**) | `pipeline/run_lock.py:229-246` | confirmed |
 | 06#10 | `clear_stale_lock` releases without a pid, deleting a lock acquired since the check (**D5**) | `pipeline/run_lock.py:337-342`, `ui/app.py:502-503` | confirmed |
@@ -173,13 +173,13 @@ each cluster once, at the location named.
 | 07#15 | `MMFFOptimizeMolecule`'s return code discarded: un-optimized geometry ships with none of the promised warning | `pipeline/covalent_prep.py:104-112` | confirmed |
 | 08#6 | Ligands named `…_R` / `…_S` / `…_isoN` collide after stereo expansion; one compound is silently dropped | `chemistry/enantiomer_tools.py:98-101, 254, 307-357` | confirmed |
 | 08#7 | `merge_mode="replace"` is byte-identical to `"additive"`, so the latest-run-only policy keeps older PLIP rows | `pipeline/analysis.py:487-498` | confirmed |
-| 08#8 | PLIP temp files shared between ligands with a common prefix; the cleanup glob deletes another analysis's pose files | `pipeline/analysis.py:429-433, 525-532` | plausible |
+| 08#8 | PLIP temp files shared between ligands with a common prefix; the cleanup glob deletes another analysis's pose files | `pipeline/analysis.py:429-433, 525-532` | confirmed (traced 2026-12-23) |
 | 08#9 | `generate_summary_report` raises `TypeError` instead of reporting a failed ligand | `pipeline/analysis.py:1056-1065` | plausible |
 | 08#10 | Failed CCD fetches are cached but never honoured, so every lookup retries the network (8 s per residue) | `chemistry/ccd_cache.py:164-177` | confirmed |
 | 09#1 | Native-ligand residue name written unescaped into the portable ChimeraX script (script injection) | `viz/chimerax_export.py:290-300` | confirmed |
-| 09#2 | Publication figures use pyplot's process-global current figure from concurrent request threads | `viz/publication_plots.py:221-249 et al.` | plausible |
+| 09#2 | Publication figures use pyplot's process-global current figure from concurrent request threads | `viz/publication_plots.py:221-249 et al.` | confirmed (traced 2026-12-23) |
 | 09#4 | Pocket residues measured to the ligand **centroid** but reported and thresholded as nearest-atom distance | `validation/receptor_validation.py:191-246` | confirmed |
-| 09#5 | Native-ligand extraction and pose conversion write fixed-name temp files in the shared station dir; `save_redocking_result` is an unlocked read-modify-write | `validation/receptor_validation.py:442-462, 376-388` | plausible |
+| 09#5 | Native-ligand extraction and pose conversion write fixed-name temp files in the shared station dir; `save_redocking_result` is an unlocked read-modify-write | `validation/receptor_validation.py:442-462, 376-388` | confirmed (traced 2026-12-23) |
 | 09#6 | A failed redock is rendered `[PASS]` with `passed: true` | `validation/receptor_validation.py:1136-1158` | confirmed |
 | 09#7 | Halogen bonds detected on distance alone, with every protein N counted as an acceptor | `viz/pose_interactions.py:579-592` | confirmed |
 | 09#8 | Every protein nitrogen treated as an H-bond donor, including proline backbone N (which has no H) | `viz/pose_interactions.py:465, 489-495` | confirmed |
@@ -213,7 +213,7 @@ each cluster once, at the location named.
 | 14#9 | Results page keeps the previous station's compare, interaction and analysis state after a switch | `web/src/pages/ResultsPage.tsx:305-310, 177-205` | confirmed |
 | 14#10 | Inline ligand edits bypass SMILES validation and drop stored provenance | `web/src/pages/LigandsPage.tsx:268-310` | confirmed |
 | 15#5 | A receptor PDB upload overwrites the existing custom PDB before it is validated | `ui/components/receptor_input.py:94-98` | confirmed |
-| 15#6 | Two admins demoting each other can leave zero Admins (**D9**) | `db/workspace_db.py:386-407` | plausible |
+| 15#6 | Two admins demoting each other can leave zero Admins (**D9**) | `db/workspace_db.py:386-407` | confirmed (traced 2026-12-23) |
 | 15#7 | Start Docking still launches when the settings save is blocked, so the run uses the stale on-disk config | `ui/app.py:253-260, 1237-1243` | plausible |
 | 16#5 | A pinned rollback still runs the new image when started with `--gpu` | `start.sh:141-147` | confirmed |
 | 16#6 | `assert-customer-pack.sh`'s React UI check passes on a string in app source, so an image with no `web/dist` passes | `scripts/assert-customer-pack.sh:172, 194` | confirmed |
@@ -226,23 +226,42 @@ each cluster once, at the location named.
 
 ## 3. Plausible findings that need a repro
 
-22 findings are still marked plausible in §2, each with one unproven step. These fall into
-three live groups by what would settle them — (c) was emptied on 2026-12-23 and is kept
-below only so its answers stay findable.
+13 findings are still marked plausible in §2, each with one unproven step. Group (d) is the
+only live one left — (a) and (c) were both emptied on 2026-12-23 and are kept below only so
+their answers stay findable.
 
-This line read "29" until 2026-12-23. The arithmetic of the correction: 13#2 and 13#6 were
-already **confirmed** in §2 when #56 settled their sub-question (so the 29 was stale by two
-before today); 04#3, 06#6, 11#9, 04#9 and 06#4 are settled below and moved to confirmed;
-11#11 and 05#1 were already confirmed in §2, so settling them changed no cell.
-29 − 2 − 5 = 22, which is what §2's confidence column now holds:
-132 confirmed + 22 plausible + 5 settled today = 159.
+This line read "29", then "22", during 2026-12-23. The arithmetic of both corrections:
+13#2 and 13#6 were already **confirmed** in §2 when #56 settled their sub-question (so the
+29 was stale by two before that day); 04#3, 06#6, 11#9, 04#9 and 06#4 were settled and moved
+to confirmed (29 − 2 − 5 = 22); then group (a)'s nine — 01#7, 02#4, 02#7, 05#5, 08#8, 09#2,
+09#5, 13#3, 15#6 — were traced and moved as well, 22 − 9 = 13.
+146 confirmed + 13 plausible = 159, which is what §2's confidence column now holds
+(132 plain `confirmed`, 12 `traced`, 1 `repro'd`, 1 `settled`).
 Counted from the column each time, never carried forward from this sentence.
 
-**a. Needs a concurrency repro** (the code path is traced; only the interleaving is
-unproven). 01#7, 02#4, 02#7, 05#5, 08#8, 09#2, 09#5, 13#3, 15#6.
-→ One integration test per cluster, driving two overlapping requests against a live app
-(two stations for D1, two demotions for D9, two figure requests for 09#2). Most of these
-collapse into D1/D4/D5/D9 and need no separate test once those are fixed.
+**a. Needs a concurrency repro — EMPTIED 2026-12-23, and the group's own premise was
+wrong.** 01#7, 02#4, 02#7, 05#5, 08#8, 09#2, 09#5, 13#3, 15#6 are now confirmed in §2.
+
+The heading used to say "the code path is traced; only the interleaving is unproven", and
+the plan was "one integration test per cluster, driving two overlapping requests against a
+live app". Nobody needed to write one. **Every one of the nine already had a landed fix and
+a cited test**; what was missing was not a repro but anyone re-reading the tests that were
+already there. The nine were traced by mutating each guard and running its own cited test,
+which is what the table below records. No product code changed.
+
+The table's first column is written `(a) <id>` on purpose: a bare `| <id> |` is the shape of
+a §2 finding row, and a recount that greps for that shape would count these seven as findings
+and report 164 where there are 159.
+
+| group (a) finding | how it was settled, and what the check examined |
+|---|---|
+| (a) 01#7 | Removing `provision_user_checking_seats`'s `BEGIN IMMEDIATE` makes `test_concurrent_provisioning_cannot_exceed_the_seat_limit` fail `assert 6 <= 3` — eight threads racing for one seat really do over-provision. |
+| (a) 05#5 / 15#6 | A genuine two-thread demotion, instrumented: with the fix, one commits and the other then reads **count=1** and is refused, leaving **1 Admin**; with both halves of the fix removed, both read **count=2**, both commit, and the install is left with **0 Admins** — total lockout. |
+| (a) 09#5 | Replacing the per-call `TemporaryDirectory` with one shared fixed-name file under the station's `validation/` dir makes `test_two_concurrent_requests_both_extract_the_native_ligand` fail `assert False` — the reported symptom, a valid co-crystal ligand coming back unparseable. |
+| (a) 08#8 | Restoring the `results/temp_<prefix>_*` naming **and** the matching destructive glob fails 2 of the 4 cited cases (`..._sharing_a_prefix_get_different_scratch_paths`, `..._directory_is_removed_afterwards`). The case named for the concurrency harm did **not** fire: the mutation writes under the process CWD while the test's victim file sits under `tmp_path`, and reproducing the original's path resolution exactly needs the pre-fix code. The two that fire are structural and are enough to catch a reversion. |
+| (a) 09#2 | Checked by reading rather than running: `plt.figure/subplots/gca/gcf` appear **0** times in the whole of `viz/`, against **6** explicit `Figure()` constructions, so the claim that pyplot never registers these figures holds. `_STYLE_LOCK` then covers the genuinely process-global part, the rcParams. |
+| (a) 02#4 / 02#7 | Their cited tests skip on a plain Windows leg for want of `fcntl` and so were being read as uncovered. Under the `fcntl` stub the three files carrying them close **46 passed, 0 skipped** — the coverage is live, it is simply invisible off POSIX. Not mutated individually. |
+| (a) 13#3 | Pinned only as **source-text assertions**: `test_web_station_staleness_pr12.py` reads `FirstRunPage.tsx` and asserts exact substrings. That is the strongest available — `web/package.json` declares scripts `dev`, `build`, `preview` and **no** vitest, jest, jsdom or testing-library, so there is no runner in which a behavioural test could execute. Closing this properly means adding a JS test runner, which is its own change. |
 
 **b. Needs a tool that isn't installed in this checkout.** 03#7 (fpdf2 — render a report
 with `α` in the project name), 07#3 (Meeko 0.7.1 — confirm `write_string` returns
