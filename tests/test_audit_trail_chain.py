@@ -235,6 +235,13 @@ def _strip_chain(log: Path) -> list[str]:
 
     Re-signs each record so the result is exactly what an earlier version
     wrote, not a tampered file.
+
+    That includes the ``_team.db`` anchor row: an earlier version wrote no
+    anchor either, and a run folder that predates the anchor table has none.
+    Leaving the row behind would make this a *tampered* file rather than a
+    legacy one -- re-signing changes each record's HMAC, so the row would name
+    a tail the rewritten log no longer has, which is exactly the edit the
+    anchor exists to refuse.
     """
     from docking_pro.compliance.audit_trail import _canonical_json, _sign_record
 
@@ -245,7 +252,20 @@ def _strip_chain(log: Path) -> list[str]:
         rewritten.append(_canonical_json({"record": record, "hmac": _sign_record(record)}))
     _rewrite(log, rewritten)
     _audit_head_path(log).unlink(missing_ok=True)
+    _forget_anchor_row(log)
     return rewritten
+
+
+def _forget_anchor_row(log: Path) -> None:
+    """Drop the anchor row for ``log``'s run, as a pre-anchor install would have."""
+    import sqlite3
+
+    from docking_pro.db.workspace_db import team_db_path
+
+    if not team_db_path().is_file():
+        return
+    with sqlite3.connect(team_db_path()) as conn:
+        conn.execute("DELETE FROM audit_trail_heads WHERE run_id = ?", (log.parent.name,))
 
 
 def _unchained_line(name: str) -> str:

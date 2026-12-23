@@ -15,6 +15,7 @@ one that is skipped -- reports nothing in either direction.
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,7 @@ from docking_pro.compliance.audit_trail import (
 from docking_pro.db.workspace_db import (
     get_audit_trail_head,
     list_audit_trail_heads,
+    team_db_path,
     upsert_audit_trail_head,
 )
 from docking_pro.paths import active_station_context, clear_paths_cache, get_project_root
@@ -69,6 +71,21 @@ def _drop_last_line(log: Path) -> None:
     lines = [line for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
     log.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
     log.with_name("audit.head.json").unlink(missing_ok=True)
+
+
+def _delete_anchor_row(station_id: str, run_id: str) -> None:
+    """Remove the anchor row the way someone with database access would.
+
+    The file itself is not deleted: on Windows the module's own connections hold
+    ``_team.db`` open (``_connect`` commits through ``with`` but never closes),
+    so unlinking it raises. Deleting the row is also the truer case -- it is
+    what a restored run, or an attacker with database access, actually leaves.
+    """
+    with sqlite3.connect(team_db_path()) as conn:
+        conn.execute(
+            "DELETE FROM audit_trail_heads WHERE station_id = ? AND run_id = ?",
+            (station_id, run_id),
+        )
 
 
 # --- the anchor is written ----------------------------------------------------
@@ -202,6 +219,36 @@ def test_a_forged_anchor_row_is_refused(root) -> None:
         load_audit_trail_verified("run_a", station_id="St1")
 
 
+def test_rewriting_the_log_as_an_unchained_legacy_one_is_refused(root) -> None:
+    """Closes the one escape route #51 names in its own docstring.
+
+    ``_load_signed_envelope`` records that "the only way back to a passing
+    unchained log is to delete every chained line and the pointer with them".
+    Re-signing a single record without its chain block, and deleting the head
+    pointer, does exactly that and passes every check inside the folder. The
+    anchor still remembers how far the log reached, so it no longer passes.
+    """
+    from docking_pro.compliance.audit_trail import _canonical_json, _sign_record
+
+    _station(root, "St1")
+    log = _write(root, "St1", "run_a")
+    _write(root, "St1", "run_a")
+    _write(root, "St1", "run_a")
+    assert get_audit_trail_head(station_id="St1", run_id="run_a")["line_count"] == 3
+
+    first = json.loads(log.read_text(encoding="utf-8").splitlines()[0])["record"]
+    first.pop("chain", None)
+    log.write_text(
+        _canonical_json({"record": first, "hmac": _sign_record(first)}) + "\n",
+        encoding="utf-8",
+    )
+    log.with_name("audit.head.json").unlink(missing_ok=True)
+
+    with pytest.raises(AuditIntegrityError, match="anchor records"):
+        load_audit_trail_verified("run_a", station_id="St1")
+    assert load_audit_trail("run_a", station_id="St1") is None
+
+
 # --- a missing anchor: reported, not refused, unless the site opts in ----------
 
 
@@ -210,17 +257,18 @@ def test_a_run_with_no_anchor_row_still_verifies_by_default(root) -> None:
     _station(root, "St1")
     _write(root, "St1", "run_a")
     _write(root, "St1", "run_a")
-    (root / "workspaces" / "_team.db").unlink()
+    _delete_anchor_row("St1", "run_a")
 
     assert requires_audit_anchor() is False
     assert get_audit_trail_head(station_id="St1", run_id="run_a") is None
     assert load_audit_trail_verified("run_a", station_id="St1")["run_id"] == "run_a"
+    assert load_audit_trail("run_a", station_id="St1") is not None
 
 
 def test_a_missing_anchor_is_refused_when_the_site_asks_for_that(root, monkeypatch) -> None:
     _station(root, "St1")
     _write(root, "St1", "run_a")
-    (root / "workspaces" / "_team.db").unlink()
+    _delete_anchor_row("St1", "run_a")
 
     monkeypatch.setenv(_REQUIRE_ENV, "1")
     assert requires_audit_anchor() is True
