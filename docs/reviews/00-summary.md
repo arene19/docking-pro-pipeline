@@ -104,7 +104,7 @@ each cluster once, at the location named.
 | 09#3 | Setup checklist's re-dock RMSD compares an arbitrary library ligand's pose against the crystal native ligand, failing a correctly configured receptor | `validation/receptor_validation.py:1163-1193, 1383-1396` | confirmed |
 | 10#2 | Retention purge deletes the e-signature records (`esign.jsonl` is not on the keep list) | `compliance/retention.py:28, 220-244` | confirmed |
 | 10#3 | Legal hold fails open: an unreadable or corrupt hold file, or any error in the check, lets held runs be purged | `compliance/pack/retention_policy.py:121-132` | confirmed |
-| 10#4 | AWS Batch results are never uploaded, so a successful job reports failed or imports stale local results | `cloud/aws_batch.py:196-224`, `batch/queue_runner.py:497-513` | plausible |
+| 10#4 | AWS Batch results are never uploaded, so a successful job reports failed or imports stale local results | `cloud/aws_batch.py:196-224`, `batch/queue_runner.py:497-513` | confirmed (traced 2026-12-23) |
 | 10#5 | Customer-build licensing marker found through the customer-controlled `DOCKING_PRO_ROOT` (reopens H-06 / P4-001) | `licensing/license_manager.py:75-97, 338-345` | confirmed |
 | 10#6 | "Refresh all cloud jobs" re-syncs completed jobs over the station's newer results | `cloud/job_submitter.py:381-405` | confirmed |
 | 10#7 | The tenant's license key is sent in plaintext in AWS Batch container overrides | `cloud/aws_batch.py:39-66, 126` | confirmed |
@@ -226,10 +226,16 @@ each cluster once, at the location named.
 
 ## 3. Plausible findings that need a repro
 
-**2 findings are still marked plausible in §2, and neither can be closed here.** 07#6 needs a
-machine with GNINA; 10#4 needs someone to say whether the deployed worker role holds
-`s3:PutObject`. Every other group is empty: (a) and (c) were emptied on 2026-12-23, (b) on
-the same day once the tools were installed, and (d) below.
+**1 finding is still marked plausible in §2: 07#6, which needs a machine with GNINA.**
+Every group is otherwise empty — (a) and (c) were emptied on 2026-12-23, (b) on the same day
+once the tools were installed, and (d) below.
+
+**10#4 was not settled by learning a fact; the fact stopped mattering.** It was held for five
+owner chats on whether the deployed Batch job role holds `s3:PutObject`. That question is
+retired, and nobody needs to answer it: the repository **ships no IAM at all** — there is no
+Terraform, no CloudFormation, no role definition anywhere in the tree — so no shipped install
+could ever guarantee the permission, which is exactly why PR #55 made the upload *fail-safe*
+instead of waiting. See (d) below for what was measured.
 
 **Before planning work on either, grep `tests/` for its id first — in a worktree at
 `origin/main`, not in the main checkout**, which sits on a feature branch and will tell you
@@ -245,9 +251,10 @@ to confirmed (29 − 2 − 5 = 22); then group (a)'s nine — 01#7, 02#4, 02#7, 
 10#8 and 07#8 were settled once the tools were installed (and, for fpdf2, once someone
 noticed it had been installed for nine days), 13 − 3 = 10; and then group (d)'s eight —
 08#4, 08#5, 01#5, 06#12, 08#9, 09#10, 11#5, 15#7 — were mutation-checked and moved,
-10 − 8 = 2.
-157 confirmed + 2 plausible = 159, which is what §2's confidence column now holds
-(131 plain `confirmed`, 24 `traced`, 1 `repro'd`, 1 `settled`).
+10 − 8 = 2; and then 10#4, whose hold turned out to have been lifted by design three chats
+earlier, 2 − 1 = 1.
+158 confirmed + 1 plausible = 159, which is what §2's confidence column now holds
+(131 plain `confirmed`, 25 `traced`, 1 `repro'd`, 1 `settled`).
 Counted from the column each time, never carried forward from this sentence.
 
 **a. Needs a concurrency repro — EMPTIED 2026-12-23, and the group's own premise was
@@ -465,9 +472,9 @@ lives in `tests/test_api_server.py`, which errors at collection in plain mode �
 its entries sit in the plain failure floor per-test — so this whole answer rests on the
 stubbed suite leg and the plain leg says nothing about it.**
 
-**d. Needs a realistic input or deployment fact — EMPTIED 2026-12-23 but for 10#4, and the
-group's premise was wrong in the same way (a)'s was.** 08#4, 08#5, 01#5, 06#12, 08#9, 09#10,
-11#5 and 15#7 are now confirmed in §2. The group also used to name 09#4, 09#9, 11#2, 12#2,
+**d. Needs a realistic input or deployment fact — EMPTIED 2026-12-23, and the group's premise
+was wrong in the same way (a)'s was.** 08#4, 08#5, 01#5, 06#12, 08#9, 09#10, 11#5, 15#7 and
+10#4 are now confirmed in §2. The group also used to name 09#4, 09#9, 11#2, 12#2,
 12#4, 16#1, 16#2 and 16#8, all of which were already **confirmed** in §2 and did not belong
 in a list of plausible findings at all.
 
@@ -498,6 +505,7 @@ finding row, and a recount grepping for that shape would report more findings th
 | (d) 06#12 | *That an unparseable receptor PDB is reported as a validation error, not raised out of dry-run.* All **three** `except Exception  # 06#12` sites mutated separately to stop catching: flex-residue validation fails 2 cases, required-H-bond validation 2, and the metal-ion report 4 — including `test_metal_parse_failure_is_not_reported_as_no_metals`, so the dangerous shape (a metalloprotein passing as holding no ions) is guarded, not just the error wording. |
 | (d) 09#10 | *That an id names the atom it claims, even when `RemoveHs` keeps a hydrogen.* Two mutations, both from the pre-fix code: the guarded **atom-loop** mapping (silently wrong ids) and the unguarded **bond-loop** `heavy_ids[a]` (the reported `IndexError`). Each fails 5 of the 10 cases — the two deuterium tests and the two deuterated SMILES. The three non-deuterium SMILES stay green, which is what scopes the fallout to the mechanism rather than to the file. |
 | (d) 11#5 | *That an ELN push for a run with no archived CSVs sends nothing, never the station's live hits under that run's id.* Restoring the pre-fix fallback to `rel("results", ...)` fails `test_an_eln_push_for_a_run_with_no_csvs_sends_nothing`, while `test_an_eln_push_still_sends_the_run_s_own_hits` stays green — so the guard is not simply refusing everything. |
+| (d) 10#4 | *That a job role without `s3:PutObject` leaves the job exactly where it was, and that a prefix the worker never uploaded to fails the import rather than falling back to stale local results.* **Two halves, two mutations.** Forcing the worker's upload failure to be fatal fails `test_worker_still_succeeds_when_the_job_role_cannot_put_objects`, which also asserts the diagnostic names the bucket, the prefix, `s3:PutObject` **and** the opt-in variable — all four measured. (`test_worker_fails_the_job_on_a_failed_upload_only_when_the_site_opts_in` is unaffected by that mutation, correctly: it sets the variable and asserts exit 1, which a forced failure still produces.) Removing the staged `batch_results.csv` check in `import_results_from_s3` fails both `test_import_results_from_s3_rejects_prefix_without_results` and `test_poll_aws_batch_job_succeeded_without_uploaded_results_is_failed`. |
 | (d) 15#7 | *That a blocked settings save stops the run instead of docking the config still on disk.* **Three** mutations, because the handler is inline in a large Streamlit render function and two of its tests are therefore source-ordering assertions rather than behavioural ones (the same category as (a) 13#3, and the strongest available for inline Streamlit code, not a weak one). Making `_save_master_safe` return `None` either way fails `test_save_master_safe_reports_a_blocked_save`; replacing the call site's `st.stop()` with `pass` fails the Start-Docking ordering test; and marking the dry run passed before the save fails the dry-run ordering test. |
 
 **Two mutations broke nothing on the first attempt and both were the mutation, not the test.**
@@ -509,11 +517,21 @@ its live tree under `tmp_path`. Both were fixed in one step by taking the pre-fi
 instead of writing from memory of what the old shape must have been. Do that first next time;
 it removes the whole class of error.
 
-→ What remains: **10#4 only, and it is a question for a human, not a measurement.** Its fix
-is the reverted commit `a02411c` (which reverted `c1ef09e`), and whether reverting was right
-depends on whether the deployed worker role holds `s3:PutObject`. It is the one finding the
-summary says to settle first, because it decides whether a shipped install is already broken,
-and it must not be landed on a guess.
+**10#4's paper trail was wrong in both directions, which is why it stayed open for five
+chats.** Every brief said its fix "is the reverted commit `a02411c` (which reverted
+`c1ef09e`)". The direction is backwards — `c1ef09e` reverted `a02411c` — and both are
+ancestors of `main`, so neither tells you what is running. The live code is `a9812da` (PR
+#55), which re-landed the upload *fail-safe*: the upload is attempted, a refusal is logged
+with the bucket, prefix and missing permission, the run's own exit code stands, and
+`DOCKING_PRO_REQUIRE_RESULTS_UPLOAD=1` is the opt-in for a site that wants it fatal. **A
+commit being reverted does not mean the work is absent** — check what is on `main`, by name,
+not what a handover says about a SHA.
+
+→ What remains in this group: nothing.
+
+→ **07#6 is the only plausible finding left in the whole summary**, and it needs a machine
+with GNINA — a CUDA binary with no pip distribution. `vina==1.2.7` is unavailable on the same
+machine for an unrelated reason (the build wants Boost and there is no Windows wheel).
 
 ---
 
