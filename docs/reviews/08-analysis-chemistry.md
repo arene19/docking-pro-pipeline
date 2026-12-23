@@ -172,6 +172,19 @@ order, with no subagents. ~3,800 lines.
   ```
 - Confidence: plausible (no concurrent PLIP caller found inside `orchestrator.py`; concurrency comes from the API/backfill entry point)
 - Fix idea: use `tempfile.mkdtemp()` per call, as `calculate_docking_rmsd` already does.
+- Resolution: fixed in PR #42 — each `_run_plip_analysis_impl` call now gets its own
+  `tempfile.mkdtemp(prefix="plip_")` and the `finally` removes only that directory, so the
+  destructive `temp_<prefix>_pose*.pdb` glob is gone (`glob` is no longer imported in
+  `pipeline/analysis.py`). `temp_prefix` survives only as the fallback ligand record name.
+- Scope note, settled 2026-12-23 on merged `main` (PR #42's body left this open, because #23
+  landed between the branch being written and its merge and scoped PLIP analysis to the run
+  that produced it): **#42's concurrency premise is still reachable.** `backfill_missing_plip`
+  has two live callers on `main` that are independent of any running station pipeline —
+  `api/results_export_routes.py:1292` and `ui/app.py:1699` — and neither is gated on whether a
+  run is in progress. So the shared-prefix collision was reachable in practice and the private
+  scratch directory is load-bearing, not merely defensive. The confidence above stays
+  *plausible* only because the interleaving itself was never captured in a repro; the two
+  entry points are read from the code, not inferred.
 
 ### 9. `generate_summary_report` raises `TypeError` instead of reporting a failed ligand when a frame has no numeric score column
 
