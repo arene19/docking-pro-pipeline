@@ -302,6 +302,202 @@ def download_s3_prefix(s3_prefix: str, dest: Path) -> None:
         raise FileNotFoundError(f"No objects found at {s3_prefix}")
 
 
+class ResultsUploadError(RuntimeError):
+    """The worker could not put its results where the submitter will look for them.
+
+    Carries ``refused=True`` when S3 answered that the request was not allowed,
+    as opposed to any other reason the upload did not happen.
+    """
+
+    def __init__(self, message: str, *, refused: bool = False) -> None:
+        super().__init__(message)
+        self.refused = refused
+
+
+# Amazon S3 REST error codes whose HTTP status is 403 Forbidden, from the error
+# code list at docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html. A
+# PutObject denied by the job role's IAM policy comes back as "AccessDenied";
+# the others are the remaining ways the same request is refused rather than
+# broken. The HTTP status is the primary discriminator (see _upload_refusal) -
+# this set is the fallback for an error shape that carries no status, and it
+# documents what "refused" means here.
+_S3_FORBIDDEN_CODES = frozenset(
+    {
+        "AccessDenied",
+        "AccountProblem",
+        "AllAccessDisabled",
+        "CrossLocationLoggingProhibited",
+        "InvalidAccessKeyId",
+        "InvalidObjectState",
+        "InvalidPayer",
+        "InvalidRegion",
+        "InvalidSecurity",
+        "MissingAuthenticationToken",
+        "NotSignedUp",
+        "RequestTimeTooSkewed",
+        "SignatureDoesNotMatch",
+        "UnauthorizedAccessError",
+        "UnexpectedIPError",
+    }
+)
+
+_REQUIRE_UPLOAD_ENV = "DOCKING_PRO_REQUIRE_RESULTS_UPLOAD"
+
+
+def results_upload_required() -> bool:
+    """Whether a failed results upload should fail the Batch job.
+
+    Default off. A worker that cannot upload falls back to exactly the
+    behaviour of a worker that never uploaded at all: the run's own exit code
+    stands, and ``import_results_from_s3`` tells the submitter plainly that
+    nothing was uploaded. Failing the job instead would turn a partially
+    succeeding job into a totally failing one the moment the job role is
+    missing ``s3:PutObject``, which is strictly worse than not uploading.
+
+    A site that treats the S3 prefix as the system of record, and would rather
+    a job fail loudly than succeed with its results only inside a container
+    that is about to be discarded, sets
+    ``DOCKING_PRO_REQUIRE_RESULTS_UPLOAD=1``.
+
+    This is a new switch on purpose. It is not folded into
+    ``DOCKING_PRO_AWS_CLEANUP_INPUTS`` or any other existing AWS flag, because
+    overloading one would change behaviour for every install that already sets
+    it.
+    """
+    return os.environ.get(_REQUIRE_UPLOAD_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
+def _exception_chain(exc: BaseException, limit: int = 10) -> list[BaseException]:
+    """``exc`` and what it wraps, following ``__cause__`` then ``__context__``.
+
+    boto3's ``S3Transfer.upload_file`` converts a botocore ``ClientError`` into
+    ``boto3.exceptions.S3UploadFailedError`` with no ``from``, so the structured
+    error is reachable only through ``__context__``, never ``__cause__``.
+    """
+    chain: list[BaseException] = []
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and len(chain) < limit and id(current) not in seen:
+        seen.add(id(current))
+        chain.append(current)
+        current = current.__cause__ or current.__context__
+    return chain
+
+
+def _raised_by_aws_sdk(exc: BaseException) -> bool:
+    """Whether ``exc``, or something it wraps, came out of boto3 or botocore.
+
+    This is the line between "the upload did not happen" and "our own code is
+    broken". Everything botocore and boto3 raise - ``ClientError``,
+    ``BotoCoreError`` and its connection/credential subclasses,
+    ``S3UploadFailedError`` - lives in those two packages, while a ``TypeError``
+    or ``AttributeError`` from this module is ``builtins``. The check is done by
+    module name rather than ``except ClientError`` because botocore is imported
+    lazily here (see ``_s3_client``) and need not be importable at all on a
+    machine that only runs the tests.
+    """
+    return any(type(item).__module__.split(".")[0] in {"boto3", "botocore"} for item in _exception_chain(exc))
+
+
+def _aws_error_fields(exc: BaseException) -> tuple[str, int | None] | None:
+    """``(error code, HTTP status)`` from the first AWS API error in the chain."""
+    for item in _exception_chain(exc):
+        response = getattr(item, "response", None)
+        if isinstance(response, dict):
+            error = response.get("Error")
+            metadata = response.get("ResponseMetadata")
+            code = str((error or {}).get("Code") or "") if isinstance(error, dict) else ""
+            status = (metadata or {}).get("HTTPStatusCode") if isinstance(metadata, dict) else None
+            return code, status if isinstance(status, int) else None
+    return None
+
+
+def _upload_refusal(exc: BaseException) -> str | None:
+    """The S3 error code if S3 refused the request, else None.
+
+    403 is the discriminator: every authorization-class code in S3's error list
+    carries HTTP 403, so the status answers "was this refused" without this
+    module having to enumerate codes AWS may add later. The code set and the
+    ``AccessDenied`` prefix are the fallback for an error that reports no
+    status - the prefix also covers the ``...AccessDeniedException`` forms AWS
+    uses for a refusal that reaches S3 from another service, such as the
+    ``kms:GenerateDataKey`` a bucket with SSE-KMS default encryption needs.
+    """
+    fields = _aws_error_fields(exc)
+    if fields is None:
+        return None
+    code, status = fields
+    if status == 403 or code in _S3_FORBIDDEN_CODES or "AccessDenied" in code:
+        return code or "AccessDenied"
+    return None
+
+
+def upload_results_to_s3(s3_prefix: str, results_dir: Path, receptor_name: str) -> list[str]:
+    """Upload a finished worker's results to the prefix ``import_results_from_s3`` reads.
+
+    10#4: ``queue_runner --s3-input-prefix`` downloaded its inputs, ran, and left
+    ``batch_results.csv`` inside a container that is discarded when the job
+    ends, so a SUCCEEDED job had nothing on S3 for the poller to import. This
+    runs in the Batch container after the run, writing ``batch_results.csv`` and
+    the receptor's ``docked_poses/<receptor>/`` files to ``<s3_prefix>/`` under
+    the same relative paths ``import_results_from_s3`` copies back below
+    ``results/``. The keys are fixed and overwritten, so a job image that also
+    uploads the same files is harmless.
+
+    Raises ``ResultsUploadError`` when the upload did not happen for a reason
+    on the AWS side - refused, unreachable, no credentials, no such bucket -
+    with ``refused`` set when S3 answered 403. Anything else propagates
+    unchanged: a ``TypeError`` or an ``OSError`` reading a file this function
+    itself listed is a bug here, not an environment, and must not be reported
+    as an upload problem.
+
+    The caller decides what a ``ResultsUploadError`` costs. See
+    ``results_upload_required``; by default the job still finishes.
+    """
+    parsed = urlparse(s3_prefix.rstrip("/") + "/")
+    bucket = parsed.netloc
+    prefix = parsed.path.strip("/")
+    if not bucket or not prefix:
+        raise ResultsUploadError(f"Cannot upload results: invalid S3 prefix {s3_prefix!r}")
+
+    batch_csv = results_dir / "batch_results.csv"
+    if not batch_csv.is_file():
+        raise ResultsUploadError(
+            f"Cannot upload results to s3://{bucket}/{prefix}/: the run wrote no "
+            f"batch_results.csv under {results_dir}"
+        )
+    files = [batch_csv]
+    poses = results_dir / "docked_poses" / receptor_name
+    if poses.is_dir():
+        files.extend(sorted(path for path in poses.rglob("*") if path.is_file()))
+
+    uploaded: list[str] = []
+    try:
+        s3 = _s3_client()
+        for path in files:
+            key = f"{prefix}/{path.relative_to(results_dir).as_posix()}"
+            s3.upload_file(str(path), bucket, key)
+            uploaded.append(key)
+            logger.info("Uploaded batch result s3://%s/%s", bucket, key)
+    except Exception as exc:
+        if not _raised_by_aws_sdk(exc):
+            raise
+        refused_code = _upload_refusal(exc)
+        if refused_code:
+            raise ResultsUploadError(
+                f"S3 refused the results upload to s3://{bucket}/{prefix}/ with {refused_code}. "
+                f"The AWS Batch job role needs s3:PutObject on "
+                f"arn:aws:s3:::{bucket}/{prefix}/* (and kms:GenerateDataKey on the bucket's "
+                f"key if it uses SSE-KMS default encryption). Underlying error: {exc}",
+                refused=True,
+            ) from exc
+        raise ResultsUploadError(
+            f"Could not upload results to s3://{bucket}/{prefix}/ ({exc}). The results "
+            f"stayed in the container and the submitter has nothing to import."
+        ) from exc
+    return uploaded
+
+
 def import_results_from_s3(bucket: str, prefix: str, *, station_id: str | None = None) -> Path:
     """Download remote batch results into the active station results directory.
 
