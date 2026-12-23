@@ -249,10 +249,30 @@ ligand name survive pre-dock filtering and tautomer/protomer expansion to reach
 output file?), 05#1 (which route hands a copied file back to the caller?), 06#4 (does
 every UI/API start path run `validate_pipeline_config` first?), 11#9 (is a current-run row
 always appended after the stale one?), 13#2 and 13#6 (does the server check job
-ownership?).
+ownership? — **SETTLED 2026-12-23: yes, see below**).
 → Cheapest group: each is one more grep-and-read, no environment needed. Worth doing
 before sizing the D3 fix, since it decides whether traversal is reachable end to end or
 only stored.
+
+**13#2 / 13#6 — settled 2026-12-23.** The server does check job ownership, on every
+job route, and it fails closed. `_assert_job_owner` (`api/server.py:415`) delegates to
+`assert_job_readable` (`api/auth.py:362`): with RBAC off it compares the presented key's
+SHA-256 against the job's stored `submitted_api_key`; with RBAC on it checks station
+access, allows ADMIN/MANAGER, then the submitter's email, then falls back to the same key
+check. An ownerless job is **not** readable by a keyed caller — `not owner and not
+presented` is the only open branch, which is the no-auth-configured case where there are
+no distinct users to leak between. So B's key cannot read A's job, and the exposure in
+13#2 and 13#6 is bounded to what the browser had **already fetched and rendered** while A
+was authenticated; the server serves B nothing further about A's job. Both findings
+remain confirmed as UI-state bugs; the data-exposure half is answered, not open. The one
+legitimate exception is an ADMIN or MANAGER caller, by design.
+Pinned by tests: `test_key_a_cannot_read_job_submitted_by_key_b` already covered
+`/jobs/{id}`, `/jobs/{id}/results` and `/jobs/{id}/results/screening`; three more now
+cover `/jobs/{id}/events`, `/jobs/{id}/cancel` and `/jobs/active`, which had the check in
+code and no test behind it. **Caveat that must not be dropped: every one of those tests
+lives in `tests/test_api_server.py`, which errors at collection in plain mode — all 46 of
+its entries sit in the plain failure floor per-test — so this whole answer rests on the
+stubbed suite leg and the plain leg says nothing about it.**
 
 **d. Needs a realistic input or deployment fact.** 08#4 (does PLIP exceed the pipe buffer
 on a typical receptor?), 08#5 (does the prepared receptor retain HETATM?), 08#9 (does any
