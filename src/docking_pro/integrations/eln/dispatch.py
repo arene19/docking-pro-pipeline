@@ -126,6 +126,7 @@ def maybe_push_eln_hits(
     manifest_path: str | None = None,
     manifest: dict[str, Any] | None = None,
     user_id: str | None = None,
+    user_source: str | None = None,
 ) -> list[ElnPushResult]:
     """Push top hits to configured ELN connectors — never raises to the caller."""
     results: list[ElnPushResult] = []
@@ -169,7 +170,9 @@ def maybe_push_eln_hits(
                 logger.warning("ELN connector %r push failed for run %s: %s", key, run_id, exc)
                 result = ElnPushResult(ok=False, error=str(exc))
             results.append(result)
-            _maybe_audit_eln_push(key, run_id, station_id, result, user_id=user_id)
+            _maybe_audit_eln_push(
+                key, run_id, station_id, result, user_id=user_id, user_source=user_source
+            )
             _stamp_eln_push(
                 manifest_path,
                 key,
@@ -190,17 +193,27 @@ def _maybe_audit_eln_push(
     result: ElnPushResult,
     *,
     user_id: str | None = None,
+    user_source: str | None = None,
 ) -> None:
-    """Record the push in the audit trail, under ``user_id`` when a caller is known."""
+    """Record the push in the audit trail, under ``user_id`` when a caller is known.
+
+    ``user_source`` says whether that name was verified. It is only honoured
+    when a caller actually supplied ``user_id``: on the AUTOMATIC push there is
+    no caller, the actor comes from ``resolve_run_user()``, and the provenance
+    must be derived from that same identity chain rather than asserted here.
+    Passing a caller's provenance through to an actor it did not supply is how
+    an unverified name would acquire a verified label.
+    """
     if not get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
         return
     try:
         from docking_pro.compliance.audit_events import record_audit_event
         from docking_pro.identity import resolve_run_user
 
+        caller_user = (user_id or "").strip()
         record_audit_event(
             "eln_push",
-            (user_id or "").strip() or resolve_run_user(),
+            caller_user or resolve_run_user(),
             {
                 "run_id": run_id,
                 "station_id": station_id,
@@ -209,6 +222,7 @@ def _maybe_audit_eln_push(
                 "external_id": result.external_id,
                 "error": public_eln_error(result.error),
             },
+            user_source=user_source if caller_user else None,
         )
     except Exception as exc:
         logger.warning("Could not record ELN audit event for run %s: %s", run_id, exc)

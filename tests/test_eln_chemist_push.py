@@ -281,7 +281,7 @@ def test_push_audit_event_names_the_api_caller(
     users: list[str] = []
     monkeypatch.setattr(
         "docking_pro.compliance.audit_events.record_audit_event",
-        lambda _event_type, user, _detail: users.append(user),
+        lambda _event_type, user, _detail, *, user_source=None: users.append(user),
     )
 
     res = enterprise_client.post(

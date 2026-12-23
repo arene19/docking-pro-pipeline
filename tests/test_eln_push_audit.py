@@ -16,7 +16,9 @@ def events(monkeypatch):
     monkeypatch.setattr(dispatch.get_tier_manager().__class__, "is_feature_enabled", lambda *_a: True)
     monkeypatch.setattr(
         "docking_pro.compliance.audit_events.record_audit_event",
-        lambda event_type, user, detail: recorded.append((event_type, user, detail)),
+        lambda event_type, user, detail, *, user_source=None: recorded.append(
+            (event_type, user, detail)
+        ),
     )
     monkeypatch.setattr("docking_pro.identity.resolve_run_user", lambda: "server-process")
     return recorded

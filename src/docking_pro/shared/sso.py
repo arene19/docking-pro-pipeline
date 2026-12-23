@@ -146,7 +146,14 @@ def _record_login_event(event_type: str, identity: UserIdentity) -> None:
     from docking_pro.compliance.audit_events import is_audit_strict, record_audit_event
 
     try:
-        record_audit_event(event_type, identity.email, {"role": identity.role.value})
+        # Verified in this same path: identity is an SSO-resolved UserIdentity, not an
+        # env hint, so the provenance is known here and must not be re-derived.
+        record_audit_event(
+            event_type,
+            identity.email,
+            {"role": identity.role.value},
+            user_source="authenticated",
+        )
     except Exception as exc:
         if is_audit_strict():
             raise

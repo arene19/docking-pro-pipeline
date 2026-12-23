@@ -319,7 +319,14 @@ def register_eln_station_routes(router: APIRouter, *, auth_fn) -> None:
             )
             result = connector.push_hits(payload)
             _maybe_audit_eln_push(
-                "benchling", safe, station_id, result, user_id=_caller_user_id(caller)
+                "benchling",
+                safe,
+                station_id,
+                result,
+                user_id=_caller_user_id(caller),
+                # caller is an authenticated ApiCaller and _caller_user_id returns its
+                # email, so when it is not None the actor is a verified identity.
+                user_source="authenticated",
             )
             from docking_pro.integrations.eln.dispatch import public_eln_error
 
