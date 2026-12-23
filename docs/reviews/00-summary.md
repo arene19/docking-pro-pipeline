@@ -548,13 +548,13 @@ file, so they are cheaper together than apart.
 | **PR 2. GNINA score direction** | D2: 08#1, 08#2, 03#6, 03#8 — one engine-aware "better" helper; 07#6 regex fix alongside | Two criticals. Silently reports the worst compound as the best, in reports, exports and variant selection. No crash, so nothing surfaces it. |
 | **PR 3. Compliance data loss** | 10#1, 10#2, 10#3 | One critical plus two highs, all unrecoverable deletion, all in the retention path. |
 | **PR 4. Docking hangs and stale conjugates** | 07#1, 07#11, 07#7, 07#3, 07#4, 07#12 | Two criticals. 07#1 discards finished work; 07#11 docks the previous conjugate while labelling it covalent. |
-| **PR 5. Upgrade safety** | 16#1, 16#2, 16#3, 16#4 | Hits customers directly on the next release, and 16#3 means none of the other fixes are verified in what ships. Settle 10#4 and 16#2's deployment questions first (§3d). |
+| **PR 5. Upgrade safety** | 16#1, 16#2, 16#3, 16#4 | Hits customers directly on the next release, and 16#3 means none of the other fixes are verified in what ships. Nothing is owed first: all four read `confirmed` in §2, and the two deployment questions this row used to defer to §3d are gone — §3d is empty, 10#4's question is retired (§3), and 16#2 never belonged there, as §3d itself now says. |
 
 ### Wave 2 — confirmed high, security and isolation
 
 | PR | Contents | Why |
 |---|---|---|
-| **PR 6. Path containment** | D3: 04#2, 04#3, 06#6, 11#6, 15#4, 05#1, plus D7 (04#9, 11#11) — central sanitiser, containment check in `rel()` | Landed. 04#3 and 06#6 were traced end to end on 2026-12-23 (§3c) and are confirmed: the name is still unsafe after filtering and expansion, and prep writes at the raw name. 05#1, 04#9 and 11#11 remain as §3c lists them. |
+| **PR 6. Path containment** | D3: 04#2, 04#3, 06#6, 11#6, 15#4, 05#1, plus D7 (04#9, 11#11) — central sanitiser, containment check in `rel()` | Landed. 04#3 and 06#6 were traced end to end on 2026-12-23 (§3c) and are confirmed: the name is still unsafe after filtering and expansion, and prep writes at the raw name. 05#1, 04#9 and 11#11 are `confirmed` in §2 as well, and §3c lists all three as settled, not as open questions. |
 | **PR 7. Run lock and cancel** | D5 (06#7, 06#8, 06#9, 06#10, 15#2) and D4 (02#4, 04#4, 04#8, 06#11) | Same two modules. Reopens P3-001. Two runs on one station currently corrupt each other's results. |
 | **PR 8. SSRF and credential forwarding** | 11#1, 11#2, 11#3, 11#4 | One rule — recheck the target on every redirect, never forward auth across hosts — in four call sites. |
 | **PR 9. Export correctness** | 03#2, 03#3, 03#4, D8 (03#5, 14#6) | 03#2 is a dead endpoint pair; 03#4 means formula injection ships in every CSV and Excel export under pandas 3. |
