@@ -502,6 +502,93 @@ def test_api_patch_grid_rejects_ensemble_member_in_other_station(client) -> None
     assert ok.status_code == 200, ok.text
 
 
+def test_hand_edited_ensemble_member_is_stored_and_synced_but_refused_at_run_time(two_stations) -> None:
+    """04#9 / 11#11: does a planted ensemble member reach an output file? No — but it is stored.
+
+    The API routes validate members (``setup_ligands_routes`` on PATCH grid,
+    ``workspace_routes._check_ensemble_members`` on PUT config), so the route a
+    planted path actually takes is a hand-edited ``config_master.yaml``. This
+    pins the whole boundary, because the two halves point opposite ways:
+
+    * the write side does **not** confine it (11#11's "never confined"). Nothing
+      in ``save_master_config`` validates member paths — ``_check_library_names``
+      checks ligand and receptor *names* only — and ``build_active_config``
+      copies the receptor entry verbatim, so a later unrelated edit of the
+      station syncs the planted path into the ``config.yaml`` a run reads.
+      The edit is done here as load-then-save because that is what every API
+      route does (``_load_master`` then ``_save_master``). Saving *without*
+      loading takes a different branch: with no snapshot ``_merge_with_disk``
+      writes the caller's document as given and the hand edit is discarded
+      wholesale — deliberate, per its docstring, but it means a save-without-load
+      would not exercise this route at all.
+    * the read side refuses it before opening anything. Every consumer that
+      turns members into paths goes through ``list_configured_ensemble_members``
+      (``orchestrator.py:1045``, ``dry_run.py:449``, ``complexity_estimate.py:56``);
+      the other three readers take only ``len(members)``.
+
+    What this test does NOT do: drive ``run_pipeline``. The orchestrator reaches
+    member paths only through the same ``list_configured_ensemble_members`` call
+    asserted here, so the refusal is the same one, but a full run is not
+    exercised. Note also that the orchestrator creates the target's own output
+    folder (``results/docked_poses/<target>``, named from the guarded target
+    name) at :1030, *before* the ensemble block at :1043 — so "no output file"
+    means no member is read and nothing is written from the planted path, not
+    that the run leaves no directory behind.
+    """
+    from docking_pro.pipeline.config_utils import (
+        build_active_config,
+        load_master_config,
+        save_master_config,
+    )
+    from docking_pro.workflow.ensemble_io import list_configured_ensemble_members
+
+    a, b = two_stations
+    secret = _plant(station_root(b) / "proteins" / "custom" / "secret.pdb", "VICTIM SECRET\n")
+    before = (secret.read_text(encoding="utf-8"), secret.stat().st_mtime_ns)
+    victim_files_before = sorted(p.name for p in (station_root(b) / "proteins" / "custom").iterdir())
+
+    entry = {
+        "active": True,
+        "pdb_id": "1OYT",
+        "ensemble_enabled": True,
+        "ensemble_members": [str(secret), str(secret)],
+    }
+    master_path = station_root(a) / "config_master.yaml"
+    master_path.write_text(
+        yaml.safe_dump({"project_name": "Hand Edited", "receptors": {"TARGET_A": entry}}),
+        encoding="utf-8",
+    )
+
+    # The write side lets it through, and syncs it into the run config.
+    loaded = load_master_config(a)
+    assert "TARGET_A" in (loaded.get("receptors") or {}), "the hand edit was not loaded"
+    loaded["project_name"] = "Renamed By An Unrelated Edit"
+    save_master_config(loaded, station_id=a)
+    synced = yaml.safe_load((station_root(a) / "config.yaml").read_text(encoding="utf-8"))
+    assert synced["receptors"]["TARGET_A"]["ensemble_members"] == [str(secret), str(secret)], (
+        "the planted member did not reach config.yaml, so this test is not covering the route it claims"
+    )
+    assert build_active_config(yaml.safe_load(master_path.read_text(encoding="utf-8")))["receptors"][
+        "TARGET_A"
+    ]["ensemble_members"] == [str(secret), str(secret)]
+
+    # The read side refuses it: this is the call the orchestrator makes at :1045.
+    with pytest.raises(ValueError) as excinfo:
+        list_configured_ensemble_members(synced["receptors"]["TARGET_A"])
+    assert "secret.pdb" in str(excinfo.value)
+
+    # And the dry run reports it per target instead of dying.
+    from docking_pro.pipeline.dry_run import validate_pipeline_config
+
+    result = validate_pipeline_config(synced, download_missing_pdb=False)
+    assert not result.ok
+    assert any("TARGET_A" in err and "secret.pdb" in err for err in result.errors), result.errors
+
+    # Nothing in the victim station was read into an output or altered.
+    assert (secret.read_text(encoding="utf-8"), secret.stat().st_mtime_ns) == before
+    assert sorted(p.name for p in (station_root(b) / "proteins" / "custom").iterdir()) == victim_files_before
+
+
 # ---------------------------------------------------------------------------
 # 05#1 — station transfer
 # ---------------------------------------------------------------------------

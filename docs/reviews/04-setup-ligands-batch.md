@@ -157,7 +157,7 @@ Every route in all three route files calls `_station_guard` (per-station access)
   ensemble_io 88  if path.is_file():
   ensemble_io 89      return path.resolve()
   ```
-- Confidence: plausible (storing and resolving the path are confirmed; the docking run that consumes it was not traced)
+- Confidence: confirmed as far as storage; **the consuming run was traced 2026-12-23 and does not reach an output file.** The PATCH grid route validates members now, so the live route for a planted path is a hand-edited `config_master.yaml` — and that half stands: nothing on the write side confines it (`save_master_config`'s `_check_library_names` checks ligand and receptor *names* only), and `build_active_config` copies the receptor entry verbatim, so a later unrelated edit syncs the planted path into the `config.yaml` a run reads. The read side then refuses it before opening anything: every consumer that turns members into paths goes through `list_configured_ensemble_members` (`orchestrator.py:1045`, `dry_run.py:449`, `complexity_estimate.py:56`); the three other readers take only `len(members)`. Repro: `tests/test_path_containment.py::test_hand_edited_ensemble_member_is_stored_and_synced_but_refused_at_run_time`.
 - Fix idea: accept only members that resolve inside `rel("proteins","ensemble",<target>)`, both in the route and in `resolve_ensemble_member_path`.
 
 ### 10. The ELN push audit event records the server identity instead of the API caller, and stores the raw vendor error
