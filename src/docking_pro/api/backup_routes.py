@@ -161,17 +161,41 @@ def last_backup_status() -> dict[str, Any]:
     wrote is still a real backup and is reported as the newest one, but no scope
     from a different backup is ever attached to it.
     """
-    latest: Path | None = None
-    latest_dir: Path | None = None
+    # Two backups written in the same filesystem timestamp tick tie on mtime, and
+    # a strict `>` then keeps whichever `glob` happened to yield first - so the
+    # scope reported for "the latest backup" was whatever directory order decided.
+    # The names carry a random suffix (02#5), so order is not creation order and
+    # the result was not even reproducible. It rarely shows on a filesystem with
+    # sub-second mtimes; on one-second granularity (ext3, FAT, several container
+    # volume drivers) it shows readily, which is why this surfaced as a flaky test
+    # rather than as a bug report.
+    #
+    # Ordering by `st_mtime_ns` first narrows the tie, and the sidecar breaks what
+    # is left: `create_projects_backup` writes `last_backup.json` naming its own
+    # file, inside the write lock, as its last act, so among equally-new zips the
+    # one the sidecar names is this application's most recent completed backup.
+    # The filename is the final key purely so that a tie with no sidecar match
+    # still resolves the same way every time.
+    candidates: list[tuple[int, bool, str, Path, Path]] = []
     for folder in _backup_candidates():
         if not folder.is_dir():
             continue
+        sidecar_name = str(_sidecar_for(folder).get("filename") or "")
         for path in folder.glob("arene-projects-*.zip"):
             if path.name.endswith(_PARTIAL_SUFFIX) or not path.is_file():
                 continue
-            if latest is None or path.stat().st_mtime > latest.stat().st_mtime:
-                latest = path
-                latest_dir = folder
+            try:
+                mtime_ns = path.stat().st_mtime_ns
+            except OSError:
+                # A zip that vanished between glob and stat is not a candidate;
+                # one unreadable entry must not sink the whole status call.
+                continue
+            candidates.append((mtime_ns, path.name == sidecar_name, path.name, path, folder))
+    latest: Path | None = None
+    latest_dir: Path | None = None
+    latest_mtime_ns = 0
+    if candidates:
+        latest_mtime_ns, _, _, latest, latest_dir = max(candidates)
     if latest is None:
         return {
             "exists": False,
@@ -181,7 +205,10 @@ def last_backup_status() -> dict[str, Any]:
             "scope": None,
             "stations": [],
         }
-    stamp = datetime.fromtimestamp(latest.stat().st_mtime, tz=timezone.utc).replace(microsecond=0)
+    # The mtime captured above, not a second stat: the two can differ.
+    stamp = datetime.fromtimestamp(latest_mtime_ns / 1_000_000_000, tz=timezone.utc).replace(
+        microsecond=0
+    )
     sidecar = _sidecar_for(latest_dir) if latest_dir is not None else {}
     describes_latest = str(sidecar.get("filename") or "") == latest.name
     return {
