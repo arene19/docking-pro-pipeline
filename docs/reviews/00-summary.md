@@ -86,7 +86,7 @@ each cluster once, at the location named.
 | 06#1 | A cooperative cancel is swallowed as a per-target failure; the run continues and never ends "cancelled" | `pipeline/orchestrator.py:1253-1257, 1375` | confirmed |
 | 06#2 | Starting any new run marks a live run older than 15 min on the same station as failed, before the lock check | `pipeline/orchestrator.py:541-558, 588` | confirmed |
 | 06#3 | Redocking RMSD validation never runs: `NameError` on an undefined `receptor_info`, caught and logged | `pipeline/orchestrator.py:1282` | confirmed |
-| 06#4 | Uploaded custom receptors have no `pdb_id`, so the run hard-fails on them | `pipeline/orchestrator.py:989, 1262`, `pipeline/dry_run.py:256-259` | plausible |
+| 06#4 | Uploaded custom receptors have no `pdb_id`, so the run hard-fails on them | `pipeline/orchestrator.py:989, 1262`, `pipeline/dry_run.py:256-259` | confirmed (traced 2026-12-23) |
 | 06#6 | Ligand names reach unlink and write calls unchecked (**D3**) | `pipeline/orchestrator.py:866-875, 941` | confirmed (traced 2026-12-23) |
 | 06#7 | Two runs in one process both hold the station lock; the first to finish releases it for the other (**D5**) | `pipeline/run_lock.py:229-237`, `orchestrator.py:598, 621` | confirmed |
 | 06#8 | `update_lock_run_id` truncates the lock file in place, so a concurrent start reads it as empty and steals a live lock (**D5**) | `pipeline/run_lock.py:264-268, 229-246` | confirmed |
@@ -226,14 +226,16 @@ each cluster once, at the location named.
 
 ## 3. Plausible findings that need a repro
 
-23 findings are still marked plausible in §2, each with one unproven step. These fall into
-four groups by what would settle them.
+22 findings are still marked plausible in §2, each with one unproven step. These fall into
+three live groups by what would settle them — (c) was emptied on 2026-12-23 and is kept
+below only so its answers stay findable.
 
 This line read "29" until 2026-12-23. The arithmetic of the correction: 13#2 and 13#6 were
 already **confirmed** in §2 when #56 settled their sub-question (so the 29 was stale by two
-before today); 04#3, 06#6, 11#9 and 04#9 are settled below and moved to confirmed; 11#11
-was already confirmed in §2, so settling it changed no cell. 29 − 2 − 4 = 23, which is what
-§2's confidence column now holds: 132 confirmed + 23 plausible + 4 settled today = 159.
+before today); 04#3, 06#6, 11#9, 04#9 and 06#4 are settled below and moved to confirmed;
+11#11 and 05#1 were already confirmed in §2, so settling them changed no cell.
+29 − 2 − 5 = 22, which is what §2's confidence column now holds:
+132 confirmed + 22 plausible + 5 settled today = 159.
 Counted from the column each time, never carried forward from this sentence.
 
 **a. Needs a concurrency repro** (the code path is traced; only the interleaving is
@@ -250,14 +252,13 @@ whether `--pH` is accepted), 10#8 (fpdf2 — regenerate an unsigned PDF twice an
 bytes).
 → These need a machine with the scientific stack. One short script could settle all five.
 
-**c. Needs a reachability trace rather than a run.** 05#1 (which route hands a copied file
-back to the caller?), 06#4 (does every UI/API start path run `validate_pipeline_config`
-first?).
-→ Cheapest group: each is one more grep-and-read, no environment needed. Worth doing
-before sizing the D3 fix, since it decides whether traversal is reachable end to end or
-only stored.
+**c. Needs a reachability trace rather than a run.** *This group is now empty.*
+→ It was the cheapest group: each was one more grep-and-read, no environment needed, and
+worth doing before sizing the D3 fix, since it decided whether traversal is reachable end
+to end or only stored.
 → **SETTLED and removed from this group:** 13#2 and 13#6 (2026-12-23, see below); 04#3,
-06#6 and 11#9 (2026-12-23, see below); 04#9 and 11#11 (2026-12-23, see below). Each finding's own entry in its area file carries
+06#6 and 11#9 (2026-12-23, see below); 04#9 and 11#11 (2026-12-23, see below); 05#1 and
+06#4 (2026-12-23, see below). Each finding's own entry in its area file carries
 the detail; the one-line answers are below so a reader of this file alone is not left
 believing the questions are open.
 
@@ -319,6 +320,68 @@ not evidence of anything — that test is a **pre-existing failure** on unmodifi
 sitting in both current baselines (plain line 123, stub line 16) and in both of the
 previous pair. It fails whether the guard is present or absent. Check a mutation's
 collateral against the baseline before reading it as signal.
+
+**06#4 — settled 2026-12-23. No: one start path does not validate, and it is the REST
+API.** Enumerated over every caller of `run_pipeline` and every call site of
+`validate_pipeline_config`, then measured. Seven paths validate unconditionally: the
+Streamlit UI (`ui/app.py:1400`, which blocks the run on failure and whose only start call
+sits in the pass branch at :1441), the CLI `main()` (`orchestrator.py:1573`, unless
+`--dry-run` was asked for — and that CLI is what the UI spawns, so the UI validates twice),
+and the batch queue, the API batch routes and the AWS Batch container, which all funnel
+through `_run_batch_queue_scoped` and validate each chunk at `queue_runner.py:337`.
+**`POST /jobs` is the exception:** it validates only `if payload.run_validation`
+(`server.py:1461`). The field defaults to `True` and both web clients pass it explicitly
+(`FirstRunPage.tsx:1017`, `RunPage.tsx:389`), but it is client-settable under two names,
+and `_run_pipeline_locked` validates only on its `dry_run` branch, returning there — so for
+a caller that opts out, **nothing validates at all**. Measured rather than read: a payload
+whose config validation rejects with "Receptor T1: needs a pdb_id or an uploaded PDB"
+returns 400 by default, and returns `200 {"status":"queued"}` with `run_validation: false`
+and again with the legacy alias `validate: false`.
+
+What that costs is bounded, and it is why 06#4 itself is closed either way: the landed fix
+handles the pdb_id-less receptor on **both** routes, so the opt-out no longer selects
+between "dry-run block" and "`KeyError` crash" as the finding supposed. The dry run accepts
+`custom_pdb_path` (`dry_run.py:297-300`) and the orchestrator raises a per-target
+`ValueError` *inside* the try (`orchestrator.py:1026-1028`), already pinned by
+`test_a_receptor_without_a_pdb_id_does_not_fail_the_other_targets`. An unvalidated run
+therefore loses that one target with a run warning, not the run. Repros:
+`tests/test_start_path_validation.py` (4 cases; it needs `fcntl`, so in plain mode they
+skip rather than run). The stale comment this corrected is at `orchestrator.py:1573`, which
+said "UI/API already validate before invoke" — true of the UI, conditional for the API.
+Also checked and **not** a gate: `.dry_run_passed` is written by both the UI and
+`POST /jobs/dry-run` but is only ever *read* for display (`ui/app.py:1129`,
+`components/onboarding.py:49`, `workspace_routes.py:819`). Nothing refuses a run on it.
+
+**05#1 — settled 2026-12-23. Two routes hand the file back, and the guard that stops them
+is on the read side.** The route is
+`GET /stations/{station_id}/poses/{target}/{stem}/pdb` with `include_receptor`: it returns
+the receptor file's **whole text** as `receptor_pdb` and its absolute server path as
+`receptor_path` (`results_export_routes.py:1388`, returned at :1413-1414). It reaches the
+file through `_receptor_for_target` → `resolve_protonated_receptor`, whose documented
+tie-break **step 2** is the configured `custom_pdb_path` — which is exactly the key transfer
+writes. `GET /stations/{station_id}/exports/pymol.pml` is the second route: it hands the
+same text to `viz.pose_interactions.pymol_script`, which embeds it in a
+`cmd.read_pdbstr(...)` line (":1081"; "Receptor and poses are embedded", per its own
+docstring). The third caller of `_receptor_for_target`, `…/interactions` at :1475, consumes
+the text to compute contacts and does **not** return it — but it does return
+`receptor_path` (:1519), so the absolute server path leaks from that route too, just not the
+bytes. Three callers, three verdicts; stated that way rather than as one.
+
+Measured both ways inside one `tmp_path`: with a canary PDB at
+`proteins/custom/T1.pdb` and the master config naming it, the `/pdb` route came back 200
+with the canary in `receptor_pdb` (188 bytes) and the absolute path in `receptor_path`;
+with `custom_pdb_path` repointed at a file **outside** the station and the in-station
+fallback removed, the same route came back 200 with `receptor_pdb` and `receptor_path` both
+`null` and a log line "custom_pdb_path is outside the active station; ignored". So the read
+side is closed by two independent guards, not one: transfer's `_source_inside` refuses to
+copy an out-of-station source at all, and `resolve_custom_receptor_pdb` →
+`_custom_path_allowed` refuses an out-of-station `custom_pdb_path` whenever a station is
+active — which every API route is, since they all run inside `active_station_context`.
+Worth stating plainly because the finding's own "read side" worry was about exfiltration:
+the exfiltration route is real and it is named above; what makes it safe is the containment
+check, so this pair of repros is what would go red if either guard were removed. Repros:
+`tests/test_path_containment.py::test_pose_pdb_route_hands_an_in_station_custom_receptor_back_to_the_caller`
+and `::test_pose_pdb_route_refuses_a_custom_receptor_outside_the_station`.
 
 **11#9 — settled 2026-12-23, and the question as posed had a false premise.** "Is a
 current-run row always appended after the stale one?" cannot be asked: neither CSV ever

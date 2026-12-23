@@ -1571,7 +1571,14 @@ def main() -> None:
     try:
         if not args.dry_run:
             # CLI full runs previously skipped validate_pipeline_config (OPEN-P4-012).
-            # UI/API already validate before invoke; mirror that here.
+            # Mirrors the UI, which validates at ui/app.py:1400 and refuses to
+            # start when it fails. The REST API does NOT guarantee this: POST
+            # /jobs validates only when the request's ``run_validation`` is true
+            # (server.py:1461). It defaults to true and both web clients send it
+            # explicitly, but a caller may send ``run_validation``/``validate``
+            # false and queue a run against a configuration validation rejects
+            # (traced 2026-12-23, 06#4). _run_pipeline_locked itself validates
+            # only on the dry_run branch, so for that caller nothing validates.
             from docking_pro.pipeline.dry_run import validate_pipeline_config_file
 
             preflight = validate_pipeline_config_file(args.config, enable_flexible=args.flexible)

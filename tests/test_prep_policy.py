@@ -7,6 +7,7 @@ stage, and the prep record that lands in the run manifest.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -353,6 +354,16 @@ def test_heterogens_stripped_excludes_waters_and_buffers() -> None:
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason=(
+        "The case hard-codes a ':'-joined cleaned PATH, matching clean_subprocess_env, "
+        "which is POSIX-only by construction. Off POSIX shutil.which splits on ';' so "
+        "nothing resolves, and the failure is the test's separator, not the product. "
+        "The off-POSIX behaviour is covered in tests/test_pipeline_utils.py by "
+        "test_off_posix_the_preference_under_reports_a_tool_that_is_on_the_real_path."
+    ),
+)
 def test_preferred_tool_resolves_against_the_cleaned_path(tmp_path: Path, monkeypatch) -> None:
     """The reported prep tool must match what will actually be executed.
 
