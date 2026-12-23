@@ -96,7 +96,9 @@ def _record_admin_event(event_type: str, actor_email: str, detail: dict) -> None
     if not get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
         return
     try:
-        record_audit_event(event_type, actor_email, detail)
+        # Every caller passes identity.email from current_identity(), i.e. the signed-in
+        # admin session rather than the env hint.
+        record_audit_event(event_type, actor_email, detail, user_source="authenticated")
     except Exception as exc:
         if is_audit_strict():
             raise

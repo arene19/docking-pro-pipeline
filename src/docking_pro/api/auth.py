@@ -252,6 +252,8 @@ def _record_station_access_denied(caller: ApiCaller, station_id: str, *, context
             "api_station_access_denied",
             caller.email,
             {"station_id": station_id, "context": context},
+            # caller came from a validated API key, so this email is verified.
+            user_source="authenticated",
         )
     except Exception as exc:
         logger.warning("Could not record api_station_access_denied for %s: %s", caller.email, exc)

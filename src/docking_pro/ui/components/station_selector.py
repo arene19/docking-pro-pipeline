@@ -35,7 +35,14 @@ def _record_station_event(event_type: str, station_id: str) -> None:
     identity = current_identity()
     actor = identity.email if identity is not None else "local"
     try:
-        record_audit_event(event_type, actor, {"station_id": station_id})
+        # Conditional on purpose: with no session this records the literal "local",
+        # which is exactly the unverified case the provenance field exists to mark.
+        record_audit_event(
+            event_type,
+            actor,
+            {"station_id": station_id},
+            user_source="authenticated" if identity is not None else "env_fallback",
+        )
     except Exception as exc:
         logger.warning("Could not record audit event %s for %s: %s", event_type, station_id, exc)
 

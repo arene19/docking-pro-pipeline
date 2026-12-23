@@ -55,16 +55,59 @@ def is_audit_strict() -> bool:
     return os.environ.get("DOCKING_PRO_AUDIT_STRICT", "").strip().lower() in {"1", "true", "yes"}
 
 
-def record_audit_event(event_type: str, user: str, detail: dict[str, Any]) -> dict[str, Any]:
+def resolve_audit_event_user_source(user: str) -> str:
+    """Classify how ``user`` was obtained, in the SAME two-value vocabulary as
+    ``audit_trail.py::_resolve_audit_user``: ``"authenticated"`` or
+    ``"env_fallback"``. Deliberately not a third value for "local" — that
+    module labels the ``DOCKING_PRO_USER``/``"local"`` fallback as
+    ``env_fallback`` too, and two stores must not grow two vocabularies for
+    one fact.
+
+    Conservative by construction: anything this cannot positively tie to a
+    verified identity is reported as ``env_fallback``. Under-claiming makes a
+    verified actor look unverified, which is misleading but safe; the reverse
+    would stamp a spoofable env-var name as authenticated, which is the error
+    this whole finding is about. Call sites that hold a verified identity of
+    their own should pass ``user_source`` explicitly rather than rely on this.
+    """
+    from docking_pro.identity import authenticated_user_from_env
+
+    authenticated = authenticated_user_from_env()
+    if authenticated and user.strip() == authenticated.strip():
+        return "authenticated"
+    return "env_fallback"
+
+
+def record_audit_event(
+    event_type: str,
+    user: str,
+    detail: dict[str, Any],
+    *,
+    user_source: str | None = None,
+) -> dict[str, Any]:
     """Append a signed event to the central audit-event stream.
 
     Best-effort by design at call sites (wrap in try/except and log rather
     than let a bookkeeping failure break the action being audited) — but
     this function itself does not swallow errors, so callers can decide.
+
+    ``user_source`` records WHETHER ``user`` was verified, stored beside it as
+    a sibling field exactly as ``audit_trail.py`` does in the per-run
+    ``audit.jsonl``. Without it a name taken from the user-editable, unauthen-
+    ticated ``DOCKING_PRO_USER`` hint is indistinguishable from an
+    SSO-authenticated one once stored. Keyword-only and optional so that every
+    existing call site keeps working unchanged; omitted, it is derived
+    conservatively by :func:`resolve_audit_event_user_source`.
+
+    It is covered by the row's HMAC: ``_sign_record`` signs the whole record,
+    so provenance is exactly as tamper-evident as the ``user`` field it
+    qualifies. Existing rows are unaffected — ``verify_audit_event`` re-signs
+    each row's own stored payload, which simply has no such key.
     """
     record = {
         "event_type": event_type,
         "user": user,
+        "user_source": user_source or resolve_audit_event_user_source(user),
         "detail": detail or {},
         "recorded_at": datetime.now(timezone.utc).isoformat(),
     }

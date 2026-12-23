@@ -71,7 +71,10 @@ def verify_scim_bearer(authorization: str | None = Header(default=None)) -> None
 
 def _safe_audit(event_type: str, detail: dict[str, Any]) -> None:
     try:
-        record_audit_event(event_type, _AUDIT_USER, detail)
+        # _AUDIT_USER is a fixed service-principal label, not a user name, and this
+        # runs only after the SCIM bearer token has been validated: nothing here is
+        # taken from the spoofable env hint.
+        record_audit_event(event_type, _AUDIT_USER, detail, user_source="authenticated")
     except Exception:
         logger.exception("Failed to record SCIM audit event %s", event_type)
 
