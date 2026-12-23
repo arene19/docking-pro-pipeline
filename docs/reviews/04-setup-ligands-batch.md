@@ -63,7 +63,7 @@ Every route in all three route files calls `_station_guard` (per-station access)
   orchestrator 869  for path in (ligand_sdf_dir / f"{name}.sdf", ligand_pdbqt_dir / f"{name}.pdbqt"):
   orchestrator 871          path.unlink()
   ```
-- Confidence: plausible. Unsanitized storage and the orchestrator unlink joins are confirmed. Not proven: that ligand prep keeps the raw name for its output filename (`ligand_prep.py:182`).
+- Confidence: confirmed. **Settled 2026-12-23.** `ligand_prep.py:182` is `output_path = target_dir / f"{mol_name}.sdf"` with no sanitisation of `mol_name`, and a run proves it rather than only reading it: `generate_3d_conformers(mol, "../escaped", output_dir=…)` writes `escaped.sdf` in the *parent* of the output directory. So prep does keep the raw name, and the containment check has to happen before prep, not inside it. Repro: `tests/test_path_containment.py::test_ligand_prep_writes_at_the_raw_name` (contained entirely within `tmp_path` — the escape is from a nested output directory to its parent). The sibling question, whether such a name still reaches that sink after pre-dock filtering and expansion, is traced under 06#6.
 - Fix idea: apply `_sanitize_ligand_name` to every persisted or queued ligand id (validate-add, CSV rows, enantiomer/stereo names, batch start, `parse_ligand_csv`), and add a containment check in the orchestrator.
 
 ### 4. Batch cancel is process-wide: cancelling one station's batch kills another station's batch, and a new batch clears a pending cancel

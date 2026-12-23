@@ -257,7 +257,15 @@ def test_ligand_csv_rows_with_path_like_ids_are_rejected(tmp_path) -> None:
 
 
 def test_orchestrator_refuses_traversal_ligand_before_touching_other_station(two_stations, monkeypatch) -> None:
-    """06#6 end to end: the name survives filtering/expansion and used to unlink ``victim.sdf``."""
+    """06#6: the run refuses the name before it can unlink ``victim.sdf``.
+
+    This drives the guard through ``run_pipeline``, with pre-dock PAINS and
+    protonation turned OFF in the config and ``prepare_ligand_library``
+    monkeypatched — so it does **not** show that the name survives filtering
+    and expansion, which is the separate question 04#3 / 06#6 asked.
+    ``test_unsafe_ligand_name_survives_real_filtering_and_expansion`` below
+    covers that over the real functions.
+    """
     from rdkit import Chem
 
     from docking_pro.pipeline import orchestrator as orch
@@ -305,6 +313,82 @@ def test_orchestrator_refuses_traversal_ligand_before_touching_other_station(two
 
     assert victim.is_file(), "the run unlinked a file in another station"
     assert isinstance(raised, ValueError) and "Unsafe name" in str(raised)
+
+
+def test_unsafe_ligand_name_survives_real_filtering_and_expansion(monkeypatch) -> None:
+    """04#3 / 06#6: the reachability question, over the real filter and expanders.
+
+    The guard in ``orchestrator`` runs on ``flat_ligands`` *after* pre-dock
+    filtering and stereoisomer / protomer / tautomer expansion, so it only
+    protects the unlink and write sites if an unsafe name is still unsafe when
+    it gets there. Every expander derives variant keys from the parent
+    (``f"{base}_R"``, ``f"{base}_prot_1"``, ``f"{base}_taut_1"``), so a
+    traversal parent yields traversal children and the guard still sees them.
+
+    Protonation is driven through a stubbed ``apply_dimorphite`` because
+    Dimorphite-DL is not installed in every checkout; without the stub that
+    stage is a pass-through and would prove nothing about its naming. The
+    pre-dock filter, stereoisomer expansion, tautomer expansion and dedupe all
+    run for real here.
+    """
+    from docking_pro.chemistry import protonation as proto
+    from docking_pro.chemistry.enantiomer_tools import expand_ligands_with_stereoisomers
+    from docking_pro.chemistry.tautomer_tools import expand_ligands_with_tautomers
+    from docking_pro.paths import is_safe_path_component
+    from docking_pro.workflow.duplicate_ligands import dedupe_ligands_by_canonical_smiles
+    from docking_pro.workflow.pre_dock_filter import filter_ligands_pre_dock
+
+    evil = "../../../Victim/results/ligands/victim"
+    smiles = "CC(=O)CC(c1ccccc1)C1=C(O)c2ccccc2OC1=O"
+    assert not is_safe_path_component(evil)
+
+    staged, skips = filter_ligands_pre_dock(
+        {evil: smiles}, skip_pains=True, max_sa_score=6.0, skip_sa=False
+    )
+    assert list(staged) == [evil], f"the pre-dock filter dropped it, so the trace ends early: {skips}"
+
+    staged, _stereo_map = expand_ligands_with_stereoisomers(staged, max_isomers=8, only_undefined=True)
+    assert len(staged) > 1, "stereoisomer expansion did not expand, so it is not under test here"
+
+    monkeypatch.setattr(proto, "apply_dimorphite", lambda smi, **_kw: [smi, smi.replace("O)", "[O-])", 1)])
+    staged = proto.expand_ligands_with_protonation(staged, pH=7.4, max_states=2)
+    assert any(name.endswith("_prot_1") for name in staged), "protonation stub did not expand"
+
+    staged, _taut_map = expand_ligands_with_tautomers(staged, max_tautomers=3)
+    staged, _dupes = dedupe_ligands_by_canonical_smiles(staged)
+
+    assert staged, "every variant was filtered out, so the guard was never reached"
+    unsafe = [name for name in staged if not is_safe_path_component(name)]
+    assert unsafe == list(staged), f"a traversal parent produced a name the guard accepts: {staged}"
+    assert all(name.startswith(evil) for name in staged)
+
+
+def test_ligand_prep_writes_at_the_raw_name(tmp_path) -> None:
+    """04#3: the write sink — ligand prep keeps the name verbatim in its output filename.
+
+    ``ligand_prep.py:182`` is ``target_dir / f"{mol_name}.sdf"`` with no
+    sanitisation, which is the step 04#3 recorded as unproven. Demonstrated
+    inside ``tmp_path`` only: the "escape" is from a nested output directory to
+    its parent, so nothing outside the temporary tree is touched. This is why
+    the orchestrator has to refuse the name before prep runs, rather than
+    relying on prep to be careful.
+    """
+    from rdkit import Chem
+
+    from docking_pro.pipeline.ligand_prep import generate_3d_conformers
+
+    inner = tmp_path / "station" / "results" / "ligands"
+    inner.mkdir(parents=True, exist_ok=True)
+    mol = Chem.MolFromSmiles("CCO")
+
+    written = Path(generate_3d_conformers(mol, "../escaped", output_dir=inner, num_confs=1))
+
+    # The returned path is not normalised (``.../ligands/../escaped.sdf``), so
+    # resolve it before judging where the bytes actually landed.
+    assert written.resolve().parent == inner.parent.resolve(), "prep did not write at the raw name"
+    assert written.name == "escaped.sdf"
+    assert written.is_file()
+    assert not (inner / "escaped.sdf").exists()
 
 
 def test_dry_run_reports_unsafe_ligand_name() -> None:

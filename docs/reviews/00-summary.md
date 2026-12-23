@@ -76,7 +76,7 @@ each cluster once, at the location named.
 | 03#5 | Pose download returns another ligand's pose by prefix (**D8**) | `api/results_export_routes.py:1392-1402` | confirmed |
 | 03#6 | Run comparison takes the **min** of CNN affinity and labels it kcal/mol (**D2**) | `api/results_export_routes.py:462-466, 1825-1845` | confirmed |
 | 04#2 | Ligand cache clear: traversal deletes outside the station, `*` deletes every docked pose (**D3**) | `api/setup_ligands_routes.py:1388-1401` → `workflow/cache_manager.py:91-103, 140-151` | confirmed |
-| 04#3 | Ligand names stored and docked without sanitisation; the orchestrator unlinks and writes at those paths (**D3**) | `api/setup_ligands_routes.py:924, 988, 1232-1236`; `pipeline/orchestrator.py:866-875` | plausible |
+| 04#3 | Ligand names stored and docked without sanitisation; the orchestrator unlinks and writes at those paths (**D3**) | `api/setup_ligands_routes.py:924, 988, 1232-1236`; `pipeline/orchestrator.py:866-875` | confirmed (repro'd 2026-12-23) |
 | 04#4 | Batch cancel is process-wide: cancelling station A's batch kills station B's (**D4**) | `pipeline/cancel.py:36-39, 136-147` | confirmed |
 | 04#5 | Ensemble ZIP upload deletes the existing ensemble before validating (**D6**) | `workflow/ensemble_io.py:45-62` | confirmed |
 | 04#6 | Resuming a batch keeps old failed rows: duplicate output rows, outcome "failed", checkpoint never cleared | `batch/queue_runner.py:260-261, 464-465` | confirmed |
@@ -87,7 +87,7 @@ each cluster once, at the location named.
 | 06#2 | Starting any new run marks a live run older than 15 min on the same station as failed, before the lock check | `pipeline/orchestrator.py:541-558, 588` | confirmed |
 | 06#3 | Redocking RMSD validation never runs: `NameError` on an undefined `receptor_info`, caught and logged | `pipeline/orchestrator.py:1282` | confirmed |
 | 06#4 | Uploaded custom receptors have no `pdb_id`, so the run hard-fails on them | `pipeline/orchestrator.py:989, 1262`, `pipeline/dry_run.py:256-259` | plausible |
-| 06#6 | Ligand names reach unlink and write calls unchecked (**D3**) | `pipeline/orchestrator.py:866-875, 941` | plausible |
+| 06#6 | Ligand names reach unlink and write calls unchecked (**D3**) | `pipeline/orchestrator.py:866-875, 941` | confirmed (traced 2026-12-23) |
 | 06#7 | Two runs in one process both hold the station lock; the first to finish releases it for the other (**D5**) | `pipeline/run_lock.py:229-237`, `orchestrator.py:598, 621` | confirmed |
 | 06#8 | `update_lock_run_id` truncates the lock file in place, so a concurrent start reads it as empty and steals a live lock (**D5**) | `pipeline/run_lock.py:264-268, 229-246` | confirmed |
 | 06#11 | A redock-validation request clears a running job's cancel flag and detaches its subprocess (**D4**) | `pipeline/cancel.py:68-82`, `api/setup_ligands_routes.py:752-758` | confirmed |
@@ -191,7 +191,7 @@ each cluster once, at the location named.
 | 11#3 | url_safety blocklist misses IPv4-mapped IPv6 (`[::ffff:10.0.0.5]`), `::`, NAT64 | `integrations/url_safety.py:10-22, 30-31` | confirmed |
 | 11#4 | Webhook URLs carrying a secret (Slack/Teams) are written to logs in full on failure | `integrations/webhooks.py:298, 318-331` | confirmed |
 | 11#5 | An ELN push for a run with no archived CSVs sends the live `results/` hits under that run's ID | `integrations/eln/payload.py:251-262` | plausible |
-| 11#9 | Post-dock H-bond filter reads the cumulative station-wide PLIP profile with no run scoping, and takes `iloc[-1]` | `workflow/pharmacophore_filter.py:122-126, 148` | plausible |
+| 11#9 | Post-dock H-bond filter reads the cumulative station-wide PLIP profile with no run scoping, and takes `iloc[-1]` | `workflow/pharmacophore_filter.py:122-126, 148` | confirmed (settled 2026-12-23) |
 | 11#10 | Ensemble ZIP deleted before validation (**D6**) | `workflow/ensemble_io.py:45-62` | confirmed |
 | 11#11 | `ensemble_members` never confined to the station (**D7**) | `workflow/ensemble_io.py:85-101` | confirmed |
 | 11#13 | `archive_run_outputs` copies the whole cumulative results tree into each run folder | `workflow/run_manager.py:589-641` | confirmed |
@@ -226,8 +226,14 @@ each cluster once, at the location named.
 
 ## 3. Plausible findings that need a repro
 
-29 findings are marked plausible, each with one unproven step. These fall into four
-groups by what would settle them.
+24 findings are still marked plausible in §2, each with one unproven step. These fall into
+four groups by what would settle them.
+
+This line read "29" until 2026-12-23, and the arithmetic of the correction is: 13#2 and
+13#6 were already **confirmed** in §2 when #56 settled their sub-question (so the 29 was
+stale by two before today), and 04#3, 06#6 and 11#9 are settled below. 29 − 2 − 3 = 24,
+which is what §2's confidence column now holds: 132 confirmed + 24 plausible + 3 settled
+today = 159. Counted from the column, not carried forward from this sentence.
 
 **a. Needs a concurrency repro** (the code path is traced; only the interleaving is
 unproven). 01#7, 02#4, 02#7, 05#5, 08#8, 09#2, 09#5, 13#3, 15#6.
@@ -243,16 +249,50 @@ whether `--pH` is accepted), 10#8 (fpdf2 — regenerate an unsigned PDF twice an
 bytes).
 → These need a machine with the scientific stack. One short script could settle all five.
 
-**c. Needs a reachability trace rather than a run.** 04#3 and 06#6 (does an unsanitised
-ligand name survive pre-dock filtering and tautomer/protomer expansion to reach
-`orchestrator.py:866`?), 04#9 and 11#11 (does a planted `ensemble_members` path reach an
-output file?), 05#1 (which route hands a copied file back to the caller?), 06#4 (does
-every UI/API start path run `validate_pipeline_config` first?), 11#9 (is a current-run row
-always appended after the stale one?), 13#2 and 13#6 (does the server check job
-ownership? — **SETTLED 2026-12-23: yes, see below**).
+**c. Needs a reachability trace rather than a run.** 04#9 and 11#11 (does a planted
+`ensemble_members` path reach an output file?), 05#1 (which route hands a copied file back
+to the caller?), 06#4 (does every UI/API start path run `validate_pipeline_config`
+first?).
 → Cheapest group: each is one more grep-and-read, no environment needed. Worth doing
 before sizing the D3 fix, since it decides whether traversal is reachable end to end or
 only stored.
+→ **SETTLED and removed from this group:** 13#2 and 13#6 (2026-12-23, see below); 04#3,
+06#6 and 11#9 (2026-12-23, see below). Each finding's own entry in its area file carries
+the detail; the one-line answers are below so a reader of this file alone is not left
+believing the questions are open.
+
+**04#3 / 06#6 — settled 2026-12-23.** Yes, end to end, and measured over the real
+functions rather than read off the source. `../../../Victim/results/ligands/victim` is not
+dropped by `filter_ligands_pre_dock`; `expand_ligands_with_stereoisomers` makes it two keys
+and `expand_ligands_with_tautomers` six; `dedupe_ligands_by_canonical_smiles` keeps all six;
+every one is still refused by `is_safe_path_component`. Every expander names its variants
+`f"{base_name}_…"`, so a traversal parent produces traversal children by construction. The
+write sink is real too: `ligand_prep.py:182` is `target_dir / f"{mol_name}.sdf"`, and a run
+of `generate_3d_conformers(mol, "../escaped", …)` lands `escaped.sdf` in the parent of the
+output directory. So the orchestrator's guard is at the right place — the name is still
+unsafe when it gets there, and nothing downstream would make it safe. Repros:
+`tests/test_path_containment.py::test_unsafe_ligand_name_survives_real_filtering_and_expansion`
+and `::test_ligand_prep_writes_at_the_raw_name`. One caveat kept deliberately: protomer
+expansion is exercised through a stubbed `apply_dimorphite`, because Dimorphite-DL is not
+installed in this checkout and that stage is otherwise a pass-through that would prove
+nothing about its naming.
+
+**11#9 — settled 2026-12-23, and the question as posed had a false premise.** "Is a
+current-run row always appended after the stale one?" cannot be asked: neither CSV ever
+holds two rows for one (receptor, ligand). The profile writer drops the pair's older row
+before concatenating, `drop_old_rows_sharing_parent` does the same for screening results,
+and `docking_engine` then re-sorts those by `best_affinity` — so row position carries no
+run information. The real window is the opposite of the one described: when this run writes
+**no** row for a pose, the earlier run's row is the only row, and `iloc[-1]` returned it.
+The tracing also found that the landed fix was **conditional on a column one writer never
+wrote**: `plip_backfill` called `run_plip_analysis` with no `run_id`, so a profile it
+created (or any profile predating the fix) had no `run_id` column and the scoping was
+skipped entirely — straight back to `iloc[-1]`. Closed here: the reader fails closed when a
+run id is requested and there is no column to match, the backfill stamps each row with the
+run that produced the pose (read from the pose's own screening row), and an earlier run's
+`ok` row no longer suppresses a backfill this run needs. Repros:
+`tests/test_analysis_filters_pr17.py::test_profile_without_a_run_id_column_is_not_trusted`
+and the four `run_id` tests in `tests/test_plip_backfill.py`.
 
 **13#2 / 13#6 — settled 2026-12-23.** The server does check job ownership, on every
 job route, and it fails closed. `_assert_job_owner` (`api/server.py:415`) delegates to
@@ -305,7 +345,7 @@ file, so they are cheaper together than apart.
 
 | PR | Contents | Why |
 |---|---|---|
-| **PR 6. Path containment** | D3: 04#2, 04#3, 06#6, 11#6, 15#4, 05#1, plus D7 (04#9, 11#11) — central sanitiser, containment check in `rel()` | Several are confirmed as far as the write sink. Do §3c's reachability traces first; they change the severity but not the fix. |
+| **PR 6. Path containment** | D3: 04#2, 04#3, 06#6, 11#6, 15#4, 05#1, plus D7 (04#9, 11#11) — central sanitiser, containment check in `rel()` | Landed. 04#3 and 06#6 were traced end to end on 2026-12-23 (§3c) and are confirmed: the name is still unsafe after filtering and expansion, and prep writes at the raw name. 05#1, 04#9 and 11#11 remain as §3c lists them. |
 | **PR 7. Run lock and cancel** | D5 (06#7, 06#8, 06#9, 06#10, 15#2) and D4 (02#4, 04#4, 04#8, 06#11) | Same two modules. Reopens P3-001. Two runs on one station currently corrupt each other's results. |
 | **PR 8. SSRF and credential forwarding** | 11#1, 11#2, 11#3, 11#4 | One rule — recheck the target on every redirect, never forward auth across hosts — in four call sites. |
 | **PR 9. Export correctness** | 03#2, 03#3, 03#4, D8 (03#5, 14#6) | 03#2 is a dead endpoint pair; 03#4 means formula injection ships in every CSV and Excel export under pandas 3. |

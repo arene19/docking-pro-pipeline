@@ -145,11 +145,19 @@ def _plip_row_for_ligand(
     whether the ligand was kept. When a run id is known, rows of other runs are
     not eligible; no row for this run reads as "not scored", never as the old
     run's contacts.
+
+    A profile with **no** ``run_id`` column at all is the same situation, not a
+    safe one: it is what ``plip_backfill`` wrote before it stamped its rows, and
+    what any profile predating the 11#9 fix looks like. Trusting ``iloc[-1]``
+    there is exactly the behaviour this function exists to prevent, so a
+    requested run id with nothing to match against also reads as "not scored".
     """
     match = match_plip_rows(plip_df, ligand_id, target_name or None)
     if match.empty:
         return None
-    if run_id and "run_id" in match.columns:
+    if run_id:
+        if "run_id" not in match.columns:
+            return None
         match = match[match["run_id"].astype(str) == str(run_id)]
         if match.empty:
             return None
