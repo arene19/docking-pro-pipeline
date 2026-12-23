@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 from datetime import datetime, timezone
@@ -22,6 +23,9 @@ _AUDIT_JSONL = "audit.jsonl"
 _AUDIT_HEAD = "audit.head.json"
 _SAFE_RUN_ID_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
 _DEV_AUDIT_HMAC_KEY = b"docking-pro-dev-audit-key"
+_REQUIRE_ANCHOR_ENV = "DOCKING_PRO_REQUIRE_AUDIT_ANCHOR"
+
+logger = logging.getLogger(__name__)
 
 
 def _app_version() -> str:
@@ -277,13 +281,184 @@ def write_audit_trail(
     envelope = {"record": record, "hmac": signature}
     with open(out, "a", encoding="utf-8") as handle:
         handle.write(_canonical_json(envelope) + "\n")
+    run_id = str(record.get("run_id") or run_dir.name)
     _write_audit_head(
         out,
-        run_id=str(record.get("run_id") or run_dir.name),
+        run_id=run_id,
         count=previous_count + 1,
         last_hmac=signature,
     )
+    _record_audit_anchor(
+        out,
+        run_id=run_id,
+        station_id=str(record.get("station_id") or get_active_station() or "").strip(),
+        count=previous_count + 1,
+        last_hmac=signature,
+        updated_at=str(record.get("generated_at") or datetime.now(timezone.utc).isoformat()),
+    )
     return out
+
+
+def requires_audit_anchor() -> bool:
+    """True when a run with no anchor row must be refused rather than reported.
+
+    Off by default, and deliberately so: a run folder restored from a backup,
+    imported from another install, or written before this feature existed has
+    no anchor row through no fault of its own, and refusing those would lock an
+    operator out of a legitimately recovered run. A site that would rather fail
+    closed sets ``DOCKING_PRO_REQUIRE_AUDIT_ANCHOR=1``.
+
+    This is a separate switch from ``DOCKING_PRO_AUDIT_STRICT``, which governs
+    whether audit *write* failures propagate. Overloading that flag would
+    silently change read behaviour for every install that already sets it.
+    """
+    return os.environ.get(_REQUIRE_ANCHOR_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
+def _is_in_run_tree(path: Path) -> bool:
+    """True for a log inside this install's own run folders.
+
+    Keeps temporary and exported copies out of the anchor store: a copy under
+    ``%TEMP%`` carries the same ``run_id``, and anchoring it would make the
+    real run's log look wrong afterwards.
+    """
+    try:
+        parts = path.resolve().relative_to(get_project_root().resolve()).parts
+    except (ValueError, OSError):
+        return False
+    return (len(parts) == 3 and parts[0] == "runs") or (
+        len(parts) == 5 and parts[0] == "workspaces" and parts[2] == "runs"
+    )
+
+
+def _anchor_station(log_path: Path, fallback: str) -> str:
+    """The station the log was FIRST written under.
+
+    A station imported under a new id keeps the old id in the records already
+    written, so keying the anchor on the first record's station keeps one run
+    to one row instead of splitting it in two at import time.
+    """
+    try:
+        first = json.loads(_log_lines(log_path)[0])
+        recorded = str((first.get("record") or {}).get("station_id") or "").strip()
+    except (OSError, IndexError, json.JSONDecodeError, AttributeError):
+        recorded = ""
+    return recorded or fallback
+
+
+def _anchor_fields(*, station_id: str, run_id: str, line_count: int, head_hmac: str) -> dict[str, Any]:
+    return {
+        "station_id": station_id,
+        "run_id": run_id,
+        "line_count": line_count,
+        "head_hmac": head_hmac,
+    }
+
+
+def _load_audit_anchor(station_id: str, run_id: str) -> dict[str, Any] | None:
+    """The verified anchor row, or ``None`` when this install has none for the run."""
+    from docking_pro.db.workspace_db import get_audit_trail_head
+
+    row = get_audit_trail_head(station_id=station_id, run_id=run_id)
+    if row is None:
+        return None
+    fields = _anchor_fields(
+        station_id=station_id,
+        run_id=run_id,
+        line_count=int(row["line_count"]),
+        head_hmac=str(row["head_hmac"]),
+    )
+    try:
+        _verify_record(fields, str(row["signature"]))
+    except AuditIntegrityError as exc:
+        raise AuditIntegrityError("Audit trail anchor failed integrity verification") from exc
+    return fields
+
+
+def _anchor_is_reached(signatures: list[str], anchor: dict[str, Any]) -> bool:
+    count = int(anchor["line_count"])
+    return len(signatures) >= count and signatures[count - 1] == anchor["head_hmac"]
+
+
+def _record_audit_anchor(log_path: Path, *, run_id: str, station_id: str, count: int, last_hmac: str, updated_at: str) -> None:
+    """Mirror the head pointer into ``_team.db``, outside the run folder.
+
+    The on-disk pointer catches truncation of the log, but it lives beside the
+    log: delete the run folder and both go together, leaving nothing that says
+    the run was ever written. This row is that memory.
+
+    Never raises. A run must not fail because the team database is absent,
+    locked or read-only -- the anchor is a safeguard, not a prerequisite.
+    """
+    if not _is_in_run_tree(log_path):
+        return
+    try:
+        from docking_pro.db.workspace_db import upsert_audit_trail_head
+
+        station = _anchor_station(log_path, station_id)
+        existing = _load_audit_anchor(station, run_id)
+        if existing is not None and int(existing["line_count"]) > count:
+            # Advancing now would move the anchor down onto a shortened log and
+            # make the truncation verify clean ever after.
+            logger.error(
+                "Audit log %s holds %d lines but its anchor records %d; leaving the anchor alone",
+                log_path,
+                count,
+                existing["line_count"],
+            )
+            return
+        fields = _anchor_fields(
+            station_id=station, run_id=run_id, line_count=count, head_hmac=last_hmac
+        )
+        upsert_audit_trail_head(
+            **fields, signature=_sign_record(fields), updated_at=updated_at
+        )
+    except Exception:  # noqa: BLE001 - bookkeeping must never fail the run
+        logger.warning("Could not record the audit trail anchor for %s", log_path, exc_info=True)
+
+
+def _check_audit_anchor(log_path: Path, *, signatures: list[str], run_id: str, station_id: str) -> None:
+    """Check the log against its anchor row. No anchor, no verdict by default."""
+    if not _is_in_run_tree(log_path):
+        return
+    try:
+        anchor = _load_audit_anchor(_anchor_station(log_path, station_id), run_id)
+    except AuditIntegrityError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - an unreadable anchor store fails closed
+        raise AuditIntegrityError("The audit trail anchor could not be read") from exc
+    if anchor is None:
+        if requires_audit_anchor():
+            raise AuditIntegrityError(
+                f"No audit trail anchor for run {run_id!r} and {_REQUIRE_ANCHOR_ENV} is set"
+            )
+        return
+    if not _anchor_is_reached(signatures, anchor):
+        raise AuditIntegrityError(
+            f"Audit log holds {len(signatures)} lines but its anchor records "
+            f"{anchor['line_count']}: lines were removed from the end, or this is an older copy"
+        )
+
+
+def audit_runs_missing_their_log(*, station_id: str | None = None) -> list[dict[str, Any]]:
+    """Runs this install recorded writing, whose ``audit.jsonl`` is now gone.
+
+    Deleting a run folder removes the log and its head pointer together, so
+    nothing inside the folder can report the loss. These rows can, which is the
+    whole reason the anchor sits outside it.
+    """
+    from docking_pro.db.workspace_db import list_audit_trail_heads
+
+    missing: list[dict[str, Any]] = []
+    for row in list_audit_trail_heads(station_id=station_id):
+        try:
+            path = _audit_jsonl_path(str(row["run_id"]), station_id=str(row["station_id"]))
+        except ValueError:
+            missing.append(dict(row))
+            continue
+        if not path.is_file():
+            missing.append(dict(row))
+    return missing
 
 
 def _check_record_binding(record: dict[str, Any], *, run_id: str, station_id: str | None) -> None:
@@ -404,11 +579,18 @@ def _load_signed_envelope(
             )
         previous_hmac = signature
         signatures.append(signature)
+    resolved_run_id = str(record.get("run_id") or "")
     _check_audit_head(
         path,
         signatures=signatures,
         chained=chained,
-        run_id=str(record.get("run_id") or ""),
+        run_id=resolved_run_id,
+    )
+    _check_audit_anchor(
+        path,
+        signatures=signatures,
+        run_id=resolved_run_id or path.parent.name,
+        station_id=str(record.get("station_id") or "").strip(),
     )
     return record
 
