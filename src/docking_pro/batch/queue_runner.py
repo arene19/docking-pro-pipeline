@@ -527,12 +527,44 @@ def main(argv: list[str] | None = None) -> int:
             if not Path(config_path).is_file() or not Path(ligands_csv).is_file():
                 logger.error("S3 prefix %s must contain batch_config.yaml and ligands.csv", args.s3_input_prefix)
                 return 1
-            return _run_from_paths(
+            code = _run_from_paths(
                 config_path,
                 ligands_csv,
                 receptor_name=args.receptor_name,
                 enable_plip=not args.no_plip,
             )
+            if code != 0:
+                return code
+            # 10#4: the container's results/ is discarded when the job ends and
+            # the submitter imports from the S3 prefix, so the worker is the
+            # only thing that can put them there.
+            from docking_pro.cloud.aws_batch import (
+                ResultsUploadError,
+                results_upload_required,
+                upload_results_to_s3,
+            )
+
+            try:
+                upload_results_to_s3(args.s3_input_prefix, rel("results"), args.receptor_name)
+            except ResultsUploadError as exc:
+                # FAIL SAFE. A job role without s3:PutObject must not turn a
+                # partially succeeding job into a totally failing one, so the
+                # run's own exit code stands and the worker degrades to exactly
+                # what it did before it uploaded anything. The submitter is not
+                # left guessing: import_results_from_s3 refuses a prefix with no
+                # batch_results.csv in it and says so. A site that would rather
+                # fail closed sets DOCKING_PRO_REQUIRE_RESULTS_UPLOAD=1.
+                logger.error("%s", exc)
+                if results_upload_required():
+                    logger.error(
+                        "Failing the job because DOCKING_PRO_REQUIRE_RESULTS_UPLOAD is set."
+                    )
+                    return 1
+                logger.error(
+                    "The docking run itself succeeded; its results stayed in the container. "
+                    "Set DOCKING_PRO_REQUIRE_RESULTS_UPLOAD=1 to fail the job on this instead."
+                )
+            return code
 
     if not config_path or not ligands_csv:
         parser.error("Provide --config and --ligands-csv, or --s3-input-prefix")
