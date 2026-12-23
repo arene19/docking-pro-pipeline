@@ -217,7 +217,7 @@ Listed in file order rather than severity order. By severity: high — 6, 7, 8, 
   if candidate.is_file():
       return candidate.resolve()
   ```
-- Confidence: confirmed for the resolver; plausible for the end-to-end leak (the API writer applies no check, but how much of the frame's content reaches an output file was not traced)
+- Confidence: confirmed for the resolver; **the end-to-end leak was traced 2026-12-23 and is closed — no frame content reaches an output file.** `ensemble_member_path` refuses the member before it is opened, so nothing is read to leak. Two details found while tracing, both of which look like holes and are not: `member_frame_label` is `sanitize_station_id(member_path.stem) or member_path.stem`, and that `or` fallback is **dead code** — `sanitize_station_id` ends in `cleaned or "Station"` and so never returns a falsy value. Measured over hostile stems (`..`, `.`, `...`, `" "`), every label comes back `Station`, so no separator or dot reaches the output filenames built from it. It would become a real hole if `sanitize_station_id` were ever changed to return `""`. And the orchestrator creates the target's own output folder (`results/docked_poses/<target>`, named from the guarded target name) at :1030, *before* the ensemble block at :1043 — so "reaches no output file" means no member is read and nothing is written from the planted path, not that a refused run leaves no directory behind.
 - Fix idea: Require every member to resolve under `ensemble_dir(target_name)` and reject anything else.
 
 ### 12. API shutdown marks *other processes'* running docks as failed and deletes their Vina maps

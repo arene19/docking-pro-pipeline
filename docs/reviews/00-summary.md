@@ -156,7 +156,7 @@ each cluster once, at the location named.
 | 03#10 | Every export download writes a permanent copy into `results/exports`, and nothing deletes them | `api/results_export_routes.py:1909`, `export/export_paths.py:43-48` | confirmed |
 | 04#7 | Two quick `batch/start` calls both launch; the first batch is untracked and can't be cancelled | `api/batch_routes.py:353-355, 480-482` | confirmed |
 | 04#8 | Redocking validation clears the process-global docking cancel state (**D4**) | `api/setup_ligands_routes.py:752-758` | confirmed |
-| 04#9 | PATCH grid accepts any `ensemble_members` path, including absolute paths into other stations (**D7**) | `api/setup_ligands_routes.py:562-563` | plausible |
+| 04#9 | PATCH grid accepts any `ensemble_members` path, including absolute paths into other stations (**D7**) | `api/setup_ligands_routes.py:562-563` | confirmed (traced 2026-12-23) |
 | 04#10 | ELN push audit event records the server identity instead of the API caller, and stores the raw vendor error | `api/eln_station_routes.py:321`, `integrations/eln/dispatch.py:198-207` | confirmed |
 | 05#4 | `exports/screening.csv` silently keeps only the first 2,000 rows | `api/workspace_routes.py:550, 564` | confirmed |
 | 05#5 | The last-Admin guard is not atomic: two concurrent demotions leave zero Admins (**D9**) | `db/workspace_db.py:386-409` | plausible |
@@ -226,14 +226,15 @@ each cluster once, at the location named.
 
 ## 3. Plausible findings that need a repro
 
-24 findings are still marked plausible in §2, each with one unproven step. These fall into
+23 findings are still marked plausible in §2, each with one unproven step. These fall into
 four groups by what would settle them.
 
-This line read "29" until 2026-12-23, and the arithmetic of the correction is: 13#2 and
-13#6 were already **confirmed** in §2 when #56 settled their sub-question (so the 29 was
-stale by two before today), and 04#3, 06#6 and 11#9 are settled below. 29 − 2 − 3 = 24,
-which is what §2's confidence column now holds: 132 confirmed + 24 plausible + 3 settled
-today = 159. Counted from the column, not carried forward from this sentence.
+This line read "29" until 2026-12-23. The arithmetic of the correction: 13#2 and 13#6 were
+already **confirmed** in §2 when #56 settled their sub-question (so the 29 was stale by two
+before today); 04#3, 06#6, 11#9 and 04#9 are settled below and moved to confirmed; 11#11
+was already confirmed in §2, so settling it changed no cell. 29 − 2 − 4 = 23, which is what
+§2's confidence column now holds: 132 confirmed + 23 plausible + 4 settled today = 159.
+Counted from the column each time, never carried forward from this sentence.
 
 **a. Needs a concurrency repro** (the code path is traced; only the interleaving is
 unproven). 01#7, 02#4, 02#7, 05#5, 08#8, 09#2, 09#5, 13#3, 15#6.
@@ -249,15 +250,14 @@ whether `--pH` is accepted), 10#8 (fpdf2 — regenerate an unsigned PDF twice an
 bytes).
 → These need a machine with the scientific stack. One short script could settle all five.
 
-**c. Needs a reachability trace rather than a run.** 04#9 and 11#11 (does a planted
-`ensemble_members` path reach an output file?), 05#1 (which route hands a copied file back
-to the caller?), 06#4 (does every UI/API start path run `validate_pipeline_config`
+**c. Needs a reachability trace rather than a run.** 05#1 (which route hands a copied file
+back to the caller?), 06#4 (does every UI/API start path run `validate_pipeline_config`
 first?).
 → Cheapest group: each is one more grep-and-read, no environment needed. Worth doing
 before sizing the D3 fix, since it decides whether traversal is reachable end to end or
 only stored.
 → **SETTLED and removed from this group:** 13#2 and 13#6 (2026-12-23, see below); 04#3,
-06#6 and 11#9 (2026-12-23, see below). Each finding's own entry in its area file carries
+06#6 and 11#9 (2026-12-23, see below); 04#9 and 11#11 (2026-12-23, see below). Each finding's own entry in its area file carries
 the detail; the one-line answers are below so a reader of this file alone is not left
 believing the questions are open.
 
@@ -276,6 +276,49 @@ and `::test_ligand_prep_writes_at_the_raw_name`. One caveat kept deliberately: p
 expansion is exercised through a stubbed `apply_dimorphite`, because Dimorphite-DL is not
 installed in this checkout and that stage is otherwise a pass-through that would prove
 nothing about its naming.
+
+**04#9 / 11#11 — settled 2026-12-23. No, a planted member does not reach an output file.**
+The two halves point opposite ways and both matter. *Stored, unconfined:* the API routes
+validate members, so the live route is a hand-edited `config_master.yaml`, and nothing on
+the write side checks it — `save_master_config`'s `_check_library_names` covers ligand and
+receptor *names* only, and `build_active_config` copies the receptor entry verbatim, so a
+later unrelated edit of the station syncs the planted path straight into the `config.yaml`
+a run reads. (Verified by running it: load-then-save, which is what every API route does.
+A save *without* a prior load takes a different branch — with no snapshot `_merge_with_disk`
+writes the caller's document as given and discards the hand edit wholesale.) *Refused on
+read:* every consumer that turns members into paths goes through
+`list_configured_ensemble_members` → `ensemble_member_path`, which raises before the file
+is opened; the three other readers take only `len(members)`. So the exposure is a failed
+run, not a leak.
+
+Two things found while tracing that look like holes and are not, recorded so the next
+reader does not re-open them: `member_frame_label` is
+`sanitize_station_id(member_path.stem) or member_path.stem`, and that `or` fallback is
+**dead code** — `sanitize_station_id` ends in `cleaned or "Station"` and never returns a
+falsy value; measured over hostile stems (`..`, `.`, `...`, `" "`) every label comes back
+`Station`. It would become a real hole if that function were changed to return `""`. And a
+refused run still creates `results/docked_poses/<target>` (named from the guarded target
+name) at `orchestrator.py:1030`, before the ensemble block at :1043 — so "no output file"
+means no member is read and nothing is written from the planted path, not that no directory
+is left behind.
+
+**A caveat on how firmly the repro pins this, because the mutation check says something
+precise.** `ensemble_member_path` has two guards: `ensure_within`, and an
+exists-and-escapes check. Removing *either one alone* leaves the new test passing — the
+other still refuses an existing absolute path into another station. Only removing **both**
+fails it, and it then fails alongside the two pre-existing containment tests. So the pair
+is defence in depth for this route and no single-guard mutation can show which is
+load-bearing; the new test is no weaker than the tests already there, but it does not pin
+`ensure_within` on its own, and nothing in this group's tests does.
+
+A near-miss worth keeping, since it is this programme's recurring error in miniature: all
+three mutation runs also reported
+`tests/test_ensemble_io.py::test_extract_ensemble_zip_writes_members` failing, and that was
+first written up here as independent evidence that `ensure_within` is load-bearing. It is
+not evidence of anything — that test is a **pre-existing failure** on unmodified main,
+sitting in both current baselines (plain line 123, stub line 16) and in both of the
+previous pair. It fails whether the guard is present or absent. Check a mutation's
+collateral against the baseline before reading it as signal.
 
 **11#9 — settled 2026-12-23, and the question as posed had a false premise.** "Is a
 current-run row always appended after the stale one?" cannot be asked: neither CSV ever
