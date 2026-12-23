@@ -1301,3 +1301,129 @@ def test_screening_results_pagination(api_client, tmp_path, monkeypatch) -> None
     assert body["limit"] == 2
     assert body["offset"] == 1
     assert len(body["screening_results"]) == 2
+
+
+# --- 13#2 / 13#6: the routes a stale browser session keeps polling ------------------
+#
+# Both findings record the SAME unproven step: 13#2 says "whether B's key can read A's
+# job depends on the server's job ownership check (not verified)", and 13#6 says "actual
+# data exposure depends on what B may read server-side". The answer is that the server
+# does check, on every job route, and fails closed - but only three of those routes had a
+# test pinning it (`/jobs/{id}`, `/jobs/{id}/results`, `/jobs/{id}/results/screening`, in
+# test_key_a_cannot_read_job_submitted_by_key_b). Its docstring claims SSE events are
+# covered too; its body never requests that route.
+#
+# The three below are the routes with the assert in code and no test behind it, and they
+# are the ones that matter for these findings: a client whose key changed under it keeps
+# polling `/jobs/active` to restore the Run page, holds a Cancel button wired to
+# `/jobs/{id}/cancel`, and the job stream is `/jobs/{id}/events`.
+
+
+def _academic_keyless_server(monkeypatch):
+    """The keyless-Academic setup the ownership tests above use, as a helper.
+
+    Ownership hashing without a shared env key needs keyless Academic Streamlit
+    mode, otherwise the real tier from DOCKING_PRO_TIER (pro/enterprise in CI)
+    makes the API demand a key and every route answers 503 instead.
+    """
+    monkeypatch.setenv("DOCKING_PRO_API_SYNC", "1")
+    monkeypatch.setenv("DOCKING_PRO_UI", "streamlit")
+    monkeypatch.delenv("DOCKING_PRO_API_KEY", raising=False)
+    monkeypatch.delenv("DOCKING_PRO_API_REQUIRE_KEY", raising=False)
+    from docking_pro.api import auth as api_auth
+    from docking_pro.api import server
+    from docking_pro.licensing.tier_manager import Feature, ProductTier
+
+    class _FakeTierManager:
+        tier = ProductTier.ACADEMIC
+
+        def is_feature_enabled(self, feature) -> bool:
+            return feature == Feature.REST_API
+
+        def is_enterprise_accessible(self) -> bool:
+            return False
+
+    monkeypatch.setattr(server, "get_tier_manager", lambda: _FakeTierManager())
+    monkeypatch.setattr(api_auth, "get_tier_manager", lambda: _FakeTierManager())
+    server._reset_job_runtime()
+    return server
+
+
+def test_sse_events_of_another_users_job_are_not_readable(monkeypatch) -> None:
+    """13#2: the job stream is the route a stale tracked job keeps pulling on.
+
+    test_key_a_cannot_read_job_submitted_by_key_b says in its docstring that SSE
+    events 404 for a foreign key, but never requests the route. This asserts it.
+
+    The job is deliberately in a TERMINAL state. Without the ownership check the
+    route returns a 200 StreamingResponse, and on a *running* job that stream
+    loops for up to an hour, so the test client blocks and the test HANGS rather
+    than failing - which was measured here, not assumed. A terminal job makes the
+    stream close after one payload, so a dropped ownership check fails this test
+    promptly instead of wedging the suite. It also says something worth knowing:
+    losing that check would not merely leak status, it would hand a foreign
+    caller a long-lived open stream.
+    """
+    server = _academic_keyless_server(monkeypatch)
+    job_id = "sse_owner_job"
+    server._jobs[job_id] = {
+        "job_id": job_id,
+        "status": "completed",
+        "submitted_api_key": "key-a",
+    }
+
+    other = TestClient(server.create_app(), headers={"X-API-Key": "key-b"})
+    assert other.get(f"/jobs/{job_id}/events").status_code == 404
+
+
+def test_cancelling_another_users_job_is_refused_before_its_state_is_considered(
+    monkeypatch,
+) -> None:
+    """13#6: B must not be able to cancel A's job, and the refusal is ownership.
+
+    The owner of a finished job gets 409 "already finished"; a foreign key gets
+    404 on the same job. The two answers differing on the same terminal job is
+    what shows the ownership check runs BEFORE the status check, rather than a
+    foreign caller merely being stopped by the job's state.
+    """
+    server = _academic_keyless_server(monkeypatch)
+    job_id = "cancel_owner_job"
+    server._jobs[job_id] = {
+        "job_id": job_id,
+        "status": "completed",
+        "submitted_api_key": "key-a",
+    }
+
+    other = TestClient(server.create_app(), headers={"X-API-Key": "key-b"})
+    assert other.post(f"/jobs/{job_id}/cancel").status_code == 404
+
+    owner = TestClient(server.create_app(), headers={"X-API-Key": "key-a"})
+    assert owner.post(f"/jobs/{job_id}/cancel").status_code == 409
+
+
+def test_active_job_lookup_does_not_hand_a_station_peer_the_owners_job(monkeypatch) -> None:
+    """13#2 / 13#6: /jobs/active is how the Run page restores after a reload.
+
+    It answers per station rather than per job id, so it is the one job route a
+    caller can reach without already knowing the job's id. A foreign key asking
+    the same station must get no job at all, not the owner's.
+    """
+    server = _academic_keyless_server(monkeypatch)
+    job_id = "active_owner_job"
+    server._jobs[job_id] = {
+        "job_id": job_id,
+        "status": "running",
+        "station_id": "st-1",
+        "created_at": "2026-12-23T00:00:00+00:00",
+        "submitted_api_key": "key-a",
+    }
+
+    other = TestClient(server.create_app(), headers={"X-API-Key": "key-b"})
+    response = other.get("/jobs/active?station_id=st-1")
+    assert response.status_code == 200
+    assert response.json()["job"] is None
+
+    owner = TestClient(server.create_app(), headers={"X-API-Key": "key-a"})
+    owner_response = owner.get("/jobs/active?station_id=st-1")
+    assert owner_response.status_code == 200
+    assert (owner_response.json()["job"] or {}).get("job_id") == job_id
