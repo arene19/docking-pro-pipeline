@@ -104,19 +104,23 @@ def preferred_receptor_prep_tool() -> str:
     """Return the highest-fidelity receptor PDBQT tool that is actually runnable.
 
     Resolves against the same PATH the tools are invoked with (see
-    :func:`resolve_tool_path`).
+    :func:`resolve_tool_path`), so the reported preference does not disagree with
+    what :func:`protein_to_pdbqt` manages to run.
 
-    THE GUARANTEE IS CONDITIONAL, and this docstring used to overstate it.
-    :func:`protein_to_pdbqt` does not dispatch on this function: ``_try_meeko``
-    runs unconditionally with ``resolve_tool_path(...) or "mk_prepare_receptor.py"``,
-    and that bare-name fallback is resolved by the OS against the *parent*
-    process's real PATH. So the two agree only where
-    :func:`clean_subprocess_env`'s PATH can actually resolve the tools — that is,
-    on POSIX. Off POSIX that PATH is ``":".join(...)`` over ``/usr/local/bin``,
-    ``/usr/bin`` and ``/bin``, which yields no usable entry at all, this function
-    reports ``"openbabel"`` whatever is installed, and a run can still come back
-    tagged ``"meeko"``. Measured on Windows 2026-12-23; see
-    tests/test_pipeline_utils.py and docs/reviews/HANDOVER-C-environment.txt.
+    READ THE CAVEAT BEFORE RELYING ON THAT, because it is a guarantee about
+    *agreement*, not about dispatch. :func:`protein_to_pdbqt` does **not**
+    dispatch on this function: ``_try_meeko`` runs unconditionally with
+    ``resolve_tool_path(...) or "mk_prepare_receptor.py"``, and that bare-name
+    fallback is resolved by the OS against the parent process's real PATH. The
+    two therefore agree only while :func:`clean_subprocess_env`'s PATH can
+    resolve the tools the OS would resolve. It could not off POSIX until
+    2026-12-23 — the PATH was ``":".join(...)`` over ``/usr/local/bin``,
+    ``/usr/bin`` and ``/bin``, so it had no usable entry at all, this function
+    reported ``"openbabel"`` whatever was installed, and a run could still come
+    back tagged ``"meeko"``. Fixed in :func:`_cleaned_path`, and pinned by
+    tests/test_pipeline_utils.py::test_off_posix_the_preference_reports_the_tool_that_is_on_the_real_path.
+    If that PATH is ever narrowed again so that it cannot see a tool the OS can,
+    this sentence stops being true and that test is what will say so.
     """
     if resolve_tool_path("mk_prepare_receptor.py"):
         return "meeko"

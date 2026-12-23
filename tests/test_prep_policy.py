@@ -354,16 +354,6 @@ def test_heterogens_stripped_excludes_waters_and_buffers() -> None:
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(
-    os.name != "posix",
-    reason=(
-        "The case hard-codes a ':'-joined cleaned PATH, matching clean_subprocess_env, "
-        "which is POSIX-only by construction. Off POSIX shutil.which splits on ';' so "
-        "nothing resolves, and the failure is the test's separator, not the product. "
-        "The off-POSIX behaviour is covered in tests/test_pipeline_utils.py by "
-        "test_off_posix_the_preference_under_reports_a_tool_that_is_on_the_real_path."
-    ),
-)
 def test_preferred_tool_resolves_against_the_cleaned_path(tmp_path: Path, monkeypatch) -> None:
     """The reported prep tool must match what will actually be executed.
 
@@ -376,16 +366,21 @@ def test_preferred_tool_resolves_against_the_cleaned_path(tmp_path: Path, monkey
 
     tool_dir = tmp_path / "venv_bin"
     tool_dir.mkdir()
+    # ``.py`` alone is not executable off POSIX unless PATHEXT says so; write
+    # both so the case runs on either host rather than being POSIX-only.
     meeko = tool_dir / "mk_prepare_receptor.py"
     meeko.write_text("#!/bin/sh\n", encoding="utf-8")
     meeko.chmod(0o755)
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD;.PY")
 
     # Parent PATH deliberately does NOT contain the tool directory.
     monkeypatch.setenv("PATH", "/nonexistent-bin")
+    # os.pathsep, not ':'. Hard-coding ':' here made this case fail off POSIX on
+    # the test's own separator, which is why it was briefly marked POSIX-only.
     monkeypatch.setattr(
         pipeline_utils,
         "clean_subprocess_env",
-        lambda: {"PATH": f"{tool_dir}:/usr/bin:/bin"},
+        lambda: {"PATH": os.pathsep.join([str(tool_dir), "/usr/bin", "/bin"])},
     )
 
     assert pipeline_utils.resolve_tool_path("mk_prepare_receptor.py") == str(meeko)

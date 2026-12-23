@@ -47,8 +47,57 @@ def python_worker_env() -> dict[str, str]:
     return env
 
 
+def _cleaned_path(
+    path_prefixes: list[str],
+    *,
+    posix: bool,
+    inherited: str,
+    sep: str,
+) -> str:
+    """Build :func:`clean_subprocess_env`'s PATH. Split out so the POSIX branch
+    is testable from a non-POSIX host: patching ``os.name`` is not an option,
+    because ``pathlib`` reads the same attribute and refuses to instantiate a
+    ``PosixPath`` on Windows. Taking ``posix``, ``inherited`` and ``sep`` as
+    arguments makes both branches measurable on either host instead of one of
+    them resting on an argument about what ``os.pathsep`` equals.
+    """
+    if posix:
+        entries = path_prefixes + ["/usr/local/bin", "/usr/bin", "/bin"]
+    else:
+        existing = [p for p in inherited.split(sep) if p]
+        entries = path_prefixes + [p for p in existing if p not in path_prefixes]
+    return sep.join(entries)
+
+
 def clean_subprocess_env() -> dict[str, str]:
-    """Return environment with venv/conda pollution removed for native tools."""
+    """Return environment with venv/conda pollution removed for native tools.
+
+    On POSIX the PATH is pinned to the virtualenv's ``bin`` (plus the image's
+    ``/opt/venv/bin`` when present) ahead of the system directories, which is
+    what keeps a conda install from supplying ``obabel`` instead of the
+    container's. That is unchanged, byte for byte: ``os.pathsep`` *is* ``":"``
+    there, and :func:`_cleaned_path`'s POSIX branch is pinned by a test that
+    runs on either host.
+
+    Off POSIX those three absolute directories exist on no host, and joining
+    with a literal ``":"`` glued the drive letter onto the first of them, so the
+    whole value was a single entry that was not a directory — not even the
+    virtualenv's own ``Scripts``/``bin`` survived. A PATH with no usable entry
+    made :func:`resolve_tool_path` return ``None`` for every tool, which is
+    where the real damage was: the preference helpers that have no fallback
+    (``protein_prep.preferred_receptor_prep_tool``) then reported the
+    lowest-fidelity toolchain while the exec sites, which fall back to the bare
+    program name, still ran whatever the OS found on the *real* PATH. The two
+    could therefore disagree — the one thing :func:`resolve_tool_path` exists to
+    prevent.
+
+    So off POSIX the virtualenv still goes first and the inherited PATH follows.
+    That resolves to the same binaries the bare-name fallback was already
+    reaching, which is why this is not a loosening: it picks the same tool, but
+    names it as an absolute path, so what gets reported and what gets executed
+    are the same thing. The virtualenv taking precedence over an inherited conda
+    entry is a strict improvement on the previous behaviour there.
+    """
     env = os.environ.copy()
     for var in _POLLUTING_ENV_VARS:
         env.pop(var, None)
@@ -58,7 +107,12 @@ def clean_subprocess_env() -> dict[str, str]:
     docker_venv = Path("/opt/venv/bin")
     if docker_venv.is_dir() and str(docker_venv) not in path_prefixes:
         path_prefixes.append(str(docker_venv))
-    env["PATH"] = ":".join(path_prefixes + ["/usr/local/bin", "/usr/bin", "/bin"])
+    env["PATH"] = _cleaned_path(
+        path_prefixes,
+        posix=os.name == "posix",
+        inherited=os.environ.get("PATH", ""),
+        sep=os.pathsep,
+    )
     return env
 
 
