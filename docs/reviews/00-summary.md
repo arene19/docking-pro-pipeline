@@ -150,7 +150,7 @@ each cluster once, at the location named.
 | 02#8 | The in-memory `_jobs` dict is never pruned: memory and lock hold time grow without bound | `api/server.py:80, 477-484` | confirmed |
 | 02#9 | `GET /jobs/{id}/results` returns the raw job error in `warning`, bypassing the N-009 redaction | `api/server.py:1483-1484` | confirmed |
 | 02#10 | Job-store exception handlers return absolute server paths and OS error text to callers | `api/server.py:1143-1149`, `job_store.py:41-44` | confirmed |
-| 03#7 | The main PDF report crashes when the project name has a character outside Latin-1 | `export/pdf_export.py:464` | plausible |
+| 03#7 | The main PDF report crashes when the project name has a character outside Latin-1 | `export/pdf_export.py:464` | confirmed (traced 2026-12-23) |
 | 03#8 | Overview affinity series keeps an arbitrary row per ligand and sorts GNINA worst-first (**D2**) | `api/results_export_routes.py:738-755` | confirmed |
 | 03#9 | Pose SDF export has no size cap and builds the whole file in memory | `api/results_export_routes.py:1634-1666` | confirmed |
 | 03#10 | Every export download writes a permanent copy into `results/exports`, and nothing deletes them | `api/results_export_routes.py:1909`, `export/export_paths.py:43-48` | confirmed |
@@ -165,7 +165,7 @@ each cluster once, at the location named.
 | 06#10 | `clear_stale_lock` releases without a pid, deleting a lock acquired since the check (**D5**) | `pipeline/run_lock.py:337-342`, `ui/app.py:502-503` | confirmed |
 | 06#12 | A malformed PDB makes dry-run raise instead of reporting an error — HTTP 500 on validate/submit | `pipeline/dry_run.py:95-96, 150-151, 315, 443` | plausible |
 | 06#13 | Concurrent station-config writes lose each other's edits (unlocked read-modify-write) | `pipeline/config_utils.py:242-271` | confirmed |
-| 07#8 | `--pH` is not an Open Babel option: the protonation fallback ignores the requested pH while the manifest claims it applied | `pipeline/protein_prep.py:688, 707` | plausible |
+| 07#8 | `--pH` is not an Open Babel option: the protonation fallback ignores the requested pH while the manifest claims it applied | `pipeline/protein_prep.py:688, 707` | confirmed (traced 2026-12-23) |
 | 07#9 | Box centre is the centroid while size is the bounding-box extent, so the box sits off-centre | `pipeline/grid_box.py:170-174`, `pocket_detection.py:56-59` | confirmed |
 | 07#10 | P2Rank size from lining residues applied around P2Rank's centre; fallback pads a finished edge (reopens P1-010) | `pipeline/pocket_detection.py:273-290` | confirmed |
 | 07#13 | Chain ID upper-cased for Meeko but matched case-sensitively when validating | `pipeline/covalent_prep.py:79, 58-61, 23` | confirmed |
@@ -185,7 +185,7 @@ each cluster once, at the location named.
 | 09#8 | Every protein nitrogen treated as an H-bond donor, including proline backbone N (which has no H) | `viz/pose_interactions.py:465, 489-495` | confirmed |
 | 09#9 | Hydrophobic whitelist and non-zero-charge salt bridges diverge from the PLIP defaults the module claims to mirror | `viz/pose_interactions.py:95, 496-519, 558-578` | confirmed |
 | 09#10 | `ligand_2d` assumes `RemoveHs` strips every hydrogen; the unguarded bond loop mislabels atom ids or raises `IndexError` | `viz/pose_interactions.py:751-785` | plausible |
-| 10#8 | The e-signature digest covers a PDF that is never delivered | `compliance/pack/esign.py:378-419` | plausible |
+| 10#8 | The e-signature digest covers a PDF that is never delivered | `compliance/pack/esign.py:378-419` | confirmed (traced 2026-12-23) |
 | 10#9 | Audit-trail verification checks only the last line and doesn't bind the record to the run requested | `compliance/audit_trail.py:221-252` | confirmed |
 | 10#10 | Cloud job IDs have one-second resolution, so concurrent submissions overwrite each other's inputs and S3 folder | `cloud/job_submitter.py:36-42, 208-209` | confirmed |
 | 11#3 | url_safety blocklist misses IPv4-mapped IPv6 (`[::ffff:10.0.0.5]`), `::`, NAT64 | `integrations/url_safety.py:10-22, 30-31` | confirmed |
@@ -226,17 +226,22 @@ each cluster once, at the location named.
 
 ## 3. Plausible findings that need a repro
 
-13 findings are still marked plausible in §2, each with one unproven step. Group (d) is the
-only live one left — (a) and (c) were both emptied on 2026-12-23 and are kept below only so
-their answers stay findable.
+10 findings are still marked plausible in §2, each with one unproven step. Groups (a) and (c)
+were emptied on 2026-12-23 and are kept below only so their answers stay findable; (b) is
+down to two, one of which needs hardware this machine does not have. **Before planning work
+for any of the 10, grep `tests/` for its id first**: groups (a), (b) and (d) each turned out
+to have landed fixes and cited tests already, and "plausible" in the confidence column has
+consistently meant *nobody re-checked*, not *not fixed*.
 
 This line read "29", then "22", during 2026-12-23. The arithmetic of both corrections:
 13#2 and 13#6 were already **confirmed** in §2 when #56 settled their sub-question (so the
 29 was stale by two before that day); 04#3, 06#6, 11#9, 04#9 and 06#4 were settled and moved
 to confirmed (29 − 2 − 5 = 22); then group (a)'s nine — 01#7, 02#4, 02#7, 05#5, 08#8, 09#2,
-09#5, 13#3, 15#6 — were traced and moved as well, 22 − 9 = 13.
-146 confirmed + 13 plausible = 159, which is what §2's confidence column now holds
-(132 plain `confirmed`, 12 `traced`, 1 `repro'd`, 1 `settled`).
+09#5, 13#3, 15#6 — were traced and moved as well, 22 − 9 = 13; and then group (b)'s 03#7,
+10#8 and 07#8 were settled once the tools were installed (and, for fpdf2, once someone
+noticed it had been installed for nine days), 13 − 3 = 10.
+149 confirmed + 10 plausible = 159, which is what §2's confidence column now holds
+(132 plain `confirmed`, 15 `traced`, 1 `repro'd`, 1 `settled`).
 Counted from the column each time, never carried forward from this sentence.
 
 **a. Needs a concurrency repro — EMPTIED 2026-12-23, and the group's own premise was
@@ -263,13 +268,28 @@ and report 164 where there are 159.
 | (a) 02#4 / 02#7 | Their cited tests skip on a plain Windows leg for want of `fcntl` and so were being read as uncovered. Under the `fcntl` stub the three files carrying them close **46 passed, 0 skipped** — the coverage is live, it is simply invisible off POSIX. Not mutated individually. |
 | (a) 13#3 | Pinned only as **source-text assertions**: `test_web_station_staleness_pr12.py` reads `FirstRunPage.tsx` and asserts exact substrings. That is the strongest available — `web/package.json` declares scripts `dev`, `build`, `preview` and **no** vitest, jest, jsdom or testing-library, so there is no runner in which a behavioural test could execute. Closing this properly means adding a JS test runner, which is its own change. |
 
-**b. Needs a tool that isn't installed in this checkout.** 03#7 (fpdf2 — render a report
-with `α` in the project name), 07#3 (Meeko 0.7.1 — confirm `write_string` returns
-`("", False, msg)` rather than raising), 07#6 (GNINA — print a pose table with
-`--cnn_scoring none` and count the columns), 07#8 (Open Babel — run `obabel -H` and check
-whether `--pH` is accepted), 10#8 (fpdf2 — regenerate an unsigned PDF twice and diff the
-bytes).
-→ These need a machine with the scientific stack. One short script could settle all five.
+**b. Needs a tool that isn't installed in this checkout — THREE SETTLED 2026-12-23, and
+one of them was never blocked at all.** 07#3 and 07#6 remain.
+
+*** 03#7 AND 10#8 ONLY NEEDED fpdf2, AND fpdf2 HAD BEEN INSTALLED SINCE 2026-12-14. *** The
+dist-info directory is stamped nine days before this group was last reviewed. Nobody
+re-probed, so two findings sat here unanswerable-in-principle while the tool to answer them
+was already on the machine. Check the import before trusting this heading.
+
+The other tools were installed on 2026-12-23 at the versions `requirements.txt` pins —
+meeko 0.7.1, openbabel-wheel 3.1.1.23 (which also supplies the `obabel` binary), openpyxl,
+plus scipy as meeko's dependency. See `work/ENVIRONMENT.md`: that changed the suite's floor,
+so no row from before it is comparable with one after.
+
+| group (b) finding | settled? | what was measured |
+|---|---|---|
+| (b) 03#7 | **yes** | `α` and `β` really do raise `FPDFUnicodeEncodingException` on core Helvetica (fpdf2 2.9.0); `_pdf_safe` degrades them to `?`. Checked wider than the finding asked: the report was regenerated with non-Latin-1 in the project name, the ligand id, the target, the heuristic band, the PLIP string, and all five at once — **every case produced a valid `%PDF`**. The comment's claim that every other user string already reaches `_pdf_safe` holds, some directly and some via `_fit_text`, which calls it internally. |
+| (b) 10#8 | **yes** | Two builds from byte-identical input differ in `/CreationDate` *and* `/ID`. I first read that as a second, independent cause the comment omits — **wrong**: pinning the creation date makes the `/ID` identical and the bytes reproducible, so the `/ID` is derived from the timestamp. The comment is exactly right as written, and hashing the canonical text rather than the PDF is the correct fix. |
+| (b) 07#8 | **yes** | All three claims confirmed on Open Babel 3.1.0. `--pH 2.0` and `--pH 12.0` give output byte-identical to passing no pH option at all, with `rc=0` and no complaint. `-p 2.0` → `CC(=O)O`, `-p 12.0` → `CC(=O)[O-]`, so `-p` genuinely changes protonation. And `-h` with `-p` emits *"Both -p and -h options are set. All implicit hydrogens (-h) will be added without considering pH"* and returns the **neutral** form — the pH model really is discarded. |
+| (b) 07#3 | no | meeko 0.7.1 is now installed and `PDBQTWriterLegacy.write_string` is present, so this is answerable here; not yet traced. |
+| (b) 07#6 | **not here** | GNINA is a CUDA binary with no pip distribution. `vina==1.2.7` is also unavailable: the build fails with *"Boost library location was not found!"* and there is no Windows wheel. These two are genuinely blocked on this machine. |
+
+→ What remains: trace 07#3 here; 07#6 needs a machine with GNINA.
 
 **c. Needs a reachability trace rather than a run.** *This group is now empty.*
 → It was the cheapest group: each was one more grep-and-read, no environment needed, and

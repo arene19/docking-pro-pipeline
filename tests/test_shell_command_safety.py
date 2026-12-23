@@ -8,6 +8,7 @@ lists to ``subprocess.run`` with no ``shell=True``.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -24,8 +25,59 @@ def _basename(program: str) -> str:
     builds are installed in the container and a bare name picks whichever the
     launching shell's PATH finds first). These tests are about shell safety,
     so they assert on the tool, not the path.
+
+    THE EXECUTABLE SUFFIX IS PART OF THE PATH, NOT THE NAME. Off POSIX the
+    resolver hands back ``obabel.EXE``, so ``Path(program).name`` alone returned
+    ``"obabel.EXE"`` and every comparison against ``"obabel"`` was wrong. Two of
+    them were asserts and failed loudly; the one in
+    ``test_protein_to_pdbqt_obabel_fallback_surfaces_run_warning`` is an ``if``,
+    so it failed SILENTLY - the stub simply never wrote its output file and the
+    test failed somewhere else entirely.
+
+    This only became reachable once Open Babel was actually installed on a
+    non-POSIX host: before that ``resolve_tool_path`` found nothing, the call
+    sites fell back to the bare program name, and the bare name happened to
+    match. Strip the suffix the way ``shutil.which`` chose it, from ``PATHEXT``,
+    and case-fold where the filesystem does.
     """
-    return Path(program).name
+    name = Path(program).name
+    if os.name != "posix":
+        pathext = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+        # PATHEXT is ';'-separated on Windows whatever os.pathsep says.
+        suffixes = {e.strip().lower() for e in pathext.split(";") if e.strip()}
+        stem, ext = os.path.splitext(name)
+        if ext.lower() in suffixes:
+            name = stem
+        return name.lower()
+    return name
+
+
+@pytest.mark.skipif(os.name == "posix", reason="the suffix/case branch only runs off POSIX")
+def test_basename_reduces_a_resolved_path_to_the_bare_tool_name(monkeypatch) -> None:
+    """Pins both halves of :func:`_basename`'s off-POSIX branch directly.
+
+    The three fallback tests above exercise the suffix strip, because this host
+    resolves Open Babel as ``obabel.EXE``. They do NOT exercise the case fold -
+    that stem is already lowercase, so removing ``.lower()`` leaves them all
+    green. A differently-cased install (``OBabel.exe``, which a
+    case-insensitive filesystem allows) is the case that needs its own test
+    rather than defensive code nothing checks.
+    """
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+    assert _basename(r"C:\\tools\\bin\\obabel.EXE") == "obabel"
+    assert _basename(r"C:\\tools\\bin\\OBabel.exe") == "obabel"   # the case fold
+    assert _basename(r"C:\\tools\\bin\\obabel") == "obabel"       # no suffix at all
+    assert _basename("obabel.EXE") == "obabel"                      # bare, unresolved
+    # Every suffix PATHEXT lists, not just .EXE: a tool can legitimately resolve
+    # to a .BAT or .CMD wrapper on Windows, and hard-coding {".exe"} would keep
+    # the wrapper's suffix and break the comparison again.
+    assert _basename(r"C:\\tools\\bin\\obabel.BAT") == "obabel"
+    assert _basename(r"C:\\tools\\bin\\obabel.CMD") == "obabel"
+    # A suffix that is NOT an executable extension is part of the name.
+    assert _basename(r"C:\\tools\\bin\\mk_prepare_receptor.py") == "mk_prepare_receptor.py"
+    # And PATHEXT is what decides: drop .BAT from it and the suffix stays.
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE")
+    assert _basename(r"C:\\tools\\bin\\obabel.BAT") == "obabel.bat"
 
 
 def _assert_no_shell(mock_run: MagicMock) -> list:
