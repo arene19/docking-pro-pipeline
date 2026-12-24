@@ -6,7 +6,31 @@ Date: 2026-12-24. Status: **plan only, nothing built.** Follows the route chosen
 Items marked **[spike]** are assumptions about WSL that nobody has tested on this
 product yet; the spike in step 1 exists to confirm or kill them. **First spike results
 (developer machine, 2026-12-24):** [INSTALL_ROUTE_B_SPIKE.md](INSTALL_ROUTE_B_SPIKE.md);
-items it settled are marked *(spike: pass)*.
+items it settled are marked *(spike: pass)*. The runbook that this plan ends in is
+[SHIPPING_RUNBOOK.md](SHIPPING_RUNBOOK.md).
+
+**Re-read against the goals on 2026-12-24** (ship, support and update a lab with no
+manual packaging; a lab that downloads once, activates once and clicks once to update).
+Six things were making that harder than it needs to be, and are now changed above:
+
+1. **One updater, not two.** The Tauri updater plugin is dropped: it would add a second
+   key, a second signature format and a second prompt, and covers none of the code,
+   full or offline updates we have to build anyway. (*Updates*, step 10, −½ week.)
+2. **The error catalogue is a data file, not a Python module**, because Python, the
+   Rust desktop and the help page all read it, and a hand-copied Rust table drifts.
+   (*Errors*, step 13.)
+3. **First-launch activation writes the licence key only.** Writing the tier as well was
+   based on a wrong reading of the code; in a customer build the verified key decides
+   the tier and an unverified `DOCKING_PRO_TIER` cannot raise it. (*One installer*.)
+4. **The manifest's `fixes` list is collected from commit trailers**, not typed by hand
+   on release day. (*From report to fix to the lab*.)
+5. **The signing certificate has to sign unattended**, or "one command to release" has a
+   human plugging in a USB token in the middle of it. (*Long lead time*.)
+6. **The release gate runs on a self-hosted Windows runner**, for the same reason.
+   (Step 8.)
+
+One decision is still open and now blocks step 12: where updates are hosted
+(*Decisions for the owner*, 4).
 
 ## What the lab sees
 
@@ -119,9 +143,9 @@ No Docker, no compose, no terminal, no `open.bat`, no per-customer pack.
   `.tar.gz` directly on WSL 2.6.3 (1.34 GB instead of 3.35 GB, 18 s to import) *(spike:
   pass)*; set the minimum WSL version accordingly, or unpack first on older ones.
 - **Installer:** Tauri's own NSIS bundle, per-user, code-signed, with installer hooks
-  for the WSL steps. Not Inno Setup: Tauri's updater (see *Updates*) installs new
-  desktop versions through Tauri's NSIS or MSI bundle, so a separate installer would
-  have to be replaced later anyway. Steps:
+  for the WSL steps. Not Inno Setup: Tauri already produces this bundle from the same
+  build, and a full update re-runs it silently (see *Updates*), so one installer serves
+  both first install and upgrade. Steps:
   1. Check the Windows build and `wsl --status`. If WSL is off, show two choices:
      **Turn on WSL** (one UAC prompt runs `wsl --install --no-distribution`; Windows
      restarts and setup resumes by itself through a RunOnce entry), or
@@ -149,8 +173,16 @@ customers and tiers, and the licence arrives separately:
 - First launch shows **Activate Arene Docking**: paste the key, or double-click the
   `.arenelicense` file we email (the installer registers the extension). The key is the
   same vendor-signed Ed25519 key as today. The app verifies it, then writes
-  `DOCKING_PRO_LICENSE_KEY` and the matching `DOCKING_PRO_TIER` to `.env` (the tier is
-  read from `DOCKING_PRO_TIER` today, so both are needed) and restarts the API.
+  **`DOCKING_PRO_LICENSE_KEY` only** to `.env` and restarts the API.
+  **Correction to an earlier draft of this plan:** the tier does *not* have to be
+  written too. In a customer build `TierManager.resolve_tier`
+  (`licensing/tier_manager.py:142`) returns the tier carried by the verified key, and
+  when `is_production_deploy()` is true — which the baked `/app/.docking_pro_build_mode`
+  marker makes true for every pack and every distro built from one — an unverified
+  `DOCKING_PRO_TIER` can only ever resolve to Academic. So writing the tier would add a
+  second place for it to be wrong (an edited `.env` saying `enterprise` next to a Pro
+  key) and buy nothing. Write `DOCKING_PRO_TIER=enterprise` only for an Enterprise
+  install, where `validate_deploy_secrets()` uses it to *tighten* the secret checks.
 - Values today's packs pre-fill are generated on that first launch instead: the
   Academic `DOCKING_PRO_API_KEY`, and for Enterprise the `DOCKING_PRO_AUDIT_HMAC_KEY`.
   `.env` is written once and never overwritten by an update, as today.
@@ -165,7 +197,7 @@ Three kinds of update, all described by one signed manifest the app checks:
 | Kind | What changes | Size | How it is applied |
 |---|---|---|---|
 | **Code** | `/app/src` (pipeline, API) and `/app/web/dist` (React UI), `VERSION` | a few MB | Swapped inside the installed distro (below) |
-| **Desktop** | The Tauri exe (window, launcher, quit dialog) | ~10–20 MB | Tauri updater plugin |
+| **Desktop** | The Tauri exe (window, launcher, quit dialog) | ~10–20 MB | The same NSIS bundle, run silently (below) |
 | **Full** | Anything else in the rootfs: Vina, GNINA, fpocket, Open Babel, Python packages, Debian packages, CUDA | ~1–2 GB | Download the new installer; it imports a new distro (*Upgrade* below) |
 
 Most bug fixes and features touch only `src/` and `web/`, so most releases are **code**
@@ -202,11 +234,17 @@ updates. CI picks the kind, never a person (next section).
 - **Manifest:** `latest.json` on an HTTPS host we run (decision 4): version, kind,
   base hash, download URLs, sha256 and signature for each file, release notes.
   Channels `stable` and `beta`.
-- **Signing:** a dedicated Ed25519 update key, kept with the release tooling and never
-  in a pack. It is **not** the licence-signing key in `vendor.env`, so a leak of one
-  does not compromise the other. The app holds the public key and refuses anything
-  unsigned or mismatched. The Tauri updater signs desktop bundles with its own key
-  pair (`tauri signer`); both public keys are built into the exe.
+- **Signing: one key, one manifest, one updater — ours.** A dedicated Ed25519 update
+  key, kept with the release tooling and never in a pack. It is **not** the
+  licence-signing key in `vendor.env`, so a leak of one does not compromise the other.
+  The app holds the one public key and refuses anything unsigned or mismatched.
+  **We do not use the Tauri updater plugin.** We need our own signed manifest anyway,
+  for code updates, full updates and the offline `.areneupdate` file, and Tauri's
+  updater covers none of those. Adding it would mean a second key pair, a second
+  signature format, a second server contract and a second "update available" path,
+  for the one thing we already have to do for full updates: run the signed NSIS
+  bundle silently (`/S`) and relaunch. One mechanism, three payload kinds; an offline
+  lab gets the same three from a file.
 - **Check:** on launch and every 24 h, the app requests the manifest. The request sends
   the installed version and channel only: no licence key, tier, user or data.
 - **Prompt:** **Update available: 1.0.6** with the release notes, **Install now** /
@@ -232,8 +270,14 @@ match a vague description to a log.
 
 ### Every error gets a code and a reference
 
-- **One catalogue** (`src/docking_pro/errors.py`): each code has a number, a short
-  title, what the user can try, and a help link. Ranges by area: `E1xxx` install and
+- **One catalogue, in data, not in code** (`src/docking_pro/errors/catalogue.json`):
+  each code has a number, a short title, what the user can try, and a help link. It is
+  data because it has **three** consumers — the Python API, the Rust desktop shell (for
+  the failures that happen before the API exists), and the help page — and a catalogue
+  copied into Rust by hand drifts from the Python one within two releases. Python loads
+  the file; the desktop embeds it at build time (`include_str!`); the help page is
+  generated from it; one test asserts all three agree and that no released code has
+  changed its meaning. Ranges by area: `E1xxx` install and
   start-up (WSL, port, data folder; the `open.bat` names move here), `E2xxx`
   receptor and ligand preparation, `E3xxx` docking and rescoring (Vina, GNINA),
   `E4xxx` analysis and export, `E5xxx` licence and sign-in, `E9xxx` unexpected.
@@ -246,8 +290,10 @@ match a vague description to a log.
 - **The reference** (`ref 7KQ-4F2`) is a short random id written into the log line
   that records the error. A report that says `E2104, ref 7KQ-4F2` takes you straight to
   the lines around it.
-- The desktop app uses the same catalogue for failures before the API is up (WSL off,
-  distro failed to start, port taken), so even "it does not open" comes with a code.
+- The desktop app uses the same catalogue file for failures before the API is up (WSL
+  off, distro failed to start, port taken), so even "it does not open" comes with a
+  code — and the hint text has to stand on its own, because the help link needs the
+  domain and the network, and this is exactly the case where neither may be there.
 
 ### Report this problem
 
@@ -296,9 +342,12 @@ lab logs never reach anyone but us.
   request by ticket or fingerprint. One paragraph in the EULA/privacy notice says what a
   report contains, where it is stored and for how long; Enterprise contracts may need it
   in the DPA.
-- **For you:** `scripts/report.py list` (newest first, filter by code or customer) and
-  `scripts/report.py get AR-1042` (downloads it, opens the log at the ref). Codes that
-  appear most are what to fix first.
+- **For you:** `scripts/report.py list` (newest first, filter by code or customer),
+  `scripts/report.py get AR-1042` (downloads it, opens the log at the ref), and
+  `scripts/report.py reply AR-1042` (sends the reporter an answer through the same SES
+  identity; `--fixed-in 1.0.6` fills in the "this is fixed, update to" wording). Codes
+  that appear most are what to fix first. Those three are the whole support loop, so
+  answering a report never needs a mail client or the AWS console.
 - **Infrastructure as code:** the Lambda, bucket, lifecycle rule, SES identity and
   IAM role live in the repo (`infra/reports/`), deployable with one command, so it can
   be rebuilt or moved.
@@ -309,9 +358,13 @@ lab logs never reach anyone but us.
 - `scripts/release.sh 1.0.6 --channel beta` does the rest (row 12): builds, decides
   code/desktop/full, signs, uploads, writes `latest.json`, builds the `.areneupdate`
   file and the installer. Promote with `--promote stable`.
-- The manifest lists the codes a release fixes (`"fixes": ["E2104"]`). An install that
-  hits `E2104` on an older version shows **Fixed in 1.0.6 · Update now** in the error
-  itself, and tickets for that code can be answered with one line.
+- The manifest lists the codes a release fixes (`"fixes": ["E2104"]`). **Nobody types
+  that list.** `release.sh` collects it from a `Fixes: E2104` trailer on the commits
+  since the previous tag, the same way the release notes are collected, and fails the
+  release if a trailer names a code the catalogue does not define. A hand-maintained
+  list is the kind of step that gets skipped on the release where it matters.
+- An install that hits `E2104` on an older version shows **Fixed in 1.0.6 · Update
+  now** in the error itself, and tickets for that code can be answered with one line.
 
 ## Upgrade, rollback, uninstall, migration
 
@@ -334,7 +387,7 @@ None of these are code, and each can hold up a release for weeks if left to the 
 
 | Item | Why it matters | Needed by |
 |---|---|---|
-| **Code-signing certificate** | Without one, Windows SmartScreen shows *Windows protected your PC* on the installer, and many labs' IT blocks unsigned software outright. A new publisher also builds SmartScreen reputation slowly, so the earlier the better. Compare OV/EV certificates and Microsoft's cloud signing service (check eligibility). | Step 5 |
+| **Code-signing certificate — and it must sign unattended** | Without one, Windows SmartScreen shows *Windows protected your PC* on the installer, and many labs' IT blocks unsigned software outright. A new publisher also builds SmartScreen reputation slowly, so the earlier the better. **Choose a certificate a build machine can use with no person present:** Azure Trusted Signing, or an OV certificate whose key lives in a cloud HSM. Since June 2023 every new OV and EV certificate's key must sit on hardware, and the usual answer — an EV certificate on a USB token in a drawer — means a human plugs it in for every release. That one choice decides whether "one command to release" is true or whether every release has a manual step in the middle of it. | Step 5 |
 | **A domain** | For `updates.` and `reports.`, and a support address on it instead of the current Gmail address (seven docs reference it). | Steps 10, 15 |
 | **AWS set-up** | The report endpoint, and update hosting if decision 4 goes the same way (S3 + CloudFront next to the reports bucket). | Steps 10, 15 |
 | **Test machines** | A clean Windows 11 VM, and one locked-down corporate image, ideally borrowed from a friendly lab's IT. The spike cannot finish without the second one. | Step 1 |
@@ -352,12 +405,12 @@ None of these are code, and each can hold up a release for weeks if left to the 
 | 5 | Installer: WSL check, import, data folder, shortcuts, signing | 1 week |
 | 6 | Upgrade with pre-upgrade backup, rollback, uninstall, migration from Docker | 4–5 days |
 | 7 | Docs: Windows section of `CUSTOMER_INSTALL.md`, one-page IT prerequisites (WSL, AV exclusions), release checklist | 2 days |
-| 8 | Validation: rows in `docs/DESKTOP_TEST_MATRIX.md`; a self-hosted Windows runner or manual release gate, because GitHub-hosted Windows runners are not a reliable WSL2 host (verify) | 2–3 days |
+| 8 | Validation: rows in `docs/DESKTOP_TEST_MATRIX.md`; **a self-hosted Windows runner**, because GitHub-hosted Windows runners are not a reliable WSL2 host (verify) — and because a manual release gate is the second thing that would stop `release.sh` being one command. One Windows box that imports the new rootfs, starts the API and runs the smoke test is enough | 2–3 days |
 | 9 | **Code-only updates:** base/app-layer split in the `wsl` stage, base hash in CI, symlinked app layers, apply with backup and automatic switch-back, tests that a changed requirement or apt package forces a full update | 3–4 days |
-| 10 | **Auto-update:** update signing key; Tauri updater plugin for the exe; check, prompt and download in the desktop app; **Install update from file**; `DOCKING_PRO_UPDATE_CHECK` and Enterprise pinning; channels and "stop offering" | 1–1.5 weeks |
+| 10 | **Auto-update:** one update signing key; manifest check, prompt, download, signature and hash verification; silent re-run of the signed NSIS bundle for desktop and full updates; **Install update from file**; `DOCKING_PRO_UPDATE_CHECK` and Enterprise pinning; channels and "stop offering" | 1 week |
 | 11 | **One installer + first-launch activation:** licence paste and `.arenelicense` file, first-launch generation of the API and audit keys; **Turn on WSL** button with restart-and-resume | 3–4 days |
 | 12 | **`scripts/release.sh`:** one command from tag to signed, uploaded release (all three update kinds, installer, `.areneupdate`, manifest with `fixes`), plus `--promote` | 3 days |
-| 13 | **Error catalogue:** `errors.py`, `AreneError`, the FastAPI handler, refs in logs, one error view in React, desktop pre-start codes; convert the most common existing failures first (receptor prep, docking, licence, start-up), the rest as they are touched | 1 week |
+| 13 | **Error catalogue:** `catalogue.json` plus the `errors` module that loads it, `AreneError`, the FastAPI handler, refs in logs, one error view in React, the same file embedded in the desktop for pre-start codes, the generated help page, and the test that holds all three in step; convert the most common existing failures first (receptor prep, docking, licence, start-up), the rest as they are touched | 1 week |
 | 14 | **Report a problem:** form with preview, redaction tests (no SMILES or structures leave by default), send or save-and-email, opt-in crash reports, "Fixed in" from the manifest | 1 week |
 | 15 | **Report endpoint:** Lambda + S3 + SES in `infra/reports/`, server-side redaction, rate limits, retention rule, `scripts/report.py`, privacy paragraph | 3–4 days |
 
@@ -388,10 +441,15 @@ not change. Keep the Docker route for Windows as a fallback for at least one rel
 2. ~~Enabling WSL~~ **Decided:** the **Turn on WSL** button plus the IT page; Enterprise
    policy can hide the button.
 3. ~~Windows Docker route~~ **Decided:** kept for one release as a fallback.
-4. **Where updates are hosted:** our own S3 bucket behind CloudFront, next to the reports
-   bucket (recommended now that reports run on AWS: private, can require a licence check
-   before download, one account to look after), or GitHub Releases (simplest, public
-   download URLs). Labs behind proxies need the host on their allow-list either way.
+4. **Where updates are hosted — the only decision still open, and it blocks
+   `release.sh` (step 12).** Recommended: **our own S3 bucket behind CloudFront**, in the
+   same account and the same `infra/` deploy as the reports bucket. One account to look
+   after, one `aws` credential for `release.sh` to upload with, downloads that can be
+   licence-gated later, and no extra lead time because the AWS set-up is already on the
+   list for reports. GitHub Releases is simpler on day one but means a second host, a
+   second credential, public download URLs, and no way to stop offering a bad build
+   other than deleting it. Labs behind proxies need the host on their allow-list either
+   way, which is one more reason to have exactly one. **Needs your yes before step 12.**
 5. ~~Default for update checks~~ **Decided:** on for Academic and Pro, off or pinned by
    default for Enterprise.
 6. ~~Where bug reports go~~ **Decided:** our own endpoint (see *The report endpoint*).
