@@ -79,8 +79,10 @@ No Docker, no compose, no terminal, no `open.bat`, no per-customer pack.
   in the set fixes that finding for this route.
 - **Not a new risk class:** Docker Desktop's bind mounts of `C:\AreneDocking` already
   cross the Windows/Linux file share. SQLite (WAL, 4 concurrent writers) kept integrity on
-  `/mnt/c`, and a fixed-seed Vina run gave byte-identical poses to Docker *(spike:
-  pass)*; the full benchmark is still to run.
+  `/mnt/c`, and the **full 20-complex validation benchmark gave RMSDs identical to
+  Docker on every complex** — single-threaded with a fixed seed, which is the only way
+  Vina is comparable at all — for about 17% more wall clock, spent in preparation rather
+  than in docking *(spike: pass)*.
 
 ### Process: the desktop app owns the API
 
@@ -398,7 +400,7 @@ None of these are code, and each can hold up a release for weeks if left to the 
 
 | # | Step | Estimate |
 |---|---|---|
-| 1 | **Spike, go/no-go.** On a clean Windows 11 VM and one locked-down corporate image: every **[spike]** item above; SQLite (`workspaces/_team.db`) and the validation benchmark (`scripts/run_validation_benchmark.py`) on `/mnt/c`, with **identical scores** to Docker and comparable wall time; antivirus scanning of `ext4.vhdx`; AppLocker or policy blocking `wsl.exe` for standard users. | 1 week |
+| 1 | **Spike, go/no-go.** Settled on the developer machine *(spike: pass)*: export and import, the API with no Docker, tool paths, the memory cap, stop/leave-running, SQLite on `/mnt/c`, the **full validation benchmark with identical scores** to Docker, and Defender scanning `ext4.vhdx` unexcluded. Still needs machines this developer does not have: a clean Windows 11 PC (**Leave running** with ours as the only distro, first-run WSL), one locked-down corporate image (policy, AppLocker on `wsl.exe`, a managed EDR product), mirrored networking with a VPN, and an NVIDIA machine for GNINA. Probes are written: `scripts/spike/`. | 1 week |
 | 2 | `wsl` Dockerfile stage, CI export, WSL-pack mode in `assert-customer-pack.sh` | 3–4 days |
 | 3 | `serve` script and the env-allowlist parity test against the compose file | 2 days |
 | 4 | Desktop `LocalWsl` mode: spawn, health, port and stale-distro checks, quit/stop, diagnostics | 1 week |
