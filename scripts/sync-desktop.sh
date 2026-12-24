@@ -119,8 +119,8 @@ else
     cp -f "${RELEASE_BIN}" "${BIN_DIR}/docking-pro-desktop"
     chmod +x "${BIN_DIR}/docking-pro-desktop"
     info "Installed ${BIN_DIR}/docking-pro-desktop"
-    if [[ -f "${DESKTOP_DIR}/dist/index.html" ]]; then
-      info "Splash screen: $(grep -o '<h1>[^<]*</h1>' "${DESKTOP_DIR}/dist/index.html" || true)"
+    if [[ -f "${DESKTOP_DIR}/ui/index.html" ]]; then
+      info "Splash screen: $(grep -o '<h1>[^<]*</h1>' "${DESKTOP_DIR}/ui/index.html" || true)"
     fi
   else
     warn "cargo build finished but ${RELEASE_BIN} not found"

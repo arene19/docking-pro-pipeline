@@ -172,7 +172,7 @@ Customer-facing quit copy: [DUAL_TRACK.md](DUAL_TRACK.md) and [CUSTOMER_INSTALL.
 | `docker-compose.yml`, `.env` | Restart app (or `docker compose down && up`) |
 | Launcher scripts, `scripts/resolve-compose-file.py` | `./scripts/sync-desktop.sh` (WSL) or re-run `build-desktop-windows.bat` (Windows) |
 | Rust launcher (`desktop/src-tauri/`) | `./scripts/sync-desktop.sh` then `build-desktop-windows.bat` on Windows |
-| Settings window (`desktop/settings.html`, `desktop/dist/settings.html`) | Same as Rust launcher — it's bundled into the desktop binary, not hot-reloaded |
+| Settings window (`desktop/ui/settings.html`) | Same as Rust launcher — it's bundled into the desktop binary, not hot-reloaded |
 | Customer release | `update-customer.sh` (prebuilt, no `DOCKING_PRO_DEV`) |
 
 ---
