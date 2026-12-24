@@ -62,21 +62,50 @@ export function isStoredKeyRejected(status: number, detail: string): boolean {
 
 /** Clear the stored key and tell AppProvider, when the server rejected the key itself. */
 async function failAuthenticated(res: Response, notify = true): Promise<never> {
-  const detail = await parseErrorDetail(res);
-  if (notify && isStoredKeyRejected(res.status, detail)) {
+  const { text, coded } = await parseError(res);
+  if (notify && isStoredKeyRejected(res.status, text)) {
     clearApiKey();
-    notifyAuthLost(detail);
+    notifyAuthLost(text);
   }
-  throw new ApiError(detail, res.status);
+  throw new ApiError(text, res.status, coded);
+}
+
+/** A coded failure as the API sends it (docking_pro.errors / catalogue.json). */
+export type CodedError = {
+  code: string;
+  title: string;
+  hint: string;
+  ref: string;
+  help_url?: string;
+};
+
+/** True for the coded-error body the API returns for every AreneError. */
+export function isCodedError(body: unknown): body is CodedError {
+  const rec = asRecord(body);
+  return (
+    !!rec &&
+    typeof rec.code === "string" &&
+    /^E\d{4}$/.test(rec.code) &&
+    typeof rec.title === "string" &&
+    typeof rec.ref === "string"
+  );
+}
+
+/** "E2104 · ref 7KQ-4F2" — the one string the user reads out to us. */
+export function codedErrorLabel(e: CodedError): string {
+  return `${e.code} \u00b7 ref ${e.ref}`;
 }
 
 /** Error thrown for a non-2xx API answer; ``status`` is the HTTP status code. */
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** Set when the server answered with a coded error; drives the Report button. */
+  coded?: CodedError;
+  constructor(message: string, status: number, coded?: CodedError) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    if (coded) this.coded = coded;
   }
 }
 
@@ -141,6 +170,11 @@ export function formatErrorDetail(detail: unknown): string {
   }
   const rec = asRecord(detail);
   if (!rec) return String(detail);
+  // A coded error: the title says what happened, the hint says what to do, and the
+  // code and ref are what the user quotes back to us.
+  if (isCodedError(rec)) {
+    return joinSentences([rec.title, rec.hint]) + ` (${codedErrorLabel(rec)})`;
+  }
   // Pipeline validation result from POST /jobs (run_validation=true).
   if ("ok" in rec && ("errors" in rec || "messages" in rec)) {
     return `Validation failed: ${validationFailureText(rec)}`;
@@ -174,16 +208,25 @@ export function formatErrorDetail(detail: unknown): string {
   return parts.length ? joinSentences(parts) : JSON.stringify(detail);
 }
 
-async function parseErrorDetail(res: Response): Promise<string> {
+async function parseError(res: Response): Promise<{ text: string; coded?: CodedError }> {
   let detail: unknown = res.statusText;
+  let coded: CodedError | undefined;
   try {
     const body = await res.json();
-    detail = body?.detail ?? body;
+    // A coded error is the whole body, not a `detail` field.
+    if (isCodedError(body)) {
+      coded = body;
+      detail = body;
+    } else {
+      detail = body?.detail ?? body;
+    }
   } catch {
     /* ignore */
   }
-  return formatErrorDetail(detail) || res.statusText || `HTTP ${res.status}`;
+  const text = formatErrorDetail(detail) || res.statusText || `HTTP ${res.status}`;
+  return coded ? { text, coded } : { text };
 }
+
 
 async function request<T>(
   path: string,

@@ -1,3 +1,4 @@
+pub mod errors;
 mod oauth_callback;
 mod server_config;
 mod session_store;
