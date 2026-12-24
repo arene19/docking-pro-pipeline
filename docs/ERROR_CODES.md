@@ -115,7 +115,7 @@ Arene Docking cannot write to its data folder. Check that the folder still exist
 
 ### E1025 — Windows cannot reach the API inside WSL
 
-The science runtime started but Windows cannot reach it on 127.0.0.1. A VPN client or a change to WSL networking can cause this. Restart Windows, and if it repeats report this with diagnostics.
+The science runtime started but Windows cannot reach it on 127.0.0.1. If WSL uses mirrored networking, ask IT to confirm the Hyper-V firewall still allows loopback (Get-NetFirewallHyperVVMSetting, LoopbackEnabled must be True); a VPN client can also cause this. Restart Windows, and if it repeats report this with diagnostics.
 
 *HTTP 503 · since 1.0.5*
 
