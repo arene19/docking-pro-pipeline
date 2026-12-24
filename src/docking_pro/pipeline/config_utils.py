@@ -6,7 +6,7 @@ import copy
 import os
 import tempfile
 import threading
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -45,6 +45,10 @@ _CONFIG_SNAPSHOTS: ContextVar[dict[str, dict[str, Any]]] = ContextVar(
 
 _STATION_LOCKS: dict[str, threading.RLock] = {}
 _STATION_LOCKS_GUARD = threading.Lock()
+# How deep the current holder is nested in ``station_config_lock`` per
+# station. Only ever read or written while that station's ``RLock`` is
+# held, so the holder is alone in here for its own station.
+_STATION_LOCK_DEPTH: dict[str, int] = {}
 
 
 class MasterConfigLoadError(ValueError):
@@ -198,10 +202,36 @@ def _cross_process_lock(lock_path: Path) -> Iterator[None]:
 
 @contextmanager
 def station_config_lock(station_id: str) -> Iterator[None]:
-    """Serialise station-config writes against other threads and other processes."""
+    """Serialise station-config writes against other threads and other processes.
+
+    Re-entrant, because this lock nests: ``save_library_config`` holds it and
+    then calls ``save_master_config``, which takes it again. The in-process
+    ``RLock`` lets the same thread back in, but ``flock`` is tied to the open
+    file description, so re-opening ``.config.lock`` in the same process
+    produces a *second* description that blocks against the lock this process
+    is already holding — the thread deadlocks against itself.
+
+    So the file lock belongs to the outermost block alone: inner blocks are
+    already covered by it, and only the outermost one releases it. Without the
+    count an inner block would unlock on exit and leave the rest of the
+    outermost critical section running with no cross-process protection.
+    """
     with _station_lock_object(station_id):
-        with _cross_process_lock(station_root(station_id) / ".config.lock"):
-            yield
+        depth = _STATION_LOCK_DEPTH.get(station_id, 0)
+        _STATION_LOCK_DEPTH[station_id] = depth + 1
+        try:
+            with ExitStack() as stack:
+                if depth == 0:
+                    stack.enter_context(
+                        _cross_process_lock(station_root(station_id) / ".config.lock")
+                    )
+                yield
+        finally:
+            remaining = _STATION_LOCK_DEPTH.get(station_id, 1) - 1
+            if remaining > 0:
+                _STATION_LOCK_DEPTH[station_id] = remaining
+            else:
+                _STATION_LOCK_DEPTH.pop(station_id, None)
 
 
 def _remember_config_snapshot(station_id: str, config: dict[str, Any]) -> None:
