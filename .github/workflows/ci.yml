@@ -170,11 +170,6 @@ jobs:
             librsvg2-dev \
             patchelf
 
-      - name: Stage desktop frontendDist (desktop/dist is gitignored)
-        run: |
-          mkdir -p desktop/dist
-          cp desktop/index.html desktop/quit.html desktop/settings.html desktop/dist/
-
       - name: cargo check (desktop shell; P12-015)
         working-directory: desktop/src-tauri
         run: cargo check
@@ -230,11 +225,6 @@ jobs:
             libappindicator3-dev \
             librsvg2-dev \
             patchelf
-
-      - name: Stage desktop frontendDist (desktop/dist is gitignored)
-        run: |
-          mkdir -p desktop/dist
-          cp desktop/index.html desktop/quit.html desktop/settings.html desktop/dist/
 
       - name: Generate icons and build Tauri (Linux)
         working-directory: desktop

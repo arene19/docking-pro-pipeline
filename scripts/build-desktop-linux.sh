@@ -45,12 +45,6 @@ if [[ ! -x "${TAURI}" ]] || [[ "$("${TAURI}" --version 2>/dev/null | awk '{print
   npm install --prefix "${CLI_PREFIX}" --no-audit --no-fund --no-save "@tauri-apps/cli@${CLI_VERSION}"
 fi
 
-# frontendDist is ../dist (gitignored): the splash/quit/settings pages.
-mkdir -p desktop/dist
-for page in index.html quit.html settings.html; do
-  [[ -f "desktop/dist/${page}" ]] || cp "desktop/${page}" "desktop/dist/${page}"
-done
-
 # AppImage tooling under WSL: no FUSE, and linuxdeploy's bundled strip fails on
 # newer distros' .relr.dyn sections.
 export APPIMAGE_EXTRACT_AND_RUN="${APPIMAGE_EXTRACT_AND_RUN:-1}"

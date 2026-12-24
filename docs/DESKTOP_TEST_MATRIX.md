@@ -10,7 +10,7 @@ Run this matrix whenever you cut a desktop release or change any of:
 - `desktop/src-tauri/src/oauth_callback.rs`
 - `desktop/src-tauri/src/lib.rs` (navigation interceptor, native menu, Settings window)
 - `desktop/src-tauri/src/server_config.rs` (`.env` read/write, thin-client mode resolution)
-- `desktop/settings.html` / `desktop/dist/settings.html`
+- `desktop/ui/settings.html`
 - `src/docking_pro/api/server.py` (`POST /desktop/auth`)
 - `src/docking_pro/ui/desktop_sso.py`
 - `src/docking_pro/ui/auth.py` (`enforce_sso_gate`)
