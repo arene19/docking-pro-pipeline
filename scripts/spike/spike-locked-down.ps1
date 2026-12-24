@@ -214,6 +214,20 @@ try {
 $wslcfg = "$env:USERPROFILE\.wslconfig"
 Note 'wslconfig_present' (Test-Path $wslcfg)
 if (Test-Path $wslcfg) { Note 'wslconfig' ((Get-Content $wslcfg) -join ' | ') }
+# In mirrored networking mode a Hyper-V firewall sits in front of WSL. Windows reaching
+# the app's own 127.0.0.1 service depends on LoopbackEnabled being true (spike 14); with
+# it off the app cannot reach its own API and reports E1025.
+try {
+    $hv = Get-NetFirewallHyperVVMSetting -PolicyStore ActiveStore -ErrorAction Stop |
+        Select-Object -First 1
+    Note 'hyperv_fw_loopback'  $hv.LoopbackEnabled
+    Note 'hyperv_fw_inbound'   $hv.DefaultInboundAction
+} catch { Note 'hyperv_fw_loopback' "unreadable: $($_.Exception.Message.Split([char]10)[0])" }
+try {
+    $prof = Get-NetFirewallHyperVProfile -PolicyStore ActiveStore -ErrorAction Stop
+    Note 'hyperv_fw_profiles' (($prof | ForEach-Object {
+        "$($_.Profile):enabled=$($_.Enabled),inbound=$($_.DefaultInboundAction)" }) -join ' ; ')
+} catch { Note 'hyperv_fw_profiles' 'unreadable' }
 
 # ---------------------------------------------------------------- 8. optional import
 if ($TryImport) {

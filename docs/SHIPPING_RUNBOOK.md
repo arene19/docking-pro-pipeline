@@ -183,7 +183,11 @@ Send this, not a conversation:
 >   imported per user afterwards and nothing is downloaded from Microsoft.
 > - The app imports one WSL distribution named `AreneDocking-<version>`, living in
 >   `%LOCALAPPDATA%\AreneDocking\distros\`. It touches no other distribution.
-> - **Network:** the API listens on **127.0.0.1 only**, never on the LAN. Outbound, the
+> - **Network:** the API listens on **127.0.0.1 only**, never on the LAN. If your WSL
+>   configuration uses **mirrored networking**, please leave the Hyper-V firewall's
+>   loopback allowance on (`Get-NetFirewallHyperVVMSetting` → `LoopbackEnabled : True`,
+>   which is the Windows default). With it off, the application cannot reach its own
+>   local service and will not open; it reports error **E1025**. Outbound, the
 >   app reaches two hosts, both ours: `updates.<domain>` (version check, HTTPS, sends the
 >   installed version and channel and nothing else) and `reports.<domain>` (only when a
 >   user presses *Report this problem*). Both can be blocked; set

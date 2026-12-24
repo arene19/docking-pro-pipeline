@@ -109,6 +109,65 @@ the mechanism the plan relies on: the Windows driver is what projects `libcuda` 
 `/usr/lib/wsl/lib`, and on this machine there is none to project. The GNINA question
 needs a machine with an NVIDIA GPU; `scripts/spike/spike-gpu.ps1` is written for it.
 
+### 14. Mirrored networking — **pass, with one new risk**
+
+Run with the owner's go-ahead, since `C:\Users\Admin\.wslconfig` applies to every distro
+on this machine. `networkingMode` was set to `mirrored`, `wsl --shutdown` run so it took
+effect, the test done, and the file **restored from a backup and verified byte-identical**;
+NAT is confirmed active again (the distro is back on 172.23.x while the host is on
+10.185.181.231). No container was running at the time, and all nine images and the
+`docking-pro-api` container are still there.
+
+Mirrored mode really was active: inside the distro `hostname -I` returned
+**10.185.181.231**, the host's own Wi-Fi address, instead of a 172.x NAT address.
+
+Two listeners were started in the distro with `setsid -f`, one on `127.0.0.1:8010` and
+one on `0.0.0.0:8011`, and probed from Windows:
+
+| From Windows | Result |
+|---|---|
+| `http://127.0.0.1:8010/` (bound to loopback) | **200** |
+| `http://127.0.0.1:8011/` | **200** |
+| `http://10.185.181.231:8010/` (the host's LAN address, loopback-bound listener) | no answer, as intended |
+| `http://10.185.181.231:8011/` (the host's LAN address, `0.0.0.0` listener) | **no answer** — see below |
+
+**The plan's `[spike]` item is answered: Windows reaches a WSL listener bound to
+127.0.0.1 in mirrored mode as well as in NAT mode.** So the desktop app's design
+(`DOCKING_PRO_API_BIND=127.0.0.1`) works in both networking modes.
+
+**New risk, and it is not small.** It works because the Hyper-V firewall that mirrored
+mode puts in front of WSL has `LoopbackEnabled: True`:
+
+```
+Get-NetFirewallHyperVVMSetting -PolicyStore ActiveStore
+  DefaultInboundAction  : Block
+  DefaultOutboundAction : Allow
+  LoopbackEnabled       : True        <- this is why 127.0.0.1 works
+Get-NetFirewallHyperVProfile -PolicyStore ActiveStore
+  Public / Private / Domain : Enabled=True, DefaultInboundAction=Block
+```
+
+A managed PC whose policy sets `LoopbackEnabled` to false, in mirrored mode, would stop
+**the app reaching its own API** — not a lab-network question but a "it does not open"
+question. That belongs in the error catalogue (`E1025`) and on the IT page, and it is one
+more thing for the corporate-image probe to read.
+
+**A plan claim needs qualifying.** The plan says that in mirrored mode `0.0.0.0` "is the
+lab LAN". Half right. The socket really is on the host's own interfaces — the distro
+holds the host's address — but the `0.0.0.0:8011` listener was **not** reachable even on
+the host's own LAN address, because `DefaultInboundAction` is `Block` on all three
+profiles. So the reason to bind 127.0.0.1 is not that `0.0.0.0` is automatically exposed;
+it is that `0.0.0.0` puts the socket on interfaces the lab can see and leaves only a
+firewall default we do not control standing in front of it. Exposure from a **second
+machine** on the same network was not tested, and a host probing its own address is not
+the same test.
+
+**VPN client: still untested.** This machine has none installed — the only adapters up
+are the Realtek Wi-Fi NIC and two Hyper-V virtual adapters. It stays on the list.
+
+Scripts: `C:\Users\Admin\AreneSpike\mirrored_test.sh`; the backup it was restored from is
+`C:\Users\Admin\AreneSpike\wslconfig.backup-NAT`.
+
 ## Scripts for the machines this one cannot answer for
 
 Three self-contained probes in `scripts/spike/`. Each runs as a normal user, prints a
@@ -134,12 +193,12 @@ three parse clean.
   were also running and kept the WSL VM alive.
 - **A locked-down corporate image.** Run `scripts/spike/spike-locked-down.ps1`.
   The plan's step 1 cannot close without this one.
-- **Mirrored networking and a VPN client.** Testable on this machine, but it needs
-  `networkingMode=mirrored` in `C:\Users\Admin\.wslconfig`, which applies to **every**
-  distro here including `docker-desktop`. **Waiting on the owner's go-ahead**; the file
-  is to be restored afterwards. Today's value: `memory=12GB processors=8 swap=8GB
-  localhostForwarding=true dnsTunneling=true autoProxy=true networkingMode=NAT`, plus
-  `[experimental] autoMemoryReclaim=gradual`.
+- ~~Mirrored networking~~ **done, pass** (14). What is left of that item: **a VPN
+  client**, which this machine does not have, and whether a managed PC's policy turns
+  `LoopbackEnabled` off on the Hyper-V firewall — both for the corporate image.
+- **Whether a `0.0.0.0` listener is reachable from another machine** on the same network
+  in mirrored mode (14). Needs a second PC; the host probing its own address is not the
+  same test.
 - **A managed EDR product scanning `ext4.vhdx`** (see 12). Comes with the corporate
   image.
 - **GPU: GNINA on the WSL NVIDIA driver** (see 13). Needs an NVIDIA machine;

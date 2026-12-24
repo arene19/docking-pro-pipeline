@@ -103,10 +103,20 @@ No Docker, no compose, no terminal, no `open.bat`, no per-customer pack.
   - strips CR from `.env` before loading it, since it may be edited on Windows;
   - sets what compose hard-codes (`DOCKING_PRO_DEPLOY=customer`, `DOCKING_PRO_ROOT=/app`,
     `MPLCONFIGDIR=/tmp/matplotlib`, port 8000);
-  - binds **127.0.0.1**, never `0.0.0.0`: in WSL's mirrored networking mode `0.0.0.0`
-    is the lab LAN. Windows reaching a WSL `127.0.0.1` listener in both NAT and
-    mirrored mode, and through VPN clients, is **[spike]** (NAT mode: *spike: pass*); the repo already needed
-    `scripts/ensure-windows-loopback.ps1` for a failure of this kind on `:8001`;
+  - binds **127.0.0.1**, never `0.0.0.0`. Windows reaches a WSL `127.0.0.1` listener in
+    **both NAT and mirrored mode** *(spike: pass, both)*; the repo already needed
+    `scripts/ensure-windows-loopback.ps1` for a failure of this kind on `:8001`. Two
+    things the mirrored-mode test changed (spike 14):
+    - **It works because the Hyper-V firewall has `LoopbackEnabled: True`.** In mirrored
+      mode that firewall sits in front of WSL, and a managed PC whose policy turns
+      loopback off would stop the app reaching **its own API**. That is an `E1025`
+      case, it belongs on the IT page, and the corporate-image probe reads the setting.
+    - `0.0.0.0` is not *automatically* the lab LAN: a `0.0.0.0` listener was unreachable
+      even on the host's own address, because the same firewall blocks inbound by
+      default on all three profiles. The rule stands, for a better reason — `0.0.0.0`
+      puts the socket on interfaces the lab can see and leaves only a firewall default
+      we do not control in front of it.
+    - **Through a VPN client: still [spike].** No VPN on the developer machine.
   - memory: compose caps the API at 4 GB (8 GB GPU). `serve` starts as root, creates a
     cgroup v2 group with that `memory.max`, moves itself in, then drops to `arene`
     (`setpriv`). No systemd needed *(spike: pass, a 256 MB cap OOM-killed a 600 MB
