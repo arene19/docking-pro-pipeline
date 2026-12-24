@@ -590,12 +590,19 @@ file, so they are cheaper together than apart.
   once, and both currently produce wrong output that nothing in the product surfaces.
 - **Each PR wants a regression test**, since much of this was reported as "the test hides
   it": `tests/test_paths_station_isolation.py` was marked expected-to-fail until `2d8e6e7` fixed D1 and dropped the
-  marker (§1; mutation-checked 2026-12-24, all 5 cases load-bearing) — the four claims that follow have had no
-  such check and are listed as written: the Vina batch
+  marker (§1; mutation-checked 2026-12-24, all 5 cases load-bearing), the Vina batch
   test patches out the function that deadlocks, the covalent-prep test writes the output
   file itself so the real `-o` is never exercised, the formula-escaping test covers only
   the single-value helper, and the pocket-detection test encodes the same wrong fpocket
-  layout the code assumes.
+  layout the code assumes. Each sentence here is still true of the test it names. Three of
+  the defects behind them are nonetheless closed and guarded: 07#1 and 07#11 in `88c84fa`
+  and 03#4 in `7d2cc48`, each mutation-checked on 2026-12-24 against tests that drive the
+  real subprocess, the real `-o` argument and both pandas dtypes — so read those three as
+  history, not as work outstanding. **The fpocket claim is the exception and is not
+  settled**: `fpocket` is not installed here, and both the old and the new pocket tests
+  author their own `_info.txt`, so the parser agrees with the fixture by construction and
+  no mutation can show whether either layout is what fpocket emits. It stays as written,
+  unverified for want of the tool, like 07#6.
 - **Reopened backlog items**, flagged against `AUDIT_BACKLOG.md` entries tagged FIXED or
   ALREADY OK, with evidence in the area files: P3-019 (D1), P3-001 (D5), N-006 (D9),
   N-017 (15#1), N-009 (02#9), N-015 (10#4), H-06 / P4-001 (10#5), P1-010 (07#10).
