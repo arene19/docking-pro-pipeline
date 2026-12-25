@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, apiErrorStatus, validationFailureText, type MasterConfig, type RunNotes, type RunPreflight } from "../api";
+import {
+  api,
+  apiErrorStatus,
+  finishedJobStatus,
+  validationFailureText,
+  type MasterConfig,
+  type RunNotes,
+  type RunPreflight,
+} from "../api";
 import { RunNotesPanel } from "../components/RunNotesPanel";
 import {
   activeLigandNames,
@@ -23,8 +31,6 @@ import { NoStationCard } from "../components/NoStationNotice";
 import ErrorNotice from "../components/ErrorNotice";
 
 const TERMINAL_STATUSES = new Set(["completed", "completed_with_errors", "failed", "cancelled", JOB_NOT_FOUND]);
-/** "Job already finished (cancelled)" — the 409 a cancel gets once the job is terminal. */
-const ALREADY_FINISHED_RE = /already finished \((\w+)\)/i;
 /** 14#4: until the server reports the tier, nothing may be saved or submitted. */
 const TIER_UNKNOWN_MESSAGE =
   "Still waiting for the server to report this install's tier — try again in a moment.";
@@ -440,17 +446,17 @@ export function RunPage() {
       setMsg("Cancelling… waiting for the job to reach a terminal status.");
       // Keep jobRun.busy true so polling continues until cancelled/completed/failed.
     } catch (e) {
-      const text = e instanceof Error ? e.message : String(e);
-      const finished = apiErrorStatus(e) === 409 ? ALREADY_FINISHED_RE.exec(text) : null;
+      const finished = finishedJobStatus(e);
       if (finished) {
         // Nothing failed: the job had already stopped. Show that, not an error.
-        const status = finished[1].toLowerCase();
-        settleJob(jobRun.jobId, status);
-        setMsg(`Job ${jobRun.jobId} is already ${status}.`);
+        settleJob(jobRun.jobId, finished);
+        setMsg(`Job ${jobRun.jobId} is already ${finished}.`);
       } else if (apiErrorStatus(e) === 404) {
         settleJob(jobRun.jobId, JOB_NOT_FOUND, "Job not found");
       } else {
-        setError(text);
+        // The error itself, not its message: a coded failure has to reach
+        // ErrorNotice whole for the Report button to carry the code and ref.
+        setError(e);
       }
       setCancelling(false);
     } finally {

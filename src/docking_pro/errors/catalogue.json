@@ -246,6 +246,41 @@
       "status": 500,
       "since": "1.0.5"
     },
+    "E3020": {
+      "title": "That run could not be found",
+      "hint": "The run id is not one this sign-in can open: it may have been deleted, or it may belong to another workspace. Pick the run again from the Results list.",
+      "area": "docking",
+      "status": 404,
+      "since": "1.0.5"
+    },
+    "E3021": {
+      "title": "The run had already finished",
+      "hint": "There was nothing left to cancel: the run stopped on its own before the request arrived. Open Results to see what it produced.",
+      "area": "docking",
+      "status": 409,
+      "since": "1.0.5"
+    },
+    "E3022": {
+      "title": "This run cannot be cancelled now",
+      "hint": "Only a queued or running job can be cancelled, and this one is in neither state. Reload the Run page to see where it actually is.",
+      "area": "docking",
+      "status": 409,
+      "since": "1.0.5"
+    },
+    "E3023": {
+      "title": "That workspace could not be found",
+      "hint": "The station id in the request is not one this server knows. Pick the workspace again on the Setup tab, or list the workspaces and use an id from that list.",
+      "area": "docking",
+      "status": 400,
+      "since": "1.0.5"
+    },
+    "E3024": {
+      "title": "No workspace was given",
+      "hint": "This request has to say which workspace to read. Choose a workspace on the Setup tab, or send station_id with the request.",
+      "area": "docking",
+      "status": 400,
+      "since": "1.0.5"
+    },
     "E4001": {
       "title": "Analysis failed",
       "hint": "The poses docked but could not be analysed. The results are still on disk; report this with the run id and the poses will usually open in a viewer.",
@@ -272,6 +307,20 @@
       "hint": "This run has no finished results yet. Wait for it to finish, or pick a run that has results.",
       "area": "export",
       "status": 409,
+      "since": "1.0.5"
+    },
+    "E4012": {
+      "title": "This run has no results yet",
+      "hint": "The run has not finished, so there is nothing to open. Watch it on the Run page; a run that failed or was cancelled never produces results.",
+      "area": "analysis",
+      "status": 409,
+      "since": "1.0.5"
+    },
+    "E4013": {
+      "title": "The summary report for this run is missing",
+      "hint": "The run finished but its summary file is not on disk, so it was deleted or moved after the run. Run it again, or open the poses from Results instead.",
+      "area": "analysis",
+      "status": 404,
       "since": "1.0.5"
     },
     "E5001": {

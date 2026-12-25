@@ -77,6 +77,12 @@ export type CodedError = {
   hint: string;
   ref: string;
   help_url?: string;
+  /**
+   * The few facts the UI needs beyond the message, when the server sends any.
+   * A cancel that lost the race carries `job_status`, the status the job
+   * stopped in — see `finishedJobStatus`.
+   */
+  fields?: Record<string, unknown>;
 };
 
 /** True for the coded-error body the API returns for every AreneError. */
@@ -111,6 +117,27 @@ export class ApiError extends Error {
 
 export function apiErrorStatus(e: unknown): number | null {
   return e instanceof ApiError ? e.status : null;
+}
+
+/**
+ * The status a job had already reached when a cancel arrived, or null.
+ *
+ * A cancel that loses the race is not a failure, so the Run page shows the
+ * status instead of a red box. The server says so with `E3021` and a
+ * `job_status` field; the regex is the pre-catalogue sentence
+ * ("Job already finished (cancelled)"), kept so an older API still settles the
+ * badge instead of showing an error.
+ */
+export function finishedJobStatus(e: unknown): string | null {
+  const coded = e instanceof ApiError ? e.coded : undefined;
+  if (coded?.code === "E3021") {
+    const status = coded.fields?.job_status;
+    if (typeof status === "string" && status.trim()) return status.trim().toLowerCase();
+  }
+  if (apiErrorStatus(e) !== 409) return null;
+  const text = e instanceof Error ? e.message : String(e);
+  const match = /already finished \((\w+)\)/i.exec(text);
+  return match ? match[1].toLowerCase() : null;
 }
 
 export type ResultsScopeQuery = { view_scope?: string; selected_run_id?: string | null };
