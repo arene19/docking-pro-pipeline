@@ -283,6 +283,47 @@ def test_post_json_treats_an_answer_it_cannot_parse_as_no_answer():
         assert answer is None, body[:40]
 
 
+# --------------------------------------- which update host this install uses
+
+
+def test_a_report_names_the_update_host_the_install_uses(client, monkeypatch):
+    """The channel does not say *where* an install updates from; this does.
+
+    Without it, the installs that have not moved off GitHub Releases are
+    invisible to us, and that migration is the reason the field exists.
+    """
+    monkeypatch.setattr(
+        report_routes,
+        "product_config",
+        lambda: {"update_manifest_url": "https://github.com/arene19/arene-docking-releases/releases/latest.json"},
+    )
+    payload = client.post("/ui/product/report/preview", json=_body()).json()["payload"]
+    assert payload["update_manifest_url"] == (
+        "https://github.com/arene19/arene-docking-releases/releases/latest.json"
+    )
+    assert payload["channel"] == "stable"
+
+
+def test_an_install_with_no_or_unusable_manifest_url_says_so(client, monkeypatch):
+    """A mistyped or non-http value is absent, not a URL we would believe."""
+    for cfg in ({}, {"update_manifest_url": ""}, {"update_manifest_url": "javascript:alert(1)"}):
+        monkeypatch.setattr(report_routes, "product_config", lambda cfg=cfg: cfg)
+        payload = client.post("/ui/product/report/preview", json=_body()).json()["payload"]
+        assert payload["update_manifest_url"] is None, cfg
+
+
+def test_the_manifest_url_is_scrubbed_like_every_other_fact(client, monkeypatch):
+    """A query string on an update URL would be the last thing to send us."""
+    monkeypatch.setattr(
+        report_routes,
+        "product_config",
+        lambda: {"update_manifest_url": "https://updates.example.com/stable/latest.json?token=sk-secret-123"},
+    )
+    payload = client.post("/ui/product/report/preview", json=_body()).json()["payload"]
+    assert "sk-secret-123" not in json.dumps(payload)
+    assert payload["update_manifest_url"].startswith("https://updates.example.com/stable/latest.json")
+
+
 def test_every_report_route_goes_through_auth():
     seen: list[str | None] = []
     router = APIRouter()

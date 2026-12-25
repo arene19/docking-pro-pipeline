@@ -168,6 +168,25 @@ def update_channel() -> str:
     return raw if raw in {"stable", "beta"} else "stable"
 
 
+def update_manifest_url() -> str | None:
+    """Where this install looks for updates, scrubbed, or None.
+
+    The channel alone does not say *which host* an install updates from, and
+    that is the question we cannot answer any other way. Updates ship from
+    GitHub Releases today and move to our own origin later
+    (``docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md``); the installs that
+    have not moved are otherwise invisible to us, and a migration you cannot
+    see the end of is a migration you cannot finish.
+
+    ``http_url`` first, so a mistyped or non-http value is reported as absent
+    rather than as a URL; ``scrub`` after, like every other fact, which also
+    drops a query string — a manifest URL has no business carrying one, and if
+    one ever did it would be the last thing we would want in a report.
+    """
+    url = http_url(product_config().get("update_manifest_url"))
+    return scrub(url, 300) if url else None
+
+
 # ------------------------------------------------------- free-text SMILES
 
 #: A token that *might* be a SMILES. Deliberately loose: it only selects
@@ -397,6 +416,8 @@ def build_report_payload(report: ReportIn) -> tuple[dict[str, Any], dict[str, st
         "ref": ref,
         "app_version": product_version(),
         "channel": update_channel(),
+        # Which update host this install actually uses, not just which channel.
+        "update_manifest_url": update_manifest_url(),
         "tier": current_tier_name(),
         "licence_fingerprint": licence_fingerprint(),
         "facts": collect_facts(report.host),
@@ -594,4 +615,5 @@ __all__ = [
     "report_endpoint",
     "trim_to_size",
     "update_channel",
+    "update_manifest_url",
 ]
