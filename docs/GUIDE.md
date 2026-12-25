@@ -24,3 +24,35 @@ limits raised on the host.
 
 Default Results/export scope is **Comparable setup**. All runs is inspection
 only. Docking scores are ranking scores, not measured affinities or ΔG.
+
+### Do not rank on raw score alone
+
+A Vina or Vinardo score grows more negative as a ligand grows, so the top of a
+list sorted on **Docking score** is largely the library's largest compounds.
+Every export and the Results table therefore carry size-normalised columns
+beside the score, in all tiers:
+
+| Column | Definition | Better |
+| --- | --- | --- |
+| `Heavy_Atom_Count` | non-hydrogen atoms in the exported SMILES | — |
+| `Score_Derived_LE_kcal_per_HA` | −score / heavy atoms | higher |
+| `Score_Derived_LipE` | −score − cLogP | higher |
+| `Score_Derived_BEI` | 1000 × (−score / 1.3642) / MW | higher |
+| `Efficiency_Basis` | which engine the row's metrics came from | — |
+
+These are **size-normalised docking scores, not measured ligand efficiencies**
+— the potency term is a docking score, not an assay result, so they cannot be
+compared with published LE/LipE/BEI values. They are computed only for kcal/mol
+engines (Vina, Vinardo) and never across engines; GNINA rows leave them blank
+and say so in `Efficiency_Basis`.
+
+**Results → Analysis** plots docking score against heavy-atom count with a
+fitted trend and the run's Pearson r. When score tracks size strongly (r ≤
+−0.5) the Hits tab shows a banner with a one-click **Sort by ligand
+efficiency**. The default order is still the engine-aware score order the API
+sends; clicking a sorted header a third time, or **Back to score order**,
+restores it.
+
+Practical reading: shortlist on raw score, then re-read the same rows by LE.
+A compound that is top-10 on both is worth more of your attention than one that
+is top-10 on score alone.

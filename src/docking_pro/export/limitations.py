@@ -37,6 +37,19 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "Exports may still offer Parent_Ligand_ID columns for provenance.",
     "GNINA CNN affinity and Vina score are not interchangeable — always rank within "
     "one scoring engine (see Scoring_Engine column).",
+    "Raw docking scores scale with heavy-atom count, so a hit list sorted on "
+    "Docking_Score_kcal_mol alone is largely a list sorted by molecular size. The "
+    "Score_Derived_* columns normalise for size; Heavy_Atom_Count is the denominator.",
+    "Score_Derived_LE_kcal_per_HA, Score_Derived_LipE and Score_Derived_BEI are computed "
+    "FROM the docking score, not from measured affinity. They are size-normalised scores, "
+    "not assay-derived ligand efficiencies, and Score_Derived_BEI substitutes a "
+    "score-implied pKd for the measured pIC50 the conventional definition uses. Size "
+    "normalisation removes a size bias; it does not turn a score into an affinity, and it "
+    "does not fix a wrong pose, a wrong protonation state or a wrong binding site.",
+    "Efficiency metrics are computed only for kcal/mol scoring engines (Vina, Vinardo) "
+    "and are never comparable across engines; Efficiency_Basis records which engine each "
+    "row's metrics came from, and is blank-with-a-reason for engines (GNINA) whose score "
+    "is not in kcal/mol.",
 )
 
 SCORE_DISCLAIMER = (
