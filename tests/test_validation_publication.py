@@ -150,6 +150,8 @@ def test_publisher_rebuilds_latest_json_byte_for_byte_except_the_timestamp(
             sys.executable,
             str(PUBLISH),
             "--latest-only",
+            "--latest-out",
+            str(tmp_path / "latest.json"),
             "--from-docking-power",
             str(DOCS / "validation" / "2026-12-06" / "default_results.json"),
             "--from-docking-power-repeat",
@@ -160,7 +162,10 @@ def test_publisher_rebuilds_latest_json_byte_for_byte_except_the_timestamp(
         cwd=str(REPO_ROOT),
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    after = json.loads(LATEST.read_text(encoding="utf-8"))
+    rebuilt = tmp_path / "latest.json"
+    assert rebuilt.is_file(), result.stdout + result.stderr
+    after = json.loads(rebuilt.read_text(encoding="utf-8"))
+    assert LATEST.read_text(encoding="utf-8"), "the committed copy must be left alone"
     before.pop("generated_at", None)
     after_without_time = dict(after)
     after_without_time.pop("generated_at", None)
@@ -171,3 +176,21 @@ def test_publisher_rebuilds_latest_json_byte_for_byte_except_the_timestamp(
         "docs/validation/latest.json is not what the publisher produces — "
         "re-run scripts/publish_validation_results.py and commit the result"
     )
+
+
+def test_validation_md_has_no_dangling_internal_links() -> None:
+    """Every `(#anchor)` in VALIDATION.md must point at a heading in it.
+
+    The page is the thing customers are pointed at, and half of it exists to
+    send the reader to the caveat that qualifies a number. A link that scrolls
+    nowhere drops the caveat silently, which is the one failure mode this page
+    cannot have.
+    """
+    text = VALIDATION_MD.read_text(encoding="utf-8")
+    anchors = {
+        re.sub(r"[^a-z0-9 \-]", "", heading.lower()).replace(" ", "-")
+        for heading in re.findall(r"^#{2,6} (.+)$", text, flags=re.MULTILINE)
+    }
+    links = set(re.findall(r"\]\(#([a-z0-9\-]+)\)", text))
+    dangling = sorted(links - anchors)
+    assert not dangling, f"VALIDATION.md links to headings that do not exist: {dangling}"

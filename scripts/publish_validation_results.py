@@ -233,6 +233,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Its reproducibility re-run, for the reproducibility block",
     )
     parser.add_argument("--latest-only", action="store_true", help="Only rebuild latest.json")
+    parser.add_argument(
+        "--latest-out",
+        default=None,
+        help="Write latest.json here instead of docs/validation/latest.json. For "
+        "checking what the publisher would produce without touching the committed "
+        "copy — a test that rewrites a published artifact leaves the tree dirty.",
+    )
     return parser.parse_args(argv)
 
 
@@ -300,7 +307,9 @@ def main(argv: list[str] | None = None) -> int:
             screening_json, date=date, results_dir=screening_dir
         )
 
-    latest_path = DOCS_VALIDATION / "latest.json"
+    latest_path = (
+        Path(args.latest_out) if args.latest_out else DOCS_VALIDATION / "latest.json"
+    )
     latest_path.parent.mkdir(parents=True, exist_ok=True)
     latest_path.write_text(json.dumps(latest, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {latest_path}")
