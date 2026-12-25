@@ -65,7 +65,7 @@ export const DERIVED_COLUMNS: DerivedColumnMeta[] = [
     units: "per kDa (score-derived)",
     sort: "higher_is_better",
     caption:
-      "Score_Derived_BEI = 1000 x pKd_proxy / MW, where pKd_proxy = -(docking score) / 1.3642 (dG = -1.3642 x pKd at 298.15 K). Conventional BEI uses a MEASURED pIC50/pKd; this column substitutes the docking score for it and therefore inherits every limitation of that score. It is not a measured BEI and cannot be compared with published BEI values.",
+      "Score_Derived_BEI = 1000 x pKd_proxy / MW, where pKd_proxy = -(docking score) / 1.3642 (dG = -1.3642 x pKd at 298.15 K). Conventional BEI uses a MEASURED pIC50/pKd; this column substitutes the docking score for it and therefore inherits every limitation of that score. It is not a measured BEI and cannot be compared with published BEI values. Blank when the tier does not export MW.",
     numeric: true,
   },
   {

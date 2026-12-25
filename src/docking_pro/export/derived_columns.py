@@ -358,7 +358,7 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
             "/ 1.3642 (dG = -1.3642 x pKd at 298.15 K). Conventional BEI uses a MEASURED "
             "pIC50/pKd; this column substitutes the docking score for it and therefore "
             "inherits every limitation of that score. It is not a measured BEI and cannot "
-            "be compared with published BEI values."
+            "be compared with published BEI values. Blank when the tier does not export MW."
         ),
         compute=_compute_bei,
         decimals=2,

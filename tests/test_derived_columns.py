@@ -400,11 +400,14 @@ def test_every_registry_column_is_an_export_column() -> None:
 
 
 def test_build_export_dataframe_fills_the_derived_columns(monkeypatch, tmp_path) -> None:
-    """End-to-end through the row assembly, not just the registry.
+    """End-to-end through the row assembly, on the Academic tier.
 
-    The SMILES, MW and LogP come off the ADMET profile exactly as a real export
-    reads them; nothing here recomputes a descriptor a second way. Aspirin at
-    -8.5 kcal/mol: 13 heavy atoms -> LE 0.654, LipE 8.5 - 1.31 = 7.19.
+    The SMILES comes off the station's own ligand library (``config.yaml``),
+    which is where Academic gets it — that tier does not export the ADMET
+    profile, so ``MW`` and ``LogP`` are absent and LipE and BEI are blank. That
+    is the shape an Academic customer sees, and ligand efficiency still works
+    there, which is the point of not gating it: aspirin's 13 heavy atoms at
+    -8.5 kcal/mol give LE = 8.5 / 13 = 0.654.
     """
     root = tmp_path
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(root))
@@ -429,18 +432,11 @@ def test_build_export_dataframe_fills_the_derived_columns(monkeypatch, tmp_path)
             }
         ]
     ).to_csv(pose_dir / "TargetA_screening_results.csv", index=False)
-    pd.DataFrame(
-        [
-            {
-                "Name": "aspirin",
-                "SMILES": ASPIRIN,
-                "MW": 180.16,
-                "LogP": 1.31,
-                "QED": 0.55,
-                "Lipinski": True,
-            }
-        ]
-    ).to_csv(station_root / "results" / "admet_profile.csv", index=False)
+    (station_root / "config.yaml").write_text(
+        "docking_params:\n  num_conformers: 1\nreceptors: {}\n"
+        f"ligands:\n  aspirin:\n    smiles: {ASPIRIN}\n",
+        encoding="utf-8",
+    )
 
     from docking_pro.export.report_export import build_export_dataframe
 
@@ -448,12 +444,32 @@ def test_build_export_dataframe_fills_the_derived_columns(monkeypatch, tmp_path)
     assert len(df) == 1
     row = df.iloc[0]
     assert row["Docking_Score_kcal_mol"] == -8.5
+    assert row["SMILES"] == ASPIRIN
     assert row[HEAVY_ATOM_COLUMN] == 13
     assert row[LIGAND_EFFICIENCY_COLUMN] == 0.654
-    assert row[LIPE_COLUMN] == pytest.approx(7.19)
-    # BEI = 1000 x (8.5 / 1.3642) / 180.16 = 34.58
-    assert row[BEI_COLUMN] == pytest.approx(34.58, abs=0.01)
     assert "Vina" in row[EFFICIENCY_BASIS_COLUMN]
+    # No ADMET profile on this tier, so the LogP/MW-dependent metrics stay
+    # blank rather than guessing a descriptor.
+    assert row[LIPE_COLUMN] is None
+    assert row[BEI_COLUMN] is None
+
+
+def test_derived_columns_use_the_admet_descriptors_already_on_the_row() -> None:
+    """With MW/LogP present (Pro's ADMET profile), all three metrics compute.
+
+    Aspirin at -8.5 kcal/mol with the ADMET profile's own MW 180.16 and
+    LogP 1.31:
+        LE   = 8.5 / 13                      = 0.654
+        LipE = 8.5 - 1.31                    = 7.19
+        BEI  = 1000 x (8.5 / 1.3642) / 180.16 = 34.58
+    Nothing here recomputes a descriptor: MW and LogP are read off the record
+    exactly as the row assembly left them.
+    """
+    record = apply_derived_columns(_row(MW=180.16, LogP=1.31))
+    assert record[HEAVY_ATOM_COLUMN] == 13
+    assert record[LIGAND_EFFICIENCY_COLUMN] == 0.654
+    assert record[LIPE_COLUMN] == pytest.approx(7.19)
+    assert record[BEI_COLUMN] == pytest.approx(34.58, abs=0.01)
 
 
 def test_registry_columns_round_trip_csv_excel_pdf_and_api(monkeypatch, tmp_path) -> None:

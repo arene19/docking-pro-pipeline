@@ -40,6 +40,12 @@ beside the score, in all tiers:
 | `Score_Derived_BEI` | 1000 × (−score / 1.3642) / MW | higher |
 | `Efficiency_Basis` | which engine the row's metrics came from | — |
 
+`Heavy_Atom_Count` and `Score_Derived_LE_kcal_per_HA` need only the docking
+score and the SMILES, so they are filled on **every tier**, including Academic.
+`Score_Derived_LipE` and `Score_Derived_BEI` additionally need LogP and MW,
+which come from the ADMET profile (Pro+); on Academic those two cells are
+blank rather than guessed.
+
 These are **size-normalised docking scores, not measured ligand efficiencies**
 — the potency term is a docking score, not an assay result, so they cannot be
 compared with published LE/LipE/BEI values. They are computed only for kcal/mol
