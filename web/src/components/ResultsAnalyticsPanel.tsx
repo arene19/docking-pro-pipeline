@@ -94,7 +94,7 @@ export function ResultsAnalyticsPanel({
 
       <div className="card">
         <h3>
-          Medchem pack {medchemEnabled ? "" : "(Pro+)"}{" "}
+          Medchem pack{" "}
           <Tip text="One ZIP for tomorrow’s meeting: landscape PDF + PNGs (top poses, methods line, interaction maps when available). Not Benchmark AUC/EF and not ELN push." />
         </h3>
         {!medchemEnabled ? (
@@ -166,7 +166,7 @@ export function ResultsAnalyticsPanel({
 
       <div className="card">
         <h3>
-          Benchmark / enrichment {benchmarkEnabled ? "" : "(Pro+)"}{" "}
+          Benchmark / enrichment{" "}
           <Tip text="ROC-AUC and enrichment factors from labeled actives/decoys — triage only, not clinical validation. Separate from the Medchem pack." />
         </h3>
         {!benchmarkEnabled ? (
@@ -348,7 +348,7 @@ export function ResultsAnalyticsPanel({
 
       <div className="card">
         <h3>
-          Post-docking analysis suite {publicationFiguresEnabled ? "" : "(Pro+)"}{" "}
+          Post-docking analysis suite{" "}
           <Tip text="Publication figures and ChimeraX session scripts for docked poses." />
         </h3>
         {!publicationFiguresEnabled ? (

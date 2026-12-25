@@ -42,6 +42,11 @@ _UNICODE_TO_LATIN1: dict[str, str] = {
 }
 
 
+
+# Report colours, matching the app theme (ink text, warm grey rules).
+_INK_RGB = (28, 31, 30)
+_RULE_RGB = (212, 209, 201)
+
 def _pdf_safe(text: str) -> str:
     """Encode text for core PDF fonts (Helvetica / latin-1)."""
     for source, replacement in _UNICODE_TO_LATIN1.items():
@@ -109,7 +114,7 @@ def _render_admet_section(pdf: FPDF, df: pd.DataFrame) -> None:
 
     pdf.set_font("Helvetica", "B", 7)
     for (header, _), width in zip(_ADMET_TABLE_COLUMNS, _ADMET_TABLE_WIDTHS):
-        pdf.cell(width, 6, header, border=1)
+        pdf.cell(width, 6, header, border="B")
     pdf.ln()
 
     pdf.set_font("Helvetica", "", 7)
@@ -118,11 +123,11 @@ def _render_admet_section(pdf: FPDF, df: pd.DataFrame) -> None:
             pdf.add_page()
             pdf.set_font("Helvetica", "B", 7)
             for (header, _), width in zip(_ADMET_TABLE_COLUMNS, _ADMET_TABLE_WIDTHS):
-                pdf.cell(width, 6, header, border=1)
+                pdf.cell(width, 6, header, border="B")
             pdf.ln()
             pdf.set_font("Helvetica", "", 7)
         for (_, column), width in zip(_ADMET_TABLE_COLUMNS, _ADMET_TABLE_WIDTHS):
-            pdf.cell(width, 6, _admet_cell(row.get(column)), border=1)
+            pdf.cell(width, 6, _admet_cell(row.get(column)), border="B")
         pdf.ln()
         pdf.set_x(pdf.l_margin)
 
@@ -413,7 +418,7 @@ def _render_run_caveats_section(pdf: FPDF, run_id: str | None) -> None:
         new_x=XPos.LMARGIN,
         new_y=YPos.NEXT,
     )
-    pdf.set_text_color(0, 0, 0)
+    pdf.set_text_color(*_INK_RGB)
     pdf.set_font("Helvetica", "", 8)
     for line in lines:
         pdf.multi_cell(pdf.epw, 4.5, _pdf_safe(f"- {line}"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
@@ -457,6 +462,11 @@ def build_pdf_report(
 
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=15)
+    # Same look as the app: ink text and light hairline rules under table rows,
+    # rather than black text in a full box grid.
+    pdf.set_text_color(*_INK_RGB)
+    pdf.set_draw_color(*_RULE_RGB)
+    pdf.set_line_width(0.2)
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 16)
     pdf.cell(0, 10, "Arene Docking Report", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
@@ -591,7 +601,7 @@ def build_pdf_report(
     headers = ["Ligand", "Target", "Score", "Heuristic band", "PLIP counts"]
     widths = [36, 36, 18, 34, 56]
     for header, width in zip(headers, widths):
-        pdf.cell(width, 6, header, border=1)
+        pdf.cell(width, 6, header, border="B")
     pdf.ln()
 
     pdf.set_font("Helvetica", "", 8)
@@ -609,7 +619,7 @@ def build_pdf_report(
                 _fit_text(pdf, _plip_compact_counts(row, cutoff_a=plip_cutoff), widths[4]),
             ]
             for value, width in zip(cells, widths):
-                pdf.cell(width, 6, value, border=1)
+                pdf.cell(width, 6, value, border="B")
             pdf.ln()
             pdf.set_x(pdf.l_margin)
         _render_plip_details_section(pdf, sorted_df, cutoff_a=plip_cutoff)

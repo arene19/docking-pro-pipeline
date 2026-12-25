@@ -953,9 +953,7 @@ export function ResultsPage() {
       <div className="hero">
         <h2>4. Results</h2>
         <p>
-          Overview dashboards, screening hits, PLIP / ADMET, pose gallery, run comparison, and
-          enrichment / publication tools.
-          {isProPlus && <span className="pill pro"> Pro+</span>}
+          Hits, interactions, poses and run comparison for this project.
         </p>
       </div>
       <ErrorNotice error={error} runId={selectedRunId} onDismiss={() => setError(null)} />
@@ -1076,17 +1074,13 @@ export function ResultsPage() {
         )}
       </div>
 
+      {/* Only shown where the feature is on; other tiers see no upsell box here. */}
+      {elnEnabled && (
       <div className="card">
         <h3 style={{ marginTop: 0 }}>
           Push to Benchling{" "}
           <Tip text="Sends docking hit assay results for the scoped run into your Benchling project. Enterprise only — not a full notebook entry." />
         </h3>
-        {!elnEnabled ? (
-          <p className="muted" style={{ marginBottom: 0 }}>
-            Enterprise: push hits to Benchling — assay scores and interaction blurbs for the
-            selected run, without copying CSVs. Contact sales to upgrade.
-          </p>
-        ) : (
           <>
             <p className="muted" style={{ marginTop: 0 }}>
               Creates docking hit assay result rows in your Benchling tenant for{" "}
@@ -1230,8 +1224,8 @@ export function ResultsPage() {
               </div>
             )}
           </>
-        )}
       </div>
+      )}
 
       {runNotes && runNotes.run_id === runNotesRunId && (
         <RunNotesPanel notes={runNotes} title={notesTitle} />
@@ -1254,7 +1248,7 @@ export function ResultsPage() {
             onClick={() => setTab(t.id)}
           >
             {t.label}
-            {t.pro && !isProPlus ? " (Pro+)" : ""}
+            {t.pro && !isProPlus ? <span className="tier-mark" title="Pro and Enterprise">Pro</span> : null}
           </button>
         ))}
       </div>
@@ -1540,7 +1534,7 @@ export function ResultsPage() {
 
       {tab === "compare" && (
         <div className="card">
-          <h3>Run comparison {caps?.features.run_compare ? "" : "(Pro+)"}</h3>
+          <h3>Run comparison</h3>
           {!caps?.features.run_compare ? (
             <p className="muted">
               Compare affinity deltas across two runs requires Pro tier or higher.{" "}

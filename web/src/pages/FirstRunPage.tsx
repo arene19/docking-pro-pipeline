@@ -1224,33 +1224,36 @@ export function FirstRunPage() {
         </details>
       )}
 
-      <div className="card">
-        <div className="row" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+      <nav className="stepper" aria-label="Guided setup steps">
+        <ol>
           {STEPS.map((label, i) => {
             const n = i + 1;
             const active = step === n;
             return (
-              <button
-                key={label}
-                type="button"
-                className={active ? undefined : "secondary"}
-                disabled={busy}
-                onClick={() => setStep(n)}
-              >
-                {n}. {label}
-              </button>
+              <li key={label}>
+                <button
+                  type="button"
+                  className={`step${active ? " active" : ""}${n < step ? " done" : ""}`}
+                  aria-current={active ? "step" : undefined}
+                  disabled={busy}
+                  onClick={() => setStep(n)}
+                >
+                  <span className="step-num" aria-hidden="true">{n}</span>
+                  {label}
+                </button>
+              </li>
             );
           })}
-        </div>
-        <p className="muted" style={{ marginBottom: 0 }}>
+        </ol>
+        <p className="muted stepper-meta">
           Project <code>{stationId}</code>
           {status?.completed ? " · guide completed" : status?.skipped ? " · guide skipped" : ""}
           {" · "}
-          <button type="button" className="secondary" disabled={busy} onClick={() => void skipGuide()}>
+          <button type="button" className="linkish" disabled={busy} onClick={() => void skipGuide()}>
             Skip guided setup
           </button>
         </p>
-      </div>
+      </nav>
 
       {step === 1 && (
         <div className="card">
