@@ -60,6 +60,30 @@ in the host. Enterprise can also pin updates off entirely (decision 5, already t
 **Worth putting in the IT letter in §6 of the runbook** — it turns the hardest objection
 into a configuration line.
 
+### The one thing here that cannot be fixed by an update
+
+**The manifest URL is the single address an update cannot change.** Everything else in
+the product can be repaired by shipping a new version — but a client whose
+`update_manifest_url` points at a host that has gone away cannot be told anything,
+including that it should look somewhere else. Those installs are reachable only by
+emailing the customer and talking them through a file.
+
+Two consequences, and they are the real content of this decision:
+
+- **Do not ship a customer install pointed at a CloudFront default domain**
+  (`d111111abcdef8.cloudfront.net`). It is fine for testing and for your own machines,
+  and it is tempting because it exists the moment the stack does — but if it ever becomes
+  the address in a shipped install, it is the address forever.
+- **The domain has to exist before the first paying install**, not before the first
+  release. So this decision and the domain in question 4 are the same decision in
+  practice: say yes to this and buying the domain becomes the next thing on the list,
+  ahead of step 12.
+
+If you would rather not pick a domain yet, the honest sequencing is: build `release.sh`
+against the CloudFront default domain, ship nothing to a customer until the domain is in
+place, and treat `updates.<domain>` as a blocker on the *first customer*, not on the
+release tooling. That keeps step 12 moving without painting anything into a corner.
+
 ### Cost, honestly
 
 Dominated by CloudFront egress. The arithmetic, not the tariff: 50 labs × a ~300 MB full
@@ -131,7 +155,8 @@ to release".
 ## What I need from you
 
 1. **Updates: S3 + CloudFront on our own domain — yes or no?** (This is decision 4, and it
-   unblocks step 12.)
+   unblocks step 12.) If yes, the domain stops being a loose end and becomes a blocker on
+   the first customer install — see "the one thing that cannot be fixed by an update".
 2. **One AWS Organization with two accounts, or a single account with tight IAM?**
 3. **Which region?** `eu-central-1` if your first labs are European, `us-east-1` if they
    are American, and `eu-central-1` if it is mixed or you do not know — the stricter
