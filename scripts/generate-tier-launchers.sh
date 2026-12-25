@@ -481,6 +481,15 @@ The desktop shell (Tauri) loads the **React** UI at \`http://127.0.0.1:8000/app\
 when \`DOCKING_PRO_UI=react\` (default for tier launchers). License keys, Google/SSO,
 and tier features stay on the Docker backend — unchanged.
 
+## Bundled shell pages
+
+\`ui/\` is the Tauri \`frontendDist\`: the static splash (\`index.html\`), Settings
+window (\`settings.html\`) and quit prompt (\`quit.html\`) that get compiled into
+the binary. There is no bundler and no generated \`dist/\` — the files in \`ui/\`
+*are* the bundle, so \`cargo build\` and \`npm run tauri build\` work from a clean
+clone with no staging step. Their colours and fonts come from \`ui/tokens.css\`,
+which \`scripts/apply-design.py\` generates from \`design/tokens.json\`.
+
 ## Tier shortcuts (v${VERSION})
 
 | Tier | Desktop (WSL) | Browser |

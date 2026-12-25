@@ -12,7 +12,7 @@ $env:Path = "$env:USERPROFILE\.cargo\bin;C:\Program Files\nodejs;$env:Path"
 
 Set-Location $DesktopDir
 python (Join-Path $DesktopDir 'scripts\generate-icons.py')
-& 'C:\Program Files\nodejs\npx.cmd' tauri icon (Join-Path $DesktopDir 'assets\docking-pro-icon-source.png')
+& 'C:\Program Files\nodejs\npx.cmd' tauri icon (Join-Path (Split-Path $DesktopDir -Parent) 'design\icon.png')
 
 Push-Location (Join-Path $DesktopDir 'src-tauri')
 cargo build --release

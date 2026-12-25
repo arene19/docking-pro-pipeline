@@ -4,11 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Arene Docking</title>
+    <link rel="stylesheet" href="tokens.css" />
     <style>
       body {
-        font-family: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-        background: #f7f6f3;
-        color: #1c1f1e;
+        font-family: var(--sans);
+        background: var(--bg);
+        color: var(--ink);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -25,24 +26,24 @@
         margin-bottom: 0.5rem;
       }
       p {
-        color: #5f6461;
+        color: var(--muted);
         line-height: 1.5;
       }
       #status {
-        color: #3d413f;
+        color: var(--ink);
         font-size: 0.95rem;
         min-height: 1.4em;
       }
       #elapsed {
-        color: #6b706d;
+        color: var(--muted);
         font-size: 0.85rem;
         margin-top: 0.35rem;
       }
       .spinner {
         width: 40px;
         height: 40px;
-        border: 3px solid #d4d1c9;
-        border-top-color: #1f5f4a;
+        border: 3px solid var(--border-strong);
+        border-top-color: var(--accent);
         border-radius: 50%;
         animation: spin 0.9s linear infinite;
         margin: 1.5rem auto;

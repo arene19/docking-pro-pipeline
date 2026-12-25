@@ -10,6 +10,9 @@ import pandas as pd
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
+from docking_pro.export.design_tokens import INK_RGB as _INK_RGB
+from docking_pro.export.design_tokens import RULE_RGB as _RULE_RGB
+from docking_pro.export.design_tokens import WARN_RGB as _WARN_RGB
 from docking_pro.export.limitations import (
     ADMET_HEURISTIC_CAPTION,
     SCORE_DISCLAIMER,
@@ -42,10 +45,6 @@ _UNICODE_TO_LATIN1: dict[str, str] = {
 }
 
 
-
-# Report colours, matching the app theme (ink text, warm grey rules).
-_INK_RGB = (28, 31, 30)
-_RULE_RGB = (212, 209, 201)
 
 def _pdf_safe(text: str) -> str:
     """Encode text for core PDF fonts (Helvetica / latin-1)."""
@@ -410,7 +409,7 @@ def _render_run_caveats_section(pdf: FPDF, run_id: str | None) -> None:
     if not lines:
         return
     pdf.set_font("Helvetica", "B", 11)
-    pdf.set_text_color(120, 60, 0)
+    pdf.set_text_color(*_WARN_RGB)
     pdf.cell(
         0,
         7,

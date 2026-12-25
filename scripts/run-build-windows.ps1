@@ -18,7 +18,7 @@ Write-Host "Regenerating icons from source artwork..."
 $iconScript = Join-Path $DesktopDir 'scripts\generate-icons.py'
 python $iconScript
 Write-Host "Running tauri icon (Windows-optimized embed)..."
-npx tauri icon (Join-Path $DesktopDir 'assets\docking-pro-icon-source.png')
+npx tauri icon (Join-Path (Split-Path $DesktopDir -Parent) 'design\icon.png')
 
 npm install
 Write-Host "Cleaning stale build artifacts..."
