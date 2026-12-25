@@ -208,23 +208,32 @@ export default function ReportProblem({ code = "", reference = "", runId = "", j
         </p>
       )}
 
-      <label htmlFor="report-what">What were you doing? (optional)</label>
-      <textarea
-        id="report-what"
-        rows={4}
-        value={userText}
-        onChange={(e) => setUserText(e.target.value)}
-        placeholder="I pressed Run on the Setup tab and it stopped after about a minute."
-      />
+      {/* The label wraps its control, as everywhere else in the app: a bare
+          <label> next to a bare <textarea> is inline, so both controls used to
+          come up beside their own label text instead of under it. */}
+      <div className="stacked-fields">
+        <label htmlFor="report-what">
+          What were you doing? (optional)
+          <textarea
+            id="report-what"
+            rows={4}
+            value={userText}
+            onChange={(e) => setUserText(e.target.value)}
+            placeholder="I pressed Run on the Setup tab and it stopped after about a minute."
+          />
+        </label>
 
-      <label htmlFor="report-email">Your email, if you would like an answer (optional)</label>
-      <input
-        id="report-email"
-        type="email"
-        value={replyTo}
-        onChange={(e) => setReplyTo(e.target.value)}
-        placeholder="you@yourlab.org"
-      />
+        <label htmlFor="report-email">
+          Your email, if you would like an answer (optional)
+          <input
+            id="report-email"
+            type="email"
+            value={replyTo}
+            onChange={(e) => setReplyTo(e.target.value)}
+            placeholder="you@yourlab.org"
+          />
+        </label>
+      </div>
 
       <p className="muted">
         The report carries the error code and reference, the app version, facts about this PC, and the

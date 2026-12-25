@@ -425,6 +425,32 @@ td {
   color: var(--text);
 }
 
+/* A column of full-width fields (the Report a problem form). Same idea as
+   .form-grid label - the label wraps its control and stacks above it - but one
+   field per row, because a textarea and an email address want the whole width
+   rather than a 180px grid cell. */
+.stacked-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.stacked-fields > label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.stacked-fields input,
+.stacked-fields textarea {
+  width: 100%;
+  font-weight: 500;
+  color: var(--text);
+}
+
 .check-list {
   display: flex;
   flex-direction: column;
