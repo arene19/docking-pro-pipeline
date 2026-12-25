@@ -7,10 +7,16 @@ Configuration lives in ``config/product.yaml`` (all keys optional)::
     support_url: https://example.com/support
     update_manifest_url: https://example.com/arene/latest.json
     crash_report_url: https://example.com/arene/crash
+    report_url: https://example.com/arene/v1/reports
 
 Environment overrides: ``DOCKING_PRO_HELP_URL``, ``DOCKING_PRO_SUPPORT_EMAIL``,
 ``DOCKING_PRO_SUPPORT_URL``, ``DOCKING_PRO_UPDATE_MANIFEST_URL``,
-``DOCKING_PRO_CRASH_REPORT_URL``.
+``DOCKING_PRO_CRASH_REPORT_URL``, ``DOCKING_PRO_REPORT_URL``.
+
+``report_url`` is where **Report this problem** posts (see
+:mod:`docking_pro.api.report_routes`); ``crash_report_url`` is the separate,
+opt-in, off-by-default automatic one, and is used as a fallback when only it is
+set.
 
 Rules this module keeps:
 
@@ -66,7 +72,14 @@ def _config() -> dict[str, Any]:
                 data = loaded
         except Exception as exc:  # malformed file must not break the app
             logger.warning("config/product.yaml could not be read: %s", exc)
-    for key in ("help_url", "support_email", "support_url", "update_manifest_url", "crash_report_url"):
+    for key in (
+        "help_url",
+        "support_email",
+        "support_url",
+        "update_manifest_url",
+        "crash_report_url",
+        "report_url",
+    ):
         env = os.environ.get(f"DOCKING_PRO_{key.upper()}")
         if env is not None and env.strip():
             data[key] = env.strip()
@@ -171,7 +184,13 @@ def check_for_update(manifest_url: str | None, current: str, *, timeout_s: float
     """Read the version manifest. Never downloads or installs a build.
 
     Expected manifest JSON: ``{"latest_version": "1.1.0", "released": "...",
-    "notes_url": "https://...", "download_url": "https://...", "message": "..."}``.
+    "notes_url": "https://...", "download_url": "https://...", "message": "...",
+    "fixes": ["E2104", ...]}``.
+
+    ``fixes`` names the error codes the release fixes, so an error view can say
+    **Fixed in 1.0.6 · Update now** instead of inviting a report for something
+    already repaired (see :mod:`docking_pro.api.report_routes`). It is optional;
+    a manifest without it reads as "fixes nothing we can name".
     """
     base = {"current_version": current, "manifest_url": manifest_url, "update_available": False}
     if not manifest_url:
@@ -208,6 +227,15 @@ def check_for_update(manifest_url: str | None, current: str, *, timeout_s: float
         "download_url": _http_url(manifest.get("download_url")),
         "update_available": newer,
         "message": str(manifest.get("message") or "")[:500] or None,
+        # Error codes this release fixes. Capped, and each one normalised, so a
+        # hostile or broken manifest cannot push arbitrary text into an error view.
+        "fixes": [
+            re.sub(r"[^A-Za-z0-9]", "", str(code))[:10]
+            for code in (manifest.get("fixes") or [])[:200]
+            if re.sub(r"[^A-Za-z0-9]", "", str(code))
+        ]
+        if isinstance(manifest.get("fixes"), list)
+        else [],
     }
 
 
@@ -288,6 +316,32 @@ def _post_json(url: str, payload: dict[str, Any], timeout_s: float = 8.0) -> int
         return int(resp.status)
 
 
+# ---------------------------------------------- shared with report_routes.py
+# Thin public names so the user-initiated bug report (report_routes.py) reuses
+# exactly this module's configuration, URL validation, tier lookup and HTTP
+# post, rather than growing a second copy of each.
+
+
+def product_config() -> dict[str, Any]:
+    """``config/product.yaml`` with the environment overrides applied."""
+    return _config()
+
+
+def http_url(value: Any) -> str | None:
+    """``value`` if it is an http(s) URL, else None."""
+    return _http_url(value)
+
+
+def post_json(url: str, payload: dict[str, Any], timeout_s: float = 8.0) -> int:
+    """POST ``payload`` as JSON and return the HTTP status."""
+    return _post_json(url, payload, timeout_s)
+
+
+def current_tier_name() -> str:
+    """The tier name, or ``unknown`` when it cannot be resolved."""
+    return _tier()
+
+
 # ------------------------------------------------------------------ routes
 
 
@@ -331,6 +385,7 @@ def register_product_routes(router: APIRouter, *, auth_fn) -> None:
             "support_email": email if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) else None,
             "update_manifest_url": _http_url(cfg.get("update_manifest_url")),
             "crash_report_url": _http_url(cfg.get("crash_report_url")),
+            "report_url": _http_url(cfg.get("report_url")),
             **crash_settings(),
         }
 
