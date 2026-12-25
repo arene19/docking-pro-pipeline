@@ -60,15 +60,22 @@ in the host. Enterprise can also pin updates off entirely (decision 5, already t
 **Worth putting in the IT letter in §6 of the runbook** — it turns the hardest objection
 into a configuration line.
 
-### The one thing here that cannot be fixed by an update
+### The manifest URL, and how hard it really is to change
 
-**The manifest URL is the single address an update cannot change.** Everything else in
-the product can be repaired by shipping a new version — but a client whose
-`update_manifest_url` points at a host that has gone away cannot be told anything,
-including that it should look somewhere else. Those installs are reachable only by
-emailing the customer and talking them through a file.
+*Correction to the first version of this brief, which said the manifest URL can never be
+changed.* It can: `update_manifest_url` is configuration, and an update can rewrite
+configuration. What is true is narrower — **the switchover only works while the old host
+still answers.** Ship one update that repoints the URL, leave the old host up for the
+long tail, and chase whatever has not checked in. An install that never takes that update
+before the old host dies is reachable only by emailing the customer and talking them
+through a file.
 
-Two consequences, and they are the real content of this decision:
+So moving hosts later is possible, and its cost is "one update plus a tail of stragglers
+to chase" — which is cheap with five customers and miserable with fifty. That is the
+real shape of this decision, and it is why it is about customer count more than about
+time (see the comparison below).
+
+Two consequences stand regardless:
 
 - **Do not ship a customer install pointed at a CloudFront default domain**
   (`d111111abcdef8.cloudfront.net`). It is fine for testing and for your own machines,
@@ -83,6 +90,29 @@ If you would rather not pick a domain yet, the honest sequencing is: build `rele
 against the CloudFront default domain, ship nothing to a customer until the domain is in
 place, and treat `updates.<domain>` as a blocker on the *first customer*, not on the
 release tooling. That keeps step 12 moving without painting anything into a corner.
+
+### Which is better, by customer count
+
+| | **Few customers (1–5)** | **Many customers (20+)** |
+|---|---|---|
+| **Now** | GitHub Releases is genuinely fine — no account, no domain, no cost, and if a lab's proxy blocks the download you know them by name and can email the file. S3 + CloudFront costs an afternoon and a domain. | S3 + CloudFront. Every new lab's IT is a fresh allowlist conversation, and with GitHub it is two hostnames instead of one, every time. |
+| **Later** | Either. Migrating while you are still small is one update and a handful of phone calls. | S3 + CloudFront — and arriving there late is the expensive route, because the tail of installs you must chase is the tail you spent years building. |
+
+**So the honest answer:** GitHub Releases is not wrong today, and it is wrong at scale.
+The cost of starting on our own origin is an afternoon; the cost of moving to it once
+there are forty labs is a migration you run by email. The thing that makes it better does
+not depend on scale — it is cheap now, and the alternative gets more expensive exactly as
+the product succeeds.
+
+Two things that are not about scale at all, and point the same way:
+
+- **Pulling a bad release.** On GitHub the only lever is deleting the asset, which is
+  also the file anybody mid-download is reading. With our own origin, payloads are
+  immutable and `latest.json` is one small mutable file.
+- **How it reads in procurement.** A pharma IT reviewer seeing the product fetch its own
+  updates from `objects.githubusercontent.com` reads a hobby project;
+  `updates.<our-domain>` reads a vendor. At Pro and Enterprise prices that is not
+  nothing.
 
 ### Cost, honestly
 
