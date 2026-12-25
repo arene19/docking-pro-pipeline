@@ -4,7 +4,7 @@
 This is the key the *app* trusts to decide that a download is ours. It is a
 different key from the Ed25519 licence key in ``vendor.env``
 (``DOCKING_PRO_LICENSE_PRIVATE_KEY``), deliberately: a leak of one must not
-compromise the other, and they have different lifetimes — a licence key is
+compromise the other, and they have different lifetimes - a licence key is
 rotated when a customer relationship changes, an update key only if it leaks,
 and rotating the update key means every install needs a new public key.
 
@@ -14,23 +14,11 @@ and rotating the update key means every install needs a new public key.
 
 ## What is signed, exactly
 
-The manifest, as canonical JSON, **with the signature fields removed**:
-
-    json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-encoded UTF-8. Sorted keys and no spaces so that signer and verifier agree
-byte for byte without either one preserving the other's formatting, and so a
-manifest can be pretty-printed for a human without invalidating it.
-
-The signature covers **every** field, which is the point: the version, the
-download URLs, each file's SHA-256, the channel, the ``fixes`` list and the
-``manifest_url`` redirect. An attacker who can answer the manifest request can
-therefore change none of them — including where the next check goes.
-
-The payload files themselves are not signed individually. Their SHA-256 is in
-the signed manifest, which is equivalent and much cheaper: the client verifies
-the manifest's signature, then checks each file it downloads against the hash
-the manifest gave.
+:mod:`docking_pro.updates.signing` says, and this script imports it rather
+than keeping a second copy: the app has to verify exactly what this signs, and
+two copies of a canonical form are two copies that can drift. In short: the
+manifest as canonical JSON with the signature fields removed, which covers
+every field including the ``manifest_url`` redirect.
 
 Exit status: 0 fine, 1 verification failed or refused, 2 usage error.
 """
@@ -45,10 +33,28 @@ import sys
 from pathlib import Path
 from typing import Any
 
-SIGNATURE_FIELDS = ("signature", "signature_alg")
-ALGORITHM = "ed25519-v1"
-PRIVATE_ENV = "DOCKING_PRO_UPDATE_PRIVATE_KEY"
-PUBLIC_ENV = "DOCKING_PRO_UPDATE_PUBLIC_KEY"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from docking_pro.updates.signing import (  # noqa: E402
+    ALGORITHM,
+    PRIVATE_ENV,
+    PUBLIC_ENV,
+    SIGNATURE_FIELDS,
+    SigningUnavailable,
+    canonical_bytes,
+    verify_manifest,
+)
+from docking_pro.updates.signing import sign_manifest as _sign_manifest  # noqa: E402
+
+__all__ = [
+    "ALGORITHM",
+    "PRIVATE_ENV",
+    "PUBLIC_ENV",
+    "SIGNATURE_FIELDS",
+    "canonical_bytes",
+    "sign_manifest",
+    "verify_manifest",
+]
 
 
 def _ed25519():
@@ -59,58 +65,14 @@ def _ed25519():
     return ed25519
 
 
-def canonical_bytes(manifest: dict[str, Any]) -> bytes:
-    """The exact bytes that get signed and verified.
-
-    Both sides must produce these identically, so this function is the
-    contract between ``release.sh`` and the updater in the app. Changing it
-    invalidates every manifest ever signed, which is what ``signature_alg``
-    is for.
-    """
-    body = {k: v for k, v in manifest.items() if k not in SIGNATURE_FIELDS}
-    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-
-
 def sign_manifest(manifest: dict[str, Any], private_b64: str) -> dict[str, Any]:
-    """Return a copy of ``manifest`` carrying its signature."""
-    ed25519 = _ed25519()
+    """Sign, and turn a bad key into a usage error rather than a traceback."""
     try:
-        key = ed25519.Ed25519PrivateKey.from_private_bytes(base64.b64decode(private_b64))
-    except Exception as exc:
-        sys.exit(f"The private key is not a base64 Ed25519 key: {exc}")
-    signed = dict(manifest)
-    signed.pop("signature", None)
-    signed["signature_alg"] = ALGORITHM
-    signature = key.sign(canonical_bytes(signed))
-    signed["signature"] = base64.b64encode(signature).decode("ascii")
-    return signed
-
-
-def verify_manifest(manifest: dict[str, Any], public_b64: str) -> tuple[bool, str]:
-    """``(ok, reason)``. Never raises: a bad manifest is an answer, not a crash."""
-    ed25519 = _ed25519()
-    # Order matters for the message, not for the outcome: a manifest with
-    # neither field is "not signed", which is the common and useful answer,
-    # while one that names an algorithm we do not know is a different problem.
-    signature_b64 = str(manifest.get("signature") or "")
-    if not signature_b64:
-        return False, "the manifest is not signed"
-    algorithm = str(manifest.get("signature_alg") or "")
-    if algorithm != ALGORITHM:
-        return False, f"unknown signature algorithm {algorithm!r} (expected {ALGORITHM})"
-    try:
-        key = ed25519.Ed25519PublicKey.from_public_bytes(base64.b64decode(public_b64))
-    except Exception as exc:
-        return False, f"the public key is not a base64 Ed25519 key: {exc}"
-    try:
-        signature = base64.b64decode(signature_b64)
-    except Exception:
-        return False, "the signature is not valid base64"
-    try:
-        key.verify(signature, canonical_bytes(manifest))
-    except Exception:
-        return False, "the signature does not match this manifest"
-    return True, ""
+        return _sign_manifest(manifest, private_b64)
+    except SigningUnavailable as exc:  # pragma: no cover - depends on the machine
+        sys.exit(str(exc))
+    except ValueError as exc:
+        sys.exit(str(exc))
 
 
 # ---------------------------------------------------------------- commands

@@ -12,7 +12,27 @@ support_url: ""
 #   {"latest_version": "1.1.0", "released": "2027-01-15",
 #    "notes_url": "https://.../release-notes", "download_url": "https://.../download",
 #    "message": "optional one-line note"}
+# Updates ship from GitHub Releases to begin with; if that address ever
+# changes, the manifest itself carries the new one (see update_public_key).
 update_manifest_url: ""
+
+# The base64 Ed25519 public half of the update signing key
+# (scripts/update_signing.py keygen). While it is set, a manifest that is not
+# signed by that key is refused whole - no version, no notes, no download
+# link - and only a verified manifest may move this install to another update
+# address via its signed "manifest_url" field. A release build ships the key;
+# set it here to try a signed manifest against a development install.
+update_public_key: ""
+
+# A signed manifest can name the address future checks should use, which is
+# how updates move to another host. Set this to false if you mirror our
+# latest.json on your own server: our copy names our address, so a
+# byte-for-byte mirror would otherwise send your installs back out to us.
+update_follow_manifest_url: true
+
+# DOCKING_PRO_UPDATE_CHECK=0 in .env turns update checking off completely,
+# for labs that must approve each version before it reaches users. There is no
+# config key for it: it belongs to the install, not to this file.
 
 # Opt-in crash reports (off by default; an admin turns them on in Settings)
 # are POSTed here as JSON. Leave empty to never send anything.

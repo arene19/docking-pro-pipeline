@@ -22,7 +22,14 @@ Rules this module keeps:
 
 * The update check runs only when the user asks. It sends one plain GET to the
   configured manifest URL (no query string, no identifiers) and never
-  downloads or installs anything.
+  downloads or installs anything. ``DOCKING_PRO_UPDATE_CHECK=0`` turns it off
+  entirely, for labs that must approve each version before it reaches users.
+* While this install knows an update public key, a manifest that is not
+  signed by it is refused whole - no version, no notes, no download link.
+  A manifest's signed ``manifest_url`` moves future checks to another address
+  (see :mod:`docking_pro.updates.source`); an unverified one never does, and
+  a site mirroring the manifest itself turns that off with
+  ``update_follow_manifest_url: false``.
 * Crash reporting is off by default. Nothing is sent unless an administrator
   turned it on; the preview endpoint returns byte-for-byte what would be sent.
 * Legal texts ship in ``docking_pro/legal/``; a file of the same name in
@@ -47,6 +54,13 @@ from pydantic import BaseModel, Field
 
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import get_project_root
+from docking_pro.updates.signing import verify_manifest
+from docking_pro.updates.source import (
+    SHIPPED_PUBLIC_KEY,
+    record_redirect,
+    redirect_in,
+    resolve_manifest_url,
+)
 
 logger = get_logger(__name__)
 
@@ -77,6 +91,8 @@ def _config() -> dict[str, Any]:
         "support_email",
         "support_url",
         "update_manifest_url",
+        "update_public_key",
+        "update_follow_manifest_url",
         "crash_report_url",
         "report_url",
     ):
@@ -180,7 +196,51 @@ def _version_tuple(text: str) -> tuple[int, ...]:
     return tuple(int(n) for n in nums[:4]) or (0,)
 
 
-def check_for_update(manifest_url: str | None, current: str, *, timeout_s: float = 6.0) -> dict[str, Any]:
+def update_public_key(cfg: dict[str, Any] | None = None) -> str:
+    """The key this install trusts to have signed a manifest.
+
+    ``config/product.yaml``'s ``update_public_key`` (or
+    ``DOCKING_PRO_UPDATE_PUBLIC_KEY``) first, then whatever the build shipped.
+    Empty means this install cannot verify anything, and so also cannot be
+    redirected to another update host.
+    """
+    cfg = _config() if cfg is None else cfg
+    return str(cfg.get("update_public_key") or "").strip() or SHIPPED_PUBLIC_KEY
+
+
+def update_redirect_allowed(cfg: dict[str, Any] | None = None) -> bool:
+    """Whether a verified manifest may move this install to another address.
+
+    On by default: it is how a change of update host reaches installs at all.
+    A site that mirrors ``latest.json`` on its own server sets
+    ``update_follow_manifest_url: false``, because our manifest names our
+    address and a byte-for-byte mirror would otherwise send their installs
+    straight back out to us - which is the thing they configured a mirror to
+    avoid.
+    """
+    cfg = _config() if cfg is None else cfg
+    raw = str(cfg.get("update_follow_manifest_url", "")).strip().lower()
+    return raw not in {"0", "false", "off", "no"}
+
+
+def update_checks_enabled() -> bool:
+    """``DOCKING_PRO_UPDATE_CHECK=0`` turns update checking off.
+
+    Regulated labs approve each version before it reaches users (GxP change
+    control), so an install has to be able to stop asking at all.
+    """
+    raw = str(os.environ.get("DOCKING_PRO_UPDATE_CHECK") or "").strip().lower()
+    return raw not in {"0", "false", "off", "no"}
+
+
+def check_for_update(
+    manifest_url: str | None,
+    current: str,
+    *,
+    timeout_s: float = 6.0,
+    public_key: str | None = None,
+    follow_redirect: bool | None = None,
+) -> dict[str, Any]:
     """Read the version manifest. Never downloads or installs a build.
 
     Expected manifest JSON: ``{"latest_version": "1.1.0", "released": "...",
@@ -191,12 +251,36 @@ def check_for_update(manifest_url: str | None, current: str, *, timeout_s: float
     **Fixed in 1.0.6 · Update now** instead of inviting a report for something
     already repaired (see :mod:`docking_pro.api.report_routes`). It is optional;
     a manifest without it reads as "fixes nothing we can name".
+
+    ``manifest_url`` is the configured address. The address actually asked may
+    be one a previous, verified manifest redirected this install to; it is
+    reported back as ``manifest_url``, with the configured one as
+    ``configured_manifest_url``.
     """
-    base = {"current_version": current, "manifest_url": manifest_url, "update_available": False}
-    if not manifest_url:
+    configured = manifest_url
+    if not update_checks_enabled():
+        return {
+            "current_version": current,
+            "manifest_url": configured,
+            "configured_manifest_url": configured,
+            "update_available": False,
+            "verified": False,
+            "status": "disabled",
+            "message": "Update checks are turned off on this install (DOCKING_PRO_UPDATE_CHECK=0).",
+        }
+    asked, _recorded = resolve_manifest_url(configured)
+    base = {
+        "current_version": current,
+        "manifest_url": asked,
+        "configured_manifest_url": configured,
+        "update_available": False,
+        "verified": False,
+        "manifest_url_moved_to": None,
+    }
+    if not asked:
         return {**base, "status": "not_configured", "message": "Update checks are not configured for this install."}
     request = urllib.request.Request(
-        manifest_url,
+        asked,
         headers={"Accept": "application/json", "User-Agent": f"AreneDocking/{current}"},
         method="GET",
     )
@@ -214,7 +298,53 @@ def check_for_update(manifest_url: str | None, current: str, *, timeout_s: float
         manifest = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return {**base, "status": "error", "message": "The version manifest is not valid JSON."}
+    key = update_public_key() if public_key is None else public_key
+    verified = False
+    if key:
+        ok, reason = verify_manifest(manifest, key)
+        if not ok:
+            # Refused whole, deliberately: a manifest we cannot place is not a
+            # weaker manifest, it is one somebody else may have written.
+            logger.warning("Refused the update manifest from %s: %s", asked, reason)
+            return {
+                **base,
+                "status": "error",
+                "message": f"The version manifest was refused: {reason}.",
+            }
+        verified = True
+    elif isinstance(manifest, dict) and manifest.get("manifest_url"):
+        logger.warning(
+            "The manifest from %s asks future checks to move, but this install has no update "
+            "public key, so the redirect was ignored.",
+            asked,
+        )
+    base = {**base, "verified": verified}
+
+    # Only a verified manifest may move this install to another update host:
+    # an unsigned redirect would hand every future update for this install to
+    # whoever answered this one request. See docking_pro.updates.source.
+    if verified:
+        target = redirect_in(manifest, asked=asked)
+        if target and (update_redirect_allowed() if follow_redirect is None else follow_redirect):
+            record_redirect(asked=asked, new_url=target, configured=configured)
+            base = {**base, "manifest_url_moved_to": target}
+        elif target:
+            logger.info(
+                "The manifest from %s names %s for future checks, but this install is "
+                "configured not to follow that (update_follow_manifest_url).",
+                asked,
+                target,
+            )
+
     if not isinstance(manifest, dict) or not str(manifest.get("latest_version") or "").strip():
+        if base["manifest_url_moved_to"]:
+            # A pointer-only manifest at the old host is a legitimate step of a
+            # host migration: it carries the new address and nothing else.
+            return {
+                **base,
+                "status": "moved",
+                "message": f"Update checks now use {base['manifest_url_moved_to']}.",
+            }
         return {**base, "status": "error", "message": "The version manifest has no latest_version."}
     latest = str(manifest["latest_version"]).strip()[:40]
     newer = _version_tuple(latest) > _version_tuple(current)
@@ -413,6 +543,13 @@ def register_product_routes(router: APIRouter, *, auth_fn) -> None:
             "support_url": _http_url(cfg.get("support_url")),
             "support_email": email if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) else None,
             "update_manifest_url": _http_url(cfg.get("update_manifest_url")),
+            # Which address this install actually asks, which is the configured
+            # one unless a signed manifest moved it. Support needs to be able
+            # to see that without reading files on a customer's PC.
+            "update_manifest_url_in_use": resolve_manifest_url(_http_url(cfg.get("update_manifest_url")))[0],
+            "update_checks_enabled": update_checks_enabled(),
+            "update_signature_checked": bool(update_public_key(cfg)),
+            "update_follows_manifest_url": update_redirect_allowed(cfg),
             "crash_report_url": _http_url(cfg.get("crash_report_url")),
             "report_url": _http_url(cfg.get("report_url")),
             **crash_settings(),
@@ -446,7 +583,13 @@ def register_product_routes(router: APIRouter, *, auth_fn) -> None:
     @router.post("/ui/product/update-check")
     def update_check(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> dict[str, Any]:
         auth_fn(x_api_key)
-        return check_for_update(_http_url(_config().get("update_manifest_url")), product_version())
+        cfg = _config()
+        return check_for_update(
+            _http_url(cfg.get("update_manifest_url")),
+            product_version(),
+            public_key=update_public_key(cfg),
+            follow_redirect=update_redirect_allowed(cfg),
+        )
 
     @router.put("/ui/product/crash-reports")
     def put_crash_settings(
