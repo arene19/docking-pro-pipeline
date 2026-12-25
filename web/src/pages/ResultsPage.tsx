@@ -21,6 +21,7 @@ import { useAppState } from "../state";
 import { HELP } from "../helpTips";
 import { Tip } from "../Tip";
 import { NoStationCard } from "../components/NoStationNotice";
+import ErrorNotice from "../components/ErrorNotice";
 
 type TabId = "overview" | "hits" | "interactions" | "structures" | "compare" | "analysis";
 
@@ -140,7 +141,9 @@ export function ResultsPage() {
       poses: Array<{ stem: string; ligand: string; model_count: number }>;
     }>
   >([]);
-  const [error, setError] = useState<string | null>(null);
+  // `unknown`, not a string: a coded failure has to reach ErrorNotice whole,
+  // or its code, its ref and the Report button are lost on the way to the box.
+  const [error, setError] = useState<unknown>(null);
   const [msg, setMsg] = useState<string | null>(null);
   /** Result of the last download: saved, or the reason nothing was saved. */
   const [dlOutcome, setDlOutcome] = useState<DownloadOutcome | null>(null);
@@ -207,7 +210,7 @@ export function ResultsPage() {
     if (capsRes.status === "fulfilled") {
       setCaps(capsRes.value);
       noteServerTier(capsRes.value.tier);
-    } else setError(errText(capsRes.reason));
+    } else setError(capsRes.reason);
     if (runsRes.status === "rejected") {
       setRuns([]);
       setRunsLoaded(false);
@@ -292,7 +295,7 @@ export function ResultsPage() {
     } catch (e) {
       if (seq !== interactionsSeq.current) return;
       setPlipRows([]);
-      setError(errText(e));
+      setError(e);
     }
     if (caps?.features.admet || isProPlus) {
       try {
@@ -320,7 +323,7 @@ export function ResultsPage() {
       else if (nHits !== undefined) parts.push(`${nHits} hit row(s)`);
       setMsg(`Refreshed ${new Date().toLocaleTimeString()} — ${parts.join(", ")}.`);
     } catch (e) {
-      setError(errText(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -621,7 +624,7 @@ export function ResultsPage() {
       setCompareWarnings(data.warnings || []);
       setCompareScoreLabel(data.score_label ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -638,7 +641,7 @@ export function ResultsPage() {
       await loadInteractions();
       await loadExportTable();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -690,7 +693,7 @@ export function ResultsPage() {
       const res = await api.downloadReportPdf(stationId, "selected", selectedRunId);
       setDlOutcome(finishDownload(res, "this run has no report to export."));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -704,7 +707,7 @@ export function ResultsPage() {
       const res = await api.downloadStationZip(stationId);
       setDlOutcome(finishDownload(res, "the project backup was empty."));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -718,7 +721,7 @@ export function ResultsPage() {
       const res = await api.downloadReportCsv(stationId, "selected", selectedRunId);
       setDlOutcome(finishDownload(res, "this run has no result rows."));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -746,7 +749,7 @@ export function ResultsPage() {
         ),
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -799,7 +802,7 @@ export function ResultsPage() {
             summary never combines runs.
           </p>
         </div>
-        {error && <div className="error">{error}</div>}
+        <ErrorNotice error={error} runId={selectedRunId} onDismiss={() => setError(null)} />
         {msg && <div className="success">{msg}</div>}
         {dlOutcome && (
           <div className={dlOutcome.kind === "success" ? "success" : "warn-banner"}>{dlOutcome.text}</div>
@@ -955,7 +958,7 @@ export function ResultsPage() {
           {isProPlus && <span className="pill pro"> Pro+</span>}
         </p>
       </div>
-      {error && <div className="error">{error}</div>}
+      <ErrorNotice error={error} runId={selectedRunId} onDismiss={() => setError(null)} />
       {msg && <div className="success">{msg}</div>}
       {dlOutcome && (
         <div className={dlOutcome.kind === "success" ? "success" : "warn-banner"}>{dlOutcome.text}</div>
