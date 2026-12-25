@@ -1,0 +1,320 @@
+{
+  "schema_version": 1,
+  "help_base_url": null,
+  "_comment": [
+    "The one error catalogue. Read by the Python API (docking_pro.errors), by the",
+    "desktop shell (desktop/src-tauri/src/errors.rs embeds this file), and by",
+    "docs/ERROR_CODES.md (generated with scripts/generate_error_docs.py).",
+    "",
+    "Rules, enforced by tests/test_error_catalogue.py:",
+    "  * a code's meaning never changes once released; to change it, retire the code",
+    "    and add a new one. Retired codes stay here with \"retired\": true so they are",
+    "    never reused.",
+    "  * ranges: E1xxx install and start-up, E2xxx receptor and ligand preparation,",
+    "    E3xxx docking and rescoring, E4xxx analysis and export, E5xxx licence and",
+    "    sign-in, E9xxx unexpected.",
+    "  * \"hint\" has to stand on its own with no network and no help page: the start-up",
+    "    codes are exactly the case where the user has neither.",
+    "  * \"legacy\" carries the name open.bat used, so an old launch.log still matches."
+  ],
+  "codes": {
+    "E1001": {
+      "title": "Docker is not installed",
+      "hint": "Install Docker Desktop and restart Windows, then open Arene Docking again. On the Windows installer that bundles its own runtime this error cannot happen; it means an older Docker-based install.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5",
+      "legacy": "DOCKER_MISSING"
+    },
+    "E1002": {
+      "title": "Docker Compose is unavailable",
+      "hint": "Update Docker Desktop to a version that includes Compose v2, then try again.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5",
+      "legacy": "COMPOSE_MISSING"
+    },
+    "E1003": {
+      "title": "Docker is not running",
+      "hint": "Open Docker Desktop and wait until it says Running, then open Arene Docking again.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5",
+      "legacy": "DOCKER_NOT_RUNNING"
+    },
+    "E1004": {
+      "title": "The compose file is missing",
+      "hint": "The install is incomplete. Re-extract the pack, keeping the whole folder, and try again.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5",
+      "legacy": "MISSING_COMPOSE"
+    },
+    "E1005": {
+      "title": "Less than 5 GB free on the system drive",
+      "hint": "Free disk space and try again. A full drive makes the container disk read-only part-way through a run, which fails in ways that look like a broken install.",
+      "area": "startup",
+      "status": 507,
+      "since": "1.0.5",
+      "legacy": "DISK_FULL"
+    },
+    "E1006": {
+      "title": "The runtime image is missing",
+      "hint": "The file docking-pro-image.tar is not in the pack and the image is not loaded. Re-extract the pack, or ask support for the image file.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5",
+      "legacy": "MISSING_IMAGE_TAR"
+    },
+    "E1007": {
+      "title": "The runtime image failed to load",
+      "hint": "The image file may have been truncated by the download or by antivirus. Download the pack again. Send launch.log with any report.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5",
+      "legacy": "IMAGE_LOAD_FAILED"
+    },
+    "E1008": {
+      "title": "The image in the pack is the wrong version",
+      "hint": "The bundled image does not carry the version this install expects. Report this with launch.log; the pack needs rebuilding.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5",
+      "legacy": "IMAGE_TAG_MISMATCH"
+    },
+    "E1009": {
+      "title": "Port 8000 is in use by something else",
+      "hint": "Another program is already listening on port 8000. Close it and try again. Arene Docking never stops programs it does not own.",
+      "area": "startup",
+      "status": 409,
+      "since": "1.0.5",
+      "legacy": "PORT_8000_IN_USE"
+    },
+    "E1010": {
+      "title": "Arene Docking could not start",
+      "hint": "The runtime did not start. Nothing unrelated was stopped. Try again; if it repeats, report this with launch.log.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5",
+      "legacy": "COMPOSE_FAILED"
+    },
+    "E1011": {
+      "title": "Started, but the API never became healthy",
+      "hint": "The runtime started but did not answer within 90 seconds. A slow first start after an update can do this once; try again. If it repeats, report this with launch.log.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5",
+      "legacy": "HEALTH_TIMEOUT"
+    },
+    "E1020": {
+      "title": "Windows Subsystem for Linux is not turned on",
+      "hint": "Arene Docking runs its science tools inside WSL. Use Turn on WSL in the installer, or ask IT to run: wsl --install --no-distribution. One restart is needed; setup then carries on by itself.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5"
+    },
+    "E1021": {
+      "title": "WSL is blocked on this PC",
+      "hint": "WSL is present but policy on this PC stops it running. Your IT department has to allow it. If they will not, Arene Docking can run on a lab server instead, with this app as a client.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5"
+    },
+    "E1022": {
+      "title": "The Arene Docking runtime is not installed",
+      "hint": "The WSL distribution this version needs is missing. Run the installer again; it will import it without touching your data folder.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5"
+    },
+    "E1023": {
+      "title": "The runtime failed to start",
+      "hint": "The WSL distribution is installed but would not start. Restart Windows and try again. If it repeats, Download diagnostics from the Help menu and report this.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5"
+    },
+    "E1024": {
+      "title": "The data folder is not writable",
+      "hint": "Arene Docking cannot write to its data folder. Check that the folder still exists and that you have access to it; a folder on a network drive that is offline does this.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5"
+    },
+    "E1025": {
+      "title": "Windows cannot reach the API inside WSL",
+      "hint": "The science runtime started but Windows cannot reach it on 127.0.0.1. If WSL uses mirrored networking, ask IT to confirm the Hyper-V firewall still allows loopback (Get-NetFirewallHyperVVMSetting, LoopbackEnabled must be True); a VPN client can also cause this. Restart Windows, and if it repeats report this with diagnostics.",
+      "area": "startup",
+      "status": 503,
+      "since": "1.0.5"
+    },
+    "E2001": {
+      "title": "The structure file could not be read",
+      "hint": "The file is not a PDB or mmCIF structure, or it is truncated. Open it in a viewer to check, or download it again.",
+      "area": "prep",
+      "status": 400,
+      "since": "1.0.5"
+    },
+    "E2002": {
+      "title": "That PDB ID could not be downloaded",
+      "hint": "Check the four-character ID. If it is right, the structure service may be unreachable from this PC: a proxy or firewall can block files.rcsb.org. You can also upload the file yourself.",
+      "area": "prep",
+      "status": 502,
+      "since": "1.0.5"
+    },
+    "E2010": {
+      "title": "Receptor preparation failed",
+      "hint": "The protein could not be turned into a docking-ready receptor. Try a different chain selection, or keep cofactors and ions on the Setup tab if the site needs them.",
+      "area": "prep",
+      "status": 422,
+      "since": "1.0.5"
+    },
+    "E2011": {
+      "title": "No protein chain was found in the structure",
+      "hint": "The file holds no protein chain to dock against. Check that you uploaded the receptor and not the ligand.",
+      "area": "prep",
+      "status": 422,
+      "since": "1.0.5"
+    },
+    "E2012": {
+      "title": "The chosen chain is not in the structure",
+      "hint": "Pick one of the chains the structure actually contains; the Setup tab lists them.",
+      "area": "prep",
+      "status": 400,
+      "since": "1.0.5"
+    },
+    "E2020": {
+      "title": "The ligand could not be read",
+      "hint": "The SMILES or structure file could not be parsed. Check the SMILES in a drawing tool, or supply an SDF.",
+      "area": "prep",
+      "status": 400,
+      "since": "1.0.5"
+    },
+    "E2021": {
+      "title": "No 3D conformer could be generated for the ligand",
+      "hint": "The molecule is probably over-constrained or has an impossible valence. Check the structure; a macrocycle may need more conformer attempts.",
+      "area": "prep",
+      "status": 422,
+      "since": "1.0.5"
+    },
+    "E2030": {
+      "title": "The docking box could not be worked out",
+      "hint": "No binding site was given and none could be detected. Pick a pocket on the Setup tab, or give a reference ligand to box around.",
+      "area": "prep",
+      "status": 422,
+      "since": "1.0.5"
+    },
+    "E3001": {
+      "title": "Docking failed",
+      "hint": "The docking engine stopped before producing poses. The log holds its own message; try again, and report this if it repeats on the same input.",
+      "area": "docking",
+      "status": 500,
+      "since": "1.0.5"
+    },
+    "E3002": {
+      "title": "Docking produced no poses",
+      "hint": "The engine ran but found nothing in the box. The box is usually too small or in the wrong place — check it on the Setup tab.",
+      "area": "docking",
+      "status": 422,
+      "since": "1.0.5"
+    },
+    "E3003": {
+      "title": "Docking ran out of memory",
+      "hint": "The run was stopped because it reached its memory limit. A smaller box, fewer conformers or a lower exhaustiveness will fit; a very large box is the usual cause.",
+      "area": "docking",
+      "status": 507,
+      "since": "1.0.5"
+    },
+    "E3004": {
+      "title": "The run was cancelled",
+      "hint": "The run was stopped before it finished, so there are no results. Start it again if that was not what you meant.",
+      "area": "docking",
+      "status": 409,
+      "since": "1.0.5"
+    },
+    "E3010": {
+      "title": "GNINA is not available in this install",
+      "hint": "GNINA rescoring needs the GPU edition. If this PC has an NVIDIA GPU, Settings offers Download the GPU edition.",
+      "area": "docking",
+      "status": 501,
+      "since": "1.0.5"
+    },
+    "E3011": {
+      "title": "GNINA failed on the GPU",
+      "hint": "GNINA could not use the GPU. Update the NVIDIA driver on Windows. Vina results are unaffected; you can re-run without GNINA rescoring.",
+      "area": "docking",
+      "status": 500,
+      "since": "1.0.5"
+    },
+    "E4001": {
+      "title": "Analysis failed",
+      "hint": "The poses docked but could not be analysed. The results are still on disk; report this with the run id and the poses will usually open in a viewer.",
+      "area": "analysis",
+      "status": 500,
+      "since": "1.0.5"
+    },
+    "E4002": {
+      "title": "Interaction analysis is unavailable",
+      "hint": "Interaction detection could not run, so the report falls back to geometric detection. Interaction counts may differ from a PLIP run.",
+      "area": "analysis",
+      "status": 501,
+      "since": "1.0.5"
+    },
+    "E4010": {
+      "title": "Export failed",
+      "hint": "The export could not be written. Check free disk space and that the results folder is still reachable, then try again.",
+      "area": "export",
+      "status": 500,
+      "since": "1.0.5"
+    },
+    "E4011": {
+      "title": "There is nothing to export",
+      "hint": "This run has no finished results yet. Wait for it to finish, or pick a run that has results.",
+      "area": "export",
+      "status": 409,
+      "since": "1.0.5"
+    },
+    "E5001": {
+      "title": "The licence key is not valid",
+      "hint": "The key could not be verified. Check that the whole key was pasted, or open the .arenelicense file we sent instead of typing it.",
+      "area": "licence",
+      "status": 400,
+      "since": "1.0.5"
+    },
+    "E5002": {
+      "title": "The licence has expired",
+      "hint": "Arene Docking keeps working with Academic features. Contact us for a renewed key; your data and results are untouched.",
+      "area": "licence",
+      "status": 403,
+      "since": "1.0.5"
+    },
+    "E5003": {
+      "title": "This feature needs a higher tier",
+      "hint": "Your licence does not include this feature. The Help menu shows which tier does.",
+      "area": "licence",
+      "status": 403,
+      "since": "1.0.5"
+    },
+    "E5010": {
+      "title": "Sign-in failed",
+      "hint": "Signing in through your organisation's identity provider did not complete. Try again; if it repeats, your IT department may need to allow this application.",
+      "area": "licence",
+      "status": 401,
+      "since": "1.0.5"
+    },
+    "E5011": {
+      "title": "The API key is missing or wrong",
+      "hint": "This install requires an API key. The key is in Settings; copy it from there.",
+      "area": "licence",
+      "status": 401,
+      "since": "1.0.5"
+    },
+    "E9000": {
+      "title": "Something went wrong",
+      "hint": "An unexpected error. The details are in the log. Press Report this problem and we will see exactly where it failed.",
+      "area": "unexpected",
+      "status": 500,
+      "since": "1.0.5"
+    }
+  }
+}

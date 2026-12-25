@@ -39,6 +39,7 @@ from docking_pro.api.job_store import (
     load_jobs,
     upsert_job,
 )
+from docking_pro.errors import AreneError, log_error
 from docking_pro.licensing.tier_manager import (
     Feature,
     ProductTier,
@@ -765,21 +766,33 @@ def _execute_job(
             # Another run (UI, batch, or a different API worker) holds the exclusive
             # pipeline lock for this station — same shared guard as everywhere else
             # (P3-001). Fail fast rather than silently retrying/queuing forever.
+            coded = log_error(logger, AreneError("E3001", detail=str(exc), job_id=job_id))
             _set_job_fields(
                 job_id,
                 status="failed",
                 run_id=outcome.get("run_id"),
                 pipeline_status="lock_held",
                 error=str(exc),
+                error_code=coded.code,
+                error_ref=coded.ref,
+                error_title=coded.title,
+                error_hint=coded.hint,
                 completed_at=datetime.now(timezone.utc).isoformat(),
             )
         except Exception as exc:
+            # Every failed job carries a code and a ref, so "my run failed" from a
+            # lab resolves to a line in the log instead of a description.
+            coded = log_error(logger, exc)
             _set_job_fields(
                 job_id,
                 status="failed",
                 run_id=outcome.get("run_id"),
                 pipeline_status=outcome.get("status") or "failed",
                 error=outcome.get("error") or str(exc),
+                error_code=coded.code,
+                error_ref=coded.ref,
+                error_title=coded.title,
+                error_hint=coded.hint,
                 completed_at=datetime.now(timezone.utc).isoformat(),
             )
         finally:
@@ -1250,6 +1263,27 @@ def create_app(*, recover_jobs: bool = False):
         if startup_error:
             return JSONResponse(status_code=503, content={"detail": startup_error})
         return await call_next(request)
+
+    @app.exception_handler(AreneError)
+    async def arene_error_handler(_request: Request, exc: AreneError):
+        """Turn a coded failure into the one body the UI knows how to show.
+
+        The log line goes out here, with the same ref the user sees, so a report
+        quoting "E2104, ref 7KQ-4F2" lands on the right lines.
+        """
+        log_error(logger, exc)
+        return JSONResponse(status_code=exc.status_code, content=exc.to_payload())
+
+    @app.exception_handler(Exception)
+    async def unexpected_error_handler(_request: Request, exc: Exception):
+        """Anything with no code becomes E9000 rather than a bare traceback.
+
+        The traceback goes to the log under this ref; the user gets a code to
+        quote and a Report button. Starlette's own HTTPException is handled by
+        FastAPI before reaching here, so this really is the unexpected case.
+        """
+        wrapped = log_error(logger, exc)
+        return JSONResponse(status_code=wrapped.status_code, content=wrapped.to_payload())
 
     @app.exception_handler(CorruptJobStoreError)
     async def corrupt_job_store_handler(_request: Request, exc: CorruptJobStoreError):
