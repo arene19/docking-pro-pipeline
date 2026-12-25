@@ -150,7 +150,9 @@ def test_collapse_ensemble_gnina_prefers_best_cnn_affinity() -> None:
             },
         ]
     )
-    collapsed = collapse_ensemble_screening_results(df, scoring_engine="gnina")
+    # ``scoring="best"`` is explicit now that the default is ``mean``: this test
+    # is about the CNN direction, not about which aggregation is the default.
+    collapsed = collapse_ensemble_screening_results(df, scoring="best", scoring_engine="gnina")
     assert len(collapsed) == 1
     assert collapsed.iloc[0]["best_cnn_affinity"] == 7.5
     assert collapsed.iloc[0]["ensemble_member"] == "frame_b"

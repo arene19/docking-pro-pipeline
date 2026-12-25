@@ -112,7 +112,7 @@ def test_pro_limits(monkeypatch) -> None:
     limits = TierManager.from_env().limits
     assert limits.plip_max_poses == 3
     assert limits.pocket_engines == ("fpocket", "p2rank")
-    assert limits.scoring_engines == ("vina", "gnina")
+    assert limits.scoring_engines == ("vina", "vinardo", "gnina")
     assert limits.cloud_backends == ("local",)
     assert limits.docking_modes == ("standard", "covalent")
     assert limits.max_ensemble_frames == 20

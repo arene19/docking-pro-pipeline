@@ -35,7 +35,11 @@ from docking_pro.chemistry.enantiomer_tools import (
     expand_ligands_with_stereoisomers,
 )
 from docking_pro.chemistry.tautomer_tools import collapse_tautomer_screening_results, expand_ligands_with_tautomers
-from docking_pro.chemistry.ensemble_tools import collapse_ensemble_screening_results
+from docking_pro.chemistry.ensemble_tools import (
+    collapse_ensemble_screening_results,
+    ensemble_aggregation_caption,
+    normalize_ensemble_aggregation,
+)
 from docking_pro.compliance.audit_events import record_audit_event
 from docking_pro.integrations.eln.dispatch import maybe_push_eln_hits
 from docking_pro.integrations.webhooks import maybe_notify_run_webhook
@@ -849,6 +853,37 @@ def _run_pipeline_locked(
         scoring_engine = str(dock_cfg.get("scoring_engine", "vina")).strip().lower()
         tier_name = tier_manager.tier.value
 
+        from docking_pro.pipeline.consensus import (
+            CONSENSUS_ENGINES_COLUMN,
+            consensus_from_screening_frames,
+            describe_consensus,
+            renumber_consensus_rank,
+            resolve_consensus_settings,
+        )
+        from docking_pro.pipeline.covalent_engine import VINARDO_COVALENT_MESSAGE
+
+        consensus_settings = resolve_consensus_settings(dock_cfg, scoring_engine=scoring_engine)
+        run_engines = consensus_settings.run_engines
+        multi_engine = len(run_engines) > 1
+        ensemble_aggregation = normalize_ensemble_aggregation(dock_cfg.get("ensemble_scoring"))
+        # Vinardo and the cross-engine consensus are the same Pro feature: a
+        # second physics-based scoring function is only useful next to the first.
+        if consensus_settings.enabled:
+            tier_manager.require_pro("Consensus scoring")
+        if "vinardo" in run_engines:
+            tier_manager.require_pro("Vinardo scoring")
+        for engine in run_engines:
+            # GNINA keeps its existing behaviour: Academic configs asking for it
+            # are downgraded further down rather than refused here, because the
+            # Run form already rewrites them to Vina.
+            if engine == "gnina":
+                continue
+            if engine not in tier_manager.limits.scoring_engines:
+                raise PermissionError(
+                    f"Scoring engine {engine!r} is not available on the "
+                    f"{tier_manager.display_name()} tier"
+                )
+
         ligand_sdf_dir = rel("results", "ligands")
         ligand_pdbqt_dir = rel("pdbqt_ligands")
         ligand_cache_dir = rel("results", "ligands", ".cache")
@@ -1011,6 +1046,12 @@ def _run_pipeline_locked(
             tier_manager.require_pro("Covalent docking")
         if docking_mode == "covalent" and dock_cfg.get("scoring_engine", "vina") == "gnina":
             raise ValueError("GNINA rescoring is not supported for covalent docking")
+        # Vinardo's weights were fitted on non-covalent complexes, and the
+        # covalent path scores a receptor-ligand conjugate whose score is
+        # already a different quantity. Refuse rather than report a number
+        # nobody has validated (mirrors the GNINA rejection above).
+        if docking_mode == "covalent" and "vinardo" in run_engines:
+            raise ValueError(VINARDO_COVALENT_MESSAGE)
 
         for target_name, target_info in receptors_dict.items():
             logger.info("Phase 2/3: receptor prep and docking for %s", target_name)
@@ -1063,7 +1104,7 @@ def _run_pipeline_locked(
                             download_pdb(pdb_code, rel("proteins", "raw"))
                         member_sources.append(("primary", raw_pdb))
 
-                member_frames: list[pd.DataFrame] = []
+                engine_member_frames: dict[str, list[pd.DataFrame]] = {}
                 target_prep_results: list[ReceptorPrepResult] = []
                 strip_disulfides, relax_sterics = receptor_prep_flags(
                     target_name,
@@ -1164,63 +1205,146 @@ def _run_pipeline_locked(
                     member_output = (
                         target_output / "members" / frame_label if ensemble_enabled else target_output
                     )
-                    df_member = virtual_screening(
-                        ligand_pdbqt_dir=ligand_pdbqt_dir,
-                        receptor_pdbqt=receptor_pdbqt,
-                        target_name=target_name,
-                        box_params=box_params,
-                        output_dir=member_output,
-                        exhaustiveness=box_params["exhaustiveness"],
-                        receptor_pdb=str(protonated_pdb if protonated_pdb.exists() else raw_pdb),
-                        flex_res_list=flex_res_list if docking_mode != "covalent" else [],
-                        allow_flexible_rigid_fallback=allow_flexible_rigid_fallback,
-                        needed_ligands=list(flat_ligands.keys()),
-                        num_modes=box_params["num_modes"],
-                        min_rmsd=dock_cfg.get("min_rmsd", 1.0),
-                        energy_range=energy_range,
-                        n_cpu=dock_cfg.get("n_cpu"),
-                        dock_timeout=dock_cfg.get("dock_timeout_s", 900),
-                        seed=random_seed,
-                        merge_mode="replace" if ensemble_enabled else merge_mode,
-                        run_id=run_id,
-                        run_timestamp=run_timestamp,
-                        progress_callback=progress_callback,
-                        scoring_engine=dock_cfg.get("scoring_engine", "vina"),
-                        cnn_scoring=dock_cfg.get("cnn_scoring", "rescore"),
-                        cnn_model=dock_cfg.get("cnn_model"),
-                        docking_mode=docking_mode,
-                        conjugate_paths=conjugate_paths,
-                        ligand_meta=ligand_meta,
-                        covalent_residue=covalent_residue,
-                        param_fingerprint=cache_identity,
-                    )
-                    if ensemble_enabled and df_member is not None and not df_member.empty:
-                        df_member = df_member.copy()
-                        df_member["ensemble_member"] = frame_label
-                        df_member["receptor_pdb"] = str(
-                            protonated_pdb if protonated_pdb.exists() else raw_pdb
+                    for engine in run_engines:
+                        # Each engine docks every ligand itself: a Vinardo rank
+                        # is not a rescore of Vina poses, it is its own search.
+                        engine_output = (
+                            member_output / "engines" / engine if multi_engine else member_output
                         )
-                    member_frames.append(df_member)
+                        engine_fingerprint = (
+                            cache_identity
+                            if engine == scoring_engine
+                            else docking_param_fingerprint(
+                                num_conformers=num_confs,
+                                seed=random_seed,
+                                box_params=box_params,
+                                exhaustiveness=int(box_params["exhaustiveness"]),
+                                engine=engine,
+                                tier=tier_name,
+                                extra={
+                                    "target_name": target_name,
+                                    "frame_label": frame_label,
+                                    "source_fp": file_content_fingerprint(source_pdb),
+                                },
+                            )
+                        )
+                        df_member = virtual_screening(
+                            ligand_pdbqt_dir=ligand_pdbqt_dir,
+                            receptor_pdbqt=receptor_pdbqt,
+                            target_name=target_name,
+                            box_params=box_params,
+                            output_dir=engine_output,
+                            exhaustiveness=box_params["exhaustiveness"],
+                            receptor_pdb=str(protonated_pdb if protonated_pdb.exists() else raw_pdb),
+                            flex_res_list=flex_res_list if docking_mode != "covalent" else [],
+                            allow_flexible_rigid_fallback=allow_flexible_rigid_fallback,
+                            needed_ligands=list(flat_ligands.keys()),
+                            num_modes=box_params["num_modes"],
+                            min_rmsd=dock_cfg.get("min_rmsd", 1.0),
+                            energy_range=energy_range,
+                            n_cpu=dock_cfg.get("n_cpu"),
+                            dock_timeout=dock_cfg.get("dock_timeout_s", 900),
+                            seed=random_seed,
+                            merge_mode="replace" if ensemble_enabled else merge_mode,
+                            run_id=run_id,
+                            run_timestamp=run_timestamp,
+                            progress_callback=progress_callback,
+                            scoring_engine=engine,
+                            cnn_scoring=dock_cfg.get("cnn_scoring", "rescore"),
+                            cnn_model=dock_cfg.get("cnn_model"),
+                            docking_mode=docking_mode,
+                            conjugate_paths=conjugate_paths,
+                            ligand_meta=ligand_meta,
+                            covalent_residue=covalent_residue,
+                            param_fingerprint=engine_fingerprint,
+                        )
+                        if df_member is not None and not df_member.empty:
+                            df_member = df_member.copy()
+                            if ensemble_enabled:
+                                df_member["ensemble_member"] = frame_label
+                                df_member["receptor_pdb"] = str(
+                                    protonated_pdb if protonated_pdb.exists() else raw_pdb
+                                )
+                        engine_member_frames.setdefault(engine, []).append(df_member)
 
                 if target_prep_results:
                     receptor_prep_summary[target_name] = _summarize_receptor_prep(target_prep_results)
 
-                combined = pd.DataFrame()
-                if ensemble_enabled:
-                    combined = (
-                        pd.concat(member_frames, ignore_index=True)
-                        if member_frames
-                        else pd.DataFrame()
+                engine_targets: dict[str, pd.DataFrame] = {}
+                for engine in run_engines:
+                    frames_for_engine = [
+                        frame
+                        for frame in engine_member_frames.get(engine, [])
+                        if frame is not None
+                    ]
+                    if ensemble_enabled:
+                        engine_combined = (
+                            pd.concat(frames_for_engine, ignore_index=True)
+                            if frames_for_engine
+                            else pd.DataFrame()
+                        )
+                        engine_targets[engine] = collapse_ensemble_screening_results(
+                            engine_combined,
+                            scoring=ensemble_aggregation,
+                            scoring_engine=engine,
+                        )
+                    else:
+                        engine_targets[engine] = (
+                            frames_for_engine[0] if frames_for_engine else pd.DataFrame()
+                        )
+
+                df_target = engine_targets.get(scoring_engine, pd.DataFrame())
+                if (
+                    ensemble_enabled
+                    and ensemble_aggregation == "best"
+                    and df_target is not None
+                    and not df_target.empty
+                ):
+                    # Only the optimistic mode is a caveat worth a run warning;
+                    # mean and worst carry their caption in the row's own
+                    # ensemble_aggregation column.
+                    add_run_warning(
+                        f"{target_name}: {ensemble_aggregation_caption(ensemble_aggregation)}"
                     )
-                    df_target = collapse_ensemble_screening_results(
-                        combined,
-                        scoring_engine=scoring_engine,
+                if consensus_settings.enabled:
+                    consensus_df = consensus_from_screening_frames(
+                        engine_targets,
+                        method=consensus_settings.method,
+                        missing=consensus_settings.missing,
                     )
-                    if df_target is not None and not df_target.empty:
-                        csv_path = target_output / f"{target_name}_screening_results.csv"
-                        df_target.to_csv(csv_path, index=False)
-                else:
-                    df_target = member_frames[0] if member_frames else pd.DataFrame()
+                    if df_target is not None and not df_target.empty and not consensus_df.empty:
+                        df_target = df_target.merge(consensus_df, on="ligand_name", how="left")
+                        contributing = sorted(
+                            {
+                                engine
+                                for engines in consensus_df[CONSENSUS_ENGINES_COLUMN]
+                                .dropna()
+                                .astype(str)
+                                for engine in engines.split(",")
+                                if engine
+                            }
+                        )
+                        if len(contributing) < len(run_engines):
+                            # Fewer engines produced scores than were asked for:
+                            # never let a degraded result pass as a consensus.
+                            add_run_warning(
+                                f"{target_name}: {describe_consensus(contributing, consensus_settings.method)}"
+                            )
+                    # The per-engine scores themselves, one row per engine, so a
+                    # score is never shown without the function that produced it.
+                    per_engine_rows = [
+                        frame
+                        for frame in engine_targets.values()
+                        if frame is not None and not frame.empty
+                    ]
+                    if per_engine_rows:
+                        long_path = target_output / f"{target_name}_consensus_screening.csv"
+                        long_path.parent.mkdir(parents=True, exist_ok=True)
+                        pd.concat(per_engine_rows, ignore_index=True).to_csv(long_path, index=False)
+                if (ensemble_enabled or multi_engine) and df_target is not None and not df_target.empty:
+                    csv_path = target_output / f"{target_name}_screening_results.csv"
+                    csv_path.parent.mkdir(parents=True, exist_ok=True)
+                    df_target.to_csv(csv_path, index=False)
 
                 if enable_plip:
                     run_rows = df_target[df_target["ligand_name"].isin(flat_ligands.keys())]
@@ -1299,6 +1423,11 @@ def _run_pipeline_locked(
                     df_target = collapse_stereoisomer_screening_results(
                         df_target, stereo_base_map, scoring_engine=scoring_engine
                     )
+                if consensus_settings.enabled:
+                    # The collapses above dropped enumerant rows, leaving gaps in
+                    # a rank that was computed over every variant. Renumber the
+                    # survivors without reordering them.
+                    df_target = renumber_consensus_rank(df_target)
                 # Rewrite campaign CSV after H-bond filter + tautomer/protonation
                 # collapse so on-disk matches in-memory winners (BETA-S-001).
                 if df_target is not None:

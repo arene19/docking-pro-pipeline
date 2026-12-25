@@ -33,6 +33,8 @@ TIER_COMPARISON_ROWS: list[tuple[str, str, str, str, Feature | None]] = [
     ("PDF embedded figures", "—", "✓", "✓", Feature.PDF_EMBEDDED_FIGURES),
     ("REST API", "—", "✓", "✓", Feature.REST_API),
     ("Benchmark / enrichment pack", "Teaser", "✓", "✓", Feature.BENCHMARK_PACK),
+    # Anchored after BENCHMARK_PACK, matching the Feature enum's own ordering.
+    ("Vinardo scoring + consensus rank (CPU)", "Teaser", "✓", "✓", Feature.CONSENSUS_SCORING),
     ("Medchem / investor pack", "Teaser", "✓", "✓", Feature.MEDCHEM_PACK),
     ("Library screening presets", "Teaser", "✓", "✓", Feature.LIBRARY_PRESETS),
     ("Compound registry (cross-run compound view, triage decisions)", "—", "✓", "✓", Feature.COMPOUND_REGISTRY),

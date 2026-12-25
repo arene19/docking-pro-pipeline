@@ -195,7 +195,9 @@ def test_ensemble_collapse_handles_unequal_columns_and_missing_ligands() -> None
             },
         ]
     )
-    collapsed = collapse_ensemble_screening_results(df)
+    # ``scoring="best"`` is explicit now that the default is ``mean``: this test
+    # is about ragged columns and a ligand missing from a frame, not the default.
+    collapsed = collapse_ensemble_screening_results(df, scoring="best")
     assert len(collapsed) == 2
     lig1 = collapsed[collapsed["ligand_name"] == "lig1"].iloc[0]
     lig2 = collapsed[collapsed["ligand_name"] == "lig2"].iloc[0]
