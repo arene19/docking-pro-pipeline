@@ -1,0 +1,237 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+# The whole report endpoint: a bucket, a function, a counter table, an alarm.
+#
+# Plain SAM rather than Terraform or CDK, because the goal for this account is
+# that one person can deploy it from a laptop with the AWS CLI they already
+# need for the release, with no state file to keep and no bootstrap stack. One
+# file, one command:
+#
+#   sam deploy --guided --stack-name arene-reports
+#
+# or, without SAM installed:
+#
+#   aws cloudformation package --template-file infra/reports/template.yaml \
+#       --s3-bucket <a build bucket> --output-template-file /tmp/reports.yaml
+#   aws cloudformation deploy --template-file /tmp/reports.yaml \
+#       --stack-name arene-reports --capabilities CAPABILITY_IAM \
+#       --parameter-overrides NotifyTo=... NotifyFrom=...
+#
+# Nothing here is shared with the product's own AWS resources. A report bucket
+# that a customer can write to indirectly has no business sitting next to
+# anything else we run.
+
+Description: Arene Docking — customer problem reports (step 15 of the install route B plan)
+
+Parameters:
+  NotifyTo:
+    Type: String
+    Description: Address that gets one line per arriving report. Empty disables notification.
+    Default: ""
+  NotifyFrom:
+    Type: String
+    Description: Verified SES sender. Empty disables notification.
+    Default: ""
+  RetentionDays:
+    Type: Number
+    Description: >-
+      How long a report is kept before it is deleted, with no archive and no
+      copy. This is the number the privacy paragraph quotes, so changing it
+      means changing that text too.
+    Default: 180
+    MinValue: 30
+    MaxValue: 730
+  AlarmTo:
+    Type: String
+    Description: Address told when the endpoint starts failing or is flooded.
+    Default: ""
+
+Conditions:
+  HasNotify: !And [!Not [!Equals [!Ref NotifyTo, ""]], !Not [!Equals [!Ref NotifyFrom, ""]]]
+  HasAlarm: !Not [!Equals [!Ref AlarmTo, ""]]
+
+Resources:
+  # ----------------------------------------------------------------- storage
+
+  ReportsBucket:
+    Type: AWS::S3::Bucket
+    # Retain, so tearing the stack down never silently destroys reports we have
+    # not answered. Deleting them is a deliberate act, not a side effect.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        # Off deliberately. A version is a second copy of a customer's report
+        # that the retention rule would have to delete separately, and that a
+        # mistaken "I deleted it" would not actually delete.
+        Status: Suspended
+      LifecycleConfiguration:
+        Rules:
+          - Id: retention
+            Status: Enabled
+            ExpirationInDays: !Ref RetentionDays
+          - Id: abort-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  ReportsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ReportsBucket
+      PolicyDocument:
+        Statement:
+          - Sid: DenyUnencryptedTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !Sub "arn:aws:s3:::${ReportsBucket}"
+              - !Sub "arn:aws:s3:::${ReportsBucket}/*"
+            Condition:
+              Bool:
+                # Quoted: IAM compares strings, and an unquoted YAML false is
+                # a boolean that some tooling renders as "False".
+                aws:SecureTransport: "false"
+
+  # Ticket counter and rate-limit counters. One table, TTL on, so it empties
+  # itself and there is no cleanup job anybody has to remember.
+  LimitsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  # ---------------------------------------------------------------- function
+
+  ReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: handler.lambda_handler
+      Runtime: python3.12
+      MemorySize: 256
+      Timeout: 15
+      # A cap, not a target: it is what stops a flood from becoming a bill.
+      ReservedConcurrentExecutions: 10
+      Environment:
+        Variables:
+          REPORTS_BUCKET: !Ref ReportsBucket
+          LIMITS_TABLE: !Ref LimitsTable
+          NOTIFY_TO: !Ref NotifyTo
+          NOTIFY_FROM: !Ref NotifyFrom
+          FIXES_KEY: index/fixes.json
+      FunctionUrlConfig:
+        # No API Gateway: one unauthenticated POST is the entire surface.
+        AuthType: NONE
+        Cors:
+          AllowOrigins: ["*"]
+          AllowMethods: ["POST"]
+          AllowHeaders: ["content-type"]
+          MaxAge: 86400
+      Policies:
+        # Write-only on the bucket. This function has no reason to read a
+        # report back, and not granting it the right means a compromise of the
+        # endpoint cannot read the reports already in it.
+        - Statement:
+            - Effect: Allow
+              Action: ["s3:PutObject"]
+              Resource: !Sub "arn:aws:s3:::${ReportsBucket}/*"
+            - Effect: Allow
+              Action: ["s3:GetObject"]
+              Resource: !Sub "arn:aws:s3:::${ReportsBucket}/index/*"
+            - Effect: Allow
+              Action: ["dynamodb:UpdateItem"]
+              Resource: !GetAtt LimitsTable.Arn
+        - !If
+          - HasNotify
+          - Statement:
+              - Effect: Allow
+                Action: ["ses:SendEmail"]
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    ses:FromAddress: !Ref NotifyFrom
+          - !Ref AWS::NoValue
+
+  # ------------------------------------------------------------------ alarms
+
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlarm
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlarmTo
+
+  ErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasAlarm
+    Properties:
+      AlarmDescription: The report endpoint is throwing. Reports are being lost.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ReportFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  ThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasAlarm
+    Properties:
+      AlarmDescription: >-
+        The function is hitting its concurrency cap, which means either a flood
+        or a customer in a retry loop. Reports are being refused.
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ReportFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+Outputs:
+  ReportUrl:
+    Description: Put this in config/product.yaml as report_url.
+    Value: !GetAtt ReportFunctionUrl.FunctionUrl
+  BucketName:
+    Description: Where reports land. scripts/report.py reads it.
+    Value: !Ref ReportsBucket
+  RetentionDays:
+    Description: Must match the number in the privacy text.
+    Value: !Ref RetentionDays
