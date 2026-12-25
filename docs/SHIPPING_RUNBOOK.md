@@ -131,40 +131,71 @@ clean refusal, and you lose the ability to reproduce the bad build.
 
 ## 5. Answering a report
 
-A report arrives as an email: ticket, code, ref, version, customer (resolved from the
-licence fingerprint), the user's text, and a link.
+A report arrives as an email: ticket, code, ref, version, channel, licence fingerprint,
+and whether they left an address. **Not** the user's text — that is behind the same
+credentials as the rest of the report, deliberately.
 
 ```bash
-./scripts/report.py get AR-1042                 # downloads it, opens the log at the ref   # [step 15]
-./scripts/report.py list --code E2104           # everyone who hit this                     # [step 15]
-./scripts/report.py list --customer "Acme"      # everything from one lab                   # [step 15]
+export ARENE_REPORTS_BUCKET=arene-reports-xxxx   # from the stack's BucketName output
+python3 scripts/report.py show AR-1042           # the whole report, readably
+python3 scripts/report.py list --code E2104      # everyone who hit this
+python3 scripts/report.py list --group-by code   # what to fix next
 ```
+
+*Corrected after step 15 was built: the command is `show`, not `get`; there is no
+`--customer` flag, because nothing maps a licence fingerprint to a customer name yet —
+that map belongs with licence issuance (§1), and until it exists you match the
+fingerprint by hand against what you recorded when you onboarded them.*
 
 **The loop, in order:**
 
-1. `report.py get AR-1042`. The **ref** (`7KQ-4F2`) is a random id written into the log
-   line that recorded the error, so the log opens at the failure, not at the top.
+1. `report.py show AR-1042`. The **ref** (`7KQ-4F2`) is a random id written into the log
+   line that recorded the error, so you can find the failure in the tail rather than
+   reading from the top.
 2. Reproduce. The report has the OS, WSL and GPU facts and the redacted log — and
    **no structures, SMILES or result files**, unless the user ticked the attachment box.
    If you cannot reproduce without their input files, ask; do not assume they are there.
+   Compound, receptor and project names appear as `<ligand-1>`, `<receptor-2>`: the
+   customer holds the list that maps those back, so ask them which one `<ligand-1>` was
+   if it matters.
 3. Fix it. Put `Fixes: E2104` in the commit message trailer — that is what puts the code
    in the next manifest's `fixes` list and makes the error say **Fixed in 1.0.6 · Update
    now** on every other install that hits it.
 4. `./scripts/release.sh 1.0.7 --channel beta`, then promote.
-5. `./scripts/report.py reply AR-1042 --fixed-in 1.0.7`. One mail, through the same SES
-   identity.
+5. `python3 scripts/report.py reply AR-1042 --fixed-in 1.0.7`. One mail, through the
+   same SES identity. It prints the message and asks before sending; `--dry-run` prints
+   and stops. If they left no address it says so and tells you to publish the fix
+   instead.
+6. `python3 scripts/report.py publish-fixes 1.0.7 E2104`. **This is the step that scales.**
+   After it, the next person to hit `E2104` is told by their own app that it is fixed in
+   1.0.7, before they write anything. `release.sh` (step 12) should call it with the
+   manifest's `fixes` list so it happens once per release.
 
 **If the code is `E9000`** the error was not in the catalogue: an unexpected exception.
 Give it a real code in the fix, or the next person gets the same bare traceback.
 
 **If several reports share one code**, that code is the next thing to fix, whatever else
 is on the list. `report.py list --group-by code` is the whole prioritisation method.
+*(Built in step 15, after this line was written.)*
 
 **Privacy, when a lab asks:** a report holds the code, ref, version, OS/WSL/GPU facts,
-up to a few hundred redacted log lines and the user's own text; it is stored encrypted in
-`eu-central-1` and deleted after 12 months; it can be deleted sooner by ticket or by
-fingerprint on request. Automatic crash reports are off unless they turned them on, and
-Enterprise can lock them off.
+up to a few hundred redacted log lines and the user's own text. Credentials, paths, email
+addresses and IP addresses are stripped; structures are removed; and their compound,
+receptor and project names are replaced by tokens, with the list that maps them back
+staying on their PC. The licence key is never sent — only a one-way fingerprint of it.
+Stored encrypted, deleted automatically after **180 days**, with no archive and no second
+copy; it can be deleted sooner by ticket on request. Nothing is attached unless the user
+ticked the box, which is off every time.
+
+Say this accurately: **automatic crash reports are a different thing.** They are off
+unless an administrator turned them on, Enterprise can lock them off — and they do *not*
+pseudonymise compound names, so a crash message can still carry one. Point a cautious lab
+at **Report a problem** and tell them to leave crash reporting off.
+
+*Corrected after step 15 was built: retention is 180 days, not 12 months (one number,
+enforced by the bucket's lifecycle rule and checked against the privacy text by a test),
+and the region is wherever the stack is deployed — the stack has not been deployed yet,
+so pick it then and write it here.*
 
 ---
 

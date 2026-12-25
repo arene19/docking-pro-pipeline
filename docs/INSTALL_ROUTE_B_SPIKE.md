@@ -250,6 +250,17 @@ Written 2026-12-24, updated 2026-12-25 (third session).
   first written — a pasted SMILES went out intact — which is why the free-text pass
   exists.
 
+- `claude/report-endpoint-step15` — **plan step 15, the report endpoint** (PR #75).
+  `infra/reports/` (SAM template, Lambda handler, its own redaction pass) and
+  `scripts/report.py` (list, show, reply, publish-fixes, `--group-by code`). The
+  second redaction pass is deliberately **not** the client's code: an old client runs
+  redaction we have since improved, and two passes from the same regexes fail the same
+  way. The privacy statement now describes problem reports in full and says 180 days,
+  with a test asserting that number matches the template's. **Nothing is deployed — no
+  AWS account has been touched.** Verified: 59 new tests, 121 in the container sweep.
+  Two bugs the tests caught: the blanket email rule destroyed `reply_to` and made every
+  report unanswerable, and `publish-fixes` validated its arguments after talking to S3.
+
 **What step 13 still needs** (second half, a follow-up PR): the shared React error view
 that shows `E2104 · ref 7KQ-4F2` with a Report button — deliberately left for step 14,
 which is where the button and its form belong — and converting the existing
@@ -263,15 +274,19 @@ rather than being mixed in with the machinery.
 2. The owner's answer on decision 4 (where updates are hosted) — it blocks step 12.
 3. Run the three probes on the machines they need. Step 1 cannot close without the
    corporate image.
-4. ~~Step 14 (Report a problem)~~ — done, PR #74. **Step 15 (the report endpoint)** is
-   next: Lambda + S3 + SES in `infra/reports/`, the server-side re-redaction (the client
-   may be an old version with weaker redaction), rate limits per licence fingerprint,
-   the retention rule, `scripts/report.py`, and the privacy paragraph. Step 14 left it a
-   clean wire contract: schema `arene-report/1`, codes and refs as opaque strings, the
-   `report_url` config key already read by the app.
+4. ~~Step 14 (Report a problem)~~ — done, PR #74. ~~Step 15 (the report endpoint)~~ —
+   done, PR #75. **The small thing left between them:** the endpoint answers with a
+   ticket (`AR-1042`) and `fixed_in`, and step 14's UI already renders both, but its
+   `send_report` reads only the HTTP status — so the customer never sees their ticket.
+   A few lines in `report_routes.py`, which exists only on #74, so it lands after it.
 5. The second half of step 13: the shared React error view with its Report button (it now
    has something to open — `ReportProblem` takes `code` and `reference` props), and
    converting the existing `HTTPException(..., detail=...)` call sites to codes.
+
+**Still needed from the owner before any of this ships:** decision 4 (where updates are
+hosted — it blocks step 12, and step 15's account is the natural place for both), an SES
+identity and a verified sender, and the region to deploy the reports stack in. Nothing in
+#75 can be verified against the real services until that account exists.
 
 **Note on Docker:** Docker Desktop was down when this session resumed and was started
 again to run the container suite. No container or image of yours was stopped or removed.
