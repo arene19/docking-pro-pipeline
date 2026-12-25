@@ -429,7 +429,7 @@ None of these are code, and each can hold up a release for weeks if left to the 
 | 9 | **Code-only updates:** base/app-layer split in the `wsl` stage, base hash in CI, symlinked app layers, apply with backup and automatic switch-back, tests that a changed requirement or apt package forces a full update | 3–4 days |
 | 10 | **Auto-update:** one update signing key; manifest check, prompt, download, signature and hash verification; silent re-run of the signed NSIS bundle for desktop and full updates; **Install update from file**; `DOCKING_PRO_UPDATE_CHECK` and Enterprise pinning; channels and "stop offering" | 1 week |
 | 11 | **One installer + first-launch activation:** licence paste and `.arenelicense` file, first-launch generation of the API and audit keys; **Turn on WSL** button with restart-and-resume | 3–4 days |
-| 12 | **`scripts/release.sh`:** one command from tag to signed, uploaded release (all three update kinds, installer, `.areneupdate`, manifest with `fixes`), plus `--promote` | 3 days |
+| 12 | **`scripts/release.sh`** *(built: PR #76; cannot cut a real release until steps 2–10 provide the payloads)*. One command from tag to signed, uploaded release, plus `--promote` and `--pull`. It orchestrates `verify-release.sh`, `update-customer.sh`, `check_release_secrets.py` and `assert-customer-pack.sh` rather than replacing them | 3 days |
 | 13 | **Error catalogue:** `catalogue.json` plus the `errors` module that loads it, `AreneError`, the FastAPI handler, refs in logs, one error view in React, the same file embedded in the desktop for pre-start codes, the generated help page, and the test that holds all three in step; convert the most common existing failures first (receptor prep, docking, licence, start-up), the rest as they are touched | 1 week |
 | 14 | **Report a problem** *(built: PR #74)*. Form with preview, redaction tests (no SMILES or structures leave by default), send or save-and-email, "Fixed in" from the manifest. Two corrections to this row as written: the **opt-in crash reporter already existed** end to end (`web/src/crashReporter.ts`, `product_routes.py`), so step 14 built the user-initiated report beside it and left it alone; and redaction alone was **not** enough to keep the promise — a log line keeps the molecule's name even after paths and SMILES go, so the names this install uses are pseudonymised into `<ligand-1>` tokens, with the map shown to the user and never sent | 1 week |
 | 15 | **Report endpoint** *(built: PR #75, not deployed)*. SAM template, Lambda, server-side redaction, rate limits, retention rule, `scripts/report.py`, privacy paragraph. Two notes for whoever deploys it: the stack needs **an SES identity, a verified sender and a region** that nobody has chosen yet, and the retention number lives in two places (template default and `privacy.md`) with a test holding them equal. One correction to this row: "server-side redaction" is not a second copy of the client's — it was written separately and is stricter, because an old client runs rules we have since improved and two passes from one set of regexes fail the same way | 3–4 days |
@@ -461,8 +461,14 @@ not change. Keep the Docker route for Windows as a fallback for at least one rel
 2. ~~Enabling WSL~~ **Decided:** the **Turn on WSL** button plus the IT page; Enterprise
    policy can hide the button.
 3. ~~Windows Docker route~~ **Decided:** kept for one release as a fallback.
-4. **Where updates are hosted — the only decision still open, and it blocks
-   `release.sh` (step 12).** Recommended: **our own S3 bucket behind CloudFront**, on a
+4. ~~Where updates are hosted~~ **Decided 2026-12-25: GitHub Releases for now**, from the
+   public `arene19/arene-docking-releases` repository, moving to our own S3 + CloudFront
+   origin later. The move stays possible because the manifest carries a signed
+   `manifest_url` redirect — **that field has to ship before the first customer install,
+   or it stops being reversible.** The reasoning, and the three questions still open
+   (accounts, region, domain), are in
+   [`docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md`](decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md).
+   Originally recommended: **our own S3 bucket behind CloudFront**, on a
    domain of ours, because pulling a bad release is then a rewrite of one small file
    rather than deleting the asset clients are mid-download on, and because a lab's IT
    allowlists one name instead of `github.com` *and*

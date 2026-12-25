@@ -261,6 +261,17 @@ Written 2026-12-24, updated 2026-12-25 (third session).
   Two bugs the tests caught: the blanket email rule destroyed `reply_to` and made every
   report unanswerable, and `publish-fixes` validated its arguments after talking to S3.
 
+- `claude/release-script-step12` — **plan step 12, `release.sh`** (PR #76). It
+  orchestrates the existing release scripts rather than replacing them, plus
+  `update_signing.py` (a key separate from the licence key), `build_update_manifest.py`
+  (payload hashes, `Fixes:` trailers, signing), `--promote` (re-signs the beta bytes
+  rather than rebuilding them) and `--pull` (repoints the channel, leaves the payload so
+  anybody mid-download finishes). The signature covers every field including
+  `manifest_url`, with a test per field. **It cannot cut a real release yet** — there are
+  no payloads to publish until steps 2–10 exist, and it fails with a message saying so.
+  Verified: 37 new tests, and a signed/verified/tampered round trip through the real
+  CLIs. No key was written to `vendor.env` and nothing was published.
+
 **What step 13 still needs** (second half, a follow-up PR): the shared React error view
 that shows `E2104 · ref 7KQ-4F2` with a Report button — deliberately left for step 14,
 which is where the button and its form belong — and converting the existing
@@ -283,11 +294,17 @@ rather than being mixed in with the machinery.
    has something to open — `ReportProblem` takes `code` and `reference` props), and
    converting the existing `HTTPException(..., detail=...)` call sites to codes.
 
-**Still needed from the owner before any of this ships:** four answers, written up with
+**Decided 2026-12-25:** updates ship from **GitHub Releases** for now, from the public
+`arene19/arene-docking-releases` repository (created, README for customers and their IT,
+no releases yet). The move to our own CloudFront origin stays open because the manifest
+now carries a signed `manifest_url` redirect — that field has to ship **before the first
+customer**, or the move stops being reversible.
+
+**Still needed from the owner before any of this ships:** three of the four answers, written up with
 the reasoning in `docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md` — update hosting
-(decision 4, blocks step 12), one Organization with two accounts or a single account,
-the region (it goes in the privacy statement, so it is awkward to change), and the
-domain. Nothing in #75 can be verified against the real services until that account
+one Organization with two accounts or a single account, the region (it goes in the
+privacy statement, so it is awkward to change), and the domain. (Decision 4 is answered:
+GitHub Releases now, our own origin later.) Nothing in #75 can be verified against the real services until that account
 exists, and SES has to leave the sandbox before a real customer can be answered at all.
 
 **Note on Docker:** Docker Desktop was down when this session resumed and was started
