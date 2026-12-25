@@ -1,0 +1,391 @@
+"""The release tooling: signing, the manifest, and what refuses to ship.
+
+The signature tests are the ones that matter. An attacker who can answer a
+manifest request — a hostile proxy, a poisoned DNS answer, a compromised
+download host — must not be able to change *anything* the client acts on, and
+that includes where the client looks next time. So each field gets its own
+test rather than one "tampering is detected" test, because the one that is
+missing is the one that will be unsigned.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+SCRIPTS = REPO / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+pytest.importorskip("cryptography")
+
+import build_update_manifest as bum  # noqa: E402
+import update_signing as signing  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def keypair() -> tuple[str, str]:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    private = ed25519.Ed25519PrivateKey.generate()
+    priv = base64.b64encode(
+        private.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+    ).decode()
+    pub = base64.b64encode(
+        private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
+        )
+    ).decode()
+    return priv, pub
+
+
+def a_manifest(**overrides) -> dict:
+    base = {
+        "schema": "arene-update/1",
+        "latest_version": "1.0.6",
+        "channel": "stable",
+        "released": "2026-12-25",
+        "payloads": {
+            "full": {
+                "url": "https://example.test/v1.0.6/arene-docking-1.0.6-full.areneupdate",
+                "filename": "arene-docking-1.0.6-full.areneupdate",
+                "size_bytes": 1234,
+                "sha256": "a" * 64,
+            }
+        },
+        "fixes": ["E3002"],
+        "manifest_url": "https://example.test/stable/latest.json",
+        "notes_url": None,
+        "message": None,
+        "minimum_version": None,
+    }
+    base.update(overrides)
+    return base
+
+
+# ------------------------------------------------------------- signing
+
+
+def test_a_signed_manifest_verifies(keypair):
+    priv, pub = keypair
+    signed = signing.sign_manifest(a_manifest(), priv)
+    ok, reason = signing.verify_manifest(signed, pub)
+    assert ok, reason
+
+
+def test_the_canonical_form_does_not_depend_on_key_order_or_spacing():
+    """Signer and verifier must agree byte for byte without sharing a formatter."""
+    one = {"b": 2, "a": 1, "payloads": {"z": 1, "y": 2}}
+    two = {"a": 1, "payloads": {"y": 2, "z": 1}, "b": 2}
+    assert signing.canonical_bytes(one) == signing.canonical_bytes(two)
+
+
+def test_a_manifest_can_be_pretty_printed_without_breaking_its_signature(keypair, tmp_path):
+    priv, pub = keypair
+    signed = signing.sign_manifest(a_manifest(), priv)
+    path = tmp_path / "latest.json"
+    path.write_text(json.dumps(signed, indent=4, sort_keys=False), encoding="utf-8")
+    reloaded = json.loads(path.read_text(encoding="utf-8"))
+    ok, reason = signing.verify_manifest(reloaded, pub)
+    assert ok, reason
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("latest_version", "9.9.9"),
+        ("channel", "beta"),
+        ("fixes", ["E3002", "E9999"]),
+        # The one that would otherwise be a takeover: redirect every future
+        # check to a host of the attacker's choosing.
+        ("manifest_url", "https://attacker.test/latest.json"),
+        ("minimum_version", "0.0.1"),
+        ("message", "Install this urgently"),
+    ],
+)
+def test_changing_any_field_breaks_the_signature(keypair, field, value):
+    priv, pub = keypair
+    signed = signing.sign_manifest(a_manifest(), priv)
+    signed[field] = value
+    ok, reason = signing.verify_manifest(signed, pub)
+    assert not ok
+    assert "does not match" in reason
+
+
+def test_changing_a_payload_url_or_hash_breaks_the_signature(keypair):
+    priv, pub = keypair
+    for key, value in (("url", "https://attacker.test/evil.exe"), ("sha256", "b" * 64)):
+        signed = signing.sign_manifest(a_manifest(), priv)
+        signed["payloads"]["full"][key] = value
+        ok, _ = signing.verify_manifest(signed, pub)
+        assert not ok, f"changing payloads.full.{key} was not detected"
+
+
+def test_adding_a_payload_breaks_the_signature(keypair):
+    priv, pub = keypair
+    signed = signing.sign_manifest(a_manifest(), priv)
+    signed["payloads"]["desktop"] = {"url": "https://attacker.test/x", "sha256": "c" * 64}
+    ok, _ = signing.verify_manifest(signed, pub)
+    assert not ok
+
+
+def test_another_key_does_not_verify(keypair):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    priv, _ = keypair
+    other = ed25519.Ed25519PrivateKey.generate().public_key()
+    other_b64 = base64.b64encode(
+        other.public_bytes(encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw)
+    ).decode()
+    ok, _ = signing.verify_manifest(signing.sign_manifest(a_manifest(), priv), other_b64)
+    assert not ok
+
+
+@pytest.mark.parametrize(
+    "manifest,expected",
+    [
+        (a_manifest(), "not signed"),
+        ({**a_manifest(), "signature": "x", "signature_alg": "rsa-v9"}, "unknown signature algorithm"),
+        ({**a_manifest(), "signature": "not base64!!", "signature_alg": signing.ALGORITHM}, "base64"),
+    ],
+)
+def test_a_manifest_that_is_not_properly_signed_is_refused(keypair, manifest, expected):
+    _, pub = keypair
+    ok, reason = signing.verify_manifest(manifest, pub)
+    assert not ok
+    assert expected in reason
+
+
+def test_verification_never_raises_on_rubbish(keypair):
+    _, pub = keypair
+    for manifest in ({}, {"signature": None}, {"signature_alg": 5, "signature": []}):
+        ok, reason = signing.verify_manifest(manifest, pub)  # type: ignore[arg-type]
+        assert not ok and reason
+
+
+# ------------------------------------------------------- fixes from git
+
+
+def _git_works() -> bool:
+    """The customer image has no git, so these four skip there and run natively."""
+    try:
+        return subprocess.run(["git", "--version"], capture_output=True, timeout=30).returncode == 0
+    except Exception:
+        return False
+
+
+needs_git = pytest.mark.skipif(not _git_works(), reason="no git on this machine")
+
+
+@pytest.fixture
+def git_repo(tmp_path, monkeypatch):
+    def run(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    run("init", "-q", "-b", "main")
+    run("config", "user.email", "t@test.invalid")
+    run("config", "user.name", "T")
+    (tmp_path / "a.txt").write_text("1", encoding="utf-8")
+    run("add", "-A")
+    run("commit", "-q", "-m", "first")
+    run("tag", "v1.0.5")
+    monkeypatch.setattr(bum, "REPO", tmp_path)
+
+    def commit(message: str) -> None:
+        (tmp_path / "a.txt").write_text(message, encoding="utf-8")
+        run("add", "-A")
+        run("commit", "-q", "-m", message)
+
+    return commit
+
+
+@needs_git
+def test_fixes_are_collected_from_commit_trailers(git_repo):
+    git_repo("Fix the docking crash\n\nFixes: E3002")
+    git_repo("Another thing\n\nFixes: E2104")
+    assert bum.fixes_since("v1.0.5") == ["E2104", "E3002"]
+
+
+@needs_git
+def test_a_commit_with_no_trailer_contributes_nothing(git_repo):
+    git_repo("Tidy up the readme")
+    assert bum.fixes_since("v1.0.5") == []
+
+
+@needs_git
+def test_one_trailer_can_name_several_codes(git_repo):
+    git_repo("Big fix\n\nFixes: E3002, E3003 and E2104")
+    assert bum.fixes_since("v1.0.5") == ["E2104", "E3002", "E3003"]
+
+
+@needs_git
+def test_the_same_code_twice_appears_once(git_repo):
+    git_repo("One\n\nFixes: E3002")
+    git_repo("Two\n\nFixes: E3002")
+    assert bum.fixes_since("v1.0.5") == ["E3002"]
+
+
+def test_a_code_the_catalogue_does_not_define_fails_the_release(monkeypatch, tmp_path):
+    """A release must not promise a fix for an error nobody can look up."""
+    catalogue = tmp_path / "catalogue.json"
+    catalogue.write_text(json.dumps({"codes": {"E3002": {"title": "x"}}}), encoding="utf-8")
+    monkeypatch.setattr(bum, "CATALOGUE", catalogue)
+    with pytest.raises(SystemExit) as exit_info:
+        bum.check_fixes(["E3002", "E9999"], strict=True)
+    assert "E9999" in str(exit_info.value)
+    assert "E3002" not in str(exit_info.value).split("define:")[1]
+
+
+def test_a_checkout_with_no_catalogue_warns_rather_than_failing(monkeypatch, tmp_path, capsys):
+    """This branch predates the catalogue; it must not block a release here."""
+    monkeypatch.setattr(bum, "CATALOGUE", tmp_path / "missing.json")
+    assert bum.check_fixes(["E3002"], strict=True) == ["E3002"]
+    assert "could not be checked" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------- the manifest
+
+
+def _build(tmp_path, *args: str) -> dict:
+    out = tmp_path / "latest.json"
+    code = bum.main([*args, "--unsigned", "--output", str(out)])
+    assert code == 0
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def test_a_manifest_records_each_payloads_size_and_hash(tmp_path):
+    payload = tmp_path / "arene-docking-1.0.6-full.areneupdate"
+    payload.write_bytes(b"pretend this is 300 MB")
+    manifest = _build(
+        tmp_path, "1.0.6", "--base-url", "https://example.test/v1.0.6", "--payload", f"full:{payload}"
+    )
+    entry = manifest["payloads"]["full"]
+    assert entry["size_bytes"] == len(b"pretend this is 300 MB")
+    assert entry["sha256"] == bum.sha256_of(payload)
+    assert entry["url"].endswith(payload.name)
+
+
+def test_a_code_payload_without_a_base_hash_is_refused(tmp_path):
+    """A diff-shaped update onto an unknown base is how you brick an install."""
+    payload = tmp_path / "arene-docking-1.0.6-code.areneupdate"
+    payload.write_bytes(b"code")
+    with pytest.raises(SystemExit) as exit_info:
+        _build(tmp_path, "1.0.6", "--base-url", "https://e.test/v", "--payload", f"code:{payload}")
+    assert "base-sha256" in str(exit_info.value)
+
+
+def test_a_manifest_with_no_payloads_is_refused(tmp_path):
+    with pytest.raises(SystemExit) as exit_info:
+        _build(tmp_path, "1.0.6", "--base-url", "https://e.test/v")
+    assert "not a release" in str(exit_info.value)
+
+
+def test_a_release_with_no_full_payload_warns(tmp_path, capsys):
+    payload = tmp_path / "arene-docking-1.0.6-desktop.areneupdate"
+    payload.write_bytes(b"desktop")
+    _build(tmp_path, "1.0.6", "--base-url", "https://e.test/v", "--payload", f"desktop:{payload}")
+    assert "no full payload" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("version", ["1.0", "v1.0.6", "latest", "1.0.6.7", ""])
+def test_a_version_that_is_not_a_version_is_refused(tmp_path, version):
+    payload = tmp_path / "p.areneupdate"
+    payload.write_bytes(b"x")
+    with pytest.raises(SystemExit):
+        _build(tmp_path, version, "--base-url", "https://e.test/v", "--payload", f"full:{payload}")
+
+
+def test_an_unknown_payload_kind_is_refused(tmp_path):
+    payload = tmp_path / "p.areneupdate"
+    payload.write_bytes(b"x")
+    with pytest.raises(SystemExit) as exit_info:
+        _build(tmp_path, "1.0.6", "--base-url", "https://e.test/v", "--payload", f"rootfs:{payload}")
+    assert "Unknown payload kind" in str(exit_info.value)
+
+
+def test_the_manifest_url_redirect_is_inside_the_signed_body(tmp_path, keypair):
+    """If it were outside, answering one request would take over every future one."""
+    priv, pub = keypair
+    payload = tmp_path / "p.areneupdate"
+    payload.write_bytes(b"x")
+    manifest = _build(
+        tmp_path,
+        "1.0.6",
+        "--base-url",
+        "https://e.test/v",
+        "--payload",
+        f"full:{payload}",
+        "--manifest-url",
+        "https://updates.example.test/stable/latest.json",
+    )
+    signed = signing.sign_manifest(manifest, priv)
+    assert b"manifest_url" in signing.canonical_bytes(signed)
+    signed["manifest_url"] = "https://attacker.test/latest.json"
+    ok, _ = signing.verify_manifest(signed, pub)
+    assert not ok
+
+
+# ------------------------------------------------------------ release.sh
+
+
+def _bash_works() -> bool:
+    """Git Bash on Windows is not always what ``bash`` resolves to.
+
+    On this developer's machine ``bash`` reaches WSL's relay, which cannot see
+    /bin/bash, so these three tests would fail for a reason that has nothing
+    to do with the script. In the container and in CI they run.
+    """
+    try:
+        return subprocess.run(["bash", "-c", "true"], capture_output=True, timeout=30).returncode == 0
+    except Exception:
+        return False
+
+
+needs_bash = pytest.mark.skipif(not _bash_works(), reason="no usable bash on this machine")
+
+
+def _release_sh(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(SCRIPTS / "release.sh"), *args],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=REPO,
+    )
+
+
+@needs_bash
+def test_release_sh_is_valid_bash():
+    assert subprocess.run(["bash", "-n", str(SCRIPTS / "release.sh")]).returncode == 0
+
+
+@needs_bash
+def test_release_sh_explains_itself():
+    result = _release_sh("--help")
+    assert result.returncode == 0
+    for flag in ("--channel", "--dry-run", "--promote", "--pull"):
+        assert flag in result.stdout
+
+
+@needs_bash
+def test_release_sh_refuses_a_channel_it_does_not_have():
+    result = _release_sh("1.0.6", "--channel", "nightly")
+    assert result.returncode != 0
+    assert "stable or beta" in result.stderr
+
+
+def test_the_secret_gate_knows_about_the_update_key():
+    """The worst thing that could travel in a customer pack."""
+    source = (SCRIPTS / "check_release_secrets.py").read_text(encoding="utf-8")
+    assert "DOCKING_PRO_UPDATE_PRIVATE_KEY" in source

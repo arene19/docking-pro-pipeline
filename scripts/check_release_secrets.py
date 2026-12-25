@@ -49,7 +49,14 @@ ALLOWED_NAMES = ("vendor.env.example", ".env.example", ".env.customer.template")
 # Keys whose values are vendor/dev secrets. DOCKING_PRO_LICENSE_KEY is a
 # customer-facing credential (it is meant to ship), so it is not in this set.
 SECRET_KEY_RE = re.compile(r"(SECRET|PRIVATE_KEY|API_KEY|HMAC_KEY|TOKEN|PASSWORD|COOKIE)")
-SIGNING_KEYS = ("DOCKING_PRO_LICENSE_PRIVATE_KEY", "DOCKING_PRO_LICENSE_SECRET")
+SIGNING_KEYS = (
+    "DOCKING_PRO_LICENSE_PRIVATE_KEY",
+    "DOCKING_PRO_LICENSE_SECRET",
+    # The update signing key (scripts/update_signing.py). A leak of this one
+    # lets somebody sign an update that every install will accept, so it is
+    # the single worst thing that could travel in a customer pack.
+    "DOCKING_PRO_UPDATE_PRIVATE_KEY",
+)
 MAX_SCAN_BYTES = 64 * 1024 * 1024
 MIN_SECRET_LEN = 12
 
