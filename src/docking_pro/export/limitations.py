@@ -37,6 +37,11 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "Exports may still offer Parent_Ligand_ID columns for provenance.",
     "GNINA CNN affinity and Vina score are not interchangeable — always rank within "
     "one scoring engine (see Scoring_Engine column).",
+    "Screening power (enrichment of actives over decoys) has been measured only on the "
+    "shipped pdb_ccd_screen_v1 set, whose decoys are presumed inactive rather than "
+    "measured inactive; it is not DUD-E or LIT-PCBA and its figures must not be "
+    "compared with published DUD-E numbers. See docs/VALIDATION.md for the per-target "
+    "results and docs/validation/latest.json for the machine-readable form.",
 )
 
 SCORE_DISCLAIMER = (

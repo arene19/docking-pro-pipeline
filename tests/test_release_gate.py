@@ -1,0 +1,463 @@
+"""The release gate: it has to actually fail, and it has to catch drift.
+
+A gate nobody has watched fail is not a gate. Every check in
+``docking_pro.validation.release_gate`` is exercised here in both directions,
+and the CLI is driven end to end so the non-zero exit status is asserted and
+not assumed.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from docking_pro.validation.release_gate import (
+    DEFAULT_FLOORS_PATH,
+    check_determinism,
+    check_redocking,
+    check_redocking_performance,
+    check_screening,
+    check_screening_performance,
+    evaluate,
+    load_floors,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+GATE_SCRIPT = REPO_ROOT / "scripts" / "check_release_gates.py"
+
+
+# --------------------------------------------------------------------------
+# fixtures
+# --------------------------------------------------------------------------
+
+
+def _floors(**overrides) -> dict:
+    base = {
+        "redocking": {
+            "engines": {
+                "vina": {
+                    "min_success_rate_pct": 70.0,
+                    "max_median_rmsd_angstrom": 1.6,
+                    "min_evaluated_fraction": 0.9,
+                }
+            },
+            "determinism": {"rmsd_decimals": 3, "max_drifted_complexes": 0},
+            "performance": {
+                "baseline_seconds_per_complex": 33.0,
+                "max_seconds_per_complex": 165.0,
+                "slowdown_factor": 5.0,
+            },
+        },
+        "screening": {
+            "engines": {
+                "vina": {
+                    "min_mean_roc_auc": 0.6,
+                    "min_worst_roc_auc": 0.5,
+                    "min_mean_ef_1pct": 2.0,
+                    "min_scored_fraction": 0.9,
+                }
+            },
+            "performance": {
+                "baseline_seconds_per_compound": 11.0,
+                "max_seconds_per_compound": 55.0,
+                "slowdown_factor": 5.0,
+            },
+        },
+    }
+    base.update(overrides)
+    return base
+
+
+def _redock_payload(
+    *,
+    success_rate: float = 78.9,
+    median_rmsd: float = 1.07,
+    rmsds: dict[str, float] | None = None,
+    total_seconds: float = 660.0,
+    n_attempted: int = 20,
+    n_evaluated: int = 19,
+) -> dict:
+    rmsds = rmsds if rmsds is not None else {"1BCU": 0.07, "1E66": 0.23, "4TMN": 3.48}
+    return {
+        "summary": {
+            "vina": {
+                "n_attempted": n_attempted,
+                "n_evaluated": n_evaluated,
+                "n_pass": 15,
+                "success_rate_pct": success_rate,
+                "median_rmsd_angstrom": median_rmsd,
+                "total_seconds": total_seconds,
+            }
+        },
+        "outcomes": [
+            {"pdb_id": pdb, "engine": "vina", "rmsd_angstrom": value}
+            for pdb, value in rmsds.items()
+        ],
+    }
+
+
+def _screening_payload(
+    *,
+    mean_auc: float = 0.74,
+    worst_auc: float = 0.61,
+    mean_ef1: float = 4.5,
+    n_scored: int = 495,
+    n_total: int = 500,
+    total_seconds: float = 5500.0,
+) -> dict:
+    return {
+        "summary": {
+            "overall": {
+                "vina": {
+                    "mean_roc_auc": mean_auc,
+                    "worst_roc_auc": worst_auc,
+                    "mean_ef_1pct": mean_ef1,
+                }
+            },
+            "per_target": [
+                {
+                    "target": "cdk2",
+                    "engine": "vina",
+                    "n_compounds_in_set": n_total,
+                    "n_scored": n_scored,
+                    "total_seconds": total_seconds,
+                    "metrics_computable": True,
+                    "roc_auc": mean_auc,
+                }
+            ],
+        }
+    }
+
+
+# --------------------------------------------------------------------------
+# docking power
+# --------------------------------------------------------------------------
+
+
+def test_good_redocking_run_passes_every_gate() -> None:
+    report = check_redocking(_redock_payload(), _floors())
+    assert report.ok, report.render()
+    assert not report.skipped
+
+
+def test_success_rate_below_floor_fails() -> None:
+    report = check_redocking(_redock_payload(success_rate=61.0), _floors())
+    assert not report.ok
+    names = [r.name for r in report.failures]
+    assert "redocking.vina.success_rate" in names
+    assert "61" in report.render()
+
+
+def test_success_rate_exactly_on_the_floor_passes() -> None:
+    """A floor is a minimum, not a strict inequality — 70.0 clears 70.0."""
+    report = check_redocking(_redock_payload(success_rate=70.0), _floors())
+    assert report.ok, report.render()
+
+
+def test_median_rmsd_above_its_ceiling_fails_even_when_the_pass_count_holds() -> None:
+    """Same number of passes, every pose half an angstrom worse: a regression."""
+    report = check_redocking(
+        _redock_payload(success_rate=78.9, median_rmsd=1.9), _floors()
+    )
+    assert not report.ok
+    assert "redocking.vina.median_rmsd" in [r.name for r in report.failures]
+
+
+def test_too_many_complexes_dropped_fails() -> None:
+    """A run that quietly evaluates half the set must not pass on its average."""
+    report = check_redocking(
+        _redock_payload(n_attempted=20, n_evaluated=10), _floors()
+    )
+    assert not report.ok
+    assert "redocking.vina.evaluated_fraction" in [r.name for r in report.failures]
+
+
+def test_missing_engine_with_a_floor_fails_rather_than_being_ignored() -> None:
+    payload = _redock_payload()
+    payload["summary"] = {"gnina": payload["summary"]["vina"]}
+    report = check_redocking(payload, _floors())
+    assert not report.ok
+    assert "redocking.vina.present" in [r.name for r in report.failures]
+
+
+def test_a_null_floor_is_reported_as_skipped_not_as_a_pass() -> None:
+    floors = _floors()
+    floors["redocking"]["engines"]["vina"]["min_success_rate_pct"] = None
+    report = check_redocking(_redock_payload(success_rate=5.0), floors)
+    skipped = [r.name for r in report.skipped]
+    assert "redocking.vina.success_rate" in skipped
+    assert "Nothing is being guarded" in report.render()
+
+
+def test_a_measured_value_that_is_missing_fails_against_a_real_floor() -> None:
+    payload = _redock_payload()
+    payload["summary"]["vina"]["success_rate_pct"] = None
+    report = check_redocking(payload, _floors())
+    assert not report.ok
+    assert "cannot clear a gate" in report.render()
+
+
+# --------------------------------------------------------------------------
+# performance
+# --------------------------------------------------------------------------
+
+
+def test_normal_wall_clock_passes_and_a_five_times_slowdown_fails() -> None:
+    fast = check_redocking_performance(_redock_payload(total_seconds=660.0), _floors())
+    assert fast.ok, fast.render()
+
+    # 20 complexes at 33 s is 660 s; six times that is 198 s each.
+    slow = check_redocking_performance(_redock_payload(total_seconds=3960.0), _floors())
+    assert not slow.ok
+    assert "seconds_per_complex" in [r.name for r in slow.failures][0]
+
+
+def test_screening_wall_clock_gate_fires_on_a_large_slowdown() -> None:
+    ok = check_screening_performance(_screening_payload(total_seconds=5500.0), _floors())
+    assert ok.ok, ok.render()
+    slow = check_screening_performance(_screening_payload(total_seconds=40000.0), _floors())
+    assert not slow.ok
+
+
+# --------------------------------------------------------------------------
+# determinism
+# --------------------------------------------------------------------------
+
+
+def test_two_identical_runs_pass_the_determinism_gate() -> None:
+    payload = _redock_payload()
+    report = check_determinism(payload, json.loads(json.dumps(payload)), _floors())
+    assert report.ok, report.render()
+
+
+def test_drift_in_the_fourth_decimal_is_tolerated_at_three_decimals() -> None:
+    first = _redock_payload(rmsds={"1BCU": 1.0701, "1E66": 0.2300})
+    second = _redock_payload(rmsds={"1BCU": 1.0703, "1E66": 0.2301})
+    report = check_determinism(first, second, _floors())
+    assert report.ok, report.render()
+
+
+def test_injected_drift_in_the_third_decimal_fails() -> None:
+    """The published claim is 'matched to three decimals'. Break it by 0.001."""
+    first = _redock_payload(rmsds={"1BCU": 0.070, "1E66": 0.230, "4TMN": 3.480})
+    second = _redock_payload(rmsds={"1BCU": 0.070, "1E66": 0.231, "4TMN": 3.480})
+    report = check_determinism(first, second, _floors())
+    assert not report.ok
+    failure = [r for r in report.failures if r.name.endswith("rmsd_drift")][0]
+    assert failure.measured == 1
+    assert "1E66" in failure.detail
+
+
+def test_large_injected_drift_fails_and_names_every_complex() -> None:
+    first = _redock_payload(rmsds={"1BCU": 0.07, "1E66": 0.23, "4TMN": 3.48})
+    second = _redock_payload(rmsds={"1BCU": 1.07, "1E66": 2.23, "4TMN": 3.48})
+    report = check_determinism(first, second, _floors())
+    assert not report.ok
+    detail = [r for r in report.failures if r.name.endswith("rmsd_drift")][0].detail
+    assert "1BCU" in detail and "1E66" in detail
+
+
+def test_a_run_that_silently_drops_a_complex_fails_rather_than_agreeing() -> None:
+    first = _redock_payload(rmsds={"1BCU": 0.07, "1E66": 0.23, "4TMN": 3.48})
+    second = _redock_payload(rmsds={"1BCU": 0.07, "1E66": 0.23})
+    report = check_determinism(first, second, _floors())
+    assert not report.ok
+    assert "same_complexes" in [r.name for r in report.failures][0]
+
+
+def test_determinism_cannot_pass_when_one_run_has_no_rmsd_at_all() -> None:
+    report = check_determinism(_redock_payload(), _redock_payload(rmsds={}), _floors())
+    assert not report.ok
+    assert "cannot be asserted" in report.render()
+
+
+# --------------------------------------------------------------------------
+# screening power
+# --------------------------------------------------------------------------
+
+
+def test_good_screening_run_passes() -> None:
+    report = check_screening(_screening_payload(), _floors())
+    assert report.ok, report.render()
+
+
+def test_mean_auc_below_floor_fails() -> None:
+    report = check_screening(_screening_payload(mean_auc=0.52), _floors())
+    assert not report.ok
+    assert "screening.vina.mean_roc_auc" in [r.name for r in report.failures]
+
+
+def test_one_target_at_chance_fails_even_when_the_mean_looks_fine() -> None:
+    """A good mean hiding a target at 0.5 is the lie this gate exists to catch."""
+    report = check_screening(
+        _screening_payload(mean_auc=0.80, worst_auc=0.44), _floors()
+    )
+    assert not report.ok
+    failures = [r.name for r in report.failures]
+    assert "screening.vina.worst_roc_auc" in failures
+    assert "screening.vina.mean_roc_auc" not in failures
+
+
+def test_a_library_that_mostly_failed_to_dock_fails_the_scored_fraction_gate() -> None:
+    report = check_screening(
+        _screening_payload(n_scored=300, n_total=500), _floors()
+    )
+    assert not report.ok
+    assert "screening.vina.scored_fraction" in [r.name for r in report.failures]
+
+
+# --------------------------------------------------------------------------
+# the shipped floors file
+# --------------------------------------------------------------------------
+
+
+def test_shipped_floors_file_parses_and_every_entry_states_a_reason() -> None:
+    floors = load_floors()
+    assert floors["schema_version"] == 1
+    for section in ("redocking", "screening"):
+        block = floors[section]
+        for engine, limits in (block.get("engines") or {}).items():
+            assert limits.get("reason"), f"{section}.{engine} has no reason"
+            assert limits.get("set_on"), f"{section}.{engine} has no set_on date"
+        for key in ("determinism", "performance"):
+            if block.get(key):
+                assert block[key].get("reason"), f"{section}.{key} has no reason"
+    assert floors.get("history"), "floors file must record why it changed"
+
+
+def test_shipped_floors_pass_the_published_2026_12_06_numbers() -> None:
+    """The committed floors must not already be failing the published run."""
+    floors = load_floors()
+    report = check_redocking(
+        _redock_payload(success_rate=78.9, median_rmsd=1.07, n_attempted=20, n_evaluated=19),
+        floors,
+    )
+    assert report.ok, report.render()
+
+
+def test_shipped_floors_reject_a_run_half_as_good() -> None:
+    floors = load_floors()
+    report = check_redocking(_redock_payload(success_rate=39.0), floors)
+    assert not report.ok
+
+
+def test_screening_floors_are_skipped_until_measured_and_say_so() -> None:
+    """Null enrichment floors must be visible as unmeasured, never silent."""
+    floors = load_floors()
+    report = check_screening(_screening_payload(), floors)
+    skipped = {r.name for r in report.skipped}
+    assert "screening.vina.mean_roc_auc" in skipped or report.ok
+    # The scored-fraction gate needs no measurement and is live from the start.
+    live = {r.name for r in report.results if r.status != "skip"}
+    assert "screening.vina.scored_fraction" in live
+
+
+def test_default_floors_path_is_inside_the_package_not_the_ci_yaml() -> None:
+    assert DEFAULT_FLOORS_PATH.is_file()
+    assert DEFAULT_FLOORS_PATH.name == "release_floors.json"
+    ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "release_floors.json" in ci, "CI must reference the committed floors file"
+
+
+# --------------------------------------------------------------------------
+# evaluate() and the CLI
+# --------------------------------------------------------------------------
+
+
+def test_evaluate_with_no_inputs_fails_rather_than_passing_vacuously() -> None:
+    report = evaluate(floors=_floors())
+    assert not report.ok
+    assert "no gate could run" in report.render()
+
+
+def _run_cli(tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(GATE_SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+    )
+
+
+def _write(tmp_path: Path, name: str, payload: dict) -> str:
+    path = tmp_path / name
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return str(path)
+
+
+def test_cli_exits_zero_on_a_good_run(tmp_path: Path) -> None:
+    good = _write(tmp_path, "a.json", _redock_payload())
+    repeat = _write(tmp_path, "b.json", _redock_payload())
+    result = _run_cli(tmp_path, "--redock", good, "--redock-repeat", repeat)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "All gates passed" in result.stdout
+
+
+def test_cli_exits_non_zero_when_a_floor_is_breached(tmp_path: Path) -> None:
+    """The headline requirement: feed it a below-floor result, demand failure."""
+    bad = _write(tmp_path, "bad.json", _redock_payload(success_rate=41.0))
+    result = _run_cli(tmp_path, "--redock", bad)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "FAILED" in result.stdout
+    assert "success_rate" in result.stdout
+
+
+def test_cli_exits_non_zero_on_injected_determinism_drift(tmp_path: Path) -> None:
+    first = _write(tmp_path, "r1.json", _redock_payload(rmsds={"1BCU": 0.070}))
+    second = _write(tmp_path, "r2.json", _redock_payload(rmsds={"1BCU": 0.073}))
+    result = _run_cli(tmp_path, "--redock", first, "--redock-repeat", second)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "rmsd_drift" in result.stdout
+
+
+def test_cli_writes_a_machine_readable_verdict(tmp_path: Path) -> None:
+    bad = _write(tmp_path, "bad.json", _redock_payload(success_rate=10.0))
+    out = tmp_path / "verdict.json"
+    result = _run_cli(tmp_path, "--redock", bad, "--json-out", str(out))
+    assert result.returncode == 1
+    verdict = json.loads(out.read_text(encoding="utf-8"))
+    assert verdict["ok"] is False
+    assert verdict["n_failed"] >= 1
+    assert any(r["name"].endswith("success_rate") for r in verdict["results"])
+
+
+def test_cli_refuses_to_pass_when_given_nothing_to_check(tmp_path: Path) -> None:
+    result = _run_cli(tmp_path)
+    assert result.returncode == 2
+    assert "nothing to check" in result.stderr
+
+
+def test_cli_rejects_a_repeat_without_a_first_run(tmp_path: Path) -> None:
+    repeat = _write(tmp_path, "b.json", _redock_payload())
+    result = _run_cli(tmp_path, "--redock-repeat", repeat)
+    assert result.returncode == 2
+
+
+def test_cli_reports_a_missing_results_file_instead_of_crashing(tmp_path: Path) -> None:
+    result = _run_cli(tmp_path, "--redock", str(tmp_path / "nope.json"))
+    assert result.returncode != 0
+    assert "not found" in (result.stdout + result.stderr)
+
+
+def test_cli_fail_on_skip_turns_an_unset_floor_into_a_failure(tmp_path: Path) -> None:
+    screening = _write(tmp_path, "s.json", _screening_payload())
+    relaxed = _run_cli(tmp_path, "--screening", screening)
+    strict = _run_cli(tmp_path, "--screening", screening, "--fail-on-skip")
+    # With the shipped floors the enrichment gates are still null.
+    if relaxed.returncode == 0 and "SKIP" in relaxed.stdout:
+        assert strict.returncode == 1
+    else:  # once every floor is set, both agree
+        assert strict.returncode == relaxed.returncode
+
+
+@pytest.mark.parametrize("flag", ["--redock", "--screening"])
+def test_cli_rejects_a_results_file_that_is_not_json(tmp_path: Path, flag: str) -> None:
+    broken = tmp_path / "broken.json"
+    broken.write_text("not json at all", encoding="utf-8")
+    result = _run_cli(tmp_path, flag, str(broken))
+    assert result.returncode != 0
+    assert "not valid JSON" in (result.stdout + result.stderr)

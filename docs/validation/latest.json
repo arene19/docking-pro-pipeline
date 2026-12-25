@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-25T21:41:23Z",
+  "product": "Arene Docking",
+  "product_version": "1.0.4",
+  "generated_by": "scripts/publish_validation_results.py",
+  "source_of_truth": "Derived from the results.json files committed under docs/validation/. docs/VALIDATION.md is the prose for the same numbers.",
+  "docking_power": {
+    "measured_on": "2026-12-06",
+    "set": "casf2013_core_subset20",
+    "n_complexes": 20,
+    "success_criterion": "top-ranked pose RMSD < 2.0 A vs. the crystal pose, symmetry-corrected",
+    "protocol": {
+      "docking_mode": "standard",
+      "exhaustiveness": 16,
+      "num_modes": 9,
+      "energy_range": 3.0,
+      "min_rmsd": 1.0,
+      "num_conformers": 20,
+      "random_seed": 42,
+      "n_cpu": null,
+      "dock_timeout_s": 900,
+      "scoring_engine": "vina",
+      "cnn_scoring": "rescore",
+      "cnn_model": "default"
+    },
+    "environment": {
+      "python": "3.11.16",
+      "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.36",
+      "rdkit": "2025.09.6",
+      "meeko": "0.7.1",
+      "vina": "1.2.7",
+      "gnina": "/usr/local/bin/gnina: error while loading shared libraries: libcudnn.so.9: cannot open shared object file: No such file ",
+      "obabel": "Open Babel 3.2.1 -- Jul 11 2026 -- 19:56:28"
+    },
+    "wall_clock_seconds": 654.6,
+    "engines": {
+      "vina": {
+        "n_attempted": 20,
+        "n_evaluated": 19,
+        "n_pass": 15,
+        "success_rate_pct": 78.9,
+        "median_rmsd_angstrom": 1.07,
+        "mean_rmsd_angstrom": 1.22,
+        "worst_rmsd_angstrom": 3.48,
+        "failed_complexes": [
+          "10GS",
+          "1H23",
+          "1SLN",
+          "4TMN"
+        ],
+        "errored_complexes": [],
+        "no_ligand_complexes": [
+          "1A30"
+        ],
+        "seconds_per_complex": 31.9
+      }
+    },
+    "results_dir": "docs/validation/2026-12-06/"
+  },
+  "screening_power": null,
+  "reproducibility": {
+    "independent_runs": 2,
+    "rmsd_agreement_decimals": 3,
+    "complexes_compared": 19,
+    "complexes_that_drifted": 0,
+    "drifted": [],
+    "largest_difference_angstrom": 0.0
+  },
+  "unmeasured": [
+    {
+      "what": "GNINA accuracy (docking power or screening power)",
+      "why": "The CPU image cannot start GNINA at all: the upstream binary is linked against CUDA/cuDNN libraries NVIDIA licenses only for systems with NVIDIA GPUs. GNINA is a GPU-edition feature and has never been benchmarked on it.",
+      "how_to_measure": "On the GPU edition: ./scripts/run-validation-benchmark.sh --engines gnina, and ./scripts/run-validation-benchmark.sh --screening --engines gnina"
+    },
+    {
+      "what": "Scoring power / ranking power (correlation with measured affinity)",
+      "why": "Not run. Docking scores are for ranking within one target.",
+      "how_to_measure": "Needs a registered CASF-2016 download; no set file ships for it."
+    },
+    {
+      "what": "Cross-docking (a ligand into a different structure of the same protein)",
+      "why": "Not run. Materially harder than the self-docking that is measured.",
+      "how_to_measure": "Needs a cross-docking set file; none ships."
+    },
+    {
+      "what": "Pocket-detection accuracy",
+      "why": "Not measured. Every run that places the box on an fpocket/p2rank prediction is flagged \"guessed\": true in its manifest.",
+      "how_to_measure": "Needs a set with annotated true pockets; none ships."
+    }
+  ],
+  "citation_rules": [
+    "Quote a number only with the n it was measured on and the set it came from.",
+    "The screening set is NOT DUD-E or LIT-PCBA; never compare its figures with published DUD-E numbers.",
+    "No CASF-2016 number exists for this app. Do not quote one.",
+    "An entry whose value is null is unmeasured, not zero and not pending."
+  ]
+}

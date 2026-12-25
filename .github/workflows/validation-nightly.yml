@@ -1,0 +1,203 @@
+name: Validation nightly
+
+# The expensive half of the validation regression gate.
+#
+# Why nightly and not per PR: the full 20-complex redocking set takes about
+# 11 minutes of docking on a workstation and rather longer on a shared runner,
+# and a full screening-power run over 1,400 compounds takes hours. Paying that
+# on every push would add most of an hour to every PR for a class of
+# regression — a drop in pose accuracy or in enrichment — that no single PR
+# reaches production ahead of. The cheap, high-value half (two runs of a
+# four-complex subset, gated on bit-identical RMSDs) runs per PR in ci.yml,
+# because exact reproducibility is the property a dependency bump can destroy
+# in one line and the one that most needs a same-day signal.
+#
+# Floors live in src/docking_pro/validation/release_floors.json, not inline
+# here, so loosening a gate is a reviewable diff with a stated reason.
+
+on:
+  schedule:
+    # 03:30 UTC daily — after the usual push traffic, before the working day.
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+    inputs:
+      screening_limit:
+        description: 'Compounds per target (blank = the whole set; a limited run is NOT publishable)'
+        required: false
+        default: '300'
+      screening_targets:
+        description: 'Comma-separated target keys (blank = all)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  docking-power:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        uses: ./.github/actions/build-image
+
+      - name: Full redocking benchmark (app defaults, clean workspace)
+        env:
+          DOCKING_PRO_TIER: enterprise
+        run: |
+          mkdir -p workspaces runs results
+          docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/app" \
+            -e HOME=/tmp \
+            -e MPLBACKEND=Agg \
+            -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
+            docking-pro \
+            python /app/scripts/run_validation_benchmark.py \
+              --workspace /app/workspaces/_nightly_redock \
+              --fresh --engines vina \
+              --out /app/workspaces/_nightly_redock/out
+
+      - name: Check docking-power and wall-clock gates
+        run: |
+          docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/app" \
+            -e HOME=/tmp \
+            -e GITHUB_STEP_SUMMARY=/app/workspaces/redock_gate.md \
+            docking-pro \
+            python /app/scripts/check_release_gates.py \
+              --floors /app/src/docking_pro/validation/release_floors.json \
+              --redock /app/workspaces/_nightly_redock/out/results.json \
+              --json-out /app/workspaces/redock_verdict.json \
+              --github-summary
+          cat workspaces/redock_gate.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload redocking results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-docking-power
+          path: |
+            workspaces/_nightly_redock/out/
+            workspaces/redock_verdict.json
+          if-no-files-found: warn
+
+  screening-power:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        uses: ./.github/actions/build-image
+
+      # The scheduled run uses a 300-compound-per-target cut so it finishes
+      # inside a runner's budget; a cut-down run marks itself as such in every
+      # output and must never be quoted as a published number. The published
+      # figures in docs/VALIDATION.md come from an uncut run on a workstation.
+      - name: Screening-power benchmark
+        env:
+          DOCKING_PRO_TIER: enterprise
+          SCREENING_LIMIT: ${{ github.event.inputs.screening_limit || '300' }}
+          SCREENING_TARGETS: ${{ github.event.inputs.screening_targets || '' }}
+        run: |
+          mkdir -p workspaces runs results
+          EXTRA=""
+          if [ -n "${SCREENING_LIMIT}" ]; then EXTRA="${EXTRA} --limit ${SCREENING_LIMIT}"; fi
+          if [ -n "${SCREENING_TARGETS}" ]; then EXTRA="${EXTRA} --targets ${SCREENING_TARGETS}"; fi
+          docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/app" \
+            -e HOME=/tmp \
+            -e MPLBACKEND=Agg \
+            -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
+            docking-pro \
+            python /app/scripts/run_screening_benchmark.py \
+              --workspace /app/workspaces/_nightly_screen \
+              --fresh --engines vina \
+              --out /app/workspaces/_nightly_screen/out \
+              ${EXTRA}
+
+      - name: Check screening-power and wall-clock gates
+        run: |
+          docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/app" \
+            -e HOME=/tmp \
+            -e GITHUB_STEP_SUMMARY=/app/workspaces/screen_gate.md \
+            docking-pro \
+            python /app/scripts/check_release_gates.py \
+              --floors /app/src/docking_pro/validation/release_floors.json \
+              --screening /app/workspaces/_nightly_screen/out/results.json \
+              --json-out /app/workspaces/screen_verdict.json \
+              --github-summary
+          cat workspaces/screen_gate.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload screening results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-screening-power
+          path: |
+            workspaces/_nightly_screen/out/
+            workspaces/screen_verdict.json
+          if-no-files-found: warn
+
+  # GNINA has no accuracy number anywhere, because the CPU image cannot run it
+  # (docs/VALIDATION.md). This job is the path to one: it needs a self-hosted
+  # runner labelled `gpu` with the NVIDIA container runtime, and GitHub-hosted
+  # runners have no GPU, so it is OFF unless that runner exists. Nothing here
+  # should be read as a measured GNINA number — see "GNINA is still
+  # unmeasured" in docs/VALIDATION.md for the exact command to run by hand.
+  gnina-gpu:
+    runs-on: [self-hosted, gpu]
+    timeout-minutes: 300
+    if: vars.ENABLE_GPU_VALIDATION == 'true'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the GPU image
+        run: docker build -f Dockerfile.gpu -t docking-pro-gpu:nightly .
+
+      - name: Redocking benchmark, Vina and GNINA
+        run: |
+          mkdir -p workspaces
+          docker run --rm --gpus all \
+            -u "$(id -u):$(id -g)" \
+            -v "$PWD:/app" \
+            -e HOME=/tmp -e MPLBACKEND=Agg \
+            -e DOCKING_PRO_TIER=enterprise -e GNINA_GPU=1 \
+            docking-pro-gpu:nightly \
+            /opt/venv/bin/python /app/scripts/run_validation_benchmark.py \
+              --workspace /app/workspaces/_nightly_gpu \
+              --fresh --engines vina,gnina \
+              --out /app/workspaces/_nightly_gpu/out
+
+      - name: Screening benchmark, GNINA
+        run: |
+          docker run --rm --gpus all \
+            -u "$(id -u):$(id -g)" \
+            -v "$PWD:/app" \
+            -e HOME=/tmp -e MPLBACKEND=Agg \
+            -e DOCKING_PRO_TIER=enterprise -e GNINA_GPU=1 \
+            docking-pro-gpu:nightly \
+            /opt/venv/bin/python /app/scripts/run_screening_benchmark.py \
+              --workspace /app/workspaces/_nightly_gpu_screen \
+              --fresh --engines gnina --limit 300 \
+              --out /app/workspaces/_nightly_gpu_screen/out
+
+      - name: Upload GPU results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-gpu
+          path: |
+            workspaces/_nightly_gpu/out/
+            workspaces/_nightly_gpu_screen/out/
+          if-no-files-found: warn

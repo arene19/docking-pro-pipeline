@@ -7,8 +7,15 @@ for what docking fundamentally cannot tell you, see
 [SCIENTIFIC_LIMITATIONS.md](SCIENTIFIC_LIMITATIONS.md).
 
 > Scope. This page covers **docking power** — can the app put a ligand in the
-> right place? It does **not** yet report **screening power** (enrichment of
-> actives over decoys). See [Not yet measured](#not-yet-measured).
+> right place? — and **screening power** — do known binders out-rank
+> property-matched presumed non-binders? Both are measured, both are reported
+> per item including the bad results, and both are guarded by a CI gate
+> (see [Release gates](#release-gates-what-ci-will-not-let-you-lose)). What is
+> still unmeasured is listed under [Not yet measured](#not-yet-measured).
+>
+> The machine-readable form of every number on this page is
+> [`docs/validation/latest.json`](validation/latest.json) — cite that from a
+> benchmark pack or a script rather than parsing this Markdown.
 
 ## Reproducing these numbers
 
@@ -30,6 +37,20 @@ come from a clean workspace, never from leftover state. Useful variants:
 ./scripts/run-validation-benchmark.sh --host             # host venv (no GNINA there)
 ```
 
+For **screening power**, the same script with `--screening`:
+
+```bash
+./scripts/run-validation-benchmark.sh --screening                 # the whole set
+./scripts/run-validation-benchmark.sh --screening --targets cdk2  # one target
+./scripts/run-validation-benchmark.sh --screening --engines vinardo
+```
+
+Neither benchmark is tied to a scoring function: `--engines` is passed
+straight through to the pipeline's `scoring_engine`, and the screening harness
+resolves the score column by name (`--score-column` to name one explicitly),
+so a new engine or a consensus column is measurable without touching the
+harness.
+
 Results are written to
 `workspaces/_validation_benchmark/benchmark/<set>/` as `results.json`
 (complete record, including the environment and every setting),
@@ -40,7 +61,7 @@ Setup tab's "Validate this target" button — which in turn calls the production
 receptor prep, grid-box derivation and docking engine. It is deliberately not
 a separate simplified pipeline, so what is measured here is what users run.
 
-## The benchmark set
+## The redocking set
 
 `casf2013_core_subset20`: 20 complexes drawn from the PDBbind v2013 core set,
 the set used for the CASF-2013 docking-power assessment. Structures are
@@ -79,6 +100,72 @@ fetched unattended. The harness takes any set file, so once you have that list:
 with a file of the form `{"name": "...", "complexes": ["1abc", ...]}`. **We have
 not run CASF-2016.** Do not cite a CASF-2016 number for this app.
 
+## The screening set
+
+`pdb_ccd_screen_v1`: three targets, 60 actives and 1,356 property-matched
+decoys — 1,416 dockings. Set file and full provenance:
+[`src/docking_pro/validation/benchmark_sets/pdb_ccd_screen_v1.json`](../src/docking_pro/validation/benchmark_sets/pdb_ccd_screen_v1.json).
+Rebuild it with `python scripts/build_screening_set.py`.
+
+| Target | Protein | Receptor | Box ligand | Res. | Actives | Decoys | Prep |
+|---|---|---|---|---|---|---|---|
+| `cdk2` | Cyclin-dependent kinase 2 | 6GUK | FC8 | 1.30 Å | 20 | 464 | app defaults |
+| `thrombin` | Thrombin α chain | 1OYT | FSN | 1.67 Å | 20 | 455 | app defaults |
+| `ca2` | Carbonic anhydrase II | 1G52 | F2B | 1.80 Å | 20 | 437 | **ions kept** |
+
+A kinase ATP site, a serine-protease S1 pocket and a zinc metalloenzyme — three
+different reasons a pose can be right or wrong. 1OYT is also in the redocking
+set above, so its docking power on this exact structure is already published
+(1.20 Å, pass). Carbonic anhydrase II is prepared with **ions kept**: nearly
+every active coordinates the catalytic Zn²⁺, and the app's default
+`ions=remove` would measure a receptor the crystal does not support. That
+override is recorded in the set file, not hidden in a script.
+
+### Where the compounds come from, and what they are not
+
+Everything is from the RCSB PDB and its Chemical Component Dictionary, which
+the wwPDB released under **CC0 1.0** (public domain) in 2023. No coordinates
+are vendored — only identifiers, SMILES and computed properties; receptors are
+fetched from RCSB at run time, exactly as the redocking set does. The licence
+is recorded in [`THIRD_PARTY_NOTICES.txt`](../THIRD_PARTY_NOTICES.txt) Part 7.
+
+**Actives** are drug-like components observed co-crystallised with the target.
+Candidates were de-duplicated by InChIKey skeleton and then picked greedily so
+that no two actives exceed ECFP4 Tanimoto 0.6 — forty analogues of one
+chemotype would make a screen look better than it is, because one good pose
+generalises to all forty. 20 were kept of 365 (CDK2), 233 (thrombin) and 499
+(CA II) candidates.
+
+**Decoys** are components that have never been seen with the target *nor with
+any protein in the target's EC class* — 4,371 components excluded for CDK2
+(EC 2.7.11, protein Ser/Thr kinases), 1,839 for thrombin (EC 3.4.21, serine
+endopeptidases), 1,425 for CA II (EC 4.2.1). Each is matched to one active
+within **MW ± 25 Da, cLogP ± 1.0, rotatable bonds ± 2, HBD ± 1, HBA ± 2 and
+net formal charge exactly equal**, and must be below **ECFP4 Tanimoto 0.35** to
+*every* active. Charge is matched exactly rather than binned because a charged
+active among neutral decoys is the easiest way to inflate an enrichment number
+with Vina's scoring function. Matching is on the neutral deposited form; the
+pipeline then protonates actives and decoys alike at pH 7.4 with the same code.
+Crystallisation additives and ubiquitous cofactors (glycerol, PEG, sugars,
+ATP/NAD/FAD and the rest — the full list is in the set file) are excluded from
+both sides.
+
+**Three things this set is not.**
+
+1. **It is not DUD-E and not LIT-PCBA.** Neither states redistribution terms we
+   can rely on, so neither is shipped. Its decoys come from the PDB rather than
+   from purchasable chemical space, and it is far smaller. **Do not compare
+   these figures with published DUD-E numbers.** To benchmark a DUD-E target,
+   download it yourself and ingest your copy:
+   `python scripts/build_screening_set.py --from-dude /path/to/dude/cdk2`.
+2. **"Active" means demonstrated binder, not potent binder.** There is no
+   affinity threshold — a ligand that crystallised at 100 µM counts the same as
+   one at 1 nM — and the actives are biased towards what crystallises.
+3. **"Decoy" means presumed inactive, not measured inactive.** A decoy that
+   really binds is mislabelled, and every one of those pushes the measured
+   enrichment *down*. The numbers below are conservative in that direction, not
+   flattered by it.
+
 ## Protocol
 
 | | |
@@ -94,9 +181,37 @@ not run CASF-2016.** Do not cite a CASF-2016 number for this app.
 RMSD is symmetry-aware, so a flipped-but-equivalent ring does not count as a
 failure.
 
+### Protocol — screening power
+
+| | |
+|---|---|
+| Task | Rank a mixed library of actives and property-matched decoys by docking score |
+| Code path | `run_pipeline()` — the same entry point as the UI's Run button and the REST API |
+| Ligand input | 3D from SMILES (ETKDGv3 + MMFF94s), protonated at pH 7.4, same as any run |
+| Receptor prep | App defaults, except carbonic anhydrase II which keeps ions |
+| Box | From the receptor's co-crystal ligand, 6.0 Å padding |
+| Engine | AutoDock Vina 1.2.x, exhaustiveness 16, 9 modes, 20 conformers, seed 42 |
+| Ranking | `best_affinity`, lower is better. Resolved **by column name**, so any engine or a consensus column can be measured with `--score-column` |
+| Metrics | ROC-AUC, EF@1 %, EF@5 %, BEDROC (α = 20) — all from `docking_pro.chemistry.vs_metrics`, the same code the product's Benchmark pack runs |
+| Reported | **Per target.** A mean across targets can hide a target at chance |
+
+Two deliberate departures from a normal run, both of which change the number:
+
+- **The pre-dock PAINS and synthetic-accessibility filters are off.** With them
+  on, the shipped defaults would silently remove compounds and quietly change
+  the denominator of every metric. Off, every compound reaches the engine.
+- **The library is sent to the pipeline in chunks of 50.** Not a choice: a
+  single run of roughly 500 ligands fails outright — see
+  [A 500-compound run does not work](#a-500-compound-run-does-not-work-yet)
+  below.
+
+There is deliberately **no pooled across-target AUC**. Docking scores from
+different receptors are not on a common scale, so pooling them measures the
+receptors rather than the method.
+
 <!-- RESULTS:BEGIN -->
 
-## Results — 2026-12-06
+## Results — docking power (2026-12-06)
 
 Command: `./scripts/run-validation-benchmark.sh --engines vina`, in a clean
 workspace. The complete records behind every number on this page — settings,
@@ -279,15 +394,111 @@ a published number always comes from a cleared workspace.
 
 <!-- RESULTS:END -->
 
+## Release gates: what CI will not let you lose
+
+Publishing a number once is a press release. Keeping it true is engineering.
+Every figure on this page is now backed by a gate that fails a build when the
+measurement moves.
+
+Floors live in
+[`src/docking_pro/validation/release_floors.json`](../src/docking_pro/validation/release_floors.json),
+**not inline in CI YAML**, so loosening one is a reviewable diff with a stated
+reason and a date. Each entry records why it has the value it has. A floor
+left `null` is reported by the gate as *skipped*, never as passed — an
+unmeasured gate must be visible as unmeasured.
+
+```bash
+python scripts/check_release_gates.py \
+    --redock  a/results.json --redock-repeat b/results.json \
+    --screening s/results.json
+```
+
+Exit 0 if every gate that ran passed, 1 if any failed.
+
+### On every pull request — `validation-smoke-gate` (ci.yml)
+
+Runs a four-complex redocking subset **twice**, in two clean workspaces, at
+identical settings, and fails if **any** RMSD differs at three decimals.
+
+This is the cheap half, and deliberately the half that runs per PR. Exact
+reproducibility is the strongest claim on this page and it took three separate
+fixes to nondeterministic receptor preparation to earn (see
+[Reproducibility](#reproducibility-and-what-had-to-be-fixed-to-get-it)). A
+dependency bump can destroy it in one line, and only a repeat run can see
+that. ~15 minutes.
+
+The gate pins `--n-cpu 1`: AutoDock Vina is only bit-reproducible for a given
+seed when single-threaded, so without it the gate would fail on thread
+scheduling rather than on a real regression. It also fails when the two runs
+evaluate *different* complexes — a run that silently dropped one would
+otherwise agree trivially on the rest.
+
+### Nightly — `validation-nightly.yml`
+
+The expensive half: the full 20-complex redocking set, and the screening set
+cut to 300 compounds per target so it fits a runner's budget. Applies the
+success-rate, median-RMSD, enrichment and wall-clock floors.
+
+Nightly rather than per-PR because the full redocking set is ~11 minutes of
+docking on a workstation and longer on a shared runner, and a full enrichment
+screen is hours. Adding most of an hour to every PR to catch an accuracy
+regression that no single PR reaches production ahead of is a bad trade; a
+determinism regression is not, which is why that one runs per PR.
+
+A cut-down run marks itself as such in every output it writes and must never
+be quoted as a published number.
+
+### What each gate actually checks
+
+| Gate | Fails when |
+|---|---|
+| `redocking.vina.success_rate` | Below 70 % (measured 78.9 %) |
+| `redocking.vina.median_rmsd` | Above 1.6 Å (measured 1.07 Å) |
+| `redocking.vina.evaluated_fraction` | Fewer than 90 % of complexes produce an RMSD |
+| `redocking.determinism.rmsd_drift` | **Any** complex differs between two runs at three decimals |
+| `redocking.determinism.same_complexes` | The two runs did not evaluate the same complexes |
+| `redocking.performance.seconds_per_complex` | Above 5× the measured 33 s |
+| `screening.<engine>.mean_roc_auc` | Below the committed floor |
+| `screening.<engine>.worst_roc_auc` | Any single target falls below the floor — a mean must not hide a target at chance |
+| `screening.<engine>.mean_ef_1pct` | Below the committed floor |
+| `screening.<engine>.scored_fraction` | More than a tenth of the library never produced a score |
+| `screening.performance.seconds_per_compound` | Above 5× the measured baseline |
+
+The gate is itself tested, including that it fails: `tests/test_release_gate.py`
+feeds it below-floor results and injected RMSD drift and asserts a non-zero
+exit. A gate nobody has seen fail is not a gate.
+
 ## Not yet measured
 
-- **Screening power / enrichment (DUD-E).** Not run. A DUD-E target carries
-  tens of thousands of decoys; at the measured throughput a single target is
-  many CPU-hours, so it does not fit the "one command, reasonable time" bar
-  this page is held to. The machinery exists and is exercised by the product's
-  Benchmark pack (`docking_pro.benchmark`, ROC-AUC and EF1%/EF5% over a
-  user-supplied actives/decoys CSV) — but **no enrichment number for this app
-  has been measured by us**, and none should be quoted.
+Measured now, and no longer on this list: **screening power** — see
+[Results — screening power](#results--screening-power). What follows has still
+never been measured for this app, and none of it should be quoted.
+
+- **GNINA accuracy — docking power or screening power.** Still nothing. The
+  CPU image cannot start GNINA at all (see
+  [GNINA could not be benchmarked](#gnina-could-not-be-benchmarked-at-all)),
+  and nobody has run the GPU edition against a benchmark. **No GNINA accuracy
+  number exists for this product.** The path to one is built and unused: the
+  harness takes any engine label, and `.github/workflows/validation-nightly.yml`
+  carries a `gnina-gpu` job that is switched off unless a self-hosted runner
+  labelled `gpu` exists and the repository variable `ENABLE_GPU_VALIDATION` is
+  `true`. By hand, on a machine with an NVIDIA GPU and the NVIDIA container
+  runtime:
+
+  ```bash
+  docker compose -f docker-compose.gpu.yml up -d          # GPU edition, GNINA_GPU=1
+  ./scripts/run-validation-benchmark.sh --engines gnina   # docking power
+  ./scripts/run-validation-benchmark.sh --screening --engines gnina
+  ```
+
+  Until someone runs that and publishes the output here, treat every GNINA
+  accuracy claim — ours or anyone else's — as unmeasured.
+- **DUD-E and LIT-PCBA.** The screening number below comes from the shipped
+  `pdb_ccd_screen_v1` set, not from either of those. Neither is bundled and
+  neither has been run. A DUD-E target is tens of thousands of decoys and many
+  CPU-hours; the ingest path exists
+  (`scripts/build_screening_set.py --from-dude`) and has not been used for a
+  published number.
 - **Scoring power / ranking power** (correlation of predicted with measured
   affinity). Not run. Docking scores are for ranking within one target; see
   [SCIENTIFIC_LIMITATIONS.md](SCIENTIFIC_LIMITATIONS.md).

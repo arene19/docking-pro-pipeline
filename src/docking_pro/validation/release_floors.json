@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "description": "Release gates for the validation benchmarks. scripts/check_release_gates.py fails a build when a measured number falls below a floor here. Floors live in this file, not inline in .github/workflows/ci.yml, so loosening one is a reviewable diff with a stated reason rather than an edit buried in CI YAML. Every floor carries why it has the value it has and when it was set.",
+  "policy": [
+    "A floor is a tripwire, not a target. Set it below the measured value by a margin that absorbs ordinary noise, so it fires on a real regression and not on a rounding change.",
+    "Raising a floor after an improvement is encouraged. LOWERING a floor requires a reason recorded in the entry and in the history list below, and a reviewer who agrees the loss is intended.",
+    "A floor is only meaningful against the protocol it was measured under. Each entry records the exact command; changing the command without re-measuring invalidates the floor."
+  ],
+  "redocking": {
+    "set": "casf2013_core_subset20",
+    "protocol": "scripts/run-validation-benchmark.sh --engines vina (app defaults, --fresh)",
+    "smoke_protocol": "scripts/run_validation_benchmark.py --limit 4 --engines vina --exhaustiveness 8 --n-cpu 1 --seed 42",
+    "engines": {
+      "vina": {
+        "min_success_rate_pct": 70.0,
+        "measured_success_rate_pct": 78.9,
+        "max_median_rmsd_angstrom": 1.6,
+        "measured_median_rmsd_angstrom": 1.07,
+        "min_evaluated_fraction": 0.9,
+        "set_on": "2026-12-26",
+        "reason": "Measured 78.9 % (15/19) on 2026-12-06 and reproduced to three decimals. The 95 % CI on n=19 is roughly 56-93 %, so the floor sits at 70 %: below the lower end of ordinary sampling noise for this n, but far above the ~50 % a broken prep or box step would produce. Median RMSD is floored at 1.6 A against a measured 1.07 A for the same reason — a pipeline that still passes 15 complexes but drifts every pose half an angstrom has regressed."
+      }
+    },
+    "determinism": {
+      "rmsd_decimals": 3,
+      "max_drifted_complexes": 0,
+      "set_on": "2026-12-26",
+      "reason": "Two clean-workspace runs of the published set agreed on all 19 RMSDs to three decimals on 2026-12-06, and getting there took three separate fixes to nondeterminism in receptor preparation (see docs/VALIDATION.md). That exact reproducibility is the strongest quality claim this product makes, so any drift at all is a failure, not a tolerance."
+    },
+    "performance": {
+      "baseline_seconds_per_complex": 33.0,
+      "max_seconds_per_complex": 165.0,
+      "slowdown_factor": 5.0,
+      "set_on": "2026-12-26",
+      "reason": "11 minutes for 20 complexes on 2026-12-06 is 33 s each. CI runners vary by more than 2x against a workstation, so a 5x ceiling is the smallest multiple that will not fire on runner variance. A dependency bump that makes docking five times slower is a customer-facing defect, not a tuning matter."
+    }
+  },
+  "screening": {
+    "set": "pdb_ccd_screen_v1",
+    "protocol": "scripts/run_screening_benchmark.py --engines vina (app defaults, --fresh)",
+    "smoke_protocol": "scripts/run_screening_benchmark.py --targets cdk2 --limit 40 --engines vina --exhaustiveness 8",
+    "engines": {
+      "vina": {
+        "min_mean_roc_auc": null,
+        "min_worst_roc_auc": null,
+        "min_mean_ef_1pct": null,
+        "min_scored_fraction": 0.9,
+        "set_on": "2026-12-26",
+        "reason": "Enrichment floors are null until the first full run of pdb_ccd_screen_v1 is published; scripts/check_release_gates.py skips a null floor and says so rather than passing silently. min_scored_fraction is set from the start because it needs no measurement: if more than a tenth of a library never reaches the engine, the run is broken whatever its AUC says."
+      }
+    },
+    "performance": {
+      "baseline_seconds_per_compound": null,
+      "max_seconds_per_compound": null,
+      "slowdown_factor": 5.0,
+      "set_on": "2026-12-26",
+      "reason": "Filled in from the first published full run."
+    }
+  },
+  "history": [
+    {
+      "date": "2026-12-26",
+      "change": "File created with redocking floors from the 2026-12-06 published run; screening floors left null pending the first measured run.",
+      "by": "screening-power benchmark workstream"
+    }
+  ]
+}
