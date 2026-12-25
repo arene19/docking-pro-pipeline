@@ -209,6 +209,38 @@ There is deliberately **no pooled across-target AUC**. Docking scores from
 different receptors are not on a common scale, so pooling them measures the
 receptors rather than the method.
 
+## A 500-compound run does not work (yet)
+
+Found while building this benchmark, in the shipped code, on the path a
+customer uses. It is not a benchmark problem and it is recorded here because
+this page is where we write down what we found out by measuring.
+
+Send more than roughly 480 ligands to `run_pipeline()` in one call — a Setup
+tab run with a big SDF, or one POST to the REST API — and the whole run fails
+with:
+
+```
+[Errno 7] Argument list too long: '/opt/venv/bin/python'
+```
+
+Nothing docks. The cause is in `src/docking_pro/pipeline/docking_engine.py`:
+the entire job list is serialised into a single `argv` entry for the worker
+process, and Linux caps one argument at `MAX_ARG_STRLEN`, 128 KiB. At roughly
+270 bytes a job that is a little under 500 ligands. The failure is abrupt and
+the message says nothing about library size.
+
+The Batch tab never hits it, because the batch queue already splits work at
+`BATCH_CHUNK_SIZE = 50`. That is why it has gone unnoticed: the one screen
+built for large libraries is the one screen that avoids the bug.
+
+This benchmark works around it by chunking at the product's own
+`BATCH_CHUNK_SIZE`, which is why the protocol above says chunks of 50 rather
+than one call per target. The real fix — hand the worker its payload on stdin
+or in a temporary file instead of on the command line — belongs in the
+pipeline and is tracked separately.
+
+**If you are running a large library today, use the Batch tab.**
+
 <!-- RESULTS:BEGIN -->
 
 ## Results — docking power (2026-12-06)

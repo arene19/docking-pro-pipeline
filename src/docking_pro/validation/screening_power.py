@@ -585,6 +585,17 @@ def _ensure_config_template() -> None:
     template = rel_global("config", "default.yaml")
     if template.is_file():
         return
+    # Create the config directory, but never the root itself. A root that does
+    # not exist means DOCKING_PRO_ROOT is wrong — a typo, or a Windows path
+    # that reached a POSIX tool unconverted. Left to mkdir(parents=True) that
+    # becomes a tree of empty directories at the bad path and a benchmark that
+    # runs into the void; this way it is one legible error.
+    root = template.parent.parent
+    if not root.is_dir():
+        raise FileNotFoundError(
+            f"The workspace root {str(root)!r} does not exist, so there is nowhere to "
+            "put the benchmark's config. Check DOCKING_PRO_ROOT (or --workspace)."
+        )
     shipped = Path(__file__).resolve().parents[3] / "config" / "default.yaml"
     template.parent.mkdir(parents=True, exist_ok=True)
     if shipped.is_file():

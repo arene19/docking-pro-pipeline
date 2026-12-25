@@ -578,3 +578,114 @@ def test_a_licence_refusal_stops_instead_of_repeating_on_every_chunk(isolated_ro
     assert payload["target_failures"][0]["error"].startswith("Monthly job limit")
     summary = payload["summary"]["per_target"][0]
     assert summary["metrics_computable"] is False
+
+
+# --------------------------------------------------------------------------
+# The shipped set must hold to the matching rules it claims
+# --------------------------------------------------------------------------
+
+
+def test_the_shipped_set_obeys_its_own_property_matching_rules() -> None:
+    """Re-derive the matching from the SMILES and check every decoy.
+
+    This is the claim the whole enrichment number rests on. Unmatched decoys
+    are trivially separable on size and greasiness alone, so a set that
+    quietly drifted out of its windows would report a flattering AUC that
+    measured nothing but molecular weight. The set file states the windows;
+    this recomputes them from scratch rather than trusting the builder that
+    wrote the file.
+
+    Property-matching also cuts the other way: a 'decoy' that is a near-copy
+    of an active may well be a real binder, and counting it as a negative
+    deflates the number. Hence the Tanimoto floor as well.
+    """
+    rdkit_chem = pytest.importorskip("rdkit.Chem")
+    from rdkit import DataStructs, RDLogger
+    from rdkit.Chem import Crippen, Descriptors, rdFingerprintGenerator, rdMolDescriptors
+
+    RDLogger.DisableLog("rdApp.*")
+    screening_set = load_screening_set("pdb_ccd_screen_v1")
+    generator = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
+
+    # The windows the set file claims, and the decoy-similarity ceiling.
+    max_mw, max_logp, max_rot, max_hbd, max_hba, max_tanimoto = 25.0, 1.0, 2, 1, 2, 0.35
+
+    def profile(smiles: str):
+        mol = rdkit_chem.MolFromSmiles(smiles)
+        assert mol is not None, f"the set ships a SMILES RDKit cannot parse: {smiles}"
+        return mol, (
+            Descriptors.MolWt(mol),
+            Crippen.MolLogP(mol),
+            rdMolDescriptors.CalcNumRotatableBonds(mol),
+            rdMolDescriptors.CalcNumHBD(mol),
+            rdMolDescriptors.CalcNumHBA(mol),
+            rdkit_chem.GetFormalCharge(mol),
+        )
+
+    for target in screening_set.targets:
+        actives, decoys = [], []
+        for compound in target.compounds:
+            bucket = actives if compound.label == 1 else decoys
+            bucket.append((compound.compound_id, profile(compound.smiles)))
+
+        assert actives and decoys, f"{target.key} needs both actives and decoys"
+        active_fingerprints = [
+            generator.GetFingerprint(mol) for _, (mol, _) in actives
+        ]
+        active_properties = [props for _, (_, props) in actives]
+
+        unmatched, too_similar = [], []
+        for compound_id, (mol, props) in decoys:
+            matches_an_active = any(
+                abs(props[0] - ref[0]) <= max_mw
+                and abs(props[1] - ref[1]) <= max_logp
+                and abs(props[2] - ref[2]) <= max_rot
+                and abs(props[3] - ref[3]) <= max_hbd
+                and abs(props[4] - ref[4]) <= max_hba
+                and props[5] == ref[5]
+                for ref in active_properties
+            )
+            if not matches_an_active:
+                unmatched.append(compound_id)
+            similarity = max(
+                DataStructs.BulkTanimotoSimilarity(
+                    generator.GetFingerprint(mol), active_fingerprints
+                )
+            )
+            if similarity >= max_tanimoto:
+                too_similar.append((compound_id, round(similarity, 3)))
+
+        assert not unmatched, (
+            f"{target.key}: {len(unmatched)} decoys match no active on properties "
+            f"(first few: {unmatched[:5]}) — the enrichment would be inflated"
+        )
+        assert not too_similar, (
+            f"{target.key}: {len(too_similar)} decoys are ECFP4-similar to an active "
+            f"(first few: {too_similar[:5]}) — they may be real binders"
+        )
+
+
+def test_a_workspace_root_that_does_not_exist_is_an_error_not_a_new_tree(
+    tmp_path, monkeypatch
+) -> None:
+    """A wrong DOCKING_PRO_ROOT must not be papered over with fresh directories.
+
+    A Windows path that reaches a POSIX tool unconverted, or a plain typo,
+    used to produce a tree of empty directories at the bad location and a
+    benchmark that ran into the void. One legible error is better.
+    """
+    from docking_pro.validation.screening_power import _ensure_config_template
+
+    missing = tmp_path / "not-created"
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(missing))
+    from docking_pro.paths import clear_paths_cache, get_project_root
+
+    get_project_root.cache_clear()
+    clear_paths_cache()
+    try:
+        with pytest.raises(FileNotFoundError, match="DOCKING_PRO_ROOT"):
+            _ensure_config_template()
+        assert not missing.exists(), "a bad root must not be created"
+    finally:
+        get_project_root.cache_clear()
+        clear_paths_cache()
