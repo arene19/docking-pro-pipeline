@@ -18,6 +18,7 @@ import os
 import importlib.util
 import inspect
 import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -146,18 +147,29 @@ def test_sse_stream_does_not_hold_a_threadpool_thread() -> None:
 
 @needs_fcntl
 def test_jobs_dict_is_bounded(monkeypatch) -> None:
-    """02#8: finished jobs must not accumulate in memory for ever."""
+    """02#8: finished jobs must not accumulate in memory for ever.
+
+    The fixture's timestamps are relative to now, and must stay that way. This
+    test was written with a literal date in it, and on the day that date passed
+    the job TTL (7 days) every fixture job became expired: the expiry pass
+    dropped all 50 before the surplus pass ran, so the test asserted on an
+    empty list and failed every day thereafter. A fresh job is what this test
+    is about; ageing has its own test below.
+    """
     from docking_pro.api import server
 
     monkeypatch.setenv("DOCKING_PRO_MAX_TERMINAL_JOBS_IN_MEMORY", "10")
     saved = dict(server._jobs)
+    recent = datetime.now(timezone.utc)
     try:
         server._jobs.clear()
         for index in range(50):
             server._jobs[f"done-{index:03d}"] = {
                 "job_id": f"done-{index:03d}",
                 "status": "completed",
-                "completed_at": f"2026-12-18T00:{index // 60:02d}:{index % 60:02d}+00:00",
+                # Newest last, so done-049 is the most recent and done-000 the
+                # oldest, which is what the assertions below turn on.
+                "completed_at": (recent - timedelta(seconds=50 - index)).isoformat(),
                 "ligands": {"lig": "CCO"},
             }
         server._jobs["busy"] = {"job_id": "busy", "status": "running"}
