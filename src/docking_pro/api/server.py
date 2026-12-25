@@ -1240,6 +1240,14 @@ def create_app(*, recover_jobs: bool = False):
     except Exception:
         logger.exception("Failed to mount workspace routes")
 
+    # Cross-run compound registry (compound view, triage decisions, backfill).
+    try:
+        from docking_pro.api.compound_registry_routes import mount_compound_registry_routes
+
+        mount_compound_registry_routes(app)
+    except Exception:
+        logger.exception("Failed to mount compound registry routes")
+
     # Browser SSO for React (must mount before SPA catch-all under /app).
     try:
         from docking_pro.api.oauth_browser import mount_oauth_browser_routes

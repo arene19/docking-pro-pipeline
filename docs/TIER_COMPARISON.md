@@ -43,6 +43,9 @@ GNINA needs the GPU edition (a computer with an NVIDIA GPU). The standard CPU ed
 | Benchmark / enrichment pack (AUC, EF, redock summary report) | Teaser | ✓ | ✓ |
 | Medchem / investor pack (slide-ready PDF+ZIP from Results) | Teaser | ✓ | ✓ |
 | Library screening presets (demo mini-libraries) | Teaser | ✓ | ✓ |
+| Compound registry — cross-run compound view, triage decisions, backfill, export | — | ✓ | ✓ |
+| "Already docked here?" check at ligand upload | ✓ | ✓ | ✓ |
+| Cross-project "which project has this compound" | — | — | ✓ |
 | Guided first docking (first paid hour) | Academic quick start | ✓ | ✓ |
 | PDF reports with embedded figures | — | ✓ | ✓ |
 | REST API (port 8000) | — | ✓ | ✓ |

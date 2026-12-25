@@ -65,6 +65,29 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 - **AWS Batch / Slurm** offloading requires correct S3 result paths and network access; partial remote failures may leave local checkpoints for resume.
 - The **REST API** runs full pipelines asynchronously; poll job status and verify `run_id` linkage before pulling results.
 
+## Compound registry (cross-run compound view)
+
+- Compounds are keyed on the **standard InChIKey of the parent structure**,
+  computed after salts and counter-ions are reduced to the largest organic
+  fragment (the same desalting the docking pipeline applies) and the ionisation
+  the counter-ion left behind is neutralised, so a sodium salt and its free acid
+  are one compound. The normalisation used is stored on every compound row.
+- An InChIKey match therefore means **the same parent structure, not the same
+  assay-relevant species**. Protomer, tautomer and salt-form differences are
+  collapsed on purpose so that "have we docked this before?" is answerable at
+  all; that is a convenience for triage, **not a chemical identity claim**, and
+  it is not a statement that two entries would behave the same in an assay.
+- Stereoisomers and protomers that InChI *does* distinguish are registered as
+  **separate compounds** that share a *skeleton* (the first InChIKey block), so
+  related structures are grouped without being merged.
+- Ligands RDKit cannot parse, and inorganics with no standard InChI, are not
+  registered. The backfill counts them and names them; it does not guess.
+- The registry is an **index over results that already exist**. It never
+  re-scores anything, and `best score per target` is the best number already
+  recorded for that compound — subject to every docking-score caveat above.
+- A registry that is missing or out of date can be rebuilt in full from the run
+  artefacts; nothing scientific depends on it.
+
 ## Not in scope (v1)
 
 - MM-GBSA, FEP, or absolute binding free energy
