@@ -111,6 +111,13 @@ try {
     } else {
         throw "Python required to generate icons before build."
     }
+    # Cargo does not notice changed icons or desktop/ui pages: both are embedded
+    # by the app crate's build script and generate_context!, which only re-run
+    # when Rust sources change. Without this, a rebuild silently keeps the old
+    # icon and old splash/settings/quit pages. Only the app crate is cleaned;
+    # dependencies stay cached, so this adds about a minute.
+    Write-Host "Cleaning the app crate so icons and shell pages are re-embedded..." -ForegroundColor Green
+    cargo clean --release -p docking-pro-desktop --manifest-path (Join-Path $DesktopDir "src-tauri\Cargo.toml")
     Write-Host "Building Tauri (first run may take 10-20 min)..." -ForegroundColor Green
     npm run tauri build
 } finally {
@@ -131,6 +138,9 @@ if (-not (Test-Path $ReleaseExe)) {
 
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 Copy-Item -Force $ReleaseExe $BinExe
+# Desktop shortcuts take their picture from bin\Arene Docking.ico, not the exe.
+$iconIcoBin = Join-Path $Root "desktop\src-tauri\icons\icon.ico"
+if (Test-Path $iconIcoBin) { Copy-Item -Force $iconIcoBin (Join-Path $BinDir "Arene Docking.ico") }
 $unblockScript = Join-Path $ScriptRoot "unblock-desktop-exe.ps1"
 if (Test-Path $unblockScript) {
     & $unblockScript -ExePath $BinExe | Out-Null

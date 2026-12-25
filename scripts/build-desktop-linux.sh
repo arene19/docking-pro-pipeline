@@ -50,6 +50,10 @@ fi
 export APPIMAGE_EXTRACT_AND_RUN="${APPIMAGE_EXTRACT_AND_RUN:-1}"
 export NO_STRIP="${NO_STRIP:-true}"
 
+# Cargo does not notice changed icons or desktop/ui pages (they are embedded by
+# the app crate's build script / generate_context!), so clean just that crate.
+info "Cleaning the app crate so icons and shell pages are re-embedded..."
+cargo clean --release -p docking-pro-desktop --manifest-path desktop/src-tauri/Cargo.toml
 info "Building .deb + AppImage (CARGO_TARGET_DIR=${CARGO_TARGET_DIR})..."
 (cd desktop && "${TAURI}" build --bundles deb,appimage "$@")
 

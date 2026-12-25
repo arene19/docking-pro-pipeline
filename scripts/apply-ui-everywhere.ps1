@@ -147,14 +147,30 @@ Step "5/6 Desktop apps"
 if ($SkipDesktop) { Skip "Windows desktop app (asked)" }
 else {
     Invoke-Checked "Windows desktop build" { powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root "scripts\build-desktop-windows.ps1") -SkipInstall -NoDesktopShortcut }
-    Done "Windows desktop app rebuilt (bin\Arene Docking.exe)"
+    Done "Windows desktop app rebuilt (bin\Arene Docking.exe, shortcut icon)"
+    # The no-Docker install keeps its own copy of the desktop exe.
+    $noDockerExe = Join-Path $env:USERPROFILE "AreneDocking\NoDocker\Arene Docking.exe"
+    if (Test-Path $noDockerExe) {
+        $inUse = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $noDockerExe }
+        if ($inUse) {
+            Skip "no-Docker desktop exe (it is open: close Arene Docking and run this again)"
+        } else {
+            Copy-Item -Force (Join-Path $Root "bin\Arene Docking.exe") $noDockerExe
+            Done "no-Docker desktop exe updated ($noDockerExe)"
+        }
+    }
+    # Make Windows redraw shortcut icons instead of showing its cached copy.
+    $ie4 = Join-Path $env:WINDIR "System32\ie4uinit.exe"
+    if (Test-Path $ie4) { & $ie4 -show 2>$null }
 }
 if ($SkipLinuxDesktop) { Skip "Linux desktop app (asked)" }
 elseif ((Get-Distros) -notcontains $LinuxDistro) { Skip "Linux desktop app ($LinuxDistro WSL distro not installed)" }
 else {
     & wsl.exe -d $LinuxDistro -e bash -lc "cd '$WslRoot' && ./scripts/build-desktop-linux.sh"
     if ($LASTEXITCODE -ne 0) { throw "Linux desktop build failed (exit $LASTEXITCODE)" }
-    Done "Linux desktop app rebuilt (.deb, AppImage)"
+    # Keep the plain Linux binary in bin\ in step with the installers.
+    & wsl.exe -d $LinuxDistro -e bash -lc "cp ~/.cache/docking-pro/desktop-target/release/docking-pro-desktop '$WslRoot/bin/docking-pro-desktop'"
+    Done "Linux desktop app rebuilt (.deb, AppImage, bin/docking-pro-desktop)"
 }
 
 # 6. Release packs ---------------------------------------------------------------
