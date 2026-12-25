@@ -220,7 +220,7 @@ Written 2026-12-24, updated 2026-12-25 (fifth session).
 **Everything below is merged to `main`.** The owner lifted the per-PR merge say-so on
 2026-12-25; releases, AWS deployments, force-pushes and deletions still need it.
 
-**Merged (PRs #72–#76 as one verified batch, then #78, #80, #81, #83, #85):**
+**Merged (PRs #72–#76 as one verified batch, then #78, #80, #81, #83, #86):**
 
 - `claude/docs-install-route-b` — these two documents committed for the first time, the
   plan re-read against the shipping goals (six changes, listed at the top of the plan),
@@ -368,7 +368,7 @@ Written 2026-12-24, updated 2026-12-25 (fifth session).
   baseline, so run it by hand after touching `sdk/`.
 
 - `claude/coded-errors-setup` — **getting a structure into a project answers in codes**
-  (PR #85). The second batch. `setup_ligands_routes.py` has 75 raise sites but about
+  (PR #86). The second batch. `setup_ligands_routes.py` has 75 raise sites but about
   fifty are per-field validation (`padding must be 1-30 Angstrom`, `chain_mode must be
   single|multi|all`) where the sentence *is* the information, so converting them all
   would be converting them badly. This took the **11** that are a situation rather than a
@@ -412,8 +412,13 @@ Written 2026-12-24, updated 2026-12-25 (fifth session).
     handler to let `AreneError` through as well. Nothing in this PR or #83 sits inside
     one — an AST pass over all three modules confirmed it.
 
-  Verified: **3102 passed, 61 skipped** in the container (from 3081/61), `tsc --noEmit`
-  exit 0, `npm run build` exit 0.
+  Verified: **3102 passed, 61 skipped** in the container (from 3081/61), and the SDK's own
+  58. `tsc --noEmit` and `npm run build` were clean before merging `origin/main`; after
+  that merge `tsc` reports two missing type libraries (`vitest/globals`,
+  `@testing-library/jest-dom`) **on `origin/main` itself in this worktree**, because the
+  junctioned `web/node_modules` is the main checkout's and predates the test-runner PR's
+  devDependencies. Nothing in this branch's own files is implicated. Run `npm install` in
+  the main checkout before the next web check here.
 
 **Next, in order:**
 
