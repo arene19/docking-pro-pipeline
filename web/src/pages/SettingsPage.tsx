@@ -6,6 +6,7 @@ import { triggerDownload } from "../download";
 import { useAppState } from "../state";
 import { TIER_ROWS_FALLBACK } from "../tierRows";
 import { NoStationText } from "../components/NoStationNotice";
+import ReportProblem from "../components/ReportProblem";
 import { ProductSettings } from "../components/ProductSettings";
 
 const TZ_KEY = "arene_client_timezone";
@@ -46,6 +47,7 @@ function machineExportZoneLabel(now = new Date()): string {
 export function SettingsPage() {
   const navigate = useNavigate();
   const { stationId, tierHint, switchApiKey, signOut } = useAppState();
+  const [showReport, setShowReport] = useState(false);
   const [keyMsg, setKeyMsg] = useState<string | null>(null);
   const [keyError, setKeyError] = useState<string | null>(null);
   const [keyBusy, setKeyBusy] = useState(false);
@@ -250,6 +252,22 @@ export function SettingsPage() {
         </button>
         {diagMsg && <p className="muted">{diagMsg}</p>}
       </div>
+
+      {showReport ? (
+        <ReportProblem onClose={() => setShowReport(false)} />
+      ) : (
+        <div className="card">
+          <h3>Report a problem</h3>
+          <p className="muted" style={{ marginTop: 0 }}>
+            Sends us the error code, the log around it and facts about this PC — never your
+            structures, SMILES or results unless you choose to attach them. You can see the whole
+            report before it goes, or save it to a file if this PC has no outbound access.
+          </p>
+          <button type="button" onClick={() => setShowReport(true)}>
+            Report a problem
+          </button>
+        </div>
+      )}
 
       {(tierHint === "academic" || showPlans) && (
         <div className="card">

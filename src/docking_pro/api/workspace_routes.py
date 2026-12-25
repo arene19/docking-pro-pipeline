@@ -1162,8 +1162,10 @@ def create_workspace_router() -> APIRouter:
     register_eln_station_routes(router, auth_fn=_auth)
     register_backup_routes(router, auth_fn=_auth)
     from docking_pro.api.product_routes import register_product_routes
+    from docking_pro.api.report_routes import register_report_routes
 
     register_product_routes(router, auth_fn=_auth)
+    register_report_routes(router, auth_fn=_auth)
 
     return router
 

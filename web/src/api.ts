@@ -1106,6 +1106,27 @@ export const api = {
       body: JSON.stringify(report),
     }),
 
+  /** Exactly what Send would post. Sends nothing. */
+  previewReport: (report: ReportInput) =>
+    request<ReportPreview>("/ui/product/report/preview", {
+      method: "POST",
+      body: JSON.stringify(report),
+    }),
+  sendReport: (report: ReportInput) =>
+    request<ReportSendResult>("/ui/product/report", {
+      method: "POST",
+      body: JSON.stringify(report),
+    }),
+  /** The same report as a file, for an offline lab to attach to an email. */
+  reportFile: (report: ReportInput) =>
+    request<ReportFile>("/ui/product/report/file", {
+      method: "POST",
+      body: JSON.stringify(report),
+    }),
+  /** Whether a released version already fixes this code. */
+  fixedIn: (code: string) =>
+    request<FixedInResult>(`/ui/product/report/fixed/${encodeURIComponent(code)}`),
+
   poseInteractions: (
     stationId: string,
     target: string,
@@ -1746,6 +1767,7 @@ export type ProductInfo = {
   support_email: string | null;
   update_manifest_url: string | null;
   crash_report_url: string | null;
+  report_url: string | null;
   crash_reports_enabled: boolean;
   changed_at?: string | null;
 };
@@ -1784,6 +1806,55 @@ export type CrashReportInput = {
   route: string;
   user_agent: string;
   occurred_at: string;
+};
+
+/** What the user fills in on Report a problem. Everything is optional. */
+export type ReportInput = {
+  code?: string;
+  ref?: string;
+  user_text?: string;
+  reply_to?: string;
+  run_id?: string;
+  job_id?: string;
+  /** Off by default; the only way a structure can ever be attached. */
+  include_inputs?: boolean;
+};
+
+export type ReportPreview = {
+  /** Byte-for-byte what Send would post. */
+  payload: Record<string, unknown>;
+  size_bytes: number;
+  /**
+   * Real name -> token, for the names replaced in the report. Stays on this PC;
+   * it is shown so the user can read our answer back onto their own names.
+   */
+  name_map: Record<string, string>;
+  endpoint: string | null;
+  support_email: string | null;
+};
+
+export type ReportSendResult = {
+  sent: boolean;
+  status?: number;
+  reason?: string;
+  support_email?: string | null;
+  /** Set by the report service when it knows a ticket number. */
+  ticket?: string | null;
+  /** Set when a released version already fixes this code. */
+  fixed_in?: string | null;
+};
+
+export type ReportFile = {
+  filename: string;
+  content: string;
+  name_map: Record<string, string>;
+  support_email: string | null;
+};
+
+export type FixedInResult = {
+  code: string;
+  fixed_in: string | null;
+  update_available?: boolean;
 };
 
 export type SetupCapabilities = {
