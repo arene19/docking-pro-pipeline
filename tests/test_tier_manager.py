@@ -9,6 +9,20 @@ from docking_pro.licensing.tier_manager import Feature, ProductTier, TierManager
 from license_test_keys import install_test_keypair
 
 
+@pytest.fixture(autouse=True)
+def _no_baked_build_marker(monkeypatch):
+    """Model a dev/CI build unless a test bakes the marker itself.
+
+    The release smoke suite runs this module inside the customer image, where
+    the real build marker sits at a fixed path the app always finds (10#5), so
+    without this every test would silently run in customer mode. Tests that
+    need customer mode set ``DOCKING_PRO_DEPLOY`` or call ``_bake_marker``.
+    """
+    from docking_pro.licensing import license_manager
+
+    monkeypatch.setattr(license_manager, "_build_mode_marker_paths", lambda: ())
+
+
 def test_academic_default(monkeypatch) -> None:
     monkeypatch.delenv("DOCKING_PRO_TIER", raising=False)
     manager = TierManager.from_env()

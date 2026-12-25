@@ -42,13 +42,18 @@ docker run --rm --network none -e EXPECT_VERSION="${VERSION}" "${IMAGE}" sh -c '
   ver="$(tr -d " \t\r\n" < /app/VERSION 2>/dev/null || true)"
   [ "${ver}" = "${EXPECT_VERSION}" ] || { echo "/app/VERSION is \"${ver}\", this checkout is ${EXPECT_VERSION}"; exit 1; }
   [ -s /app/web/dist/index.html ] || { echo "/app/web/dist/index.html is missing or empty"; exit 1; }
+  # The app itself, not just the file, must see the marker: with no deploy env
+  # set, is_production_deploy() has to be True from the baked marker alone.
+  python -c "import sys; from docking_pro.licensing.license_manager import is_production_deploy as p; sys.exit(0 if p() else 1)" \
+    || { echo "the app does not detect its own customer build marker"; exit 1; }
 ' || fail "${IMAGE} is not a customer build of ${VERSION} with the React UI (see above)"
 
 # ── 2. pytest smoke suite against the image's code ──────────────────────────
 # tests/conftest.py puts /app/src (the image's code) first on sys.path.
-# DOCKING_PRO_ROOT points at an empty folder so the tests choose the deploy
-# mode themselves, as in the dev-image CI run; the baked customer marker is
-# covered by check 1 and the boot in check 3.
+# The image's baked marker is found at a fixed path whatever DOCKING_PRO_ROOT
+# says (10#5), so the license and tier modules neutralise it in an autouse
+# fixture and choose the deploy mode per test, as in the dev-image CI run; the
+# real marker is covered by check 1 and the boot in check 3.
 info "${IMAGE}: running the pytest smoke suite inside the image (no source mounts)..."
 docker run --rm --network none \
   -v "$(pwd)/tests:/app/tests:ro" \
