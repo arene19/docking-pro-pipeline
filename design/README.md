@@ -14,6 +14,11 @@ Then apply it everywhere on this computer:
 .\apply-ui-everywhere.bat -Packs     # ...and the release packs (slow; publishes nothing)
 ```
 
+The script ends by checking every copy (the desktop exes, the no-Docker
+install, Desktop and Start menu shortcut icons, the Docker images, the WSL
+app and the packs) and fails, naming what is stale, if any still has the old
+UI. Run that check alone with `scripts\check-ui-everywhere.ps1`.
+
 ## What reads the tokens
 
 `scripts/apply-design.py` turns `tokens.json` into:
