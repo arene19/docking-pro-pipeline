@@ -42,6 +42,7 @@ class Feature(str, Enum):
     LIBRARY_PRESETS = "library_presets"
     MEDCHEM_PACK = "medchem_pack"
     PUBLICATION_FIGURES = "publication_figures"
+    COMPOUND_REGISTRY = "compound_registry"
 
 
 _PRO_FEATURES = frozenset(
@@ -63,6 +64,11 @@ _PRO_FEATURES = frozenset(
         Feature.LIBRARY_PRESETS,
         Feature.MEDCHEM_PACK,
         Feature.PUBLICATION_FIGURES,
+        # The cross-run compound view is Pro+. The "seen before?" check at
+        # ligand-upload time is NOT gated on this: it only prevents wasted
+        # compute, and withholding it from Academic would mean selling a tier
+        # that re-docks what it already docked.
+        Feature.COMPOUND_REGISTRY,
     }
 )
 

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./Layout";
 import { AdminPage } from "./pages/AdminPage";
+import { CompoundsPage } from "./pages/CompoundsPage";
 import { ExportPage } from "./pages/ExportPage";
 import { FirstRunPage } from "./pages/FirstRunPage";
 import { LigandsPage } from "./pages/LigandsPage";
@@ -167,6 +168,7 @@ function AppRoutes() {
         <Route path="ligands" element={<StationScoped><LigandsPage /></StationScoped>} />
         <Route path="run" element={<StationScoped><RunPage /></StationScoped>} />
         <Route path="results" element={<StationScoped><ResultsPage /></StationScoped>} />
+        <Route path="compounds" element={<StationScoped><CompoundsPage /></StationScoped>} />
         <Route path="export" element={<ExportPage />} />
         <Route path="admin" element={<StationScoped><AdminPage /></StationScoped>} />
         <Route path="settings" element={<SettingsPage />} />

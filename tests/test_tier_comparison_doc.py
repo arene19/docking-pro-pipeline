@@ -29,6 +29,7 @@ _FEATURE_DOC_MARKERS: dict[Feature, str] = {
     Feature.LIBRARY_PRESETS: "library screening presets",
     Feature.MEDCHEM_PACK: "medchem / investor pack",
     Feature.PUBLICATION_FIGURES: "publication figures",
+    Feature.COMPOUND_REGISTRY: "compound registry",
     Feature.CLOUD_BATCH: "cloud batch",
     Feature.AUDIT_TRAIL: "audit trail",
     Feature.WEBHOOK_NOTIFICATIONS: "webhook",
