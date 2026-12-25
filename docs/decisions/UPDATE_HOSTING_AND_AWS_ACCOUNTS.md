@@ -57,7 +57,9 @@ another domain for IT.
 They do not have to. `update_manifest_url` is per-install configuration, so a locked-down
 site can mirror `latest.json` and the payloads internally and point their installs at
 their own server; signature verification is unchanged, because the key is in the app, not
-in the host. Enterprise can also pin updates off entirely (decision 5, already taken).
+in the host. A mirroring site also sets `update_follow_manifest_url: false`, because our
+manifest names our address and a byte-for-byte mirror of it would otherwise send their
+installs straight back out to us. Enterprise can also pin updates off entirely (decision 5, already taken).
 **Worth putting in the IT letter in §6 of the runbook** — it turns the hardest objection
 into a configuration line.
 
@@ -147,6 +149,15 @@ That "public" is doing work, though, and it is the condition:
 
 Easy, **if** two small things go into step 10 now, while the updater does not exist yet.
 Retrofitting either one after installs are in the field is the hard version.
+
+*Both are now built*, ahead of the rest of step 10 and for that reason: the client verifies
+the manifest against the install's update public key, takes a verified `manifest_url` into
+`data/product/update_source.json` and asks the new address from the next check, and reports
+which address it is using in Settings, in `/ui/product/info` and in a problem report's facts.
+Two things still have to be true before the first install ships: the public key has to be
+**generated and built into the app** (`scripts/update_signing.py keygen`; while it is empty an
+install verifies nothing, and so takes no redirect either), and the first release's manifest
+has to carry `--manifest-url`, which `release.sh` already passes.
 
 1. **A signed `manifest_url` field in the manifest** (now written into the plan's manifest
    spec). A client that reads a manifest naming a different address verifies the

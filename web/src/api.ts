@@ -1793,6 +1793,11 @@ export type ProductInfo = {
   support_url: string | null;
   support_email: string | null;
   update_manifest_url: string | null;
+  /** The address actually asked: the configured one unless a signed manifest moved it. */
+  update_manifest_url_in_use?: string | null;
+  update_checks_enabled?: boolean;
+  update_signature_checked?: boolean;
+  update_follows_manifest_url?: boolean;
   crash_report_url: string | null;
   report_url: string | null;
   crash_reports_enabled: boolean;
@@ -1815,14 +1820,21 @@ export type LegalState = {
 };
 
 export type UpdateCheckResult = {
-  status: "ok" | "not_configured" | "error";
+  /** "disabled": DOCKING_PRO_UPDATE_CHECK=0. "moved": the manifest only carried a new address. */
+  status: "ok" | "not_configured" | "error" | "disabled" | "moved";
   current_version: string;
   latest_version?: string;
   released?: string | null;
   notes_url?: string | null;
   download_url?: string | null;
   update_available: boolean;
+  /** The address asked, which may be one a signed manifest redirected this install to. */
   manifest_url?: string | null;
+  configured_manifest_url?: string | null;
+  /** Whether the manifest's signature was checked against this install's update key. */
+  verified?: boolean;
+  /** Set when this check was told, with a valid signature, to use another address next time. */
+  manifest_url_moved_to?: string | null;
   message?: string | null;
 };
 

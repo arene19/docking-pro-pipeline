@@ -20,7 +20,16 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setenv("DOCKING_PRO_UI", "react")
     monkeypatch.setenv("DOCKING_PRO_API_REQUIRE_KEY", "0")
     monkeypatch.setenv("DOCKING_PRO_API_KEY", "test-workspace-key")
-    for key in ("UPDATE_MANIFEST_URL", "CRASH_REPORT_URL", "HELP_URL", "SUPPORT_EMAIL", "SUPPORT_URL"):
+    for key in (
+        "UPDATE_MANIFEST_URL",
+        "UPDATE_PUBLIC_KEY",
+        "UPDATE_CHECK",
+        "UPDATE_FOLLOW_MANIFEST_URL",
+        "CRASH_REPORT_URL",
+        "HELP_URL",
+        "SUPPORT_EMAIL",
+        "SUPPORT_URL",
+    ):
         monkeypatch.delenv(f"DOCKING_PRO_{key}", raising=False)
     (tmp_path / "VERSION").write_text("1.0.2\n", encoding="utf-8")
     from docking_pro.paths import clear_paths_cache
@@ -150,6 +159,180 @@ def test_update_check_same_version_and_bad_manifest(client, monkeypatch) -> None
     finally:
         bad.close()
     assert body["status"] == "error" and "not valid JSON" in body["message"]
+
+
+# --------------------------------------------- the signed manifest address
+
+# Updates ship from GitHub Releases first. Moving them to a host of our own
+# later only works if installs take the new address when a *signed* manifest
+# gives them one, and only if they refuse one that is not signed.
+
+MOVED_TO = "https://127.0.0.1:1/latest.json"  # https, and nothing listens there
+
+
+@pytest.fixture()
+def update_key():
+    pytest.importorskip("cryptography")
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    private = ed25519.Ed25519PrivateKey.generate()
+    priv = base64.b64encode(
+        private.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+    ).decode()
+    pub = base64.b64encode(
+        private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
+        )
+    ).decode()
+    return priv, pub
+
+
+def _signed(body: dict, private_b64: str) -> bytes:
+    from docking_pro.updates.signing import sign_manifest
+
+    return json.dumps(sign_manifest(body, private_b64)).encode()
+
+
+def test_update_checks_can_be_turned_off_entirely(client, monkeypatch) -> None:
+    server = _Server(json.dumps({"latest_version": "9.9.9"}).encode())
+    try:
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", f"{server.url}/latest.json")
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_CHECK", "0")
+        body = client.post("/ui/product/update-check", headers=HEADERS).json()
+        info = client.get("/ui/product/info", headers=HEADERS).json()
+    finally:
+        server.close()
+    assert body["status"] == "disabled"
+    assert body["update_available"] is False
+    assert server.gets == [], "a lab that turned checking off is not asked anything"
+    assert info["update_checks_enabled"] is False
+
+
+def test_a_manifest_not_signed_by_us_is_refused_whole(client, monkeypatch, update_key) -> None:
+    _, pub = update_key
+    unsigned = json.dumps({"latest_version": "9.9.9", "download_url": "https://attacker/dl"}).encode()
+    server = _Server(unsigned)
+    try:
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", f"{server.url}/latest.json")
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_PUBLIC_KEY", pub)
+        body = client.post("/ui/product/update-check", headers=HEADERS).json()
+    finally:
+        server.close()
+    assert body["status"] == "error"
+    assert "not signed" in body["message"]
+    assert body["update_available"] is False
+    assert body["verified"] is False
+    assert "download_url" not in body, "nothing from an unverified manifest reaches the UI"
+
+
+def test_a_manifest_signed_by_another_key_is_refused(client, monkeypatch, update_key) -> None:
+    priv, _ = update_key
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    stranger = base64.b64encode(
+        ed25519.Ed25519PrivateKey.generate()
+        .public_key()
+        .public_bytes(encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw)
+    ).decode()
+    server = _Server(_signed({"latest_version": "9.9.9"}, priv))
+    try:
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", f"{server.url}/latest.json")
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_PUBLIC_KEY", stranger)
+        body = client.post("/ui/product/update-check", headers=HEADERS).json()
+    finally:
+        server.close()
+    assert body["status"] == "error" and "does not match" in body["message"]
+
+
+def test_a_signed_manifest_moves_future_checks_to_its_address(client, monkeypatch, update_key) -> None:
+    priv, pub = update_key
+    payload = _signed({"latest_version": "1.0.6", "manifest_url": MOVED_TO}, priv)
+    server = _Server(payload)
+    try:
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", f"{server.url}/latest.json")
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_PUBLIC_KEY", pub)
+        first = client.post("/ui/product/update-check", headers=HEADERS).json()
+        info = client.get("/ui/product/info", headers=HEADERS).json()
+        second = client.post("/ui/product/update-check", headers=HEADERS).json()
+    finally:
+        server.close()
+
+    assert first["status"] == "ok" and first["verified"] is True
+    assert first["latest_version"] == "1.0.6", "the version it carried is still read"
+    assert first["manifest_url_moved_to"] == MOVED_TO
+    assert info["update_manifest_url_in_use"] == MOVED_TO
+    assert info["update_manifest_url"] == f"{server.url}/latest.json", "the configured address is unchanged"
+    assert info["update_signature_checked"] is True
+
+    assert server.gets == ["/latest.json"], "the move takes effect from the next check, not this one"
+    assert second["manifest_url"] == MOVED_TO, "and the next check asks the new address"
+    assert second["configured_manifest_url"] == f"{server.url}/latest.json"
+    assert second["status"] == "error", "nothing answers there in this test"
+
+
+def test_a_site_that_mirrors_the_manifest_is_not_sent_back_to_us(client, monkeypatch, update_key) -> None:
+    """A locked-down lab mirrors latest.json on its own server.
+
+    Our manifest names our address, so a byte-for-byte mirror would redirect
+    their installs straight back out to us - exactly what they configured a
+    mirror to avoid. ``update_follow_manifest_url: false`` is their switch.
+    """
+    priv, pub = update_key
+    server = _Server(_signed({"latest_version": "1.0.6", "manifest_url": MOVED_TO}, priv))
+    try:
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", f"{server.url}/latest.json")
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_PUBLIC_KEY", pub)
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_FOLLOW_MANIFEST_URL", "false")
+        body = client.post("/ui/product/update-check", headers=HEADERS).json()
+        info = client.get("/ui/product/info", headers=HEADERS).json()
+    finally:
+        server.close()
+    assert body["status"] == "ok" and body["verified"] is True
+    assert body["latest_version"] == "1.0.6", "their mirror still tells them about the version"
+    assert body["manifest_url_moved_to"] is None
+    assert info["update_manifest_url_in_use"] == f"{server.url}/latest.json"
+    assert info["update_follows_manifest_url"] is False
+
+
+def test_a_pointer_only_manifest_is_a_host_move_not_an_error(client, monkeypatch, update_key) -> None:
+    priv, pub = update_key
+    server = _Server(_signed({"manifest_url": MOVED_TO}, priv))
+    try:
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", f"{server.url}/latest.json")
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_PUBLIC_KEY", pub)
+        body = client.post("/ui/product/update-check", headers=HEADERS).json()
+        info = client.get("/ui/product/info", headers=HEADERS).json()
+    finally:
+        server.close()
+    assert body["status"] == "moved"
+    assert MOVED_TO in body["message"]
+    assert info["update_manifest_url_in_use"] == MOVED_TO
+
+
+def test_an_install_that_cannot_verify_cannot_be_moved(client, monkeypatch) -> None:
+    """No public key: the check still reads a version, but no redirect is taken."""
+    server = _Server(json.dumps({"latest_version": "1.0.6", "manifest_url": MOVED_TO}).encode())
+    try:
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", f"{server.url}/latest.json")
+        body = client.post("/ui/product/update-check", headers=HEADERS).json()
+        info = client.get("/ui/product/info", headers=HEADERS).json()
+    finally:
+        server.close()
+    assert body["status"] == "ok"
+    assert body["verified"] is False
+    assert body["manifest_url_moved_to"] is None
+    assert info["update_manifest_url_in_use"] == f"{server.url}/latest.json"
+    assert info["update_signature_checked"] is False
 
 
 def test_crash_reports_off_by_default_and_send_nothing(client, monkeypatch) -> None:

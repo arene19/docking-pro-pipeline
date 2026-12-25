@@ -133,6 +133,16 @@ export function ProductSettings() {
           </p>
         )}
         {update && update.status === "error" && <div className="error">{update.message}</div>}
+        {update && update.status === "disabled" && (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            {update.message}
+          </p>
+        )}
+        {update && update.status === "moved" && (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            {update.message} Click again to check for a new version.
+          </p>
+        )}
         {update && update.status === "ok" && (
           <div className={update.update_available ? "warn-banner" : "success"} style={{ marginTop: "0.6rem" }}>
             {update.update_available ? (
@@ -155,6 +165,19 @@ export function ProductSettings() {
             )}
           </div>
         )}
+        {update && update.status === "ok" && update.manifest_url_moved_to && (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            Future update checks will use {update.manifest_url_moved_to}, which this release of the app was
+            told to use by a signed update file.
+          </p>
+        )}
+        {info?.update_manifest_url_in_use &&
+          info.update_manifest_url_in_use !== info.update_manifest_url && (
+            <p className="muted" style={{ marginBottom: 0 }}>
+              Checks go to {info.update_manifest_url_in_use} (the address your administrator set,{" "}
+              {info.update_manifest_url}, was replaced by a signed update file).
+            </p>
+          )}
       </div>
 
       <div className="card">

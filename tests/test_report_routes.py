@@ -335,3 +335,32 @@ def test_every_report_route_goes_through_auth():
     client.post("/ui/product/report/file", json=_body(), headers={"X-API-Key": "k2"})
     client.get("/ui/product/report/fixed/E3002", headers={"X-API-Key": "k3"})
     assert seen == ["k1", "k2", "k3"]
+
+
+def test_a_report_says_which_update_address_this_install_asks(install, monkeypatch):
+    """Otherwise a host migration has an invisible tail.
+
+    See ``docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md``: the configured
+    address and the one in use are different things once a signed manifest has
+    moved an install.
+    """
+    from docking_pro.updates import source
+
+    configured = "https://github.com/arene19/arene-docking-releases/releases/latest/download/latest.json"
+    monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", configured)
+    monkeypatch.delenv("DOCKING_PRO_UPDATE_CHECK", raising=False)
+    monkeypatch.delenv("DOCKING_PRO_UPDATE_PUBLIC_KEY", raising=False)
+
+    assert report_routes.update_manifest_url() == configured
+    facts = report_routes.collect_facts()["updates"]
+    assert facts["configured_manifest_url"] == configured
+    assert facts["checks_enabled"] is True
+    assert facts["follows_manifest_url"] is True
+
+    moved_to = "https://updates.example.com/latest.json"
+    source.record_redirect(asked=configured, new_url=moved_to, configured=configured)
+    assert report_routes.update_manifest_url() == moved_to, "the address it asks, not the one it was given"
+    assert report_routes.collect_facts()["updates"]["configured_manifest_url"] == configured
+
+    monkeypatch.setenv("DOCKING_PRO_UPDATE_CHECK", "0")
+    assert report_routes.collect_facts()["updates"]["checks_enabled"] is False

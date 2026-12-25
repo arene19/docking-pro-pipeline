@@ -135,6 +135,33 @@ def _machine_facts() -> dict[str, Any]:
     }
 
 
+def _update_facts() -> dict[str, Any]:
+    """Which update address this install asks, and whether it checks at all.
+
+    The address actually asked is the payload's own ``update_manifest_url``
+    field; what is here is the rest of the picture - what this install was
+    configured with, and whether it checks, verifies and follows a redirect
+    at all. An install that is not asking, or cannot verify, will never take
+    a new address, and during a host move those are the ones to chase
+    (``docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md``). Vendor
+    configuration only: no lab data is involved.
+    """
+    from docking_pro.api.product_routes import (
+        update_checks_enabled,
+        update_public_key,
+        update_redirect_allowed,
+    )
+
+    cfg = product_config()
+    configured = http_url(cfg.get("update_manifest_url"))
+    return {
+        "configured_manifest_url": scrub(configured, 300) if configured else None,
+        "checks_enabled": update_checks_enabled(),
+        "signature_checked": bool(update_public_key(cfg)),
+        "follows_manifest_url": update_redirect_allowed(cfg),
+    }
+
+
 def collect_facts(host: dict[str, Any] | None = None) -> dict[str, Any]:
     """Everything about the machine that goes with a report, and nothing else."""
     facts: dict[str, Any] = {
@@ -142,6 +169,7 @@ def collect_facts(host: dict[str, Any] | None = None) -> dict[str, Any]:
         "wsl": _wsl_facts(),
         "gpu": _gpu_facts(),
         "deploy": os.environ.get("DOCKING_PRO_DEPLOY", ""),
+        "updates": _update_facts(),
     }
     if host:
         # Supplied by the desktop shell: Windows build, WSL version, distro name.
@@ -178,12 +206,22 @@ def update_manifest_url() -> str | None:
     have not moved are otherwise invisible to us, and a migration you cannot
     see the end of is a migration you cannot finish.
 
+    This is the address the install *asks*, which is the configured one
+    unless a signed manifest moved it to another host
+    (:mod:`docking_pro.updates.source`). Reporting the configured address
+    instead would answer the wrong question precisely when it matters: during
+    a host move, the installs that have taken the new address and those that
+    have not would look identical. The configured address is in
+    ``facts["updates"]`` beside it.
+
     ``http_url`` first, so a mistyped or non-http value is reported as absent
     rather than as a URL; ``scrub`` after, like every other fact, which also
     drops a query string — a manifest URL has no business carrying one, and if
     one ever did it would be the last thing we would want in a report.
     """
-    url = http_url(product_config().get("update_manifest_url"))
+    from docking_pro.updates.source import resolve_manifest_url
+
+    url, _recorded = resolve_manifest_url(http_url(product_config().get("update_manifest_url")))
     return scrub(url, 300) if url else None
 
 
