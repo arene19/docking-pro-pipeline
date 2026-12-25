@@ -135,6 +135,35 @@ def _machine_facts() -> dict[str, Any]:
     }
 
 
+def _update_facts() -> dict[str, Any]:
+    """Which update address this install asks, and whether it checks at all.
+
+    A signed manifest can move an install to another update host, so the
+    configured address is not necessarily the one in use. Without this in a
+    report there is no way to tell who has migrated and who is still asking
+    the old host, and the tail of a host move is invisible
+    (``docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md``). Vendor
+    configuration only: no lab data is involved.
+    """
+    from docking_pro.api.product_routes import (
+        update_checks_enabled,
+        update_public_key,
+        update_redirect_allowed,
+    )
+    from docking_pro.updates.source import resolve_manifest_url
+
+    cfg = product_config()
+    configured = http_url(cfg.get("update_manifest_url"))
+    in_use, _ = resolve_manifest_url(configured)
+    return {
+        "manifest_url": in_use,
+        "configured_manifest_url": configured,
+        "checks_enabled": update_checks_enabled(),
+        "signature_checked": bool(update_public_key(cfg)),
+        "follows_manifest_url": update_redirect_allowed(cfg),
+    }
+
+
 def collect_facts(host: dict[str, Any] | None = None) -> dict[str, Any]:
     """Everything about the machine that goes with a report, and nothing else."""
     facts: dict[str, Any] = {
@@ -142,6 +171,7 @@ def collect_facts(host: dict[str, Any] | None = None) -> dict[str, Any]:
         "wsl": _wsl_facts(),
         "gpu": _gpu_facts(),
         "deploy": os.environ.get("DOCKING_PRO_DEPLOY", ""),
+        "updates": _update_facts(),
     }
     if host:
         # Supplied by the desktop shell: Windows build, WSL version, distro name.

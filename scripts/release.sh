@@ -221,6 +221,20 @@ if [[ ${#payload_args[@]} -eq 0 ]]; then
 fi
 
 step "Manifest"
+# The public half of the update key, as the app being released carries it. An
+# install with no key verifies no manifest, and therefore also never takes the
+# signed manifest_url redirect - which is the one thing that cannot be fixed
+# after installs are in the field (docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md).
+SHIPPED_KEY="$(python3 -c 'import sys; sys.path.insert(0, "src"); from docking_pro.updates.source import SHIPPED_PUBLIC_KEY; print(SHIPPED_PUBLIC_KEY.strip())')"
+if [[ -z "${SHIPPED_KEY}" ]]; then
+  fail "This build carries no update public key, so no install it produces could ever
+  verify an update or follow a change of update host.
+
+  Make the key once:    python3 scripts/update_signing.py keygen
+  Private half:         DOCKING_PRO_UPDATE_PRIVATE_KEY in vendor.env (never shipped)
+  Public half:          SHIPPED_PUBLIC_KEY in src/docking_pro/updates/source.py"
+fi
+pass "update public key: ${SHIPPED_KEY:0:12}..."
 BASE_URL="https://github.com/${RELEASES_REPO}/releases/download/v${VERSION}"
 manifest_args=(--channel "${CHANNEL}" --base-url "${BASE_URL}" --output "${RELEASE_DIR}/latest.json")
 manifest_args+=(--manifest-url "${MANIFEST_URL}")
@@ -233,6 +247,13 @@ if [[ -f "${RELEASE_DIR}/arene-docking-${VERSION}-code.areneupdate" ]]; then
 fi
 python3 scripts/build_update_manifest.py "${VERSION}" "${payload_args[@]}" "${manifest_args[@]}" \
   || fail "could not build the manifest"
+# Signed with the key the app will check it against, not merely signed: a
+# mismatch here is a release every install refuses.
+python3 scripts/update_signing.py verify "${RELEASE_DIR}/latest.json" --public-key "${SHIPPED_KEY}" \
+  || fail "the manifest was signed with a key this build's installs will not accept.
+  DOCKING_PRO_UPDATE_PRIVATE_KEY in vendor.env and SHIPPED_PUBLIC_KEY in
+  src/docking_pro/updates/source.py are not halves of the same key."
+pass "the manifest verifies with the key this build ships"
 
 if [[ -n "${DOCKING_PRO_UPDATE_PUBLIC_KEY:-}" ]]; then
   python3 scripts/update_signing.py verify "${RELEASE_DIR}/latest.json" \
