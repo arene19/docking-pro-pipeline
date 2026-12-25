@@ -6,6 +6,8 @@
 #   4. no-Docker app       -> WSL distros AreneDocking / AreneDocking-spike: new web/dist + PDF colours
 #   5. desktop apps        -> Windows .exe (bin\Arene Docking.exe) and Linux .deb / AppImage
 #   6. release packs       -> only with -Packs: release\docking-pro-{academic,pro,enterprise}-vVERSION
+#   then: Desktop shortcuts mirrored into the Start menu (scripts\sync-shortcuts.ps1), and
+#         scripts\check-ui-everywhere.ps1 fails if any copy, shortcut or server is still old
 #
 # Usage (from the repo root, or double-click apply-ui-everywhere.bat):
 #   powershell -ExecutionPolicy Bypass -File scripts\apply-ui-everywhere.ps1
@@ -159,6 +161,8 @@ else {
             Done "no-Docker desktop exe updated ($noDockerExe)"
         }
     }
+    & (Join-Path $Root "scripts\sync-shortcuts.ps1")
+    Done "Start menu shortcuts match the Desktop ones"
     # Make Windows redraw shortcut icons instead of showing its cached copy.
     $ie4 = Join-Path $env:WINDIR "System32\ie4uinit.exe"
     if (Test-Path $ie4) { & $ie4 -show 2>$null }
@@ -186,3 +190,8 @@ else {
 Write-Host ""
 Write-Host "=== Summary ===" -ForegroundColor Cyan
 $results | ForEach-Object { Write-Host $_ }
+
+# Last: prove it. Fails (exit 1) and names anything still showing the old UI.
+Step "Check every copy"
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root "scripts\check-ui-everywhere.ps1") -Quiet
+exit $LASTEXITCODE

@@ -361,6 +361,10 @@ if (Test-Path -LiteralPath $LegacyShortcut) {
     Write-Host "Removed legacy Desktop shortcut: Docking Pro.lnk" -ForegroundColor Yellow
 }
 
+# Keep the Start menu in step with the Desktop shortcuts just written.
+$syncShortcuts = Join-Path $PSScriptRoot "sync-shortcuts.ps1"
+if (Test-Path -LiteralPath $syncShortcuts) { & $syncShortcuts }
+
 Write-Host ""
 Write-Host "WSL project (dev-root): $WslRoot" -ForegroundColor Green
 if ($WslLinuxRoot) {
