@@ -215,9 +215,12 @@ all of it.
 
 ## Where this is, for the next session
 
-Written 2026-12-24, updated 2026-12-25 (third session).
+Written 2026-12-24, updated 2026-12-25 (fourth session).
 
-**Done and on branches (nothing merged — every merge needs the owner's say-so per PR):**
+**Everything below is merged to `main`.** The owner lifted the per-PR merge say-so on
+2026-12-25; releases, AWS deployments, force-pushes and deletions still need it.
+
+**Merged (PRs #72–#76 as one verified batch, then #78, #80, #81):**
 
 - `claude/docs-install-route-b` — these two documents committed for the first time, the
   plan re-read against the shipping goals (six changes, listed at the top of the plan),
@@ -272,12 +275,48 @@ Written 2026-12-24, updated 2026-12-25 (third session).
   Verified: 37 new tests, and a signed/verified/tampered round trip through the real
   CLIs. No key was written to `vendor.env` and nothing was published.
 
-**What step 13 still needs** (second half, a follow-up PR): the shared React error view
-that shows `E2104 · ref 7KQ-4F2` with a Report button — deliberately left for step 14,
-which is where the button and its form belong — and converting the existing
-`HTTPException(..., detail=...)` call sites to codes. That second part changes the
-response body on endpoints the UI already parses, so it wants its own reviewable PR
-rather than being mixed in with the machinery.
+- `claude/report-ticket-passthrough` — **the customer sees their ticket** (PR #78).
+  `send_report` posted the report and kept only the HTTP status, so the `AR-1042` the
+  endpoint allocates was read off the socket and thrown away while the UI sat ready to
+  show it. `_post_json` now returns `(status, answer)`, `answer` being the endpoint's
+  JSON object or `None` when there is nothing usable — not JSON, not an object, or over
+  64 kB — so a caller never has to tell a malformed answer from an absent one;
+  `send_crash` takes the status and is unchanged. `ticket` and `fixed_in` get the same
+  treatment as the `code` and `ref` the UI sends us (a character class, a length cap,
+  non-scalars dropped), because the answer crosses the open internet from whatever
+  `report_url` names and lands in a dialog the user is already reading, and no other
+  field of the answer is carried across. Verified: 3016 passed, 61 skipped in the
+  container.
+
+- `claude/report-manifest-url` — **a report names its update host** (PR #80). `channel`
+  said *stable or beta* and nothing about *where from*, so the installs that have not
+  moved off GitHub Releases were invisible — and a migration whose end you cannot see is
+  one you cannot finish. `update_manifest_url()` reads the config key `product_config()`
+  already exposes, through `http_url` first (a mistyped or non-http value reads as
+  absent, not as a URL we would believe) and `scrub` after, which also drops a query
+  string. Verified: 3019 passed, 61 skipped in the container.
+
+- `claude/shared-error-view` — **plan step 13, second half** (PR #81).
+  `web/src/components/ErrorNotice.tsx`: a coded failure shows the catalogue's title and
+  hint, `E2104 · ref 7KQ-4F2`, a *What this means* link where the entry has a
+  `help_url`, and a **Report this problem** button that opens `ReportProblem` with
+  `code` and `reference` filled. Anything not coded renders as before. Run and Results
+  now hold the caught error as `unknown` rather than `e.message` — a coded body has to
+  reach the view whole or there is nothing left to report — and pass the job id and the
+  selected run so a report is tied to its run. It fires on real failures today: the
+  `AreneError` handler and the `E9000` catch-all in `server.py` both answer with the
+  coded body. Verified: `tsc --noEmit` exit 0 and `npm run build` exit 0. **There is no
+  frontend test runner in this repo** (`web/package.json` has `dev`, `build`, `preview`
+  only), so no automated render test covers it; the check was the type-check, the build
+  and reading.
+
+**What step 13 still needs** (one follow-up PR, not started): converting the existing
+`HTTPException(..., detail=...)` call sites to codes. It changes the response body on
+endpoints the UI already parses — `formatErrorDetail` in `web/src/api.ts` reads
+`detail` strings, validation arrays, `invalid`, `duplicate_names` and more — so it wants
+its own reviewable PR rather than riding along with anything else. Doing it also widens
+where `ErrorNotice` shows a code: today only `AreneError` raisers and the `E9000`
+catch-all reach it.
 
 **Next, in order:**
 
@@ -285,14 +324,14 @@ rather than being mixed in with the machinery.
 2. The owner's answer on decision 4 (where updates are hosted) — it blocks step 12.
 3. Run the three probes on the machines they need. Step 1 cannot close without the
    corporate image.
-4. ~~Step 14 (Report a problem)~~ — done, PR #74. ~~Step 15 (the report endpoint)~~ —
-   done, PR #75. **The small thing left between them:** the endpoint answers with a
-   ticket (`AR-1042`) and `fixed_in`, and step 14's UI already renders both, but its
-   `send_report` reads only the HTTP status — so the customer never sees their ticket.
-   A few lines in `report_routes.py`, which exists only on #74, so it lands after it.
-5. The second half of step 13: the shared React error view with its Report button (it now
-   has something to open — `ReportProblem` takes `code` and `reference` props), and
-   converting the existing `HTTPException(..., detail=...)` call sites to codes.
+4. ~~Step 14 (Report a problem)~~ — done, #74. ~~Step 15 (the report endpoint)~~ —
+   done, #75. ~~The ticket the customer never saw~~ — done, #78. ~~The manifest URL in a
+   report's facts~~ — done, #80. ~~The second half of step 13, the shared error view~~ —
+   done, #81.
+5. **Converting the `HTTPException(..., detail=...)` call sites to codes** — the last
+   piece of step 13, described above. The machinery it needs is all merged.
+6. Steps 2–10, the install itself. Nothing in steps 12–15 can cut a real release until
+   there are payloads to publish: `release.sh` fails with a message saying so.
 
 **Decided 2026-12-25:** updates ship from **GitHub Releases** for now, from the public
 `arene19/arene-docking-releases` repository (created, README for customers and their IT,
@@ -307,8 +346,14 @@ privacy statement, so it is awkward to change), and the domain. (Decision 4 is a
 GitHub Releases now, our own origin later.) Nothing in #75 can be verified against the real services until that account
 exists, and SES has to leave the sandbox before a real customer can be answered at all.
 
-**Note on Docker:** Docker Desktop was down when this session resumed and was started
-again to run the container suite. No container or image of yours was stopped or removed.
+**Note on Docker:** Docker Desktop was down when the third session resumed and was
+started again to run the container suite; it was already up for the fourth. No container
+or image of yours has been stopped or removed.
+
+**Warning about the node_modules junction:** remove it before removing a worktree. Git
+follows the junction and deletes the real `web/node_modules` in the main checkout
+otherwise, and `git worktree prune` on Windows does the same. The fourth session created
+one and removed it before finishing.
 
 **How to run things here:** the Python test suite does not run natively on Windows
 (`tests/test_api_server.py` imports `fcntl` through `job_store`). Run it in the image,

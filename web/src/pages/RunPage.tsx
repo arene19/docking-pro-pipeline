@@ -20,6 +20,7 @@ import { HELP } from "../helpTips";
 import { LabelWithTip, Tip } from "../Tip";
 import { BatchPanel } from "../components/BatchPanel";
 import { NoStationCard } from "../components/NoStationNotice";
+import ErrorNotice from "../components/ErrorNotice";
 
 const TERMINAL_STATUSES = new Set(["completed", "completed_with_errors", "failed", "cancelled", JOB_NOT_FOUND]);
 /** "Job already finished (cancelled)" — the 409 a cancel gets once the job is terminal. */
@@ -47,7 +48,9 @@ export function RunPage() {
   const [selectedLigands, setSelectedLigands] = useState<Set<string>>(new Set());
   const [docking, setDocking] = useState<DockingForm>(readDockingForm({}));
   const [workflow, setWorkflow] = useState<WorkflowForm>(readWorkflowForm({}));
-  const [error, setError] = useState<string | null>(null);
+  // `unknown`, not a string: a coded failure has to reach ErrorNotice whole,
+  // or its code, its ref and the Report button are lost on the way to the box.
+  const [error, setError] = useState<unknown>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [localBusy, setLocalBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -96,7 +99,7 @@ export function RunPage() {
       setSelectedLigands(new Set(ligands));
       await loadPreflight(m, wForm, dForm);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     }
   }
 
@@ -263,7 +266,7 @@ export function RunPage() {
       setMsg("Run settings saved to station config.");
       appendJobLog("Saved run settings to station config.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setLocalBusy(false);
     }
@@ -335,7 +338,7 @@ export function RunPage() {
         await loadPreflight();
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setLocalBusy(false);
     }
@@ -391,7 +394,7 @@ export function RunPage() {
       setMsg(`Job ${job.job_id} queued — you can switch tabs; the run keeps going.`);
       await loadPreflight();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
       setJobBusy(false);
     } finally {
       setLocalBusy(false);
@@ -464,7 +467,7 @@ export function RunPage() {
           dry-run / start. Jobs keep running if you leave this tab.
         </p>
       </div>
-      {error && <div className="error">{error}</div>}
+      <ErrorNotice error={error} jobId={jobRun?.jobId ?? ""} onDismiss={() => setError(null)} />
       {msg && <div className="success">{msg}</div>}
 
       {jobRun && !jobRun.busy && jobRun.jobId && TERMINAL_STATUSES.has(jobRun.status) && (
