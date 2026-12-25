@@ -112,7 +112,10 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 # The app layer, as the plan splits the rootfs: everything here is replaced by
 # a code update, and nothing else is.
 LAYER_MEMBERS = ("src", "web/dist", "VERSION", "pyproject.toml")
-LAYER_REQUIRED = ("src", "VERSION")
+# All of them, not some: /app symlinks each one into the layer in use, so a
+# payload missing one would leave that link pointing into the previous layer -
+# and dangling as soon as the previous layer is pruned.
+LAYER_REQUIRED = LAYER_MEMBERS
 
 
 class UpdateRefused(RuntimeError):
@@ -499,7 +502,7 @@ def _unpack_layer(payload_path: Path, into: Path) -> None:
     missing = [name for name in LAYER_REQUIRED if not (into / name).exists()]
     if missing:
         raise UpdateRefused(
-            f"the code payload has no {', '.join(missing)}, so it is not an app layer"
+            f"the code payload has no {', '.join(missing)}, so it is not a whole app layer"
         )
 
 

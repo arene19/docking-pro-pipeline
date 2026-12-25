@@ -641,8 +641,24 @@ def test_an_archive_that_is_not_an_app_layer_is_refused(install, tmp_path) -> No
         info = tarfile.TarInfo("notes.txt")
         info.size = 5
         archive.addfile(info, io.BytesIO(b"hello"))
-    with pytest.raises(client.UpdateRefused, match="not an app layer"):
+    with pytest.raises(client.UpdateRefused, match="not a whole app layer"):
         applier.apply(stray, version="1.0.6")
+
+
+def test_a_payload_missing_part_of_the_app_layer_is_refused(install, tmp_path) -> None:
+    """Every /app symlink points into the layer in use; a gap would dangle."""
+    applier = applier_in(tmp_path)
+    install_layer(applier, "1.0.5")
+    partial = tmp_path / "partial.tar.gz"
+    with tarfile.open(partial, "w:gz") as archive:
+        for name, text in (("src/docking_pro/__init__.py", "x\n"), ("VERSION", "1.0.6\n")):
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    with pytest.raises(client.UpdateRefused, match="web/dist, pyproject.toml"):
+        applier.apply(partial, version="1.0.6")
+    assert not (applier.layers_dir / "1.0.6").exists()
 
 
 def test_an_archive_that_writes_outside_the_layer_is_refused(install, tmp_path) -> None:
