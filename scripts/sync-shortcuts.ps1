@@ -13,6 +13,25 @@ New-Item -ItemType Directory -Force -Path $menu | Out-Null
 $wsh = New-Object -ComObject WScript.Shell
 
 $sources = Get-ChildItem -LiteralPath $desktop -Filter "Arene Docking*.lnk" -ErrorAction SilentlyContinue
+
+# Windows caches a shortcut's picture by the icon file's path, so after an icon
+# change the shortcuts keep showing the old one. Give every icon version its
+# own file name (bin\icons\arene-<hash>.ico) and point the shortcuts at it.
+$root = Split-Path -Parent $PSScriptRoot
+$ico = Join-Path $root "desktop\src-tauri\icons\icon.ico"
+if (Test-Path -LiteralPath $ico) {
+    $tag = (Get-FileHash -Algorithm SHA256 -LiteralPath $ico).Hash.Substring(0, 12).ToLower()
+    $iconDir = Join-Path $root "bin\icons"
+    New-Item -ItemType Directory -Force -Path $iconDir | Out-Null
+    $versioned = Join-Path $iconDir "arene-$tag.ico"
+    if (-not (Test-Path -LiteralPath $versioned)) { Copy-Item -Force $ico $versioned }
+    Get-ChildItem -LiteralPath $iconDir -Filter "arene-*.ico" | Where-Object { $_.FullName -ne $versioned } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+    foreach ($src in $sources) {
+        $lnk = $wsh.CreateShortcut($src.FullName)
+        if ($lnk.IconLocation -ne "$versioned,0") { $lnk.IconLocation = "$versioned,0"; $lnk.Save() }
+    }
+}
 $names = @()
 foreach ($src in $sources) {
     $from = $wsh.CreateShortcut($src.FullName)
