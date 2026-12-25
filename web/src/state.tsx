@@ -60,8 +60,15 @@ export type JobRunState = {
 type AppState = {
   stationId: string | null;
   setStationId: (id: string | null) => void;
-  /** Saved id the server answered 404 for. Sidebar stays "none" while this is set. */
+  /**
+   * Saved id the server answered 404 for, kept only to tell the user once that
+   * it is gone. The id itself has already been dropped, so the app is in its
+   * normal "no project open" state while this is set - it is a notice, not a
+   * state the app waits in.
+   */
   missingSavedStation: string | null;
+  /** The user has read the notice about the saved project that went missing. */
+  dismissMissingSavedStation: () => void;
   /** Saved id exists for someone else, so this login must not keep or replace it. */
   savedStationUnlisted: boolean;
   /** False until a saved id has been checked against the stations the server can open. */
@@ -265,17 +272,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const clearConnectionLost = useCallback(() => setConnectionLost(false), []);
 
+  /**
+   * A saved project the server no longer lists is dropped here and now.
+   *
+   * It used to be only half-dropped: the id went, but `missingSavedStation`
+   * then stood in for it and every tab rendered "the saved project is missing"
+   * instead of the empty state, with no way past it but the Projects page. On
+   * a fresh install that inherited an old `arene_station_id` - which is what
+   * the first launch after a reinstall looks like - that sentence was the
+   * whole app. So the id is cleared, the app falls back to its normal empty
+   * state, and what is left is a notice the user can read once and dismiss
+   * (`NoStationNotice`), because for a customer whose project really has gone
+   * it is the only thing that says so.
+   */
   const reportMissingStation = useCallback((id: string) => {
     const saved = id.trim();
     if (!saved) return;
+    // Outside the updater: React may call an updater twice, and dropping the
+    // saved id is not something to do twice or to skip.
+    if (localStorage.getItem(STATION_KEY) === saved) localStorage.removeItem(STATION_KEY);
     setMissingSavedStation(saved);
     setStationReady(true);
-    setStationId((current) => {
-      if (current !== saved) return current;
-      localStorage.removeItem("arene_station_id");
-      return null;
-    });
+    setStationId((current) => (current === saved ? null : current));
   }, []);
+
+  const dismissMissingSavedStation = useCallback(() => setMissingSavedStation(null), []);
 
   useEffect(() => {
     if (!bootstrapped || needsLogin) return;
@@ -805,6 +826,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setStationId(id);
       },
       missingSavedStation,
+      dismissMissingSavedStation,
       savedStationUnlisted,
       stationReady,
       reportMissingStation,
@@ -844,6 +866,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [
       stationId,
       missingSavedStation,
+      dismissMissingSavedStation,
       savedStationUnlisted,
       stationReady,
       reportMissingStation,
