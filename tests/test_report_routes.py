@@ -351,15 +351,16 @@ def test_a_report_says_which_update_address_this_install_asks(install, monkeypat
     monkeypatch.delenv("DOCKING_PRO_UPDATE_CHECK", raising=False)
     monkeypatch.delenv("DOCKING_PRO_UPDATE_PUBLIC_KEY", raising=False)
 
+    assert report_routes.update_manifest_url() == configured
     facts = report_routes.collect_facts()["updates"]
-    assert facts["manifest_url"] == configured
     assert facts["configured_manifest_url"] == configured
     assert facts["checks_enabled"] is True
+    assert facts["follows_manifest_url"] is True
 
-    source.record_redirect(asked=configured, new_url="https://updates.example.com/latest.json", configured=configured)
-    moved = report_routes.collect_facts()["updates"]
-    assert moved["manifest_url"] == "https://updates.example.com/latest.json"
-    assert moved["configured_manifest_url"] == configured, "and where it was told to ask from"
+    moved_to = "https://updates.example.com/latest.json"
+    source.record_redirect(asked=configured, new_url=moved_to, configured=configured)
+    assert report_routes.update_manifest_url() == moved_to, "the address it asks, not the one it was given"
+    assert report_routes.collect_facts()["updates"]["configured_manifest_url"] == configured
 
     monkeypatch.setenv("DOCKING_PRO_UPDATE_CHECK", "0")
     assert report_routes.collect_facts()["updates"]["checks_enabled"] is False
