@@ -72,16 +72,13 @@ logger = logging.getLogger(__name__)
 
 def _require_jobs_api() -> None:
     """Pro REST API, or React UI mode (Academic dual-run needs job routes)."""
-    from fastapi import HTTPException
-
     if get_tier_manager().is_feature_enabled(Feature.REST_API):
         return
     if resolve_ui_mode() == "react":
         return
-    raise HTTPException(
-        status_code=403,
-        detail="REST API requires Pro tier or DOCKING_PRO_UI=react",
-    )
+    # The tier wording stays in the detail: the SDK and the log want to know
+    # which gate refused, while the user gets the catalogue's tier hint.
+    raise AreneError("E5003", detail="REST API requires Pro tier or DOCKING_PRO_UI=react")
 
 _jobs: dict[str, dict[str, Any]] = load_jobs()
 _jobs_lock = threading.Lock()
@@ -415,6 +412,32 @@ def _verify_api_key(api_key: str | None) -> None:
 
 def _assert_job_owner(job: dict[str, Any], *, api_key: str | None, caller=None) -> None:
     assert_job_readable(caller, job, api_key=api_key)
+
+
+def _already_finished(job_id: str, status: str) -> AreneError:
+    """The 409 a cancel gets once the job is terminal.
+
+    The status travels in ``fields`` because the Run page restores its badge
+    from it: before the catalogue it read the word back out of the sentence
+    "Job already finished (cancelled)", and a coded body has no sentence to
+    read.
+    """
+    return AreneError(
+        "E3021",
+        detail=f"Cancel arrived after job {job_id} finished as {status}",
+        fields={"job_status": status},
+        job_id=job_id,
+    )
+
+
+def _no_results_yet(job_id: str, status: Any) -> AreneError:
+    """The 409 for results or poses on a job that has not completed."""
+    return AreneError(
+        "E4012",
+        detail=f"Job {job_id} is in status {status}, so it has no results",
+        fields={"job_status": str(status or "")},
+        job_id=job_id,
+    )
 
 
 def _load_screening_rows(job: dict[str, Any], *, limit: int | None = None) -> list[dict[str, Any]]:
@@ -1145,7 +1168,7 @@ def _validate_job_payload(payload: DockJobRequestModel, *, station_scope: bool) 
     from fastapi import HTTPException
 
     if payload.station_id and not station_exists(payload.station_id):
-        raise HTTPException(status_code=400, detail=f"Unknown station_id: {payload.station_id}")
+        raise AreneError("E3023", detail=f"Unknown station_id: {payload.station_id}")
 
     try:
         config = _build_runtime_config(payload)
@@ -1346,7 +1369,7 @@ def create_app(*, recover_jobs: bool = False):
         _require_jobs_api()
         sid = str(station_id or "").strip()
         if not sid:
-            raise HTTPException(status_code=400, detail="station_id is required")
+            raise AreneError("E3024", detail="GET /jobs/active requires station_id")
         assert_station_access(caller, sid)
         with _jobs_lock:
             merged = load_jobs()
@@ -1394,7 +1417,7 @@ def create_app(*, recover_jobs: bool = False):
         with _jobs_lock:
             owner_job = _jobs.get(job_id) or store_get_job(job_id)
         if not owner_job:
-            raise HTTPException(status_code=404, detail="Job not found")
+            raise AreneError("E3020", detail=f"No job {job_id} in the store", job_id=job_id)
         _assert_job_owner(owner_job, api_key=x_api_key, caller=caller)
 
         def _read_job() -> dict[str, Any] | None:
@@ -1456,7 +1479,7 @@ def create_app(*, recover_jobs: bool = False):
         _require_jobs_api()
         assert_station_id_required(caller, payload.station_id)
         if payload.station_id and not station_exists(payload.station_id):
-            raise HTTPException(status_code=400, detail=f"Unknown station_id: {payload.station_id}")
+            raise AreneError("E3023", detail=f"Unknown station_id: {payload.station_id}")
         assert_station_access(caller, payload.station_id)
         result = _validate_job_payload(payload, station_scope=True)
         if payload.station_id:
@@ -1488,7 +1511,7 @@ def create_app(*, recover_jobs: bool = False):
 
         assert_station_id_required(caller, payload.station_id)
         if payload.station_id and not station_exists(payload.station_id):
-            raise HTTPException(status_code=400, detail=f"Unknown station_id: {payload.station_id}")
+            raise AreneError("E3023", detail=f"Unknown station_id: {payload.station_id}")
 
         assert_station_access(caller, payload.station_id)
 
@@ -1543,11 +1566,11 @@ def create_app(*, recover_jobs: bool = False):
         with _jobs_lock:
             job = _jobs.get(job_id) or store_get_job(job_id)
         if not job:
-            raise HTTPException(status_code=404, detail="Job not found")
+            raise AreneError("E3020", detail=f"No job {job_id} in the store", job_id=job_id)
         _assert_job_owner(job, api_key=x_api_key, caller=caller)
         status = str(job.get("status") or "")
         if status in {"completed", "completed_with_errors", "failed", "cancelled"}:
-            raise HTTPException(status_code=409, detail=f"Job already finished ({status})")
+            raise _already_finished(job_id, status)
 
         if status == "queued":
             removed = _job_queue.cancel_queued(job_id)
@@ -1570,7 +1593,7 @@ def create_app(*, recover_jobs: bool = False):
             # Already dequeued — race with worker; fall through to running cancel.
             finished = _set_job_fields_unless_finished(job_id, cancel_requested=True)
             if finished is not None:
-                raise HTTPException(status_code=409, detail=f"Job already finished ({finished})")
+                raise _already_finished(job_id, finished)
 
         # Running (or about to run): cooperative cancel for the in-process worker.
         if _current_job_id == job_id or status in {"running", "queued"}:
@@ -1587,7 +1610,7 @@ def create_app(*, recover_jobs: bool = False):
             if finished is not None:
                 # The job finished after the snapshot above: keep its real
                 # status and do not cancel anything (02#4 path A).
-                raise HTTPException(status_code=409, detail=f"Job already finished ({finished})")
+                raise _already_finished(job_id, finished)
             # Only this job's scope: a job queued in the store but not running
             # in this process (02#4 path B), or one that finished meanwhile,
             # cancels nothing else.
@@ -1615,7 +1638,12 @@ def create_app(*, recover_jobs: bool = False):
                 "previous_status": status if status == "running" else "queued",
             }
 
-        raise HTTPException(status_code=409, detail=f"Cannot cancel job in status {status}")
+        raise AreneError(
+            "E3022",
+            detail=f"Cancel refused: job {job_id} is in status {status}",
+            fields={"job_status": status},
+            job_id=job_id,
+        )
 
     @app.get("/jobs/{job_id}")
     def get_job_status(job_id: str, x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> dict[str, Any]:
@@ -1625,7 +1653,7 @@ def create_app(*, recover_jobs: bool = False):
         with _jobs_lock:
             job = _jobs.get(job_id) or store_get_job(job_id)
         if not job:
-            raise HTTPException(status_code=404, detail="Job not found")
+            raise AreneError("E3020", detail=f"No job {job_id} in the store", job_id=job_id)
         _assert_job_owner(job, api_key=x_api_key, caller=caller)
         body = _redact_job_response(dict(job))
         position = _queue_position(job_id, job.get("station_id"))
@@ -1641,14 +1669,12 @@ def create_app(*, recover_jobs: bool = False):
         with _jobs_lock:
             job = _jobs.get(job_id) or store_get_job(job_id)
         if not job:
-            raise HTTPException(status_code=404, detail="Job not found")
+            raise AreneError("E3020", detail=f"No job {job_id} in the store", job_id=job_id)
         _assert_job_owner(job, api_key=x_api_key, caller=caller)
 
         job_status = job.get("status")
-        if job_status == "failed":
-            raise HTTPException(status_code=409, detail=f"Job status is {job_status}")
         if job_status not in {"completed", "completed_with_errors"}:
-            raise HTTPException(status_code=409, detail=f"Job status is {job_status}")
+            raise _no_results_yet(job_id, job_status)
 
         from docking_pro.paths import active_station_context, clear_paths_cache, rel
 
@@ -1664,7 +1690,12 @@ def create_app(*, recover_jobs: bool = False):
                 else:
                     summary = rel("results", "docking_summary_report.txt")
                 if not summary.is_file():
-                    raise HTTPException(status_code=404, detail="Summary report not found for this job")
+                    raise AreneError(
+                        "E4013",
+                        detail=f"No summary report on disk for job {job_id}",
+                        job_id=job_id,
+                        run_id=str(run_id or ""),
+                    )
 
                 summary_text = summary.read_text(encoding="utf-8")
                 payload: dict[str, Any] = {
@@ -1814,11 +1845,11 @@ def create_app(*, recover_jobs: bool = False):
         with _jobs_lock:
             job = _jobs.get(job_id) or store_get_job(job_id)
         if not job:
-            raise HTTPException(status_code=404, detail="Job not found")
+            raise AreneError("E3020", detail=f"No job {job_id} in the store", job_id=job_id)
         _assert_job_owner(job, api_key=x_api_key, caller=caller)
         job_status = job.get("status")
         if job_status not in {"completed", "completed_with_errors"}:
-            raise HTTPException(status_code=409, detail=f"Job status is {job_status}")
+            raise _no_results_yet(job_id, job_status)
         if limit < 1:
             raise HTTPException(status_code=400, detail="limit must be >= 1")
         if offset < 0:

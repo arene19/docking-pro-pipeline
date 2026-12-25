@@ -207,6 +207,36 @@ GNINA could not use the GPU. Update the NVIDIA driver on Windows. Vina results a
 
 *HTTP 500 · since 1.0.5*
 
+### E3020 — That run could not be found
+
+The run id is not one this sign-in can open: it may have been deleted, or it may belong to another workspace. Pick the run again from the Results list.
+
+*HTTP 404 · since 1.0.5*
+
+### E3021 — The run had already finished
+
+There was nothing left to cancel: the run stopped on its own before the request arrived. Open Results to see what it produced.
+
+*HTTP 409 · since 1.0.5*
+
+### E3022 — This run cannot be cancelled now
+
+Only a queued or running job can be cancelled, and this one is in neither state. Reload the Run page to see where it actually is.
+
+*HTTP 409 · since 1.0.5*
+
+### E3023 — That workspace could not be found
+
+The station id in the request is not one this server knows. Pick the workspace again on the Setup tab, or list the workspaces and use an id from that list.
+
+*HTTP 400 · since 1.0.5*
+
+### E3024 — No workspace was given
+
+This request has to say which workspace to read. Choose a workspace on the Setup tab, or send station_id with the request.
+
+*HTTP 400 · since 1.0.5*
+
 ## E4xxx — Analysis
 
 ### E4001 — Analysis failed
@@ -220,6 +250,18 @@ The poses docked but could not be analysed. The results are still on disk; repor
 Interaction detection could not run, so the report falls back to geometric detection. Interaction counts may differ from a PLIP run.
 
 *HTTP 501 · since 1.0.5*
+
+### E4012 — This run has no results yet
+
+The run has not finished, so there is nothing to open. Watch it on the Run page; a run that failed or was cancelled never produces results.
+
+*HTTP 409 · since 1.0.5*
+
+### E4013 — The summary report for this run is missing
+
+The run finished but its summary file is not on disk, so it was deleted or moved after the run. Run it again, or open the poses from Results instead.
+
+*HTTP 404 · since 1.0.5*
 
 ## E4xxx — Export
 

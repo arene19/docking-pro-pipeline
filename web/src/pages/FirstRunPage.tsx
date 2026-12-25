@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   api,
   apiErrorStatus,
+  finishedJobStatus,
   type DetectedPocket,
   type FirstRunStatus,
   type MasterConfig,
@@ -1641,11 +1642,10 @@ export function FirstRunPage() {
                       setMsg("Cancelling… waiting for the job to stop.");
                     } catch (err) {
                       const text = err instanceof Error ? err.message : String(err);
-                      const finished =
-                        apiErrorStatus(err) === 409 ? /already finished \((\w+)\)/i.exec(text) : null;
+                      const finished = finishedJobStatus(err);
                       if (finished) {
-                        settleJob(jobRun.jobId, finished[1].toLowerCase());
-                        setMsg(`This docking job is already ${finished[1].toLowerCase()}.`);
+                        settleJob(jobRun.jobId, finished);
+                        setMsg(`This docking job is already ${finished}.`);
                       } else if (apiErrorStatus(err) === 404) {
                         settleJob(jobRun.jobId, JOB_NOT_FOUND, "Job not found");
                       } else {

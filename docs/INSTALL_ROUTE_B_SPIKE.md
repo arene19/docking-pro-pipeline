@@ -215,12 +215,12 @@ all of it.
 
 ## Where this is, for the next session
 
-Written 2026-12-24, updated 2026-12-25 (fourth session).
+Written 2026-12-24, updated 2026-12-25 (fifth session).
 
 **Everything below is merged to `main`.** The owner lifted the per-PR merge say-so on
 2026-12-25; releases, AWS deployments, force-pushes and deletions still need it.
 
-**Merged (PRs #72–#76 as one verified batch, then #78, #80, #81):**
+**Merged (PRs #72–#76 as one verified batch, then #78, #80, #81, #83):**
 
 - `claude/docs-install-route-b` — these two documents committed for the first time, the
   plan re-read against the shipping goals (six changes, listed at the top of the plan),
@@ -310,13 +310,61 @@ Written 2026-12-24, updated 2026-12-25 (fourth session).
   only), so no automated render test covers it; the check was the type-check, the build
   and reading.
 
-**What step 13 still needs** (one follow-up PR, not started): converting the existing
-`HTTPException(..., detail=...)` call sites to codes. It changes the response body on
-endpoints the UI already parses — `formatErrorDetail` in `web/src/api.ts` reads
-`detail` strings, validation arrays, `invalid`, `duplicate_names` and more — so it wants
-its own reviewable PR rather than riding along with anything else. Doing it also widens
-where `ErrorNotice` shows a code: today only `AreneError` raisers and the `E9000`
-catch-all reach it.
+- `claude/coded-errors-jobs` — **plan step 13, the last piece: the job lifecycle answers
+  in codes** (PR #83). The survey found **337** `HTTPException(..., detail=...)` sites
+  across 13 modules, far more than one reviewable PR, so this converted the 18 a user
+  meets most often — submit, dry-run, active, events, status, cancel, results and poses
+  in `server.py` — and left the rest listed below. Seven new codes (`E3020`-`E3024`,
+  `E4012`, `E4013`) plus `E5003` reused for the tier gate; `src/docking_pro/api/server.py`
+  now holds 14 sites, all deliberately.
+
+  `AreneError` gained **`fields`**, the only part of an error besides the catalogue text
+  that reaches the browser. It exists because of one real coupling: the Run page recovered
+  the terminal status by reading the word back out of *"Job already finished (cancelled)"*
+  with a regex, and a coded body has no sentence to read. `E3021` and `E3022` now send
+  `{"job_status": "cancelled"}`, `api.ts` has `finishedJobStatus()` (coded field first,
+  the old regex as a fallback so an older API still settles the badge), and the two pages
+  that had the regex call it instead. `fields` is **not** a second `detail`: small scalars
+  the UI acts on, same privacy rule, and it goes in the log line too so the ref still finds
+  everything the user saw.
+
+  The SDK was the other reader. `_extract_message` did `body.get("detail", body)`, so a
+  coded body would have surfaced as the repr of a dict; `_coded_message` now renders it as
+  *title, hint* and `(E3020, ref 7KQ-4F2)`, with the body itself still on `response_body`
+  for a caller that branches on `code`.
+
+  **Left alone, with the reason** — the sentence is the information, or something reads
+  it as data:
+  - the two `ValueError` passthroughs (`_build_runtime_config`, `assert_config_grids_allowed`)
+    and the validation-result 400 on `POST /jobs`: the message *is* the actionable fact
+    ("the box is larger than..."), and a catalogue hint cannot stand in for a variable
+    message. `to_payload` withholds `detail` by design.
+  - the 429: no range in the catalogue fits a rate limit, and the SDK already types it
+    by status (`AreneRateLimitError`).
+  - the `limit`/`offset` 400s: client bugs, never seen by a user.
+  - the three `/desktop/*` SSO sites: `desktop/src-tauri/src/lib.rs` parses `detail` out
+    of those answers for its own dialog, so they move with a Rust change, not this one.
+  - the other 12 modules (323 sites): `setup_ligands_routes` 75, `results_export_routes`
+    60, `workspace_routes` 54, `batch_routes` 27, `admin_routes` 26, `scim_router` 15,
+    `oauth_browser` 15, `auth.py` 14, `eln_station_routes` 11, `upload_limits` 3,
+    `product_routes` 3, `backup_routes` 2.
+
+  **Two traps for whoever does the rest.** `"Station not found"` in five modules is read
+  by `isStationMissingError` in `FirstRunPage.tsx` (`/station not found/i`) to decide
+  whether a workspace vanished — coding those sites without reworking that check turns a
+  recoverable state into a red box. And `server.py:1365` does `except HTTPException:
+  continue` around `_assert_job_owner`; `assert_job_readable` in `auth.py` must stay an
+  `HTTPException` or `/jobs/active` starts leaking other people's jobs.
+
+  Also: `FirstRunPage` still keeps its error as `string | null` and renders a bare
+  `<div className="error">`, so a coded failure there shows the code and ref in the
+  sentence but gets no Report button. Moving that page onto `ErrorNotice` is its own
+  change — it has 19 `setError` call sites and `isStationMissingError` reads the string.
+
+  Verified: **3057 passed, 61 skipped** in the container (from 3019/61), `tsc --noEmit`
+  exit 0, `npm run build` exit 0. The SDK's own suite (58 passed, 3 new) needs
+  `requests-mock` and `PYTHONPATH=sdk/python/src` — it is **not** part of the container
+  baseline, so run it by hand after touching `sdk/`.
 
 **Next, in order:**
 
@@ -328,8 +376,10 @@ catch-all reach it.
    done, #75. ~~The ticket the customer never saw~~ — done, #78. ~~The manifest URL in a
    report's facts~~ — done, #80. ~~The second half of step 13, the shared error view~~ —
    done, #81.
-5. **Converting the `HTTPException(..., detail=...)` call sites to codes** — the last
-   piece of step 13, described above. The machinery it needs is all merged.
+5. ~~Converting the `HTTPException(..., detail=...)` call sites to codes~~ — the job
+   lifecycle is done, #83; **step 13 is closed**. The remaining 323 sites in the other
+   12 modules are a follow-up of their own, listed above with the two traps that make
+   them more than a search and replace.
 6. Steps 2–10, the install itself. Nothing in steps 12–15 can cut a real release until
    there are payloads to publish: `release.sh` fails with a message saying so.
 

@@ -129,6 +129,13 @@ class AreneError(Exception):
     own into the UI. ``context`` is extra structured facts for the log line
     (a job id, a file name) — keep structures, SMILES and compound names out of
     it, because the report builder reads the log.
+
+    ``fields`` is the opposite: the few facts the *UI* needs beyond the message,
+    and the only part of an error besides the catalogue text that reaches the
+    browser. A cancel that arrives after the job stopped answers with the status
+    it stopped in, because the Run page restores its badge from it. Keep it to
+    small scalars the UI acts on — it is not a second ``detail``, and the same
+    privacy rule applies: no paths, no SMILES, no compound names.
     """
 
     def __init__(
@@ -137,6 +144,7 @@ class AreneError(Exception):
         detail: str | None = None,
         *,
         ref: str | None = None,
+        fields: Mapping[str, Any] | None = None,
         **context: Any,
     ) -> None:
         entry = lookup(code)
@@ -147,6 +155,7 @@ class AreneError(Exception):
         self.ref = ref or new_ref()
         self.detail = detail
         self.context = dict(context)
+        self.fields = dict(fields or {})
         self.title = str(entry.get("title", "Something went wrong"))
         self.hint = str(entry.get("hint", ""))
         self.area = str(entry.get("area", "unexpected"))
@@ -170,6 +179,8 @@ class AreneError(Exception):
         }
         if self.help_url:
             payload["help_url"] = self.help_url
+        if self.fields:
+            payload["fields"] = dict(self.fields)
         if include_detail and self.detail:
             payload["detail"] = self.detail
         return payload
@@ -179,6 +190,9 @@ class AreneError(Exception):
         parts = [f"{self.code} ref {self.ref}: {self.title}"]
         if self.detail:
             parts.append(self.detail)
+        # The fields went to the user's screen, so the ref has to find them too.
+        if self.fields:
+            parts.append(" ".join(f"{k}={v}" for k, v in sorted(self.fields.items())))
         if self.context:
             parts.append(" ".join(f"{k}={v}" for k, v in sorted(self.context.items())))
         return " | ".join(parts)

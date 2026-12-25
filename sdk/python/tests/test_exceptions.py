@@ -136,3 +136,55 @@ def test_not_found_error_used_for_idor_mismatch_not_forbidden():
     response = _FakeResponse(404, json_body={"detail": "Job not found"})
     with pytest.raises(arene.AreneNotFoundError):
         raise_for_response(response)
+
+
+# --------------------------------------------------------- coded error bodies
+#
+# The API answers a coded failure with the catalogue entry as the whole body
+# (docking_pro.errors), so there is no ``detail`` to read. Without
+# ``_coded_message`` the exception's message would be the repr of a dict.
+
+
+def test_a_coded_body_reads_as_a_sentence_with_the_code_and_ref():
+    response = _FakeResponse(
+        404,
+        json_body={
+            "code": "E3020",
+            "title": "That run could not be found",
+            "hint": "Pick the run again from the Results list.",
+            "ref": "7KQ-4F2",
+        },
+    )
+    with pytest.raises(arene.AreneNotFoundError) as excinfo:
+        raise_for_response(response)
+    message = str(excinfo.value)
+    assert message.startswith("That run could not be found")
+    assert "Pick the run again" in message
+    # What the user quotes back to support.
+    assert message.endswith("(E3020, ref 7KQ-4F2)")
+    # The body itself stays reachable for a caller that branches on the code.
+    assert excinfo.value.response_body["code"] == "E3020"
+
+
+def test_a_coded_body_carries_its_fields_through():
+    response = _FakeResponse(
+        409,
+        json_body={
+            "code": "E3021",
+            "title": "The run had already finished",
+            "hint": "Open Results to see what it produced.",
+            "ref": "7KQ-4F2",
+            "fields": {"job_status": "cancelled"},
+        },
+    )
+    with pytest.raises(arene.AreneConflictError) as excinfo:
+        raise_for_response(response)
+    assert excinfo.value.response_body["fields"] == {"job_status": "cancelled"}
+
+
+def test_a_body_that_only_looks_coded_still_reads_its_detail():
+    """``code`` alone is not a coded error: a body with a detail keeps it."""
+    response = _FakeResponse(400, json_body={"code": "nope", "detail": "bad station_id"})
+    with pytest.raises(arene.AreneValidationError) as excinfo:
+        raise_for_response(response)
+    assert str(excinfo.value) == "bad station_id"

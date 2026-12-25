@@ -20,6 +20,11 @@ class AreneError(Exception):
 class AreneHTTPError(AreneError):
     """Base class for errors that originated from an HTTP response.
 
+    A coded failure (``{"code": "E3020", "title": ..., "hint": ..., "ref": ...}``
+    as the whole body) becomes a readable sentence ending in the code and the
+    reference, which is what support asks for. ``response_body`` keeps the body
+    itself, so a caller that wants to branch on ``code`` can.
+
     Attributes:
         status_code: The HTTP status code of the response, if known.
         response_body: The parsed JSON body of the response (dict/list), or
@@ -56,10 +61,13 @@ class AreneAuthError(AreneHTTPError):
 class ArenePermissionError(AreneHTTPError):
     """Raised for HTTP 403 — the caller's tier doesn't unlock this feature.
 
-    The message is taken verbatim from the server's response body (e.g.
-    ``"REST API requires Pro tier"``) so the SDK never invents its own
-    tier-upgrade copy; the server is the single source of truth for that
-    wording (see ``docking_pro.licensing.tier_manager``).
+    The message comes from the server's response body so the SDK never invents
+    its own tier-upgrade copy; the server is the single source of truth for that
+    wording (see ``docking_pro.licensing.tier_manager``). A coded answer — the
+    error catalogue's ``code``/``title``/``hint``/``ref`` as the whole body, as
+    ``GET /jobs`` sends for ``E5003`` — reads as its title and hint with the
+    code and ref on the end; anything else is the ``detail`` verbatim. The raw
+    body is on ``response_body`` either way.
     """
 
 

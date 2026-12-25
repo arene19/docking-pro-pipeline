@@ -7,6 +7,7 @@ the typed exceptions in ``exceptions.py``.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import requests
@@ -33,8 +34,30 @@ from .exceptions import (
 _RETRYABLE_METHODS = frozenset({"GET"})
 
 
+def _coded_message(body: dict[str, Any]) -> str | None:
+    """A coded error body as one sentence, or None when this is not one.
+
+    The API answers a coded failure with the catalogue entry as the whole body
+    (``docking_pro.errors``): no ``detail`` field, so without this the message
+    would be the repr of a dict. The code and the ref go on the end because they
+    are what a user quotes back to support.
+    """
+    code = body.get("code")
+    title = body.get("title")
+    ref = body.get("ref")
+    if not (isinstance(code, str) and isinstance(title, str) and isinstance(ref, str)):
+        return None
+    if not re.fullmatch(r"E\d{4}", code):
+        return None
+    sentences = [str(part).strip() for part in (title, body.get("hint")) if str(part or "").strip()]
+    return f"{' '.join(sentences)} ({code}, ref {ref})"
+
+
 def _extract_message(body: Any, response_text: str) -> str:
     if isinstance(body, dict):
+        coded = _coded_message(body)
+        if coded:
+            return coded
         detail = body.get("detail", body)
         if isinstance(detail, str):
             return detail
