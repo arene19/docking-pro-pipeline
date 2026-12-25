@@ -1033,10 +1033,8 @@ pub fn run() {
                 let _ = window.set_title("Arene Docking");
 
                 let app_for_close = handle.clone();
-                let offers_docker_stop = matches!(
-                    desktop_mode,
-                    DesktopMode::LocalDocker | DesktopMode::LocalAttach { .. }
-                );
+                let offers_docker_stop =
+                    offers_docker_stop(&desktop_mode, &install_root, &compose_file);
                 window.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {
                         api.prevent_close();
@@ -1299,6 +1297,23 @@ fn paths_equal_or_under(path: &Path, ancestor: &Path) -> bool {
         return false;
     };
     path == ancestor || path.starts_with(&ancestor)
+}
+
+/// Whether closing the window should ask "stop services or leave running".
+///
+/// Only when this install runs its services with Docker: local Docker, or an
+/// attach session (open.bat) whose install has the compose file. The no-Docker
+/// (WSL) install also attaches to a loopback server, but it has no compose
+/// file, so offering "Stop services" there ran `docker compose stop` and
+/// failed with "cannot find the file specified". It now just quits and leaves
+/// the server running.
+fn offers_docker_stop(mode: &DesktopMode, install_root: &Path, compose_file: &str) -> bool {
+    if !matches!(mode, DesktopMode::LocalDocker | DesktopMode::LocalAttach { .. }) {
+        return false;
+    }
+    let path = Path::new(compose_file);
+    let path = if path.is_absolute() { path.to_path_buf() } else { install_root.join(path) };
+    path.is_file()
 }
 
 fn resolve_compose_file(install_root: &Path) -> String {
@@ -2353,6 +2368,34 @@ mod close_sequence_tests {
         );
         assert!(lifecycle.shutdown.load(Ordering::SeqCst));
         assert!(joined.get());
+    }
+}
+
+#[cfg(test)]
+mod quit_prompt_tests {
+    use super::*;
+
+    fn attach() -> DesktopMode {
+        DesktopMode::LocalAttach { url: "http://127.0.0.1:8000".into() }
+    }
+
+    #[test]
+    fn no_docker_install_has_no_stop_prompt() {
+        let dir = std::env::temp_dir().join(format!("arene-quit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!offers_docker_stop(&attach(), &dir, "docker-compose.customer.yml"));
+        std::fs::write(dir.join("docker-compose.customer.yml"), "services: {}\n").unwrap();
+        assert!(offers_docker_stop(&attach(), &dir, "docker-compose.customer.yml"));
+        assert!(offers_docker_stop(&DesktopMode::LocalDocker, &dir, "docker-compose.customer.yml"));
+        let absolute = dir.join("docker-compose.customer.yml");
+        assert!(offers_docker_stop(&attach(), Path::new("/nonexistent"), absolute.to_str().unwrap()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remote_server_has_no_stop_prompt() {
+        let mode = DesktopMode::RemoteServer { url: "https://example.org".into() };
+        assert!(!offers_docker_stop(&mode, Path::new("."), "Cargo.toml"));
     }
 }
 
