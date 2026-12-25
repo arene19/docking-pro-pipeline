@@ -194,6 +194,13 @@ jobs:
           npm ci
           npm run build
 
+      # The type-check and the build cannot see a control that has landed
+      # beside its label instead of under it. Three PRs shipped unrendered UI
+      # before this step existed.
+      - name: Test React UI
+        working-directory: web
+        run: npm test
+
   desktop-build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
