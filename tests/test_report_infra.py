@@ -154,6 +154,13 @@ def test_it_says_which_bucket_it_needs_rather_than_failing_obscurely(monkeypatch
     assert "ARENE_REPORTS_BUCKET" in (result.stderr + result.stdout)
 
 
+def test_list_offers_the_prioritisation_the_runbook_promises():
+    """"Several reports share one code" is the whole prioritisation method,
+    so it has to be one flag, not a spreadsheet."""
+    result = _run("list", "--help")
+    assert "--group-by" in result.stdout
+
+
 def test_publish_fixes_refuses_something_that_is_not_an_error_code():
     result = _run("--bucket", "b", "publish-fixes", "1.0.6", "E3002", "rm -rf /")
     assert result.returncode != 0

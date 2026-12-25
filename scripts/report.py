@@ -7,6 +7,7 @@ than a hunt through a mailbox.
 
     python3 scripts/report.py list                      # what has come in
     python3 scripts/report.py list --code E3002         # just that failure
+    python3 scripts/report.py list --group-by code      # what to fix next
     python3 scripts/report.py show AR-1042              # the whole report
     python3 scripts/report.py reply AR-1042 --fixed-in 1.0.6
     python3 scripts/report.py publish-fixes 1.0.6 E3002 E2104
@@ -102,6 +103,8 @@ def find_report(bucket: str, ticket: str, since_days: int = 400) -> dict[str, An
 
 def cmd_list(args: argparse.Namespace) -> int:
     bucket = _bucket(args)
+    if args.group_by == "code":
+        return _list_by_code(bucket, args)
     rows: list[tuple[str, str, str, str, str]] = []
     for item in iter_reports(bucket, args.days):
         name = os.path.basename(item["key"])
@@ -135,6 +138,30 @@ def cmd_list(args: argparse.Namespace) -> int:
     for ticket, code, when, version, reply in rows:
         print(f"{ticket:<{width}}  {code:<7}  {when:<16}  {version:<7}  {reply}")
     print(f"\n{len(rows)} report(s). python3 scripts/report.py show <ticket>")
+    return 0
+
+
+def _list_by_code(bucket: str, args: argparse.Namespace) -> int:
+    """How many reports each code has, worst first.
+
+    When several labs hit one code, that code is the next thing to fix
+    whatever else is on the list — so this is the prioritisation, and it needs
+    to be one command rather than a spreadsheet.
+    """
+    counts: dict[str, list[str]] = {}
+    for item in iter_reports(bucket, args.days):
+        match = re.match(r"(AR-[A-Z0-9]+)-([A-Za-z0-9]+)\.json$", os.path.basename(item["key"]))
+        if match:
+            counts.setdefault(match.group(2), []).append(match.group(1))
+    if not counts:
+        print(f"No reports in the last {args.days} days.")
+        return 1
+    print(f"{'CODE':<8}  {'N':>4}  TICKETS")
+    for code, tickets in sorted(counts.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        shown = ", ".join(tickets[:6]) + (" …" if len(tickets) > 6 else "")
+        print(f"{code:<8}  {len(tickets):>4}  {shown}")
+    print(f"\n{sum(len(v) for v in counts.values())} report(s) across {len(counts)} code(s), "
+          f"last {args.days} days.")
     return 0
 
 
@@ -244,6 +271,14 @@ def cmd_publish_fixes(args: argparse.Namespace) -> int:
     (step 12) calls this with the manifest's ``fixes`` list, so it happens once
     per release rather than once per customer.
     """
+    # Check the arguments before touching anything: this command writes the
+    # map the endpoint answers from, and half-writing it is worse than not.
+    bad = [c for c in args.codes if not re.fullmatch(r"[A-Za-z0-9]{1,10}", c)]
+    if bad:
+        sys.exit(f"Not error codes: {', '.join(bad)}")
+    if not re.fullmatch(r"[0-9A-Za-z.\-+]{1,40}", args.version):
+        sys.exit(f"Not a version: {args.version!r}")
+
     bucket = _bucket(args)
     s3 = _client("s3")
     try:
@@ -253,10 +288,6 @@ def cmd_publish_fixes(args: argparse.Namespace) -> int:
             mapping = {}
     except Exception:
         mapping = {}
-
-    bad = [c for c in args.codes if not re.fullmatch(r"[A-Za-z0-9]{1,10}", c)]
-    if bad:
-        sys.exit(f"Not error codes: {', '.join(bad)}")
 
     for code in args.codes:
         mapping[code] = args.version
@@ -286,6 +317,12 @@ def main(argv: list[str] | None = None) -> int:
     p_list.add_argument("--code", default="", help="Only this error code.")
     p_list.add_argument("--limit", type=int, default=100)
     p_list.add_argument("--detail", action="store_true", help="Also read each report for its version.")
+    p_list.add_argument(
+        "--group-by",
+        choices=["code"],
+        default="",
+        help="Count by error code, worst first — what to fix next.",
+    )
     p_list.set_defaults(func=cmd_list)
 
     p_show = sub.add_parser("show", help="One report, readably.")
