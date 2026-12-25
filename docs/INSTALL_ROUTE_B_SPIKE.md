@@ -361,7 +361,8 @@ Written 2026-12-24, updated 2026-12-25 (fifth session).
   sentence but gets no Report button. Moving that page onto `ErrorNotice` is its own
   change — it has 19 `setError` call sites and `isStationMissingError` reads the string.
 
-  Verified: **3057 passed, 61 skipped** in the container (from 3019/61), `tsc --noEmit`
+  Verified: **3081 passed, 61 skipped** in the container, re-run after merging
+  `origin/main` (3057/61 before that merge, from a 3019/61 baseline), `tsc --noEmit`
   exit 0, `npm run build` exit 0. The SDK's own suite (58 passed, 3 new) needs
   `requests-mock` and `PYTHONPATH=sdk/python/src` — it is **not** part of the container
   baseline, so run it by hand after touching `sdk/`.
