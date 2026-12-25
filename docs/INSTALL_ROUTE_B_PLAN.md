@@ -401,7 +401,7 @@ None of these are code, and each can hold up a release for weeks if left to the 
 |---|---|---|
 | **Code-signing certificate — and it must sign unattended** | Without one, Windows SmartScreen shows *Windows protected your PC* on the installer, and many labs' IT blocks unsigned software outright. A new publisher also builds SmartScreen reputation slowly, so the earlier the better. **Choose a certificate a build machine can use with no person present:** Azure Trusted Signing, or an OV certificate whose key lives in a cloud HSM. Since June 2023 every new OV and EV certificate's key must sit on hardware, and the usual answer — an EV certificate on a USB token in a drawer — means a human plugs it in for every release. That one choice decides whether "one command to release" is true or whether every release has a manual step in the middle of it. | Step 5 |
 | **A domain** | For `updates.` and `reports.`, and a support address on it instead of the current Gmail address (seven docs reference it). | Steps 10, 15 |
-| **AWS set-up** | The report endpoint, and update hosting if decision 4 goes the same way (S3 + CloudFront next to the reports bucket). | Steps 10, 15 |
+| **AWS set-up** | Two accounts in one Organization: `arene-dist` (update bucket, CloudFront) and `arene-reports` (the step 15 stack). The reports one also needs a region chosen once — the privacy statement names it — a verified SES domain and sender, **SES out of the sandbox** (a day or two, and until then a real customer cannot be answered), a mailbox that actually receives the replies, and a budget alarm. See [`docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md`](decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md). | Steps 10, 15 |
 | **Test machines** | A clean Windows 11 VM, and one locked-down corporate image, ideally borrowed from a friendly lab's IT. The spike cannot finish without the second one. | Step 1 |
 | **Privacy and EULA wording** | One paragraph on reports and update checks; Enterprise DPAs may need it. Counsel, not code. | Step 14 |
 | **NVIDIA redistribution check** | Already required before a GPU rootfs ships (decision brief). | GPU edition |
@@ -454,14 +454,20 @@ not change. Keep the Docker route for Windows as a fallback for at least one rel
    policy can hide the button.
 3. ~~Windows Docker route~~ **Decided:** kept for one release as a fallback.
 4. **Where updates are hosted — the only decision still open, and it blocks
-   `release.sh` (step 12).** Recommended: **our own S3 bucket behind CloudFront**, in the
-   same account and the same `infra/` deploy as the reports bucket. One account to look
-   after, one `aws` credential for `release.sh` to upload with, downloads that can be
-   licence-gated later, and no extra lead time because the AWS set-up is already on the
-   list for reports. GitHub Releases is simpler on day one but means a second host, a
-   second credential, public download URLs, and no way to stop offering a bad build
-   other than deleting it. Labs behind proxies need the host on their allow-list either
-   way, which is one more reason to have exactly one. **Needs your yes before step 12.**
+   `release.sh` (step 12).** Recommended: **our own S3 bucket behind CloudFront**, on a
+   domain of ours, because pulling a bad release is then a rewrite of one small file
+   rather than deleting the asset clients are mid-download on, and because a lab's IT
+   allowlists one name instead of `github.com` *and*
+   `objects.githubusercontent.com`. **Written up in full, with the three other answers
+   it needs from you, in [`docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md`](decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md).**
+
+   *Correction to an earlier draft of this plan:* it said the update bucket should sit
+   in the **same account** as the reports bucket. The brief recommends two accounts in
+   one Organization instead. The report endpoint takes unauthenticated writes from the
+   public internet and the update origin is the code-delivery path to every customer;
+   they should not share a blast radius, the cost of separating them is zero, and
+   "is your download path separated from your inbound data collection?" is a question
+   pharma IT asks in writing. **Needs your yes before step 12.**
 5. ~~Default for update checks~~ **Decided:** on for Academic and Pro, off or pinned by
    default for Enterprise.
 6. ~~Where bug reports go~~ **Decided:** our own endpoint (see *The report endpoint*).

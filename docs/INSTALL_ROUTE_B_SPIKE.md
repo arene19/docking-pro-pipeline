@@ -283,10 +283,12 @@ rather than being mixed in with the machinery.
    has something to open — `ReportProblem` takes `code` and `reference` props), and
    converting the existing `HTTPException(..., detail=...)` call sites to codes.
 
-**Still needed from the owner before any of this ships:** decision 4 (where updates are
-hosted — it blocks step 12, and step 15's account is the natural place for both), an SES
-identity and a verified sender, and the region to deploy the reports stack in. Nothing in
-#75 can be verified against the real services until that account exists.
+**Still needed from the owner before any of this ships:** four answers, written up with
+the reasoning in `docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md` — update hosting
+(decision 4, blocks step 12), one Organization with two accounts or a single account,
+the region (it goes in the privacy statement, so it is awkward to change), and the
+domain. Nothing in #75 can be verified against the real services until that account
+exists, and SES has to leave the sandbox before a real customer can be answered at all.
 
 **Note on Docker:** Docker Desktop was down when this session resumed and was started
 again to run the container suite. No container or image of yours was stopped or removed.
