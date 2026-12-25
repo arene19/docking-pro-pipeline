@@ -44,8 +44,11 @@ MAX_URL_LENGTH = 400
 # The public key a release build trusts. Empty in the repository: the key is
 # generated once (scripts/update_signing.py keygen) and the public half is
 # written into the build, or into config/product.yaml as update_public_key.
-# While it is empty an install cannot verify anything, so it cannot be
-# redirected either - see verification_policy() below.
+# While it is empty an install cannot verify anything, so it is neither
+# redirected (check_for_update in docking_pro.api.product_routes) nor updated
+# (docking_pro.updates.client): both refuse outright rather than trust an
+# unverifiable manifest. The signpost here used to name a verification_policy()
+# that has never existed in this module.
 SHIPPED_PUBLIC_KEY = ""
 
 
