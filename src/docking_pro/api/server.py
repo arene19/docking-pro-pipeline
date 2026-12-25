@@ -39,6 +39,7 @@ from docking_pro.api.job_store import (
     load_jobs,
     upsert_job,
 )
+from docking_pro.api.error_handlers import register_error_handlers
 from docking_pro.errors import AreneError, log_error
 from docking_pro.licensing.tier_manager import (
     Feature,
@@ -1287,26 +1288,9 @@ def create_app(*, recover_jobs: bool = False):
             return JSONResponse(status_code=503, content={"detail": startup_error})
         return await call_next(request)
 
-    @app.exception_handler(AreneError)
-    async def arene_error_handler(_request: Request, exc: AreneError):
-        """Turn a coded failure into the one body the UI knows how to show.
-
-        The log line goes out here, with the same ref the user sees, so a report
-        quoting "E2104, ref 7KQ-4F2" lands on the right lines.
-        """
-        log_error(logger, exc)
-        return JSONResponse(status_code=exc.status_code, content=exc.to_payload())
-
-    @app.exception_handler(Exception)
-    async def unexpected_error_handler(_request: Request, exc: Exception):
-        """Anything with no code becomes E9000 rather than a bare traceback.
-
-        The traceback goes to the log under this ref; the user gets a code to
-        quote and a Report button. Starlette's own HTTPException is handled by
-        FastAPI before reaching here, so this really is the unexpected case.
-        """
-        wrapped = log_error(logger, exc)
-        return JSONResponse(status_code=wrapped.status_code, content=wrapped.to_payload())
+    # The coded-error pair now lives in api/error_handlers so the workspace
+    # router gets it on any app, not only this one.
+    register_error_handlers(app, logger=logger)
 
     @app.exception_handler(CorruptJobStoreError)
     async def corrupt_job_store_handler(_request: Request, exc: CorruptJobStoreError):

@@ -28,6 +28,7 @@ from docking_pro.api.auth import (
 )
 from docking_pro.api.upload_limits import batch_csv_max_bytes, read_upload_capped
 from docking_pro.compliance.audit_trail import sanitize_run_id
+from docking_pro.errors import AreneError
 from docking_pro.licensing.rbac import Permission, has_permission
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
@@ -82,7 +83,9 @@ def _optional_safe_run_id(run_id: str | None) -> str | None:
 
 def _require_feature(feature: Feature, label: str) -> None:
     if not get_tier_manager().is_feature_enabled(feature):
-        raise HTTPException(status_code=403, detail=f"{label} requires Pro tier or higher")
+        # Same gate, same code as the Setup routes: one tier refusal for the
+        # whole API, not one per module. The feature stays in the detail.
+        raise AreneError("E5003", detail=f"{label} requires Pro tier or higher")
 
 
 def _station_guard(station_id: str, caller: ApiCaller | None) -> str:

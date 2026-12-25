@@ -133,6 +133,30 @@ Check the four-character ID. If it is right, the structure service may be unreac
 
 *HTTP 502 · since 1.0.5*
 
+### E2003 — That is not a valid PDB ID
+
+A PDB ID is four characters: a digit followed by three letters or digits, as in 6WV3. Check the entry on rcsb.org, or upload the structure file instead.
+
+*HTTP 400 · since 1.0.5*
+
+### E2004 — RCSB has no entry with that PDB ID
+
+The ID is well formed but RCSB does not have it. Check it on rcsb.org — an obsolete entry is replaced by a new ID — or upload the structure file instead.
+
+*HTTP 404 · since 1.0.5*
+
+### E2005 — The downloaded structure could not be saved
+
+The structure arrived but could not be written into this project. Check free disk space and that the data folder is still reachable, then try again.
+
+*HTTP 500 · since 1.0.5*
+
+### E2006 — The structure RCSB sent could not be used
+
+The download finished but the file is not a usable structure, so it was discarded rather than kept. Try again; if it repeats, download it from rcsb.org and upload the file yourself.
+
+*HTTP 502 · since 1.0.5*
+
 ### E2010 — Receptor preparation failed
 
 The protein could not be turned into a docking-ready receptor. Try a different chain selection, or keep cofactors and ions on the Setup tab if the site needs them.

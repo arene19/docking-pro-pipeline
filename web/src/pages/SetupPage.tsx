@@ -11,6 +11,7 @@ import { useAppState } from "../state";
 import { sanitizeTargetName } from "../runConfig";
 import { Tip } from "../Tip";
 import { NoStationCard } from "../components/NoStationNotice";
+import ErrorNotice from "../components/ErrorNotice";
 
 function receptorStructureLabel(rec: Record<string, unknown>): string {
   const pdb = String(rec.pdb_id || "").trim();
@@ -57,7 +58,9 @@ export function SetupPage() {
   const [targetName, setTargetName] = useState("");
   const [chain, setChain] = useState("");
   const [padding, setPadding] = useState("8");
-  const [error, setError] = useState<string | null>(null);
+  // `unknown`, not a string: a coded failure has to reach ErrorNotice whole or
+  // there is nothing left to report (#81 did the same for Run and Results).
+  const [error, setError] = useState<unknown>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -120,7 +123,7 @@ export function SetupPage() {
         setPocketMethod("fpocket");
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     }
   }
 
@@ -236,7 +239,7 @@ export function SetupPage() {
       setTargetName("");
       setPdbId("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -275,7 +278,7 @@ export function SetupPage() {
       setPdbId("");
       setChain("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -290,7 +293,7 @@ export function SetupPage() {
       const updated = await api.putConfig(stationId, { receptors });
       setMaster(updated.master);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     }
   }
 
@@ -305,7 +308,7 @@ export function SetupPage() {
       if (focusTarget === name) setFocusTarget(Object.keys(updated.master.receptors || {})[0] || "");
       setMsg(`Removed ${name}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     }
   }
 
@@ -321,7 +324,7 @@ export function SetupPage() {
       const updated = await api.putConfig(stationId, { receptors });
       setMaster(updated.master);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     }
   }
 
@@ -338,7 +341,7 @@ export function SetupPage() {
       setSelectedPocketId(res.pockets[0]?.pocket_id ?? null);
       setMsg(`Detected ${res.pockets.length} pocket(s) via ${res.method}. Select one, then Apply.`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -402,7 +405,7 @@ export function SetupPage() {
       }
       setMaster(updated.master);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -436,7 +439,7 @@ export function SetupPage() {
         `Saved custom PDB for ${stored} under proteins/custom/${stored}.pdb (kept for docking; heterogens retained by default).`,
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -452,7 +455,7 @@ export function SetupPage() {
       setEnsembleEnabled(true);
       setMsg(`Extracted ${res.ensemble_members?.length || 0} ensemble frame(s) for ${focusTarget}.`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -467,7 +470,7 @@ export function SetupPage() {
       setRedock(result);
       setMsg(`Redocking finished: ${result.status}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -488,7 +491,7 @@ export function SetupPage() {
           : `Validation needs attention for ${focusTarget}`,
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -509,7 +512,7 @@ export function SetupPage() {
           {isProPlus ? ", ensemble, and redocking" : ""} below.
         </p>
       </div>
-      {error && <div className="error">{error}</div>}
+      <ErrorNotice error={error} onDismiss={() => setError(null)} />
       {msg && <div className="success">{msg}</div>}
       <div className="card">
         <div className="row">

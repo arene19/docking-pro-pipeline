@@ -48,9 +48,13 @@ def _client(monkeypatch, tmp_path, tier: str) -> TestClient:
     from docking_pro.paths import clear_paths_cache
 
     clear_paths_cache()
+    from docking_pro.api.error_handlers import register_error_handlers
     from docking_pro.api.workspace_routes import create_workspace_router
 
     app = FastAPI()
+    # What server.create_app registers: without it a coded refusal from these
+    # routes is an unhandled 500 rather than its own status and body.
+    register_error_handlers(app)
     app.include_router(create_workspace_router())
     return TestClient(app)
 
