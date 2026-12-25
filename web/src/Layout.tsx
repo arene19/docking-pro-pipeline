@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { api, apiErrorStatus, type RunPreflight } from "./api";
+import { MissingSavedStationNotice } from "./components/NoStationNotice";
 import { OnboardingChecklist } from "./components/OnboardingChecklist";
 import { supportHref } from "./components/ProductSettings";
 import { clearDesktopSession, isDesktopShell } from "./desktop";
@@ -321,6 +322,7 @@ export function Layout() {
             {licenseStatus.message}
           </div>
         )}
+        <MissingSavedStationNotice />
         {connectionLost && (
           <div className="warn-banner" role="alert" style={{ marginBottom: "0.75rem" }}>
             Connection to the docking API was lost while polling a job. Check that Docker / the API

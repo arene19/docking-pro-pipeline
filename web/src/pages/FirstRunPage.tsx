@@ -212,7 +212,6 @@ export function FirstRunPage() {
     startTrackedJob,
     settleJob,
     jobRun,
-    missingSavedStation,
     savedStationUnlisted,
     stationReady,
     reportMissingStation,
@@ -346,13 +345,11 @@ export function FirstRunPage() {
   }
 
   useEffect(() => {
-    if (
-      !stationReady ||
-      stationId ||
-      missingSavedStation ||
-      savedStationUnlisted ||
-      stationBootstrapStarted.current
-    ) {
+    // A saved project that has gone does not hold this up: its id was dropped,
+    // so the right thing to show is the ordinary empty state - the project
+    // list, or a first project on a disk that has none. The notice saying it
+    // went missing is Layout's, and dismissible.
+    if (!stationReady || stationId || savedStationUnlisted || stationBootstrapStarted.current) {
       return;
     }
     stationBootstrapStarted.current = true;
@@ -381,7 +378,7 @@ export function FirstRunPage() {
         setError(e instanceof Error ? e.message : String(e));
       }
     })();
-  }, [missingSavedStation, savedStationUnlisted, setStationId, stationId, stationReady]);
+  }, [savedStationUnlisted, setStationId, stationId, stationReady]);
 
   useEffect(() => {
     if (!stationReady || !stationId) return;
@@ -548,17 +545,6 @@ export function FirstRunPage() {
       <div className="card">
         <h2>New docking</h2>
         <p className="muted">Checking the saved project…</p>
-      </div>
-    );
-  }
-
-  if (!stationId && missingSavedStation) {
-    return (
-      <div className="card">
-        <h2>New docking</h2>
-        <p>
-          <NoStationText />
-        </p>
       </div>
     );
   }
