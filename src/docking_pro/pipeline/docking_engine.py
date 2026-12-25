@@ -39,17 +39,56 @@ logger = get_logger(__name__)
 DEFAULT_DOCK_TIMEOUT_S = 900
 
 
+#: Preamble every worker spawned through :func:`_run_python_worker` starts with.
+#:
+#: ``sys.argv[1]`` is the *path* to the payload, never the payload itself.
+#: Linux caps a single argv entry at ``MAX_ARG_STRLEN`` (128 KiB) however
+#: large the total ``ARG_MAX`` is, and a screening batch's payload carries one
+#: job per ligand: at roughly 270 bytes a ligand that ceiling landed near 480
+#: ligands, where the spawn died with ``[Errno 7] Argument list too long``
+#: after receptor prep and every ligand prep had already been paid for. A path
+#: is a few dozen bytes whatever the batch size.
+#:
+#: Workers share this text so a new one cannot quietly reintroduce the limit by
+#: reading ``sys.argv[1]`` as JSON.
+WORKER_PAYLOAD_PREAMBLE = """
+import json, os, sys
+os.environ["_DOCKING_PRO_VINA_WORKER"] = "1"
+with open(sys.argv[1], "r", encoding="utf-8") as _payload_file:
+    payload = json.load(_payload_file)
+"""
+
+
 def _run_python_worker(worker_code: str, payload_json: str, timeout: int) -> subprocess.CompletedProcess[str]:
     """Run an isolated Python worker subprocess with cooperative cancellation.
 
     The worker's stdout and stderr are drained while it runs (07#1): a batch
     worker prints one JSON blob for every ligand at the end, which can exceed
     the pipe buffer and would otherwise block the worker until the deadline.
+
+    The payload travels in a temp file whose path is ``argv[1]``, because it
+    does not fit in an argv entry past a few hundred ligands — see
+    :data:`WORKER_PAYLOAD_PREAMBLE`.
+
+    The parent removes that file, not the worker: a worker that is cancelled,
+    killed on timeout or killed outright never reaches its own cleanup, while
+    this ``finally`` runs on every one of those paths. Unlinking it while a
+    timed-out worker still runs is safe on POSIX — the worker read it at
+    startup and its open handle keeps the inode alive.
     """
     from docking_pro.pipeline.cancel import run_cancellable_subprocess
 
-    cmd = [sys.executable, "-c", worker_code, payload_json]
-    return run_cancellable_subprocess(cmd, timeout=max(120, int(timeout)), env=python_worker_env())
+    handle, payload_path = tempfile.mkstemp(prefix="docking_pro_worker_", suffix=".json")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as payload_file:
+            payload_file.write(payload_json)
+        cmd = [sys.executable, "-c", worker_code, payload_path]
+        return run_cancellable_subprocess(cmd, timeout=max(120, int(timeout)), env=python_worker_env())
+    finally:
+        try:
+            os.unlink(payload_path)
+        except OSError as exc:  # pragma: no cover - a held handle on Windows
+            logger.debug("Could not remove worker payload %s: %s", payload_path, exc)
 
 
 SCREENING_COLUMNS = [
@@ -647,11 +686,8 @@ def run_vina_docking(
         "energy_range": energy_range,
         "n_cpu": n_cpu,
     }
-    worker_code = """
-import json, os, sys
+    worker_code = WORKER_PAYLOAD_PREAMBLE + """
 from dataclasses import asdict
-os.environ["_DOCKING_PRO_VINA_WORKER"] = "1"
-payload = json.loads(sys.argv[1])
 from docking_pro.pipeline.docking_engine import _run_vina_docking_impl
 result = _run_vina_docking_impl(**payload)
 print(json.dumps(asdict(result)))
@@ -1018,10 +1054,7 @@ def _run_vina_screening_batch(payload: dict, *, dock_timeout: int) -> list[dict]
     if os.environ.get("_DOCKING_PRO_VINA_WORKER") == "1":
         return _run_vina_screening_batch_impl(payload)
 
-    worker_code = """
-import json, os, sys
-os.environ["_DOCKING_PRO_VINA_WORKER"] = "1"
-payload = json.loads(sys.argv[1])
+    worker_code = WORKER_PAYLOAD_PREAMBLE + """
 from docking_pro.pipeline.docking_engine import _run_vina_screening_batch_impl
 print(json.dumps(_run_vina_screening_batch_impl(payload)))
 """

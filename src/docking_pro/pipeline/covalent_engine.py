@@ -36,6 +36,7 @@ from docking_pro.paths import rel
 from docking_pro.pipeline.covalent_prep import parse_covalent_residue_token
 from docking_pro.pipeline.docking_engine import (
     DEFAULT_DOCK_TIMEOUT_S,
+    WORKER_PAYLOAD_PREAMBLE,
     DockingResult,
     _run_python_worker,
     add_run_warning,
@@ -210,14 +211,14 @@ def run_covalent_vina_docking(
         return result
 
 
-_COVALENT_WORKER_CODE = """
-import json, os, sys
+_COVALENT_WORKER_CODE = (
+    WORKER_PAYLOAD_PREAMBLE
+    + """
 from dataclasses import asdict
-os.environ["_DOCKING_PRO_VINA_WORKER"] = "1"
-payload = json.loads(sys.argv[1])
 from docking_pro.pipeline.covalent_engine import _dock_covalent_conjugate_impl
 print(json.dumps(asdict(_dock_covalent_conjugate_impl(**payload))))
 """
+)
 
 
 def _dock_covalent_conjugate_impl(
