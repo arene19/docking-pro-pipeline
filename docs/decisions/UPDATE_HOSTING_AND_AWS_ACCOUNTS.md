@@ -114,6 +114,42 @@ Two things that are not about scale at all, and point the same way:
   `updates.<our-domain>` reads a vendor. At Pro and Enterprise prices that is not
   nothing.
 
+### Starting on GitHub and moving later: how easy, exactly
+
+Easy, **if** two small things go into step 10 now, while the updater does not exist yet.
+Retrofitting either one after installs are in the field is the hard version.
+
+1. **A signed `manifest_url` field in the manifest** (now written into the plan's manifest
+   spec). A client that reads a manifest naming a different address verifies the
+   signature, writes the new address into its own configuration, and uses it from the
+   next check on. That is the migration: publish one last GitHub manifest whose
+   `manifest_url` points at CloudFront, and every install that checks in moves itself.
+   **It has to be inside the signed payload** — an unsigned redirect would let anyone who
+   can answer one manifest request take over every future update for that install. That
+   is the one security-critical detail in this whole plan B.
+2. **The install reports which manifest URL it is using**, in diagnostics and in a problem
+   report's facts. Without it you cannot tell who has migrated and who has not, and the
+   tail is invisible.
+
+Then switching is: stand up the stack, publish the redirect manifest on GitHub, and leave
+that one small static file in place indefinitely — a GitHub release asset costs nothing to
+keep. Installs migrate themselves as they check in.
+
+**Who does not migrate, and what it costs:**
+
+- **Enterprise installs with update checks pinned off** never ask, so they never see the
+  redirect. They are configured by their own IT, so they are an email — and they were
+  always going to be.
+- **Offline labs** using `.areneupdate` files by hand never ask either, and never needed
+  to: the file comes from you.
+- **An install that stops checking in** (switched off, decommissioned, blocked) is
+  reachable only by emailing the customer. This is the tail, and it is the whole cost of
+  deferring the decision.
+
+So the answer is yes, with one condition: **the redirect field goes in before the first
+customer ships**, not before the first release. If it is in, starting on GitHub is a
+reversible decision. If it is not, it is not.
+
 ### Cost, honestly
 
 Dominated by CloudFront egress. The arithmetic, not the tariff: 50 labs × a ~300 MB full

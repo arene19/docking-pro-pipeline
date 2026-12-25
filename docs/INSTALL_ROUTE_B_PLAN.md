@@ -246,6 +246,14 @@ updates. CI picks the kind, never a person (next section).
 - **Manifest:** `latest.json` on an HTTPS host we run (decision 4): version, kind,
   base hash, download URLs, sha256 and signature for each file, release notes.
   Channels `stable` and `beta`.
+- **`manifest_url`: the field that lets us change hosts later.** Optional, and **inside
+  the signed payload**. When the client reads a manifest carrying a `manifest_url` that
+  differs from the one it asked, it verifies the signature, writes the new address into
+  its own configuration, and uses it from the next check onwards. That one field is the
+  whole migration mechanism, and it costs nothing to build now while the updater does not
+  exist yet. It **must** be signed: an unsigned redirect would let anyone who can answer
+  one manifest request take over every future update for that install. See
+  [`docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md`](decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md).
 - **Signing: one key, one manifest, one updater — ours.** A dedicated Ed25519 update
   key, kept with the release tooling and never in a pack. It is **not** the
   licence-signing key in `vendor.env`, so a leak of one does not compromise the other.
