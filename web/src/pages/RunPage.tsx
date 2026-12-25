@@ -18,9 +18,13 @@ import {
   GNINA_COVALENT_MESSAGE,
   ligandSmilesMap,
   readDockingForm,
+  readScoringEngine,
   readWorkflowForm,
+  SCORE_SCALE_MESSAGE,
+  VINARDO_COVALENT_MESSAGE,
   workflowFormToParams,
   type DockingForm,
+  type EnsembleAggregation,
   type WorkflowForm,
 } from "../runConfig";
 import { JOB_NOT_FOUND, liveJobWord, useAppState } from "../state";
@@ -223,6 +227,22 @@ export function RunPage() {
   const gninaBlocked = gninaUnavailable && runForms.docking.scoring_engine === "gnina";
   const gninaCovalent =
     runForms.docking.scoring_engine === "gnina" && runForms.docking.docking_mode === "covalent";
+  // Vinardo is Pro+ and CPU-only-friendly; consensus needs two engines, so it
+  // is refused for covalent runs for the same reason Vinardo itself is.
+  const consensusOn = runForms.docking.consensus_scoring;
+  const vinardoInRun =
+    runForms.docking.scoring_engine === "vinardo" ||
+    (consensusOn && runForms.docking.scoring_engine !== "gnina");
+  const vinardoCovalent = vinardoInRun && runForms.docking.docking_mode === "covalent";
+  const consensusWithGnina = consensusOn && runForms.docking.scoring_engine === "gnina";
+  const ensembleTargets = useMemo(
+    () =>
+      activeReceptorNames(master || {}).filter((name) =>
+        Boolean(((master?.receptors || {}) as Record<string, { ensemble_enabled?: boolean }>)[name]
+          ?.ensemble_enabled),
+      ),
+    [master],
+  );
   const plipOn = runForms.workflow.run_enable_plip;
 
   if (!stationId) return <NoStationCard />;
@@ -321,8 +341,26 @@ export function RunPage() {
     return true;
   }
 
+  /** The combinations the dry run refuses, refused here too rather than only shown. */
+  function rejectUnsupportedScoring(): boolean {
+    if (vinardoCovalent) {
+      setError(VINARDO_COVALENT_MESSAGE);
+      setMsg(null);
+      return true;
+    }
+    if (consensusWithGnina) {
+      setError(
+        "Consensus scoring pairs the two physics-based functions (Vina and Vinardo). " +
+          "Switch the scoring engine off GNINA to use it.",
+      );
+      setMsg(null);
+      return true;
+    }
+    return false;
+  }
+
   async function dryRun() {
-    if (rejectGninaCovalent()) return;
+    if (rejectGninaCovalent() || rejectUnsupportedScoring()) return;
     setLocalBusy(true);
     setError(null);
     setMsg(null);
@@ -370,7 +408,7 @@ export function RunPage() {
   }
 
   async function startJob() {
-    if (rejectGninaCovalent()) return;
+    if (rejectGninaCovalent() || rejectUnsupportedScoring()) return;
     if (preflight?.pipeline_lock?.active) {
       setError(
         preflight.pipeline_lock.message ||
@@ -509,8 +547,9 @@ export function RunPage() {
 
       {tierHint === "academic" && (
         <p className="muted">
-          Academic tier: Vina scoring only, fpocket pocket detection. Upgrade to Pro for GNINA, PLIP,
-          batch CSV screening, ensemble docking, and deeper analysis.
+          Academic tier: Vina scoring only, fpocket pocket detection. Upgrade to Pro for Vinardo
+          plus consensus ranking (second physics-based scoring function, no GPU needed), GNINA,
+          PLIP, batch CSV screening, ensemble docking, and deeper analysis.
         </p>
       )}
 
@@ -779,20 +818,18 @@ export function RunPage() {
             />
           </label>
           <label>
-            <LabelWithTip tip="Vina: classical docking for quick tests, Academic, and a valid paper baseline. GNINA (Pro+): CNN ranking on the same protein after the pocket/redock looks sane. Use one engine per ranking table. Scores are not Kd/IC50 and do not compare across proteins. Academic is Vina only. GNINA needs the GPU edition (NVIDIA GPU); the standard CPU edition is Vina only.">
+            <LabelWithTip tip="Vina: classical docking for quick tests, Academic, and a valid paper baseline. Vinardo (Pro+): a second physics-based function with re-fitted terms — runs on CPU, no GPU needed; its kcal/mol are NOT Vina kcal/mol and the Vina binder band is suppressed for it. GNINA (Pro+): CNN ranking on the same protein after the pocket/redock looks sane. Use one engine per ranking table. Scores are not Kd/IC50 and do not compare across proteins. Academic is Vina only. GNINA needs the GPU edition (NVIDIA GPU); the standard CPU edition is Vina only.">
               Scoring engine {isProPlus ? "" : "(Pro+)"}
             </LabelWithTip>
             <select
               disabled={!isProPlus}
               value={runForms.docking.scoring_engine}
               onChange={(e) =>
-                setDocking({
-                  ...docking,
-                  scoring_engine: e.target.value === "gnina" ? "gnina" : "vina",
-                })
+                setDocking({ ...docking, scoring_engine: readScoringEngine(e.target.value) })
               }
             >
               <option value="vina">AutoDock Vina</option>
+              <option value="vinardo">Vinardo (Pro+, runs on CPU)</option>
               <option value="gnina" disabled={gninaUnavailable}>
                 {gninaUnavailable ? "GNINA (GPU edition only)" : "GNINA (AI rescoring)"}
               </option>
@@ -851,6 +888,88 @@ export function RunPage() {
             </>
           )}
           <label>
+            <LabelWithTip tip="Dock every ligand a second time with the other physics-based scoring function, then rank by the consensus of the two rank orders. Ranks are aggregated, never scores. Roughly doubles dock time — see Pre-run computational load above. Not a default.">
+              Consensus scoring {isProPlus ? "" : "(Pro+)"}
+            </LabelWithTip>
+            <select
+              disabled={!isProPlus || runForms.docking.scoring_engine === "gnina"}
+              value={runForms.docking.consensus_scoring ? "on" : "off"}
+              onChange={(e) =>
+                setDocking({ ...docking, consensus_scoring: e.target.value === "on" })
+              }
+            >
+              <option value="off">Off (one scoring function)</option>
+              <option value="on">On (Vina + Vinardo rank consensus)</option>
+            </select>
+          </label>
+          {consensusOn && (
+            <label>
+              <LabelWithTip tip="mean_rank (Borda): the mean of a ligand's per-engine ranks — uses the whole ordering, so the mid-list stays meaningful. reciprocal_rank (RRF): weights the head of each list heavily and compresses the rest; pick it only if you care about the top few.">
+                Rank aggregation
+              </LabelWithTip>
+              <select
+                value={runForms.docking.consensus_method}
+                onChange={(e) =>
+                  setDocking({
+                    ...docking,
+                    consensus_method:
+                      e.target.value === "reciprocal_rank" ? "reciprocal_rank" : "mean_rank",
+                  })
+                }
+              >
+                <option value="mean_rank">Mean rank / Borda (recommended)</option>
+                <option value="reciprocal_rank">Reciprocal rank (RRF)</option>
+              </select>
+            </label>
+          )}
+          {(runForms.docking.scoring_engine === "vinardo" || consensusOn) && (
+            <p className="muted" style={{ gridColumn: "1 / -1", margin: 0 }}>
+              {SCORE_SCALE_MESSAGE} Rank_Disagreement reports the spread of the per-engine ranks —
+              a ligand both functions put 3rd is a different proposition from one they rank 1st and
+              40th. Consensus improves enrichment on average; it does not calibrate affinity.
+            </p>
+          )}
+          {consensusOn && preflight?.complexity?.scoring_engine_multiplier != null &&
+            preflight.complexity.scoring_engine_multiplier > 1 && (
+              <p className="warn-text" style={{ gridColumn: "1 / -1", margin: 0 }}>
+                Consensus docks every ligand {preflight.complexity.scoring_engine_multiplier}× (
+                {(preflight.complexity.scoring_engines || []).join(" + ")}):{" "}
+                {preflight.complexity.total_tasks.toLocaleString()} tasks in total.
+              </p>
+            )}
+          {consensusWithGnina && (
+            <p className="error" style={{ gridColumn: "1 / -1", margin: 0 }}>
+              Consensus scoring pairs the two physics-based functions (Vina and Vinardo). Switch the
+              scoring engine off GNINA to use it.
+            </p>
+          )}
+          {ensembleTargets.length > 0 && (
+            <label>
+              <LabelWithTip tip="How the per-frame scores of an ensemble receptor collapse to one number. mean (default): the average across frames; the retained pose is the frame nearest it. best: the best-scoring frame — optimistic, the reported score improves as frames are added even when binding does not. worst: a conservative lower bound. Every mode reports ensemble_score_spread next to the score.">
+                Ensemble frame score
+              </LabelWithTip>
+              <select
+                value={runForms.docking.ensemble_scoring}
+                onChange={(e) =>
+                  setDocking({
+                    ...docking,
+                    ensemble_scoring: e.target.value as EnsembleAggregation,
+                  })
+                }
+              >
+                <option value="mean">Mean across frames (recommended)</option>
+                <option value="best">Best frame (optimistic)</option>
+                <option value="worst">Worst frame (conservative)</option>
+              </select>
+            </label>
+          )}
+          {ensembleTargets.length > 0 && runForms.docking.ensemble_scoring === "best" && (
+            <p className="warn-text" style={{ gridColumn: "1 / -1", margin: 0 }}>
+              Best-of-N across receptor frames inflates the headline score: adding frames improves
+              it whether or not the ligand binds better. Read ensemble_score_spread alongside it.
+            </p>
+          )}
+          <label>
             <LabelWithTip tip={dockingModeHelp(runForms.docking.scoring_engine)}>
               Docking mode {isProPlus ? "" : "(Pro+)"}
             </LabelWithTip>
@@ -871,6 +990,11 @@ export function RunPage() {
           {gninaCovalent && (
             <p className="error" style={{ gridColumn: "1 / -1", margin: 0 }}>
               {GNINA_COVALENT_MESSAGE}
+            </p>
+          )}
+          {vinardoCovalent && (
+            <p className="error" style={{ gridColumn: "1 / -1", margin: 0 }}>
+              {VINARDO_COVALENT_MESSAGE}
             </p>
           )}
         </div>
@@ -1100,7 +1224,13 @@ export function RunPage() {
           <Tip text={HELP.save_run_settings} />
         </span>
         <span className="btn-with-tip">
-          <button type="button" disabled={busy || !tierKnown || gninaCovalent || gninaBlocked} onClick={() => void dryRun()}>
+          <button
+            type="button"
+            disabled={
+              busy || !tierKnown || gninaCovalent || gninaBlocked || vinardoCovalent || consensusWithGnina
+            }
+            onClick={() => void dryRun()}
+          >
             Dry-run validation
           </button>
           <Tip text={HELP.dry_run_validation} />
@@ -1108,7 +1238,15 @@ export function RunPage() {
         <span className="btn-with-tip">
           <button
             type="button"
-            disabled={busy || !tierKnown || gninaCovalent || gninaBlocked || Boolean(preflight?.pipeline_lock?.active)}
+            disabled={
+              busy ||
+              !tierKnown ||
+              gninaCovalent ||
+              gninaBlocked ||
+              vinardoCovalent ||
+              consensusWithGnina ||
+              Boolean(preflight?.pipeline_lock?.active)
+            }
             onClick={() => void startJob()}
           >
             Start docking

@@ -2134,6 +2134,8 @@ export type RunPreflight = {
     receptor_conformations: number;
     total_tasks: number;
     per_target_frames: Record<string, number>;
+    scoring_engine_multiplier?: number;
+    scoring_engines?: string[];
     eta_seconds_low?: number | null;
     eta_seconds_high?: number | null;
     eta_caption?: string | null;

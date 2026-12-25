@@ -1,0 +1,10 @@
+REMARK  Ethanol, one rotatable bond, centred on the origin.
+ROOT
+ATOM      1  C   UNL     1      -0.700   0.000   0.000  1.00  0.00     0.040 C 
+ATOM      2  C   UNL     1       0.700   0.000   0.000  1.00  0.00     0.150 C 
+ENDROOT
+BRANCH   2   3
+ATOM      3  O   UNL     1       1.300   1.200   0.000  1.00  0.00    -0.396 OA
+ATOM      4  H   UNL     1       2.260   1.180   0.000  1.00  0.00     0.206 HD
+ENDBRANCH   2   3
+TORSDOF 1

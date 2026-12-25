@@ -26,6 +26,7 @@ _FEATURE_DOC_MARKERS: dict[Feature, str] = {
     Feature.PDF_EMBEDDED_FIGURES: "pdf",
     Feature.REST_API: "rest api",
     Feature.BENCHMARK_PACK: "benchmark / enrichment pack",
+    Feature.CONSENSUS_SCORING: "consensus scoring",
     Feature.LIBRARY_PRESETS: "library screening presets",
     Feature.MEDCHEM_PACK: "medchem / investor pack",
     Feature.PUBLICATION_FIGURES: "publication figures",

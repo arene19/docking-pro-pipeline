@@ -63,6 +63,11 @@ const FAST_DOCKING: DockingForm = {
   scoring_engine: "vina",
   cnn_scoring: "rescore",
   cnn_model: "default",
+  // The guided first run is a single-engine Vina dock: consensus doubles the
+  // wall clock, which is the wrong first impression.
+  consensus_scoring: false,
+  consensus_method: "mean_rank",
+  ensemble_scoring: "mean",
 };
 
 const FAST_WORKFLOW: WorkflowForm = {
