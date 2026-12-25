@@ -220,7 +220,7 @@ Written 2026-12-24, updated 2026-12-25 (fifth session).
 **Everything below is merged to `main`.** The owner lifted the per-PR merge say-so on
 2026-12-25; releases, AWS deployments, force-pushes and deletions still need it.
 
-**Merged (PRs #72–#76 as one verified batch, then #78, #80, #81, #83):**
+**Merged (PRs #72–#76 as one verified batch, then #78, #80, #81, #83, #85):**
 
 - `claude/docs-install-route-b` — these two documents committed for the first time, the
   plan re-read against the shipping goals (six changes, listed at the top of the plan),
@@ -367,6 +367,54 @@ Written 2026-12-24, updated 2026-12-25 (fifth session).
   `requests-mock` and `PYTHONPATH=sdk/python/src` — it is **not** part of the container
   baseline, so run it by hand after touching `sdk/`.
 
+- `claude/coded-errors-setup` — **getting a structure into a project answers in codes**
+  (PR #85). The second batch. `setup_ligands_routes.py` has 75 raise sites but about
+  fifty are per-field validation (`padding must be 1-30 Angstrom`, `chain_mode must be
+  single|multi|all`) where the sentence *is* the information, so converting them all
+  would be converting them badly. This took the **11** that are a situation rather than a
+  field: the whole RCSB fetch path, the pocket-detection download, the ligand structure
+  upload, and the tier gate. Four new codes (`E2003` a malformed PDB ID, `E2004` no such
+  entry at RCSB, `E2005` the download could not be saved, `E2006` RCSB sent something
+  unusable), `E2002` reused for every transport failure, `E2020` for the structure
+  upload, `E5003` for the tier gate — in `results_export_routes.py` too, so one tier
+  refusal covers the API rather than one sentence per module.
+
+  **Four statuses became one code.** Timeout (504), no network (503), HTTP error (502)
+  and any other `requests` failure (502) all answer `E2002` now. The user's next move is
+  the same for all four — proxy, firewall, offline, or upload the file yourself — and
+  support would rather be told `E2002` than be asked to tell a 502 from a 504. Which
+  exception it actually was stays in the detail, so the log and a report still have it.
+  Nothing read those statuses; the one test that asserted 503 now asserts the code.
+
+  **`SetupPage` moved onto `ErrorNotice`**, the same move #81 made for Run and Results:
+  its error state was `string | null` rendered as a bare `<div className="error">`, so a
+  coded body reached it already flattened to a sentence and the Report button could never
+  appear. Thirteen `setError(e.message)` became `setError(e)`. Without this half the
+  server change would have been invisible on the tab it is about.
+
+  **`register_error_handlers` now exists** (`src/docking_pro/api/error_handlers.py`). The
+  two handlers were written inline in `server.create_app`, so they belonged to that one
+  app — and `create_workspace_router` builds the Setup, results and workspace routes,
+  which anything can mount on an app of its own. Two existing tests proved the point by
+  failing: a coded tier refusal arrived as an unhandled **500** on a bare test app. The
+  handlers are one function now, called by `create_app` and by the test apps that mount
+  that router.
+
+  **Two more traps for the rest of the conversion**, on top of the two in #83:
+  - An app built from `create_workspace_router` needs `register_error_handlers`, or every
+    coded failure from those routes is a 500. Production gets it through
+    `server.create_app`; a test or tool that mounts the router itself does not.
+  - `try: ... except HTTPException: raise / except Exception as exc: raise
+    HTTPException(400, str(exc))` appears several times (around `_sanitize_ligand_name`,
+    in the benchmark and CSV export routes). An `AreneError` raised inside one of those
+    `try` bodies is caught by the broad handler and re-wrapped as a 400 **string**, code
+    and ref gone. Check the enclosing `try` before converting a site, or widen the
+    handler to let `AreneError` through as well. Nothing in this PR or #83 sits inside
+    one — an AST pass over all three modules confirmed it.
+
+  Verified: **3102 passed, 61 skipped** in the container (from 3081/61), `tsc --noEmit`
+  exit 0, `npm run build` exit 0.
+
 **Next, in order:**
 
 1. The owner's answer on `.wslconfig` (mirrored networking), then run that test here.
@@ -378,9 +426,11 @@ Written 2026-12-24, updated 2026-12-25 (fifth session).
    report's facts~~ — done, #80. ~~The second half of step 13, the shared error view~~ —
    done, #81.
 5. ~~Converting the `HTTPException(..., detail=...)` call sites to codes~~ — the job
-   lifecycle is done, #83; **step 13 is closed**. The remaining 323 sites in the other
-   12 modules are a follow-up of their own, listed above with the two traps that make
-   them more than a search and replace.
+   lifecycle is done (#83) and the structure path (#85); **step 13 is closed**. Roughly
+   312 sites remain in the other modules, but they are not one job: a large share are
+   per-field validation where the sentence is the information and a code would lose it.
+   What is worth doing next, in value order, is `results_export_routes` (60) and
+   `workspace_routes` (54) — with the four traps above read first.
 6. Steps 2–10, the install itself. Nothing in steps 12–15 can cut a real release until
    there are payloads to publish: `release.sh` fails with a message saying so.
 

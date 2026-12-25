@@ -31,11 +31,15 @@ def protein_client(monkeypatch, tmp_path):
     monkeypatch.setenv("DOCKING_PRO_API_KEY", "test-protein-key")
 
     from docking_pro.paths import clear_paths_cache, set_active_station
+    from docking_pro.api.error_handlers import register_error_handlers
     from docking_pro.api.workspace_routes import create_workspace_router
 
     set_active_station(None)
     clear_paths_cache()
     app = FastAPI()
+    # The same handlers production registers: without them a coded failure
+    # from these routes arrives as an unhandled 500 instead of its body.
+    register_error_handlers(app)
     app.include_router(create_workspace_router())
     yield TestClient(app), tmp_path
     set_active_station(None)
@@ -105,14 +109,16 @@ def test_fetch_protein_downloads_validates_and_activates_station_target(
 
 
 @pytest.mark.parametrize(
-    ("failure", "status_code", "detail"),
+    ("failure", "status_code", "code"),
     [
-        ("not_found", 404, "was not found"),
-        ("offline", 503, "offline"),
+        # No entry with that ID is a different answer from "we could not reach
+        # RCSB": the first is the user's typo, the second is their network.
+        ("not_found", 404, "E2004"),
+        ("offline", 502, "E2002"),
     ],
 )
 def test_fetch_protein_reports_network_failures_without_partial_config(
-    protein_client, monkeypatch, failure: str, status_code: int, detail: str
+    protein_client, monkeypatch, failure: str, status_code: int, code: str
 ) -> None:
     client, root = protein_client
     station_id, headers = _create_station(client)
@@ -133,7 +139,12 @@ def test_fetch_protein_reports_network_failures_without_partial_config(
     )
 
     assert response.status_code == status_code, response.text
-    assert detail in response.json()["detail"].lower()
+    body = response.json()
+    # The coded body the React error view reads: code, title, hint, ref at the
+    # top level, and never the detail, which can name a path on disk.
+    assert body["code"] == code, body
+    assert body["title"] and body["hint"] and body["ref"], body
+    assert "detail" not in body, body
     config = client.get(f"/stations/{station_id}/config", headers=headers).json()["master"]
     assert "Must_Not_Exist" not in (config.get("receptors") or {})
     assert not (
@@ -156,7 +167,11 @@ def test_fetch_rejects_invalid_id_before_network(protein_client, monkeypatch) ->
     )
 
     assert response.status_code == 400
-    assert "four characters" in response.json()["detail"]
+    body = response.json()
+    assert body["code"] == "E2003", body
+    # The format rule has to survive the move into the catalogue: it is the
+    # whole of what the user needs to fix their typo.
+    assert "four characters" in body["hint"]
 
 
 def test_upload_validates_bytes_before_saving_or_creating_config(protein_client) -> None:

@@ -29,6 +29,7 @@ from docking_pro.api.upload_limits import (
     read_upload_capped,
     receptor_upload_max_bytes,
 )
+from docking_pro.errors import AreneError
 from docking_pro.licensing.rbac import Permission, has_permission
 from docking_pro.licensing.tier_manager import Feature, get_limits, get_tier_manager
 from docking_pro.logging_config import get_logger
@@ -89,7 +90,9 @@ def _save_master(master: dict[str, Any], station_id: str) -> None:
 
 def _require_feature(feature: Feature, label: str) -> None:
     if not get_tier_manager().is_feature_enabled(feature):
-        raise HTTPException(status_code=403, detail=f"{label} requires Pro tier or higher")
+        # Which feature stays in the detail, for the log and a report; the user
+        # gets the catalogue's tier hint and a code support can quote.
+        raise AreneError("E5003", detail=f"{label} requires Pro tier or higher")
 
 
 def _station_guard(station_id: str, caller: ApiCaller) -> str:
@@ -181,9 +184,10 @@ def _resolve_pdb_for_pockets(target: str, entry: dict[str, Any], *, download: bo
             try:
                 download_pdb(pdb_id)
             except Exception as exc:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Could not download PDB {pdb_id}: {exc}",
+                raise AreneError(
+                    "E2002",
+                    detail=f"Could not download PDB {pdb_id} for pocket detection: {exc}",
+                    pdb_id=pdb_id,
                 ) from exc
             if candidate.is_file():
                 return candidate
@@ -351,10 +355,7 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
         station_id = _station_guard(station_id, caller)
         pdb_id = body.pdb_id.strip().upper()
         if not _PDB_ID_RE.fullmatch(pdb_id):
-            raise HTTPException(
-                status_code=400,
-                detail="PDB ID must be four characters: a digit followed by three letters or digits.",
-            )
+            raise AreneError("E2003", detail=f"PDB ID {pdb_id!r} is not four characters")
         target = _safe_target_name(body.target_name, fallback=f"PDB_{pdb_id}")
 
         with active_station_context(station_id):
@@ -365,39 +366,43 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
 
             try:
                 pdb_path = Path(download_pdb(pdb_id))
+            # One code for "we could not get the file from RCSB", whatever the
+            # transport said: the user's next move is the same (proxy, firewall,
+            # offline — or upload the file instead), and support would rather be
+            # told E2002 than told to tell apart a 502 from a 504. Which
+            # exception it was stays in the detail, and so in the log.
             except requests.HTTPError as exc:
                 status = exc.response.status_code if exc.response is not None else None
                 if status == 404:
-                    raise HTTPException(
-                        status_code=404,
-                        detail=f"RCSB PDB entry {pdb_id} was not found.",
+                    raise AreneError(
+                        "E2004", detail=f"RCSB has no PDB entry {pdb_id}", pdb_id=pdb_id
                     ) from exc
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"RCSB could not provide PDB {pdb_id} (HTTP {status or 'error'}).",
+                raise AreneError(
+                    "E2002",
+                    detail=f"RCSB answered HTTP {status or 'error'} for PDB {pdb_id}",
+                    pdb_id=pdb_id,
                 ) from exc
             except requests.Timeout as exc:
-                raise HTTPException(
-                    status_code=504,
-                    detail=f"RCSB timed out while fetching PDB {pdb_id}. Try again.",
+                raise AreneError(
+                    "E2002", detail=f"RCSB timed out fetching PDB {pdb_id}", pdb_id=pdb_id
                 ) from exc
             except requests.ConnectionError as exc:
-                raise HTTPException(
-                    status_code=503,
-                    detail=(
-                        f"Network unavailable while fetching PDB {pdb_id}. "
-                        "If this station is offline, upload or pre-stage the PDB file."
-                    ),
+                raise AreneError(
+                    "E2002",
+                    detail=f"No network while fetching PDB {pdb_id}: {exc}",
+                    pdb_id=pdb_id,
                 ) from exc
             except requests.RequestException as exc:
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"Network error while fetching PDB {pdb_id}. Try again.",
+                raise AreneError(
+                    "E2002",
+                    detail=f"Network error fetching PDB {pdb_id}: {type(exc).__name__}",
+                    pdb_id=pdb_id,
                 ) from exc
             except OSError as exc:
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"Could not store PDB {pdb_id} in this station.",
+                raise AreneError(
+                    "E2005",
+                    detail=f"Could not store PDB {pdb_id} in this station: {exc}",
+                    pdb_id=pdb_id,
                 ) from exc
 
             from docking_pro.validation.pdb_validator import validate_pdb_file
@@ -406,9 +411,10 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
             if not validation.ok:
                 if not existed_before:
                     pdb_path.unlink(missing_ok=True)
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"RCSB returned an invalid PDB file for {pdb_id}: {validation.message}",
+                raise AreneError(
+                    "E2006",
+                    detail=f"RCSB returned an unusable PDB for {pdb_id}: {validation.message}",
+                    pdb_id=pdb_id,
                 )
 
             metadata = _pdb_response_metadata(pdb_id, pdb_path, validation)
@@ -905,7 +911,11 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
                 imported, errors, drop_keys = parse_structure_bytes(raw, filename)
             except Exception as exc:
                 logger.warning("Structure upload parse failed: %s", exc)
-                raise HTTPException(status_code=400, detail=STRUCTURE_PARSE_FAILED) from exc
+                # STRUCTURE_PARSE_FAILED stays for the Streamlit UI, which has no
+                # catalogue; here the code carries the same advice.
+                raise AreneError(
+                    "E2020", detail=f"{STRUCTURE_PARSE_FAILED} ({filename}: {exc})"
+                ) from exc
             master = _load_master(station_id)
             ligands = merge_structure_imports(dict(master.get("ligands") or {}), imported, drop_keys)
             master["ligands"] = ligands

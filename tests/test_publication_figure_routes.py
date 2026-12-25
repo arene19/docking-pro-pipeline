@@ -16,12 +16,14 @@ def pub_client(monkeypatch, tmp_path):
     monkeypatch.setenv("DOCKING_PRO_API_REQUIRE_KEY", "0")
     monkeypatch.setenv("DOCKING_PRO_API_KEY", "test-pub-key")
 
+    from docking_pro.api.error_handlers import register_error_handlers
     from docking_pro.api.workspace_routes import create_workspace_router
     from docking_pro.paths import clear_paths_cache, set_active_station
 
     set_active_station(None)
     clear_paths_cache()
     app = FastAPI()
+    register_error_handlers(app)
     app.include_router(create_workspace_router())
     yield TestClient(app), tmp_path
     set_active_station(None)
@@ -65,12 +67,14 @@ def test_publication_figures_plan_forbidden_on_academic(monkeypatch, tmp_path) -
     monkeypatch.setenv("DOCKING_PRO_API_REQUIRE_KEY", "0")
     monkeypatch.setenv("DOCKING_PRO_API_KEY", "test-pub-key")
 
+    from docking_pro.api.error_handlers import register_error_handlers
     from docking_pro.api.workspace_routes import create_workspace_router
     from docking_pro.paths import clear_paths_cache, set_active_station
 
     set_active_station(None)
     clear_paths_cache()
     app = FastAPI()
+    register_error_handlers(app)
     app.include_router(create_workspace_router())
     client = TestClient(app)
     headers = {"X-API-Key": "test-pub-key"}
