@@ -48,13 +48,7 @@ export function Layout() {
   const [pendingUsers, setPendingUsers] = useState<
     number | { unavailable: "denied" | "error"; detail: string } | null
   >(null);
-  const advancedPaths = ["/setup", "/ligands", "/run", "/results", "/export", "/admin"];
-  const isAdvancedPage = advancedPaths.includes(location.pathname);
-  const [showAdvanced, setShowAdvanced] = useState(isAdvancedPage);
-
-  useEffect(() => {
-    if (isAdvancedPage) setShowAdvanced(true);
-  }, [isAdvancedPage]);
+  const onNewDocking = location.pathname === "/" || location.pathname === "/first-run";
 
   useEffect(() => {
     if (tierHint !== "academic") return;
@@ -167,18 +161,17 @@ export function Layout() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <h1>Arene Docking</h1>
-        <span className={`pill ${tierHint === "enterprise" ? "ent" : "pro"}`}>{tierTitle}</span>
-        {productVersion ? (
-          <p className="muted" style={{ color: "rgba(255,255,255,0.55)", margin: 0, fontSize: "0.85rem" }}>
-            v{productVersion}
+        <div>
+          <h1>Arene Docking</h1>
+          <p className="sidebar-meta">
+            {tierTitle}
+            {productVersion ? ` · v${productVersion}` : ""}
+            <br />
+            {/* stationId stays set while the saved station is being checked; it is
+                cleared only once the check finds it missing or denied. */}
+            Project: {stationId || "none"}
           </p>
-        ) : null}
-        <p className="muted" style={{ color: "rgba(255,255,255,0.65)", margin: 0 }}>
-          {/* stationId stays set while the saved station is being checked; it is
-              cleared only once the check finds it missing or denied. */}
-          Station: {stationId || "none"}
-        </p>
+        </div>
         {jobRun?.busy && (
           <div className="run-badge">
             {liveJobWord(jobRun.status)}
@@ -193,36 +186,18 @@ export function Layout() {
           </div>
         )}
         <nav>
-          <NavLink
-            to="/"
-            end
-            className={
-              location.pathname === "/" || location.pathname === "/first-run"
-                ? "nav-primary active"
-                : "nav-primary"
-            }
-          >
+          <NavLink to="/" end className={onNewDocking ? "active" : undefined}>
             New docking
           </NavLink>
           <NavLink to="/stations">Projects</NavLink>
-          <button
-            type="button"
-            className="sidebar-section-toggle"
-            aria-expanded={showAdvanced}
-            onClick={() => setShowAdvanced((shown) => !shown)}
-          >
-            Advanced tools <span aria-hidden="true">{showAdvanced ? "−" : "+"}</span>
-          </button>
-          {showAdvanced && (
-            <div className="sidebar-subnav">
-              <NavLink to="/setup">Setup</NavLink>
-              <NavLink to="/ligands">Ligands</NavLink>
-              <NavLink to="/run">Run</NavLink>
-              <NavLink to="/results">Results</NavLink>
-              <NavLink to="/export">Export</NavLink>
-              {tierHint === "enterprise" && <NavLink to="/admin">Admin</NavLink>}
-            </div>
-          )}
+          <div className="sidebar-divider" role="separator" />
+          <NavLink to="/setup">Setup</NavLink>
+          <NavLink to="/ligands">Ligands</NavLink>
+          <NavLink to="/run">Run</NavLink>
+          <NavLink to="/results">Results</NavLink>
+          <NavLink to="/export">Export</NavLink>
+          {tierHint === "enterprise" && <NavLink to="/admin">Admin</NavLink>}
+          <div className="sidebar-divider" role="separator" />
           <NavLink to="/settings">Settings</NavLink>
           {helpHref ? (
             <a href={helpHref} target="_blank" rel="noreferrer">
@@ -248,7 +223,10 @@ export function Layout() {
           </div>
         )}
 
-        <OnboardingChecklist flags={onboarding} hasStation={Boolean(stationId)} />
+        {/* The setup checklist belongs to the guided path, so it shows there only. */}
+        {onNewDocking && (
+          <OnboardingChecklist flags={onboarding} hasStation={Boolean(stationId)} />
+        )}
 
         {tierHint === "academic" && (
           <div className="sidebar-upgrade">
