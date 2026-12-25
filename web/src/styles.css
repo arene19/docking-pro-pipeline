@@ -1,24 +1,13 @@
-/* "Lab notebook" theme: warm paper ground, ink text, hairline rules instead of
-   boxed cards, one deep-green accent. --navy and --teal keep their names because
-   older rules (and any inline styles) refer to them; they now hold ink and accent. */
+/* Theme values come from design/tokens.json via the generated tokens.css
+   (imported first in main.tsx). Change colours, fonts and radii there, not here.
+   --navy, --teal and --card are older names kept as aliases. */
 :root {
-  --ink: #1c1f1e;
   --navy: var(--ink);
-  --accent: #1f5f4a;
-  --accent-hover: #174a39;
-  --accent-soft: rgba(31, 95, 74, 0.09);
   --teal: var(--accent);
-  --bg: #f7f6f3;
-  --surface: #fbfaf8;
   --card: var(--surface);
   --text: var(--ink);
-  --muted: #5f6461;
-  --border: #e3e1db;
-  --border-strong: #d4d1c9;
-  --hover: #efede7;
-  --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
-  font-family: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  font-size: 15px;
+  font-family: var(--sans);
+  font-size: var(--base-size);
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
@@ -137,9 +126,9 @@ a:hover {
 .sidebar-pending {
   padding: 0.5rem 0.6rem;
   border-radius: 6px;
-  background: #fbf3e2;
-  border: 1px solid #ecd9ad;
-  color: #6b4a0c;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
   font-size: 0.8rem;
   line-height: 1.4;
 }
@@ -232,7 +221,7 @@ td.col-active input[type="checkbox"] {
   white-space: normal;
   padding: 0.55rem 0.65rem;
   background: var(--ink);
-  color: #f3f2ee;
+  color: var(--bg);
   border-radius: 6px;
   font-size: 0.78rem;
   font-weight: 400;
@@ -382,7 +371,7 @@ td.col-active input[type="checkbox"] {
 button,
 .button {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border: 1px solid var(--accent);
   border-radius: 6px;
   padding: 0.5rem 0.95rem;
@@ -425,7 +414,7 @@ select {
   padding: 0.45rem 0.65rem;
   font: inherit;
   font-size: 0.92rem;
-  background: #fff;
+  background: var(--field);
   color: var(--text);
   min-width: 12rem;
 }
@@ -441,7 +430,7 @@ select:focus {
 input.field-invalid:not([type="checkbox"]):not([type="radio"]),
 textarea.field-invalid,
 select.field-invalid {
-  border-color: #b91c1c;
+  border-color: var(--danger-text);
 }
 
 input[type="checkbox"],
@@ -639,18 +628,18 @@ tr.row-selected td {
 
 .prep-badge.ok,
 .prep-badge.good {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--good-bg);
+  color: var(--good-text);
 }
 
 .prep-badge.fail {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--danger-bg);
+  color: var(--danger-text);
 }
 
 .prep-badge.warn {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }
 
 /* Sidebar actions read as quiet text links, not a stack of buttons. */
@@ -676,8 +665,8 @@ tr.row-selected td {
   margin: 0;
   max-height: 320px;
   overflow: auto;
-  background: #232726;
-  color: #e4e6e3;
+  background: var(--code-bg);
+  color: var(--code-text);
   border-radius: 6px;
   padding: 0.85rem 1rem;
   font-family: var(--mono);
@@ -687,7 +676,7 @@ tr.row-selected td {
 
 .run-badge {
   background: var(--accent-soft);
-  border: 1px solid rgba(31, 95, 74, 0.25);
+  border: 1px solid var(--accent-soft);
   color: var(--accent);
   border-radius: 6px;
   padding: 0.45rem 0.6rem;
@@ -721,9 +710,9 @@ tr.row-selected td {
 }
 
 .error {
-  color: #9b2c1f;
-  background: #fbeeeb;
-  border: 1px solid #efcfc8;
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
   border-radius: 6px;
   padding: 0.65rem 0.8rem;
   margin: 0.5rem 0;
@@ -836,9 +825,9 @@ tr.row-selected td {
 }
 
 .error-text {
-  color: #b91c1c;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
   border-radius: 8px;
   padding: 0.55rem 0.7rem;
   font-size: 0.9rem;
@@ -935,48 +924,48 @@ button.tab.active:hover:not(:disabled) {
 }
 
 .band-strong {
-  color: #0b7a4b;
+  color: var(--good-text);
   font-weight: 650;
 }
 
 .band-medium {
-  color: #9a6700;
+  color: var(--warn-text);
   font-weight: 650;
 }
 
 .band-weak {
-  color: #9f1239;
+  color: var(--danger-text);
   font-weight: 650;
 }
 
 .tl-good {
-  color: #0b7a4b;
+  color: var(--good-text);
   font-weight: 600;
 }
 
 .tl-warn {
-  color: #9a6700;
+  color: var(--warn-text);
   font-weight: 600;
 }
 
 .tl-bad {
-  color: #9f1239;
+  color: var(--danger-text);
   font-weight: 600;
 }
 
 .pill.tl-good {
-  background: #d8f5e7;
-  color: #0b7a4b;
+  background: var(--good-bg);
+  color: var(--good-text);
 }
 
 .pill.tl-warn {
-  background: #fff3cd;
-  color: #9a6700;
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }
 
 .pill.tl-bad {
-  background: #fde2e8;
-  color: #9f1239;
+  background: var(--danger-bg);
+  color: var(--danger-text);
 }
 
 .preview-grid {
@@ -989,7 +978,7 @@ button.tab.active:hover:not(:disabled) {
   max-width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--field);
 }
 
 .mini-bars {
@@ -1067,9 +1056,9 @@ button.tab.active:hover:not(:disabled) {
 }
 
 button.danger {
-  background: #a3301f;
-  color: #fff;
-  border-color: #a3301f;
+  background: var(--danger);
+  color: var(--on-accent);
+  border-color: var(--danger);
 }
 
 button.danger:hover:not(:disabled) {
@@ -1077,28 +1066,28 @@ button.danger:hover:not(:disabled) {
 }
 
 .warn-banner {
-  background: #fbf3e2;
-  border: 1px solid #ecd9ad;
-  color: #6b4a0c;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
   border-radius: 6px;
   padding: 0.75rem 1rem;
   margin-bottom: 0.75rem;
 }
 
 .warn-text {
-  color: #9a3412;
+  color: var(--warn-text);
   font-size: 0.9rem;
   margin: 0.35rem 0 0;
 }
 
 .success-text {
-  color: #047857;
+  color: var(--good-text);
   font-size: 0.9rem;
   margin: 0;
 }
 
 .error-text {
-  color: #b91c1c;
+  color: var(--danger-text);
   font-size: 0.9rem;
 }
 
@@ -1130,23 +1119,23 @@ button.danger:hover:not(:disabled) {
 }
 
 .prep-badge.good {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--good-bg);
+  color: var(--good-text);
 }
 
 .prep-badge.warn {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }
 
 .prep-badge.caution {
-  background: #ffedd5;
-  color: #9a3412;
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }
 
 .prep-badge.unknown {
-  background: #e2e8f0;
-  color: #475569;
+  background: var(--border);
+  color: var(--muted);
 }
 
 .sidebar-checklist {
@@ -1265,7 +1254,7 @@ button.danger:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #fff;
+  background: var(--field);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0.5rem;
@@ -1303,7 +1292,7 @@ button.danger:hover:not(:disabled) {
   max-width: 520px;
   height: auto;
   margin: 0 auto;
-  background: #fff;
+  background: var(--field);
 }
 
 .arene-mol-img svg {
@@ -1331,7 +1320,7 @@ button.danger:hover:not(:disabled) {
   display: block;
   margin: 0;
   max-width: 20rem;
-  color: #9b1c1c;
+  color: var(--danger-text);
   font-size: 0.78rem;
   line-height: 1.35;
   text-align: left;
@@ -1342,8 +1331,8 @@ button.danger:hover:not(:disabled) {
   width: 5.5rem;
   height: 4.25rem;
   margin: 0 auto;
-  background: #fff;
-  border: 1px solid #e2e8f0;
+  background: var(--field);
+  border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -1367,9 +1356,9 @@ button.danger:hover:not(:disabled) {
 }
 
 .arene-preview-error {
-  color: #9b1c1c;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
   border-radius: 8px;
   padding: 0.7rem 0.8rem;
   width: 100%;
@@ -1378,14 +1367,14 @@ button.danger:hover:not(:disabled) {
 
 .arene-preview-empty,
 .arene-preview-loading {
-  color: #4b5563;
+  color: var(--muted);
   text-align: center;
   padding: 2rem 1rem;
   margin: 0;
 }
 
 .arene-preview-warn {
-  color: #8a4b00;
+  color: var(--warn-text);
   margin: 0.45rem 0 0;
 }
 
@@ -1398,14 +1387,14 @@ button.danger:hover:not(:disabled) {
   border: 1px solid;
 }
 .license-banner.license-error {
-  background: #fef2f2;
-  border-color: #fca5a5;
-  color: #991b1b;
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
 }
 .license-banner.license-warning {
-  background: #fff7ed;
-  border-color: #fdba74;
-  color: #9a3412;
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
 }
 /* Info-level licence notes (e.g. "no key, so Academic") are a quiet line;
    warnings and errors keep their box. */
@@ -1466,7 +1455,7 @@ button.danger:hover:not(:disabled) {
 .interaction-diagram {
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--field);
   padding: 0.5rem;
 }
 
@@ -1496,17 +1485,17 @@ button.danger:hover:not(:disabled) {
   line-height: 1.45;
 }
 .draft-banner {
-  background: #fef3c7;
-  border: 1px solid #f59e0b;
-  color: #78350f;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
   font-weight: 650;
   border-radius: 6px;
   padding: 0.45rem 0.7rem;
   margin-bottom: 0.6rem;
 }
 .crash-preview {
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--code-bg);
+  color: var(--border);
   padding: 0.75rem;
   border-radius: 8px;
   font-size: 0.8rem;
@@ -1573,7 +1562,7 @@ button.step.active:hover:not(:disabled) {
 button.step.active .step-num {
   background: var(--ink);
   border-color: var(--ink);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 button.step.done .step-num {

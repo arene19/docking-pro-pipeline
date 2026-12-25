@@ -4,11 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Server Settings — Arene Docking</title>
+    <link rel="stylesheet" href="tokens.css" />
     <style>
       body {
-        font-family: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-        background: #f7f6f3;
-        color: #1c1f1e;
+        font-family: var(--sans);
+        background: var(--bg);
+        color: var(--ink);
         margin: 0;
         padding: 2rem;
         box-sizing: border-box;
@@ -18,7 +19,7 @@
         margin: 0 0 0.5rem;
       }
       p.help {
-        color: #5f6461;
+        color: var(--muted);
         line-height: 1.5;
         font-size: 0.9rem;
         margin: 0 0 1.25rem;
@@ -26,25 +27,25 @@
       label {
         display: block;
         font-size: 0.85rem;
-        color: #3d413f;
+        color: var(--ink);
         margin-bottom: 0.35rem;
       }
       input[type="text"] {
         width: 100%;
         box-sizing: border-box;
-        background: #ffffff;
-        border: 1px solid #d4d1c9;
-        color: #1c1f1e;
+        background: var(--field);
+        border: 1px solid var(--border-strong);
+        color: var(--ink);
         border-radius: 6px;
         padding: 0.55rem 0.7rem;
         font-size: 0.95rem;
       }
       input[type="text"]:focus {
         outline: none;
-        border-color: #1f5f4a;
+        border-color: var(--accent);
       }
       .hint {
-        color: #6b706d;
+        color: var(--muted);
         font-size: 0.8rem;
         margin-top: 0.4rem;
       }
@@ -65,20 +66,20 @@
         cursor: pointer;
       }
       button.primary {
-        background: #1f5f4a;
-        color: #ffffff;
+        background: var(--accent);
+        color: var(--on-accent);
         font-weight: 600;
       }
       button.primary:hover {
-        background: #174a39;
+        background: var(--accent-hover);
       }
       button.secondary {
         background: transparent;
-        border-color: #d4d1c9;
-        color: #1c1f1e;
+        border-color: var(--border-strong);
+        color: var(--ink);
       }
       button.secondary:hover {
-        border-color: #6b706d;
+        border-color: var(--muted);
       }
       button:disabled {
         opacity: 0.6;
@@ -94,28 +95,28 @@
       }
       #status.success {
         display: block;
-        background: rgba(31, 95, 74, 0.08);
-        border: 1px solid rgba(31, 95, 74, 0.3);
-        color: #1f5f4a;
+        background: var(--accent-soft);
+        border: 1px solid var(--accent);
+        color: var(--accent);
       }
       #status.error {
         display: block;
-        background: #fbeeeb;
-        border: 1px solid #efcfc8;
-        color: #9b2c1f;
+        background: var(--danger-bg);
+        border: 1px solid var(--danger-border);
+        color: var(--danger-text);
       }
       #status .actions {
         margin-top: 0.6rem;
       }
       #providers {
-        color: #5f6461;
+        color: var(--muted);
         font-size: 0.82rem;
         margin-top: 1.4rem;
         padding-top: 1rem;
-        border-top: 1px solid #e3e1db;
+        border-top: 1px solid var(--border);
       }
       #providers strong {
-        color: #3d413f;
+        color: var(--ink);
       }
     </style>
   </head>

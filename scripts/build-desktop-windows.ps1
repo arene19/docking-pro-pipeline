@@ -100,7 +100,7 @@ try {
     npm install
     Write-Host "Regenerating icons from source artwork..." -ForegroundColor Green
     $iconScript = Join-Path $DesktopDir "scripts\generate-icons.py"
-    $iconSource = Join-Path $DesktopDir "assets\docking-pro-icon-source.png"
+    $iconSource = Join-Path $Root "design\icon.png"
     if (-not (Test-Path $iconSource)) {
         throw "Missing icon source: $iconSource"
     }

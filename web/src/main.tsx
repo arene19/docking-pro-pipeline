@@ -17,6 +17,7 @@ import { AppProvider, useAppState } from "./state";
 import { api } from "./api";
 import { LegalGate } from "./components/LegalDocuments";
 import { captureError, installCrashReporter, setCrashReportingEnabled } from "./crashReporter";
+import "./tokens.css";
 import "./styles.css";
 
 const APP_BASENAME = "/app";

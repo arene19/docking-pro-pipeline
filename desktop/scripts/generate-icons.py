@@ -12,7 +12,7 @@ except ImportError as exc:
 ROOT = Path(__file__).resolve().parents[1]
 ICON_DIR = ROOT / "src-tauri" / "icons"
 SOURCE_CANDIDATES = [
-    ROOT / "assets" / "docking-pro-icon-source.png",
+    ROOT.parent / "design" / "icon.png",
     ICON_DIR / "icon.png",
 ]
 
@@ -26,7 +26,7 @@ def _load_source() -> Image.Image:
             top = (img.height - side) // 2
             return img.crop((left, top, left + side, top + side))
     raise FileNotFoundError(
-        "No icon source found. Add desktop/assets/docking-pro-icon-source.png"
+        "No icon source found. Add design/icon.png"
     )
 
 
