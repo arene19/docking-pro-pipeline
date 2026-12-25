@@ -7,6 +7,8 @@ posted, or asking the user to check it is theatre.
 from __future__ import annotations
 
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
 import pytest
@@ -15,6 +17,32 @@ from fastapi.testclient import TestClient
 
 from docking_pro.api import report_routes
 from docking_pro.api.report_routes import ReportIn, register_report_routes
+
+
+class _Server:
+    """A real endpoint for one POST: answers 200 with exactly ``body``."""
+
+    def __init__(self, body: bytes):
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.httpd = HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_port}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
 
 
 @pytest.fixture
@@ -51,10 +79,10 @@ def test_the_preview_is_byte_for_byte_what_send_would_post(client, monkeypatch):
     """The whole point of showing a preview."""
     posted: dict[str, Any] = {}
 
-    def fake_post(url: str, payload: dict[str, Any], timeout_s: float = 8.0) -> int:
+    def fake_post(url: str, payload: dict[str, Any], timeout_s: float = 8.0):
         posted["url"] = url
         posted["payload"] = payload
-        return 200
+        return 200, {"accepted": True, "ticket": "AR-1042"}
 
     monkeypatch.setattr(report_routes, "post_json", fake_post)
     monkeypatch.setattr(report_routes, "report_endpoint", lambda: "https://reports.example.com/v1/reports")
@@ -110,7 +138,7 @@ def test_an_unreachable_endpoint_points_the_user_at_saving_it(client, monkeypatc
 
 def test_a_refusing_endpoint_is_reported_as_not_sent(client, monkeypatch):
     monkeypatch.setattr(report_routes, "report_endpoint", lambda: "https://reports.example.com/v1/reports")
-    monkeypatch.setattr(report_routes, "post_json", lambda *a, **k: 503)
+    monkeypatch.setattr(report_routes, "post_json", lambda *a, **k: (503, None))
     body = client.post("/ui/product/report", json=_body()).json()
     assert body["sent"] is False
     assert "503" in body["reason"]
@@ -164,6 +192,136 @@ def test_a_broken_manifest_cannot_break_an_error_view(client, monkeypatch):
 
     monkeypatch.setattr("docking_pro.api.product_routes.check_for_update", explode)
     assert client.get("/ui/product/report/fixed/E3002").json()["fixed_in"] is None
+
+
+# ------------------------------------------- the ticket the customer quotes
+
+
+def test_a_sent_report_tells_the_user_their_ticket_number(client, monkeypatch):
+    """Without this the user has nothing to quote back when they follow up."""
+    monkeypatch.setattr(report_routes, "report_endpoint", lambda: "https://reports.example.com/v1/reports")
+    monkeypatch.setattr(
+        report_routes,
+        "post_json",
+        lambda *a, **k: (200, {"accepted": True, "ticket": "AR-1042", "fixed_in": "1.0.6"}),
+    )
+    body = client.post("/ui/product/report", json=_body()).json()
+    assert body["sent"] is True
+    assert body["ticket"] == "AR-1042"
+    assert body["fixed_in"] == "1.0.6"
+
+
+def test_an_answer_without_a_ticket_is_still_a_sent_report(client, monkeypatch):
+    """An older endpoint, or one whose ticket counter failed: it still arrived."""
+    monkeypatch.setattr(report_routes, "report_endpoint", lambda: "https://reports.example.com/v1/reports")
+    monkeypatch.setattr(report_routes, "post_json", lambda *a, **k: (200, {"accepted": True}))
+    body = client.post("/ui/product/report", json=_body()).json()
+    assert body["sent"] is True
+    assert "ticket" not in body and "fixed_in" not in body
+
+
+def test_a_body_that_is_not_json_is_still_a_sent_report(client, monkeypatch):
+    """A proxy's HTML interstitial in front of a 200 must not look like a failure."""
+    monkeypatch.setattr(report_routes, "report_endpoint", lambda: "https://reports.example.com/v1/reports")
+    monkeypatch.setattr(report_routes, "post_json", lambda *a, **k: (200, None))
+    body = client.post("/ui/product/report", json=_body()).json()
+    assert body["sent"] is True
+    assert "ticket" not in body
+
+
+def test_a_hostile_answer_cannot_put_anything_in_the_dialog(client, monkeypatch):
+    """The answer lands in a dialog the user is already reading. Cap and normalise."""
+    monkeypatch.setattr(report_routes, "report_endpoint", lambda: "https://reports.example.com/v1/reports")
+    monkeypatch.setattr(
+        report_routes,
+        "post_json",
+        lambda *a, **k: (
+            200,
+            {
+                "accepted": True,
+                "ticket": "<script>alert(1)</script>" + "A" * 500,
+                "fixed_in": {"nested": "object"},
+                "reason": "ignored, and so is every other field",
+                "support_email": "attacker@example.com",
+            },
+        ),
+    )
+    body = client.post("/ui/product/report", json=_body()).json()
+    assert body["sent"] is True
+    assert "<" not in body["ticket"] and ">" not in body["ticket"] and "(" not in body["ticket"]
+    assert len(body["ticket"]) <= report_routes.MAX_TICKET
+    # Not a scalar, so not a version: dropped rather than stringified.
+    assert "fixed_in" not in body
+    # Nothing else the endpoint said is carried across.
+    assert "reason" not in body and "support_email" not in body
+
+
+def test_post_json_reads_back_the_ticket_the_endpoint_allocated():
+    """The parsing itself, against a real socket rather than a stand-in."""
+    from docking_pro.api.product_routes import post_json
+
+    server = _Server(b'{"accepted": true, "ticket": "AR-1042"}')
+    try:
+        status, answer = post_json(server.url, {"schema": report_routes.REPORT_SCHEMA})
+    finally:
+        server.close()
+    assert status == 200
+    assert answer == {"accepted": True, "ticket": "AR-1042"}
+
+
+def test_post_json_treats_an_answer_it_cannot_parse_as_no_answer():
+    """Non-JSON, a JSON array, and an answer too large to be one of ours."""
+    from docking_pro.api.product_routes import MAX_RESPONSE_BYTES, post_json
+
+    for body in (b"<html>service unavailable</html>", b"[1, 2, 3]", b'{"ticket": "' + b"A" * (MAX_RESPONSE_BYTES + 10) + b'"}'):
+        server = _Server(body)
+        try:
+            status, answer = post_json(server.url, {"schema": report_routes.REPORT_SCHEMA})
+        finally:
+            server.close()
+        assert status == 200
+        assert answer is None, body[:40]
+
+
+# --------------------------------------- which update host this install uses
+
+
+def test_a_report_names_the_update_host_the_install_uses(client, monkeypatch):
+    """The channel does not say *where* an install updates from; this does.
+
+    Without it, the installs that have not moved off GitHub Releases are
+    invisible to us, and that migration is the reason the field exists.
+    """
+    monkeypatch.setattr(
+        report_routes,
+        "product_config",
+        lambda: {"update_manifest_url": "https://github.com/arene19/arene-docking-releases/releases/latest.json"},
+    )
+    payload = client.post("/ui/product/report/preview", json=_body()).json()["payload"]
+    assert payload["update_manifest_url"] == (
+        "https://github.com/arene19/arene-docking-releases/releases/latest.json"
+    )
+    assert payload["channel"] == "stable"
+
+
+def test_an_install_with_no_or_unusable_manifest_url_says_so(client, monkeypatch):
+    """A mistyped or non-http value is absent, not a URL we would believe."""
+    for cfg in ({}, {"update_manifest_url": ""}, {"update_manifest_url": "javascript:alert(1)"}):
+        monkeypatch.setattr(report_routes, "product_config", lambda cfg=cfg: cfg)
+        payload = client.post("/ui/product/report/preview", json=_body()).json()["payload"]
+        assert payload["update_manifest_url"] is None, cfg
+
+
+def test_the_manifest_url_is_scrubbed_like_every_other_fact(client, monkeypatch):
+    """A query string on an update URL would be the last thing to send us."""
+    monkeypatch.setattr(
+        report_routes,
+        "product_config",
+        lambda: {"update_manifest_url": "https://updates.example.com/stable/latest.json?token=sk-secret-123"},
+    )
+    payload = client.post("/ui/product/report/preview", json=_body()).json()["payload"]
+    assert "sk-secret-123" not in json.dumps(payload)
+    assert payload["update_manifest_url"].startswith("https://updates.example.com/stable/latest.json")
 
 
 def test_every_report_route_goes_through_auth():

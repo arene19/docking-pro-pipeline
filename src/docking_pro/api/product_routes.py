@@ -434,7 +434,22 @@ def set_crash_reports(enabled: bool, who: str) -> dict[str, Any]:
     return crash_settings()
 
 
-def _post_json(url: str, payload: dict[str, Any], timeout_s: float = 8.0) -> int:
+#: Most of an answer we will read back from a post. The report endpoint replies
+#: with a few hundred bytes; anything larger is not an answer we can use, and
+#: reading it unbounded would let a hostile endpoint sit on our memory.
+MAX_RESPONSE_BYTES = 64 * 1024
+
+
+def _post_json(
+    url: str, payload: dict[str, Any], timeout_s: float = 8.0
+) -> tuple[int, dict[str, Any] | None]:
+    """POST ``payload`` as JSON; return the status and the answer's JSON object.
+
+    The answer matters because the report endpoint allocates the customer's
+    ticket number and returns it. It is ``None`` whenever we cannot trust it —
+    not JSON, not an object, or too big — so a caller never has to tell a
+    malformed answer from an absent one.
+    """
     body = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
         url,
@@ -443,7 +458,15 @@ def _post_json(url: str, payload: dict[str, Any], timeout_s: float = 8.0) -> int
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=timeout_s) as resp:  # noqa: S310 - http(s) only
-        return int(resp.status)
+        status = int(resp.status)
+        raw = resp.read(MAX_RESPONSE_BYTES + 1)
+    if len(raw) > MAX_RESPONSE_BYTES:
+        return status, None
+    try:
+        parsed = json.loads(raw.decode("utf-8", "replace"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return status, None
+    return status, parsed if isinstance(parsed, dict) else None
 
 
 # ---------------------------------------------- shared with report_routes.py
@@ -462,8 +485,14 @@ def http_url(value: Any) -> str | None:
     return _http_url(value)
 
 
-def post_json(url: str, payload: dict[str, Any], timeout_s: float = 8.0) -> int:
-    """POST ``payload`` as JSON and return the HTTP status."""
+def post_json(
+    url: str, payload: dict[str, Any], timeout_s: float = 8.0
+) -> tuple[int, dict[str, Any] | None]:
+    """POST ``payload`` as JSON; return ``(status, answer)``.
+
+    ``answer`` is the endpoint's JSON object, or ``None`` when it did not send
+    one we can use. See :func:`_post_json`.
+    """
     return _post_json(url, payload, timeout_s)
 
 
@@ -590,7 +619,7 @@ def register_product_routes(router: APIRouter, *, auth_fn) -> None:
             return {"sent": False, "reason": "No crash-report endpoint is configured. Nothing was sent."}
         payload = build_crash_payload(body, tier=_tier())
         try:
-            status = _post_json(endpoint, payload)
+            status, _answer = _post_json(endpoint, payload)
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             logger.info("Crash report not delivered: %s", exc)
             return {"sent": False, "reason": "The crash-report server could not be reached. Nothing was sent."}

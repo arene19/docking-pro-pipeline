@@ -198,6 +198,25 @@ def update_channel() -> str:
     return raw if raw in {"stable", "beta"} else "stable"
 
 
+def update_manifest_url() -> str | None:
+    """Where this install looks for updates, scrubbed, or None.
+
+    The channel alone does not say *which host* an install updates from, and
+    that is the question we cannot answer any other way. Updates ship from
+    GitHub Releases today and move to our own origin later
+    (``docs/decisions/UPDATE_HOSTING_AND_AWS_ACCOUNTS.md``); the installs that
+    have not moved are otherwise invisible to us, and a migration you cannot
+    see the end of is a migration you cannot finish.
+
+    ``http_url`` first, so a mistyped or non-http value is reported as absent
+    rather than as a URL; ``scrub`` after, like every other fact, which also
+    drops a query string — a manifest URL has no business carrying one, and if
+    one ever did it would be the last thing we would want in a report.
+    """
+    url = http_url(product_config().get("update_manifest_url"))
+    return scrub(url, 300) if url else None
+
+
 # ------------------------------------------------------- free-text SMILES
 
 #: A token that *might* be a SMILES. Deliberately loose: it only selects
@@ -370,6 +389,48 @@ def _clean_email(value: str) -> str:
     return text if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", text) else ""
 
 
+# -------------------------------------------------- the endpoint's answer
+
+#: A ticket is short and quotable down a phone line (``AR-1042``), and a
+#: version is shorter still. These are caps on what we will show, not on what
+#: the endpoint may say.
+MAX_TICKET = 32
+MAX_FIXED_IN = 32
+
+
+def _clean_scalar(value: Any, allowed: str, limit: int) -> str | None:
+    """``value`` reduced to ``allowed`` characters and ``limit``, or None.
+
+    Anything that is not a plain scalar — an object, a list, null — is not a
+    ticket number, and is dropped rather than stringified into one.
+    """
+    if not isinstance(value, (str, int, float)) or isinstance(value, bool):
+        return None
+    text = re.sub(f"[^{allowed}]", "", str(value))[:limit]
+    return text or None
+
+
+def answer_fields(answer: Any) -> dict[str, Any]:
+    """``ticket`` and ``fixed_in`` from the endpoint's answer, safe to show.
+
+    The endpoint is ours, but this route posts to whatever ``report_url`` says,
+    across the open internet, and the answer goes straight into a dialog the
+    user is already reading. So it gets the same treatment as the ``code`` and
+    ``ref`` the UI sends us — a character class and a length — and nothing else
+    in the answer is carried across at all.
+    """
+    if not isinstance(answer, dict):
+        return {}
+    fields: dict[str, Any] = {}
+    ticket = _clean_scalar(answer.get("ticket"), "A-Za-z0-9-", MAX_TICKET)
+    if ticket:
+        fields["ticket"] = ticket
+    fixed_in = _clean_scalar(answer.get("fixed_in"), r"A-Za-z0-9.+\-", MAX_FIXED_IN)
+    if fixed_in:
+        fields["fixed_in"] = fixed_in
+    return fields
+
+
 def build_report_payload(report: ReportIn) -> tuple[dict[str, Any], dict[str, str]]:
     """The exact JSON a report sends, and the name map that stays here.
 
@@ -385,6 +446,8 @@ def build_report_payload(report: ReportIn) -> tuple[dict[str, Any], dict[str, st
         "ref": ref,
         "app_version": product_version(),
         "channel": update_channel(),
+        # Which update host this install actually uses, not just which channel.
+        "update_manifest_url": update_manifest_url(),
         "tier": current_tier_name(),
         "licence_fingerprint": licence_fingerprint(),
         "facts": collect_facts(report.host),
@@ -481,7 +544,7 @@ def register_report_routes(router: APIRouter, *, auth_fn) -> None:
                 "support_email": support_email(),
             }
         try:
-            status = post_json(endpoint, payload)
+            status, answer = post_json(endpoint, payload)
         except (urllib.error.HTTPError,) as exc:
             logger.info("Report refused by the endpoint: %s", exc)
             return {
@@ -503,7 +566,9 @@ def register_report_routes(router: APIRouter, *, auth_fn) -> None:
                 "reason": f"The report service answered HTTP {status}. Save the report instead and email it.",
                 "support_email": support_email(),
             }
-        return {"sent": True, "status": status}
+        # The ticket the endpoint allocated is the whole point of sending:
+        # without it the user has nothing to quote back when they follow up.
+        return {"sent": True, "status": status, **answer_fields(answer)}
 
     @router.post("/ui/product/report/file")
     def report_file(
@@ -561,9 +626,12 @@ def register_report_routes(router: APIRouter, *, auth_fn) -> None:
 
 __all__ = [
     "LOG_TAIL_LINES",
+    "MAX_FIXED_IN",
     "MAX_PAYLOAD_BYTES",
+    "MAX_TICKET",
     "REPORT_SCHEMA",
     "ReportIn",
+    "answer_fields",
     "build_name_map",
     "build_report_payload",
     "collect_facts",
@@ -577,4 +645,5 @@ __all__ = [
     "report_endpoint",
     "trim_to_size",
     "update_channel",
+    "update_manifest_url",
 ]
