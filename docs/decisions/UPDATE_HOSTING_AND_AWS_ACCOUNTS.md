@@ -19,6 +19,7 @@ is written and tested but has never met a real AWS service.
 
 | | S3 + CloudFront **(recommended)** | GitHub Releases | A commercial artifact host |
 |---|---|---|---|
+| Customer needs an account | no | no — but only from a **public** repo, so releases need a public releases-only repository | no |
 | Domain IT must allowlist | one, ours | `github.com` **and** `objects.githubusercontent.com` | theirs |
 | Pulling a bad release | rewrite `latest.json`, invalidate; seconds, and no client breaks mid-download | delete the asset, which breaks clients mid-download | varies |
 | Channels (stable/beta) | prefixes, trivial | the pre-release flag, which is one bit | usually fine |
@@ -113,6 +114,34 @@ Two things that are not about scale at all, and point the same way:
   updates from `objects.githubusercontent.com` reads a hobby project;
   `updates.<our-domain>` reads a vendor. At Pro and Enterprise prices that is not
   nothing.
+
+### What GitHub Releases actually requires of a customer
+
+**Nothing. No GitHub account, no sign-in.** A public release asset is an anonymous HTTPS
+GET, which is all the updater does.
+
+That "public" is doing work, though, and it is the condition:
+
+- **The product repository is private and must stay private.** Release assets on a
+  private repository need an authenticated token, which would mean shipping a token in
+  every customer install — public in practice, revocable by accident, and rate-limited.
+  Not an option.
+- **So releases go to a separate, public, releases-only repository**
+  (`arene19/arene-docking-releases` or similar): manifests and payloads as release
+  assets, no source, no issues, no wiki. This is the normal pattern, and it is one more
+  thing to create before step 12 ships anything.
+- **The updater must not use the GitHub API.** Anonymous API requests are limited to 60
+  an hour per IP, and a lab is one IP behind NAT with however many PCs behind it. Fetch
+  a fixed asset URL of the
+  `https://github.com/<owner>/<repo>/releases/latest/download/latest.json` shape, which
+  resolves to the current release without an API call. *(Confirm the exact form when
+  wiring `release.sh`.)* Beta needs its own fixed tag whose assets are replaced per
+  release, since "latest" skips pre-releases.
+- **GitHub learns which labs are updating** — their IP addresses and timing, as any
+  download host would. No research data is involved and nothing proprietary leaves the
+  PC, but it does put a third party in the path and tells them something about the
+  customer list. With our own origin, only we see it. Minor, and worth knowing before a
+  pharma procurement questionnaire asks who the subprocessors are.
 
 ### Starting on GitHub and moving later: how easy, exactly
 
