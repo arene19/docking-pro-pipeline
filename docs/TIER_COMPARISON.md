@@ -13,6 +13,7 @@ One-page feature matrix for sales and customer onboarding. Prices are placeholde
 | Capability | Academic | Pro | Enterprise |
 | --- | :---: | :---: | :---: |
 | AutoDock Vina scoring | ✓ | ✓ | ✓ |
+| Vinardo scoring + consensus scoring (rank consensus across both, CPU) | — | ✓ | ✓ |
 | GNINA CNN rescoring (GPU edition only) | — | ✓ | ✓ |
 | Standard docking | ✓ | ✓ | ✓ |
 | Covalent docking | — | ✓ | ✓ |
@@ -20,6 +21,8 @@ One-page feature matrix for sales and customer onboarding. Prices are placeholde
 | Tautomer enumeration | — | ✓ | ✓ |
 
 GNINA needs the GPU edition (a computer with an NVIDIA GPU). The standard CPU edition docks with Vina on every tier, because GNINA depends on NVIDIA libraries that may only be shipped for NVIDIA GPU systems.
+
+Vinardo and consensus scoring need no GPU: both run in the standard CPU edition. Consensus docks every ligand with both physics-based functions and reports `Consensus_Rank`, `Consensus_Engines` and `Rank_Disagreement` — aggregating ranks, never scores, since Vinardo and Vina kcal/mol are different scales. It is off by default and at least doubles dock time. What it has and has not been measured to do is in [VALIDATION.md](VALIDATION.md) and [SCIENTIFIC_LIMITATIONS.md](SCIENTIFIC_LIMITATIONS.md); on the one target probed it did not improve on Vina alone.
 | Stereoisomer enumeration | — | ✓ | ✓ |
 
 ## Pocket detection & interactions
@@ -43,6 +46,9 @@ GNINA needs the GPU edition (a computer with an NVIDIA GPU). The standard CPU ed
 | Benchmark / enrichment pack (AUC, EF, redock summary report) | Teaser | ✓ | ✓ |
 | Medchem / investor pack (slide-ready PDF+ZIP from Results) | Teaser | ✓ | ✓ |
 | Library screening presets (demo mini-libraries) | Teaser | ✓ | ✓ |
+| Compound registry — cross-run compound view, triage decisions, backfill, export | — | ✓ | ✓ |
+| "Already docked here?" check at ligand upload | ✓ | ✓ | ✓ |
+| Cross-project "which project has this compound" | — | — | ✓ |
 | Guided first docking (first paid hour) | Academic quick start | ✓ | ✓ |
 | PDF reports with embedded figures | — | ✓ | ✓ |
 | REST API (port 8000) | — | ✓ | ✓ |
@@ -73,7 +79,7 @@ GNINA needs the GPU edition (a computer with an NVIDIA GPU). The standard CPU ed
 | Limit | Academic | Pro | Enterprise |
 | --- | :---: | :---: | :---: |
 | Pocket detection engines | fpocket | fpocket, P2Rank | fpocket, P2Rank |
-| Scoring engines | Vina only | Vina; GNINA in the GPU edition | Vina; GNINA in the GPU edition |
+| Scoring engines | Vina only | Vina, Vinardo (+ consensus of the two); GNINA in the GPU edition | Vina, Vinardo (+ consensus of the two); GNINA in the GPU edition |
 | Docking modes | Standard | Standard, covalent | Standard, covalent |
 | Max ensemble receptor frames | 0 (disabled) | 20 | 20 |
 | Max PLIP-analyzed poses per ligand | 0 (disabled) | 3 | 3 |
@@ -93,7 +99,7 @@ Templates: `.env.customer.academic`, `.env.customer.pro`, `.env.customer.enterpr
 
 ## Upgrade path
 
-- **Academic → Pro:** Add a Pro license key and restart. Unlocks GNINA, ADMET, ensemble docking, REST API, and extended PLIP.
+- **Academic → Pro:** Add a Pro license key and restart. Unlocks Vinardo and consensus scoring (no GPU needed), GNINA, ADMET, ensemble docking, REST API, and extended PLIP.
 - **Pro → Enterprise:** Replace with an Enterprise license key. Adds cloud batch, audit trail, job webhooks, ELN/LIMS connectors, and team workspace.
 
 Contact your vendor for license keys and pricing at commercial launch: [arene.docking.support@gmail.com](mailto:arene.docking.support@gmail.com). This is also the destination linked from the in-app "Upgrade" call-to-action (`ui/components/upgrade_panel.py`).

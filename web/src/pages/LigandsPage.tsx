@@ -5,8 +5,13 @@ import { useAppState } from "../state";
 import { Tip } from "../Tip";
 import { parseSmilesPaste } from "../ligandPaste";
 import { NoStationCard } from "../components/NoStationNotice";
+import { SeenBeforeNotice, useSeenBefore } from "../components/SeenBeforeNotice";
 
 type LigandRow = { smiles?: string; active?: boolean; warhead?: string };
+
+/** How many pasted ligands the "already docked here?" check looks at per keystroke.
+ *  A 10k-line paste is a batch screen, not something to InChIKey while typing. */
+const SEEN_BEFORE_CHECK_CAP = 200;
 
 /** `written` counts every saved row, including ids that replaced an existing ligand. */
 function chemistryResultMessage(
@@ -44,6 +49,15 @@ export function LigandsPage() {
   const isProPlus = tierHint !== "academic";
   const [master, setMaster] = useState<MasterConfig | null>(null);
   const [batchText, setBatchText] = useState("");
+  // "Already docked here?" for whatever is in the paste box right now —
+  // answered before the run is submitted, not after the compute is spent.
+  const pastedSmiles = useMemo(() => {
+    const { ligands } = parseSmilesPaste(batchText, SEEN_BEFORE_CHECK_CAP);
+    return Object.fromEntries(
+      Object.entries(ligands).map(([name, value]) => [name, value.smiles]),
+    );
+  }, [batchText]);
+  const seenBefore = useSeenBefore(stationId, pastedSmiles);
   const [error, setError] = useState<string | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
   const batchInFlight = useRef(false);
@@ -742,6 +756,9 @@ export function LigandsPage() {
           placeholder={"LIG1,CCO\nLIG2,c1ccccc1"}
           style={{ width: "100%", fontFamily: "ui-monospace, monospace" }}
         />
+        <div style={{ marginTop: "0.6rem" }}>
+          <SeenBeforeNotice result={seenBefore.result} checking={seenBefore.checking} />
+        </div>
         <div className="row" style={{ marginTop: "0.6rem" }}>
           <button type="button" disabled={batchBusy} onClick={() => void importBatch()}>
             {batchBusy ? "Importing…" : "Import batch"}

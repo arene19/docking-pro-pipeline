@@ -868,6 +868,8 @@ def create_workspace_router() -> APIRouter:
                 "receptor_conformations": estimate.receptor_conformations,
                 "total_tasks": estimate.total_tasks,
                 "per_target_frames": estimate.per_target_frames,
+                "scoring_engine_multiplier": estimate.scoring_engine_multiplier,
+                "scoring_engines": list(estimate.scoring_engines),
                 "eta_seconds_low": estimate.eta_seconds_low,
                 "eta_seconds_high": estimate.eta_seconds_high,
                 "eta_caption": estimate.eta_caption,

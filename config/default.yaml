@@ -33,9 +33,24 @@ docking_params:
   min_rmsd: 1.0
   dock_timeout_s: 900
   n_cpu: null
+  # vina | vinardo (Pro+) | gnina (Pro+, GPU edition only)
   scoring_engine: vina
   cnn_scoring: rescore
   cnn_model: default
+  # Consensus scoring (Pro+). Opt-in: each extra engine re-docks every ligand,
+  # so two engines is roughly twice the wall clock. Ranks are aggregated, never
+  # scores — Vina and Vinardo kcal/mol are not on a common scale.
+  consensus_scoring: false
+  consensus_engines:
+    - vina
+    - vinardo
+  # mean_rank (Borda, default) | reciprocal_rank (RRF)
+  consensus_method: mean_rank
+  # omit (aggregate over the engines that scored the ligand) | worst
+  consensus_missing: omit
+  # Ensemble receptor-frame aggregation: best | mean | worst. mean by default —
+  # best-of-N across frames inflates the headline score.
+  ensemble_scoring: mean
 receptors:
   VKORC1_Human:
     active: true

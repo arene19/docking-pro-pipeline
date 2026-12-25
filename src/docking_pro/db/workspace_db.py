@@ -13,6 +13,17 @@ Schema migration policy
 New columns or tables must ship as a numbered migration function — never edit
 historical DDL in place on deployed installs. Migrations must be safe to re-run
 (``IF NOT EXISTS``, ``ALTER TABLE … ADD COLUMN`` guarded by pragma checks).
+
+Two versioned schemas live here
+------------------------------
+* ``_team.db`` (:data:`SCHEMA_VERSION`) — the Enterprise team index.
+* ``workspaces/<station_id>/compound_registry.db``
+  (:data:`REGISTRY_SCHEMA_VERSION`) — the per-station compound registry. It is
+  a **separate file per station** rather than a table in ``_team.db`` because
+  ``_team.db`` only exists for Enterprise team workspaces, and the registry has
+  to answer "have we docked this before?" on every tier, for the user's own
+  station. Both follow the same policy above, each with its own
+  ``PRAGMA user_version``.
 """
 
 from __future__ import annotations
@@ -20,13 +31,15 @@ from __future__ import annotations
 import hashlib
 import secrets
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from docking_pro.paths import get_project_root
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+REGISTRY_SCHEMA_VERSION = 1
 
 
 def team_db_path() -> Path:
@@ -43,11 +56,42 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+def _migrate_team_2_compound_station_index(conn: sqlite3.Connection) -> None:
+    """Migration 2: which station holds which registered compound.
+
+    Only the ``(station_id, inchikey)`` edge, never the compound record itself:
+    the record lives in that station's own ``compound_registry.db``, and
+    duplicating it here would create a second copy to keep in step. This table
+    exists so an Enterprise admin can ask "which project has this compound?"
+    without opening every station's registry.
+    """
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS compound_station_index (
+            station_id TEXT NOT NULL,
+            inchikey TEXT NOT NULL,
+            skeleton TEXT NOT NULL,
+            first_seen_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (station_id, inchikey)
+        );
+        CREATE INDEX IF NOT EXISTS idx_compound_station_inchikey
+            ON compound_station_index(inchikey);
+        CREATE INDEX IF NOT EXISTS idx_compound_station_skeleton
+            ON compound_station_index(skeleton);
+        """
+    )
+
+
 def _apply_migrations(conn: sqlite3.Connection) -> None:
     version = int(conn.execute("PRAGMA user_version").fetchone()[0])
     if version < 1:
-        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        version = SCHEMA_VERSION
+        # The base DDL in init_team_db() is schema version 1. A fresh database
+        # is therefore at 1 here, and every later version is reached by its own
+        # numbered migration below — not by jumping straight to SCHEMA_VERSION,
+        # which would skip them.
+        conn.execute("PRAGMA user_version = 1")
+        version = 1
     # Column-presence migrations (idempotent, so they also repair a DB whose
     # user_version was bumped by an older build without the column).
     api_key_cols = {
@@ -57,7 +101,11 @@ def _apply_migrations(conn: sqlite3.Connection) -> None:
         # 01#6: per-key expiry. NULL means the key never expires (every key
         # minted before this column existed).
         conn.execute("ALTER TABLE user_api_keys ADD COLUMN expires_at TEXT")
-    # Future migrations: if version < 2: …; conn.execute("PRAGMA user_version = 2")
+    if version < 2:
+        _migrate_team_2_compound_station_index(conn)
+        conn.execute("PRAGMA user_version = 2")
+        version = 2
+    # Future migrations: if version < 3: …; conn.execute("PRAGMA user_version = 3")
 
 
 def init_team_db() -> None:
@@ -169,6 +217,9 @@ def delete_station_team_records(station_id: str) -> None:
     with _connect() as conn:
         conn.execute("DELETE FROM station_access WHERE station_id = ?", (station_id,))
         conn.execute("DELETE FROM runs WHERE station_id = ?", (station_id,))
+        conn.execute(
+            "DELETE FROM compound_station_index WHERE station_id = ?", (station_id,)
+        )
 
 
 def upsert_run_record(
@@ -1199,3 +1250,183 @@ def revoke_access_credentials_for_user(email: str) -> dict[str, int]:
         "api_keys": revoke_all_user_api_keys(email),
         "desktop_sessions": revoke_desktop_sessions_for_email(email),
     }
+
+
+# ---------------------------------------------------------------------------
+# Per-station compound registry (every tier)
+# ---------------------------------------------------------------------------
+#
+# ``workspaces/<station_id>/compound_registry.db``. See the module docstring for
+# why this is its own file rather than a table in ``_team.db``.
+
+
+def station_registry_db_path(station_id: str) -> Path:
+    """Path of a station's compound-registry database."""
+    from docking_pro.paths import station_root, validate_station_id
+
+    return station_root(validate_station_id(station_id)) / "compound_registry.db"
+
+
+def _connect_station_registry(station_id: str) -> sqlite3.Connection:
+    path = station_registry_db_path(station_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def _migrate_registry_1_base(conn: sqlite3.Connection) -> None:
+    """Migration 1: compounds, their per-run observations, and the decision log.
+
+    ``decisions`` is append-only and says so in SQL: the two triggers make an
+    UPDATE or DELETE on that table fail, so "why did we drop this in March" is
+    still answerable after any later code — ours or a customer's script — tries
+    to tidy the log up. Correcting a decision means appending the correction.
+    """
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS compounds (
+            inchikey TEXT PRIMARY KEY,
+            skeleton TEXT NOT NULL,
+            canonical_smiles TEXT NOT NULL,
+            input_smiles TEXT,
+            normalisation TEXT NOT NULL,
+            first_seen_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL,
+            properties_json TEXT NOT NULL DEFAULT '{}'
+        );
+        CREATE INDEX IF NOT EXISTS idx_compounds_skeleton ON compounds(skeleton);
+        CREATE INDEX IF NOT EXISTS idx_compounds_smiles ON compounds(canonical_smiles);
+
+        CREATE TABLE IF NOT EXISTS compound_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            inchikey TEXT NOT NULL REFERENCES compounds(inchikey),
+            run_id TEXT NOT NULL,
+            target TEXT NOT NULL DEFAULT '',
+            ligand_name TEXT NOT NULL DEFAULT '',
+            score REAL,
+            cnn_affinity REAL,
+            pose_path TEXT,
+            recorded_at TEXT NOT NULL,
+            UNIQUE (inchikey, run_id, target, ligand_name)
+        );
+        CREATE INDEX IF NOT EXISTS idx_compound_runs_key ON compound_runs(inchikey);
+        CREATE INDEX IF NOT EXISTS idx_compound_runs_run ON compound_runs(run_id);
+        CREATE INDEX IF NOT EXISTS idx_compound_runs_target ON compound_runs(target);
+
+        CREATE TABLE IF NOT EXISTS decisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            inchikey TEXT NOT NULL,
+            state TEXT NOT NULL,
+            reason TEXT,
+            decided_by TEXT NOT NULL,
+            decided_at TEXT NOT NULL,
+            run_id TEXT,
+            source TEXT NOT NULL DEFAULT 'api'
+        );
+        CREATE INDEX IF NOT EXISTS idx_decisions_key ON decisions(inchikey);
+        CREATE INDEX IF NOT EXISTS idx_decisions_at ON decisions(decided_at);
+
+        CREATE TRIGGER IF NOT EXISTS decisions_append_only_update
+        BEFORE UPDATE ON decisions
+        BEGIN
+            SELECT RAISE(ABORT, 'decisions is append-only: append a new decision instead');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS decisions_append_only_delete
+        BEFORE DELETE ON decisions
+        BEGIN
+            SELECT RAISE(ABORT, 'decisions is append-only: it cannot be deleted');
+        END;
+
+        -- Backfill checkpoints and other registry bookkeeping. Keyed strings so
+        -- a later migration need not touch this table's shape.
+        CREATE TABLE IF NOT EXISTS registry_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+
+
+_REGISTRY_MIGRATIONS = {
+    1: _migrate_registry_1_base,
+}
+
+
+def _apply_registry_migrations(conn: sqlite3.Connection) -> None:
+    version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    for target in range(version + 1, REGISTRY_SCHEMA_VERSION + 1):
+        migration = _REGISTRY_MIGRATIONS.get(target)
+        if migration is None:
+            raise RuntimeError(f"No compound-registry migration for version {target}")
+        migration(conn)
+        conn.execute(f"PRAGMA user_version = {target}")
+
+
+def init_station_registry_db(station_id: str) -> Path:
+    """Create / upgrade a station's compound registry. Returns its path."""
+    with _connect_station_registry(station_id) as conn:
+        _apply_registry_migrations(conn)
+    return station_registry_db_path(station_id)
+
+
+@contextmanager
+def station_registry_connection(station_id: str) -> Iterator[sqlite3.Connection]:
+    """Open a station's registry, upgrading the schema first."""
+    init_station_registry_db(station_id)
+    conn = _connect_station_registry(station_id)
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+def upsert_team_compound_index(
+    *,
+    station_id: str,
+    inchikey: str,
+    skeleton: str,
+    first_seen_at: str,
+) -> None:
+    """Record that ``station_id`` holds ``inchikey`` in the team index.
+
+    Enterprise only: ``_team.db`` does not exist on Academic/Pro, and the
+    station's own registry is the record of truth either way. Failure here is
+    logged by the caller and never blocks registration.
+    """
+    init_team_db()
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO compound_station_index
+                (station_id, inchikey, skeleton, first_seen_at, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(station_id, inchikey) DO UPDATE SET
+                skeleton=excluded.skeleton,
+                updated_at=excluded.updated_at
+            """,
+            (station_id, inchikey, skeleton, first_seen_at, now),
+        )
+
+
+def team_compound_stations(inchikey: str) -> list[dict[str, Any]]:
+    """Stations known to hold a compound, newest first (Enterprise cross-project view)."""
+    init_team_db()
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT station_id, skeleton, first_seen_at, updated_at
+            FROM compound_station_index
+            WHERE inchikey = ?
+            ORDER BY updated_at DESC
+            """,
+            (inchikey,),
+        ).fetchall()
+    return [dict(row) for row in rows]

@@ -6,8 +6,8 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 
 ## Docking scores
 
-- **AutoDock Vina** and **GNINA** binding scores are approximate free-energy proxies. They rank poses within a project well but are **not calibrated binding affinities** (Kd, IC50).
-- The Strong/Medium/Weak tier derived from the score is a **heuristic band**, not a validated affinity class. It is labeled `Heuristic_Binder_Band` in CSV/Excel exports and "Heuristic band" in the PDF report — the same thresholds and values are used in both.
+- **AutoDock Vina**, **Vinardo** and **GNINA** binding scores are approximate free-energy proxies. They rank poses within a project well but are **not calibrated binding affinities** (Kd, IC50).
+- The Strong/Medium/Weak tier derived from the score is a **heuristic band**, not a validated affinity class. Its thresholds were derived for Vina and are suppressed, not reused, for Vinardo rows (see the section below). It is labeled `Heuristic_Binder_Band` in CSV/Excel exports and "Heuristic band" in the PDF report — the same thresholds and values are used in both.
 - Cross-target or cross-software score comparisons are unreliable without a reference ligand or benchmarking set. The **redocking validation** check (below) is a built-in, per-target way to establish that reference point instead of relying on an external benchmarking set.
 - Flexible side-chain docking **defaults to fail-closed**: if flex receptor prep fails, the run errors unless you explicitly enable **allow rigid fallback** in workflow settings. When that fallback fires, rankings are not comparable to a true flexible run — the run warning and methods text call it out.
 - **Raw docking scores scale with heavy-atom count.** Vina's scoring function sums per-atom contact terms, so a bigger ligand picks up a more negative score largely by being bigger. A hit list sorted on `Docking_Score_kcal_mol` alone is, to a first approximation, a hit list sorted by molecular weight. `Heavy_Atom_Count` is exported next to the score so this is checkable, and the Results page plots score against heavy-atom count with the run's Pearson r so it is visible.
@@ -16,6 +16,19 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 - **Efficiency metrics are per-engine.** They are computed only for kcal/mol scoring engines (Vina, Vinardo) and are never comparable between engines. `Efficiency_Basis` names the engine each row's metrics came from; for GNINA rows, whose CNN affinity is not a kcal/mol docking score, the efficiency cells are blank and `Efficiency_Basis` says why. The columns are available in **every tier** — shipping a knowingly size-biased hit list to Academic users would be a correctness defect, not a feature gate.
 - **Derived columns are a registry.** They are declared once in `src/docking_pro/export/derived_columns.py` and flow from there into CSV, Excel, the PDF report, the API results payload and the Results table, each carrying the caption above. A column added there without a caption does not ship.
 - **Pre-dock PAINS / SA filters** run on the **parent SMILES before** protonation or tautomer expansion. Expanded protomers/tautomers inherit the parent pass/fail decision; they are not re-checked as separate ionization states.
+
+## Second scoring function and consensus rank (Pro+)
+
+- **Vinardo** is a second physics-based scoring function, shipped by the same pinned `vina==1.2.7` module as Vina and running on CPU — no GPU and no extra binary. It is selected as `docking_params.scoring_engine: vinardo`.
+- **Vinardo scores are not Vina scores.** Vinardo re-weights the terms, and on this app's own probe (docs/VALIDATION.md, 1HSG, 14 ligands) it scored every ligand 0.86–3.22 kcal/mol *less* negative than Vina. Never average, pool or compare the two, and never put both in one ranking table. The `Scoring_Engine` column on every result row says which function produced that score.
+- The Vina-derived **`Heuristic_Binder_Band`** thresholds (−8.0 / −6.0 kcal/mol) are **suppressed for Vinardo rows**, which read `n/a — heuristic Vina band only`. They have not been re-derived for the Vinardo scale and reusing them would relabel the same molecule.
+- **Consensus scoring** (`docking_params.consensus_scoring: true`) docks every ligand with both functions and reports `Consensus_Rank`, `Consensus_Engines` and `Rank_Disagreement`. It aggregates **ranks, never scores** — by mean rank (Borda, default) or reciprocal rank (RRF).
+- **What consensus does not buy you.** Rank aggregation across scoring functions improves enrichment *on average over many targets* in the literature. That average has **not** been measured for this app, and on the single target this app has probed it did **not** improve on Vina alone (AUC 1.000 for Vina, 0.980 for Vinardo, 1.000 for the consensus; Spearman ρ between the two orderings 0.956). It does not calibrate affinity: a consensus rank of 1 is not a Kd, and the consensus of two bad rankings is still a bad ranking.
+- **`Rank_Disagreement` is the honest output.** It is the spread of a ligand's per-engine ranks. A ligand both functions place 3rd is a different proposition from one they rank 1st and 40th, even when both land near the top of the consensus. Read it next to the rank, not after it.
+- A ligand scored by only one engine (prep failure, timeout) is aggregated over the engines that did score it; `Consensus_Engines` names them per ligand, and `Rank_Disagreement` is **empty, not 0** — one engine cannot agree with itself.
+- Consensus is **off by default** and doubles the number of docking tasks; the measured wall-clock cost was higher still (Vinardo ran 1.8× slower than Vina on the probe above, so a consensus run cost ~2.8× a Vina-only run). The pre-run complexity estimate reports the task multiplier, which is a task count and not wall clock.
+- **Covalent docking does not support Vinardo** (and therefore not consensus). Vinardo's weights were fitted on non-covalent complexes, and the covalent path scores a receptor-ligand conjugate, which is already a different quantity. The run is refused rather than scored with an unvalidated function.
+- **AutoDock4 scoring (`ad4`) is not offered.** The module instantiates it, but AD4 scoring needs precomputed affinity maps rather than the on-the-fly `compute_vina_maps` path this app uses, so it is not a free third engine.
 
 ## Receptor structure quality
 
@@ -70,6 +83,29 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 - **AWS Batch / Slurm** offloading requires correct S3 result paths and network access; partial remote failures may leave local checkpoints for resume.
 - The **REST API** runs full pipelines asynchronously; poll job status and verify `run_id` linkage before pulling results.
 
+## Compound registry (cross-run compound view)
+
+- Compounds are keyed on the **standard InChIKey of the parent structure**,
+  computed after salts and counter-ions are reduced to the largest organic
+  fragment (the same desalting the docking pipeline applies) and the ionisation
+  the counter-ion left behind is neutralised, so a sodium salt and its free acid
+  are one compound. The normalisation used is stored on every compound row.
+- An InChIKey match therefore means **the same parent structure, not the same
+  assay-relevant species**. Protomer, tautomer and salt-form differences are
+  collapsed on purpose so that "have we docked this before?" is answerable at
+  all; that is a convenience for triage, **not a chemical identity claim**, and
+  it is not a statement that two entries would behave the same in an assay.
+- Stereoisomers and protomers that InChI *does* distinguish are registered as
+  **separate compounds** that share a *skeleton* (the first InChIKey block), so
+  related structures are grouped without being merged.
+- Ligands RDKit cannot parse, and inorganics with no standard InChI, are not
+  registered. The backfill counts them and names them; it does not guess.
+- The registry is an **index over results that already exist**. It never
+  re-scores anything, and `best score per target` is the best number already
+  recorded for that compound — subject to every docking-score caveat above.
+- A registry that is missing or out of date can be rebuilt in full from the run
+  artefacts; nothing scientific depends on it.
+
 ## Not in scope (v1)
 
 - MM-GBSA, FEP, or absolute binding free energy
@@ -79,7 +115,7 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 - GNINA CNN-sorted poses are trimmed to the Vina energy window; scores refer to the surviving top pose
 - Multi-protomer protonation collapses to the **best-scoring protomer** per parent ligand (GNINA CNN affinity preferred when present)
 - Multi-tautomer runs collapse to the **best-scoring tautomer** per parent ligand (same scoring preference)
-- Ensemble docking (Pro tier) collapses each ligand to the **best-scoring receptor frame** by default; the engine supports a worst-frame mode but it is not exposed in the UI or station YAML in v1. When ensemble mode is used, `ensemble_score_spread` and `ensemble_frames_docked` record the score range across frames — the reported score is optimistic frame selection, not a consensus average
+- Ensemble docking (Pro tier) collapses each ligand across receptor frames by **mean** by default, and the mode is exposed as `docking_params.ensemble_scoring` in station YAML and as **Ensemble frame score** in Run settings: `mean` (the average across frames; the retained pose is the frame nearest it, kept in `ensemble_frame_score`), `best` (the best-scoring frame — optimistic, the reported score improves as frames are added whether or not the ligand binds better) or `worst` (a conservative lower bound, not a prediction). Every mode reports `ensemble_score_spread`, `ensemble_frames_docked` and `ensemble_aggregation` on the collapsed row, next to the headline score. None of the three is a consensus average over frames
 - Pharmacophore H-bond filters require **every** listed residue (AND semantics). Tokens may be chain-qualified (`A:217`) or PLIP-style (`ASP217`); `A:217` matches any PLIP contact at residue number 217 (chain is not present in PLIP cells)
 - PLIP export profiles reflect **docking pose 1**; highest interaction-score pose is noted separately
 - Receptor prep removes heterogens (metals, cofactors) by default — use a custom receptor for metalloproteins

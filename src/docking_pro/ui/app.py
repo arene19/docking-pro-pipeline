@@ -3255,6 +3255,13 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+
+SCORING_ENGINE_UI_LABELS = {
+    "vina": "Classic Vina",
+    "vinardo": "Vinardo (second physics function, CPU)",
+    "gnina": "GNINA (AI rescoring)",
+}
+
 if "last_ligand_id" not in st.session_state:
     st.session_state.last_ligand_id = None
 
@@ -3391,14 +3398,17 @@ with st.sidebar:
                 key=sk("dock_timeout_s"),
             )
 
-        st.markdown("**AI-augmented docking (Pro)**")
-        if tier_manager.is_feature_enabled(Feature.GNINA) and not is_gnina_available():
-            scoring_engine = "vina"
-            cnn_scoring = "rescore"
-            cnn_model = "default"
-            st.info(GNINA_GPU_ONLY_MESSAGE)
-        elif tier_manager.is_feature_enabled(Feature.GNINA):
-            engine_options = list(tier_limits.scoring_engines)
+        st.markdown("**Scoring functions (Pro)**")
+        if tier_manager.is_feature_enabled(Feature.GNINA):
+            # Vinardo is CPU-only-friendly, so it stays on offer in the standard
+            # edition where GNINA cannot start at all.
+            engine_options = [
+                engine
+                for engine in tier_limits.scoring_engines
+                if engine != "gnina" or is_gnina_available()
+            ]
+            if not is_gnina_available():
+                st.info(GNINA_GPU_ONLY_MESSAGE)
             current_engine = str(params.get("scoring_engine", "vina"))
             if current_engine not in engine_options:
                 current_engine = "vina"
@@ -3406,10 +3416,19 @@ with st.sidebar:
                 "Scoring engine",
                 options=engine_options,
                 index=engine_options.index(current_engine),
-                format_func=lambda value: "Classic Vina" if value == "vina" else "GNINA (AI rescoring)",
-                help="GNINA runs Vina-style search then reranks poses with a convolutional neural network.",
+                format_func=lambda value: SCORING_ENGINE_UI_LABELS.get(value, value),
+                help=(
+                    "Vinardo is a second physics-based function (no GPU needed). Its kcal/mol "
+                    "are NOT on the Vina scale, and the Vina-derived binder band is suppressed "
+                    "for it. GNINA runs a Vina-style search then reranks poses with a CNN."
+                ),
                 key=sk("scoring_engine"),
             )
+            if scoring_engine == "vinardo":
+                st.caption(
+                    "Vinardo scores are not comparable with Vina scores — never mix the two "
+                    "in one ranking table. See docs/SCIENTIFIC_LIMITATIONS.md."
+                )
             cnn_scoring = "rescore"
             cnn_model = str(params.get("cnn_model", "default"))
             if scoring_engine == "gnina":
@@ -3466,6 +3485,7 @@ with st.sidebar:
                 key=sk("docking_mode"),
             )
             if docking_mode == "covalent":
+                # Neither GNINA nor Vinardo is supported for covalent docking.
                 scoring_engine = "vina"
                 cnn_scoring = "rescore"
                 st.info(

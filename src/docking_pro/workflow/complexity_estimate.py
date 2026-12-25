@@ -19,6 +19,9 @@ class ComplexityEstimate:
     receptor_conformations: int
     total_tasks: int
     per_target_frames: dict[str, int]
+    # How many scoring functions each ligand is docked with (consensus scoring).
+    scoring_engine_multiplier: int = 1
+    scoring_engines: tuple[str, ...] = ()
     # Rough wall-clock band (seconds) when dock_timeout / cpu count are known.
     eta_seconds_low: int | None = None
     eta_seconds_high: int | None = None
@@ -58,6 +61,23 @@ def _resolve_target_frame_count(target_name: str, target_info: dict[str, Any]) -
         return max(1, len(members))
 
 
+def _scoring_engine_cost(docking: dict[str, Any]) -> tuple[tuple[str, ...], int]:
+    """Engines this run will dock with, and the task multiplier they cost.
+
+    Consensus scoring is Pro+, so an Academic config asking for it costs 1x:
+    the run is refused rather than silently run with two engines.
+    """
+    from docking_pro.pipeline.consensus import resolve_consensus_settings
+
+    try:
+        settings = resolve_consensus_settings(docking)
+    except ValueError:
+        return (), 1
+    if settings.enabled and not get_tier_manager().is_feature_enabled(Feature.CONSENSUS_SCORING):
+        return (settings.primary_engine,), 1
+    return settings.run_engines, settings.cost_multiplier()
+
+
 def _tautomer_multiplier(workflow: dict[str, Any], *, tautomer_enum: bool | None) -> int:
     enabled = bool(tautomer_enum if tautomer_enum is not None else workflow.get("tautomer_enum", False))
     if not enabled:
@@ -91,6 +111,12 @@ def estimate_run_complexity(
     Formula (task-count proxy, not wall-clock)::
 
         ligands × protonation_multiplier × tautomer_multiplier × receptor_frames
+              × scoring_engine_multiplier
+
+    ``scoring_engine_multiplier`` is the consensus cost: each extra scoring
+    function re-docks every ligand from scratch, so two engines is roughly twice
+    the dock time. It is shown before the run starts because consensus is opt-in
+    and the user should see what they are buying.
 
     Still omits conformer generation, exhaustiveness, PLIP, and GNINA CNN work.
     """
@@ -106,11 +132,17 @@ def estimate_run_complexity(
     tautomer_multiplier = _tautomer_multiplier(workflow, tautomer_enum=tautomer_enum)
     protonation_multiplier = _protonation_multiplier(workflow)
     receptor_conformations = sum(per_target_frames.values()) or 1
-    total_tasks = (
-        active_ligands * protonation_multiplier * tautomer_multiplier * receptor_conformations
-    )
 
     docking = dict(config.get("docking") or config.get("docking_params") or {})
+    scoring_engines, engine_multiplier = _scoring_engine_cost(docking)
+
+    total_tasks = (
+        active_ligands
+        * protonation_multiplier
+        * tautomer_multiplier
+        * receptor_conformations
+        * engine_multiplier
+    )
     eta_low, eta_high, eta_caption = estimate_wallclock_band(
         total_tasks,
         dock_timeout_s=docking.get("dock_timeout_s"),
@@ -125,6 +157,8 @@ def estimate_run_complexity(
         receptor_conformations=receptor_conformations,
         total_tasks=total_tasks,
         per_target_frames=per_target_frames,
+        scoring_engine_multiplier=engine_multiplier,
+        scoring_engines=scoring_engines,
         eta_seconds_low=eta_low,
         eta_seconds_high=eta_high,
         eta_caption=eta_caption,

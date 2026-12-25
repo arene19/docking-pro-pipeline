@@ -55,6 +55,43 @@ export function activeLigandNames(master: MasterConfig): string[] {
     .map(([id]) => id);
 }
 
+export type ScoringEngine = "vina" | "vinardo" | "gnina";
+export type ConsensusMethod = "mean_rank" | "reciprocal_rank";
+export type EnsembleAggregation = "best" | "mean" | "worst";
+
+export function readScoringEngine(value: unknown): ScoringEngine {
+  if (value === "gnina") return "gnina";
+  if (value === "vinardo") return "vinardo";
+  return "vina";
+}
+
+export function readEnsembleAggregation(value: unknown): EnsembleAggregation {
+  if (value === "best") return "best";
+  if (value === "worst") return "worst";
+  return "mean";
+}
+
+/**
+ * Which scoring functions a consensus run docks with.
+ * Vina and Vinardo: two physics-based functions that both run on CPU. GNINA is
+ * GPU-edition only, so it is never added silently — pick it as the scoring
+ * engine to have it contribute.
+ */
+export function consensusEnginesFor(form: { scoring_engine: ScoringEngine }): string[] {
+  const second = form.scoring_engine === "vinardo" ? "vina" : "vinardo";
+  return [form.scoring_engine, second];
+}
+
+/** Vinardo re-weights Vina's terms, so its kcal/mol are not Vina kcal/mol. */
+export const SCORE_SCALE_MESSAGE =
+  "Vinardo and Vina scores are not on the same scale and must never be averaged or " +
+  "mixed in one ranking table. Consensus aggregates ranks, not scores.";
+
+/** Same sentence the dry run returns when Vinardo is combined with covalent docking. */
+export const VINARDO_COVALENT_MESSAGE =
+  "Vinardo scoring is not supported for covalent docking — its weights were fitted on " +
+  "non-covalent complexes. Use Vina for covalent runs.";
+
 export const DEFAULT_DOCKING = {
   docking_mode: "standard",
   exhaustiveness: 16,
@@ -68,6 +105,9 @@ export const DEFAULT_DOCKING = {
   scoring_engine: "vina",
   cnn_scoring: "rescore",
   cnn_model: "default",
+  consensus_scoring: false,
+  consensus_method: "mean_rank",
+  ensemble_scoring: "mean",
 } as const;
 
 export const DEFAULT_WORKFLOW = {
@@ -98,10 +138,15 @@ export type DockingForm = {
   random_seed: number;
   n_cpu: number;
   dock_timeout_s: number;
-  scoring_engine: "vina" | "gnina";
+  scoring_engine: ScoringEngine;
   cnn_scoring: string;
   cnn_model: string;
   docking_mode: "standard" | "covalent";
+  /** Dock every ligand with a second scoring function and report a rank consensus. */
+  consensus_scoring: boolean;
+  consensus_method: ConsensusMethod;
+  /** How ensemble receptor frames collapse to one score. */
+  ensemble_scoring: EnsembleAggregation;
 };
 
 export type WorkflowForm = {
@@ -134,10 +179,13 @@ export function readDockingForm(master: MasterConfig): DockingForm {
     random_seed: Number(d.random_seed ?? 42),
     n_cpu: d.n_cpu == null ? 0 : Number(d.n_cpu),
     dock_timeout_s: Number(d.dock_timeout_s ?? 900),
-    scoring_engine: d.scoring_engine === "gnina" ? "gnina" : "vina",
+    scoring_engine: readScoringEngine(d.scoring_engine),
     cnn_scoring: String(d.cnn_scoring ?? "rescore"),
     cnn_model: String(d.cnn_model ?? "default") || "default",
     docking_mode: d.docking_mode === "covalent" ? "covalent" : "standard",
+    consensus_scoring: Boolean(d.consensus_scoring),
+    consensus_method: d.consensus_method === "reciprocal_rank" ? "reciprocal_rank" : "mean_rank",
+    ensemble_scoring: readEnsembleAggregation(d.ensemble_scoring),
   };
 }
 
@@ -181,6 +229,10 @@ export function dockingFormToParams(form: DockingForm): Record<string, unknown> 
     cnn_scoring: form.cnn_scoring,
     cnn_model: form.cnn_model || "default",
     docking_mode: form.docking_mode,
+    consensus_scoring: form.consensus_scoring,
+    consensus_engines: consensusEnginesFor(form),
+    consensus_method: form.consensus_method,
+    ensemble_scoring: form.ensemble_scoring,
   };
 }
 
@@ -189,8 +241,9 @@ export const GNINA_COVALENT_MESSAGE =
   "GNINA rescoring is not supported for covalent docking.";
 
 /** Standard mode runs whichever scoring engine is selected, including GNINA. */
-export function dockingModeHelp(scoringEngine: "vina" | "gnina"): string {
-  const engine = scoringEngine === "gnina" ? "GNINA" : "Vina";
+export function dockingModeHelp(scoringEngine: ScoringEngine): string {
+  const engine =
+    scoringEngine === "gnina" ? "GNINA" : scoringEngine === "vinardo" ? "Vinardo" : "Vina";
   return `Standard: non-covalent ${engine} docking. Covalent (TCI): tethered Meeko prep for irreversible inhibitors — specify reactive residue and warhead per target/ligand.`;
 }
 
@@ -225,7 +278,12 @@ export function formsForRun(
 ): { docking: DockingForm; workflow: WorkflowForm } {
   const dockingOut: DockingForm = isProPlus
     ? docking
-    : { ...docking, scoring_engine: "vina", docking_mode: "standard" };
+    : {
+        ...docking,
+        scoring_engine: "vina",
+        docking_mode: "standard",
+        consensus_scoring: false,
+      };
   const workflowBase: WorkflowForm = isProPlus
     ? workflow
     : {

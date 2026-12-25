@@ -33,8 +33,14 @@ TIER_COMPARISON_ROWS: list[tuple[str, str, str, str, Feature | None]] = [
     ("PDF embedded figures", "—", "✓", "✓", Feature.PDF_EMBEDDED_FIGURES),
     ("REST API", "—", "✓", "✓", Feature.REST_API),
     ("Benchmark / enrichment pack", "Teaser", "✓", "✓", Feature.BENCHMARK_PACK),
+    # Anchored after BENCHMARK_PACK, matching the Feature enum's own ordering.
+    ("Vinardo scoring + consensus rank (CPU)", "Teaser", "✓", "✓", Feature.CONSENSUS_SCORING),
     ("Medchem / investor pack", "Teaser", "✓", "✓", Feature.MEDCHEM_PACK),
     ("Library screening presets", "Teaser", "✓", "✓", Feature.LIBRARY_PRESETS),
+    ("Compound registry (cross-run compound view, triage decisions)", "—", "✓", "✓", Feature.COMPOUND_REGISTRY),
+    # Not gated on COMPOUND_REGISTRY: the upload-time check only stops someone
+    # re-docking what this project already docked, so it is on every tier.
+    ("\u2003↳ \u201calready docked here\u201d check at ligand upload", "✓", "✓", "✓", None),
     ("Guided first docking (first paid hour)", "Teaser", "✓", "✓", None),
     ("Cloud batch", "—", "—", "✓", Feature.CLOUD_BATCH),
     ("Audit trail", "—", "—", "✓", Feature.AUDIT_TRAIL),

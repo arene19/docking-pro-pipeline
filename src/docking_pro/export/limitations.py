@@ -17,8 +17,8 @@ SCIENTIFIC_LIMITATIONS_DOC = "docs/SCIENTIFIC_LIMITATIONS.md"
 LIMITATIONS_TITLE = "Scientific limitations"
 
 LIMITATIONS_BULLETS: tuple[str, ...] = (
-    "Docking scores (AutoDock Vina / GNINA) are approximate free-energy proxies for "
-    "ranking, not calibrated binding affinities (Kd, IC50).",
+    "Docking scores (AutoDock Vina / Vinardo / GNINA) are approximate free-energy proxies "
+    "for ranking, not calibrated binding affinities (Kd, IC50).",
     "heuristic_hERG_risk, heuristic_cyp_inhibition_risk, and heuristic_logS_estimate are "
     "simple rule-based heuristics, not validated QSAR or DMPK models.",
     "PLIP interaction profiles report predicted, not experimentally confirmed, "
@@ -35,8 +35,19 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "the campaign screening CSV collapses to the best-scoring parent ligand after the run "
     "(enumerants remain in run-scoped *_pre_collapse_screening.csv). "
     "Exports may still offer Parent_Ligand_ID columns for provenance.",
-    "GNINA CNN affinity and Vina score are not interchangeable — always rank within "
-    "one scoring engine (see Scoring_Engine column).",
+    "GNINA CNN affinity, Vinardo score and Vina score are not interchangeable — always "
+    "rank within one scoring engine (see Scoring_Engine column). Vinardo re-weights Vina's "
+    "terms and scores less negative on the same complex; the Vina-derived "
+    "Heuristic_Binder_Band is suppressed for Vinardo rows rather than reused.",
+    "Consensus scoring (Pro) aggregates per-engine ranks, never scores. It improves "
+    "enrichment on average in the literature but does not calibrate affinity, and this "
+    "app's own single-target probe did not improve on Vina alone (docs/VALIDATION.md). "
+    "Rank_Disagreement — the spread of the per-engine ranks — is the uncertainty signal; "
+    "it is empty, not 0, when only one engine contributed.",
+    "Ensemble docking reports the mean across receptor frames by default "
+    "(docking_params.ensemble_scoring: best | mean | worst). Best-of-N is optimistic: it "
+    "improves as frames are added whether or not the ligand binds better. "
+    "ensemble_score_spread and ensemble_aggregation sit next to the headline score.",
     "Raw docking scores scale with heavy-atom count, so a hit list sorted on "
     "Docking_Score_kcal_mol alone is largely a list sorted by molecular size. The "
     "Score_Derived_* columns normalise for size; Heavy_Atom_Count is the denominator.",
