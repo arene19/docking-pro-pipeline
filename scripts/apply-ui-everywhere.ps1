@@ -41,8 +41,20 @@ function Get-Distros {
     $raw = (& wsl.exe -l -q) -join "`n"
     return ($raw -replace "`0", "") -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }
 }
-# Path of the repo as WSL sees it (C:\x\y -> /mnt/c/x/y).
-$WslRoot = "/mnt/" + $Root.Substring(0, 1).ToLower() + ($Root.Substring(2) -replace "\\", "/")
+# Path as WSL sees it (C:\x\y -> /mnt/c/x/y).
+function ConvertTo-WslPath([string]$p) { return "/mnt/" + $p.Substring(0, 1).ToLower() + ($p.Substring(2) -replace "\\", "/") }
+$WslRoot = ConvertTo-WslPath $Root
+# Windows PowerShell mangles multi-line arguments to wsl.exe, so shell code goes
+# through a temporary LF-only script file instead.
+function Invoke-WslScript([string]$distro, [string]$code, [string]$user = "root") {
+    $tmp = Join-Path $env:TEMP ("arene-apply-ui-" + [guid]::NewGuid().ToString("N") + ".sh")
+    [System.IO.File]::WriteAllText($tmp, ($code -replace "`r", ""), (New-Object System.Text.UTF8Encoding $false))
+    try {
+        $out = & wsl.exe -d $distro -u $user -e bash (ConvertTo-WslPath $tmp)
+        $script:WslExit = $LASTEXITCODE
+        return $out
+    } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+}
 
 # 1. Design tokens -------------------------------------------------------------
 Step "1/6 Design tokens"
@@ -102,8 +114,8 @@ rm -rf /app/web/dist
 mv /app/web/dist.new /app/web/dist
 cp '$WslRoot/src/docking_pro/export/design_tokens.py' /app/src/docking_pro/export/design_tokens.py
 "@
-        & wsl.exe -d $d -u root -e bash -c ($copy -replace "`r", "")
-        if ($LASTEXITCODE -ne 0) { throw "copying into $d failed (exit $LASTEXITCODE)" }
+        Invoke-WslScript $d $copy | ForEach-Object { Write-Host $_ }
+        if ($script:WslExit -ne 0) { throw "copying into $d failed (exit $script:WslExit)" }
         if (-not $wasRunning) {
             & wsl.exe --terminate $d | Out-Null
             Done "$d updated (it was stopped; left stopped)"
@@ -124,7 +136,7 @@ done
 for i in $(seq 1 15); do [ -n "$server" ] && [ -d /proc/$server ] && sleep 1; done
 [ -x /opt/arene/bin/start ] && su arene -s /bin/sh -c /opt/arene/bin/start >/dev/null && echo restarted
 '@
-        $out = & wsl.exe -d $d -u root -e bash -c ($restart -replace "`r", "")
+        $out = Invoke-WslScript $d $restart
         if ($out -match "busy") { Done "$d updated (a docking job is running: server not restarted; PDF colours apply after its next restart)" }
         else { Done "$d updated and server restarted" }
     }

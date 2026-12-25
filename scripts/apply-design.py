@@ -114,6 +114,12 @@ def write_icons(tokens: dict) -> None:
     except ImportError:
         print("[apply-design] Pillow not installed: icons NOT regenerated (pip install Pillow)")
         return
+    generator = tokens.get("icon-generator")
+    if generator:
+        # The icon is drawn from the token colours; redraw it so colour edits reach it.
+        import runpy
+
+        runpy.run_path(str(ROOT / generator), run_name="__main__")
     source_path = ROOT / tokens.get("icon", "design/icon.png")
     if not source_path.is_file():
         raise SystemExit(f"icon file not found: {source_path}")
@@ -134,6 +140,13 @@ def write_icons(tokens: dict) -> None:
     print(f"[apply-design] icons: {TAURI_ICONS.relative_to(ROOT)}, {FAVICON.relative_to(ROOT)}")
 
 
+def _same(path: Path, text: str) -> bool:
+    """True if path already holds text. Line endings are ignored: Windows checkouts get CRLF."""
+    if not path.is_file():
+        return False
+    return path.read_text(encoding="utf-8").replace("\r\n", "\n") == text
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="exit 1 if a generated text file is out of date")
@@ -144,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     outputs = text_outputs(tokens)
 
     if args.check:
-        stale = [p for p, text in outputs.items() if not p.is_file() or p.read_text(encoding="utf-8") != text]
+        stale = [p for p, text in outputs.items() if not _same(p, text)]
         for path in stale:
             print(f"[apply-design] stale: {path.relative_to(ROOT)}")
         if stale:
@@ -154,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     for path, text in outputs.items():
+        if _same(path, text):
+            continue  # unchanged (ignoring line endings): leave the file alone
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8", newline="\n")
         print(f"[apply-design] wrote {path.relative_to(ROOT)}")

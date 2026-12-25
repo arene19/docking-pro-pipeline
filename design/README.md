@@ -5,7 +5,7 @@
 | Colours (background, text, accent, warnings, errors, ...) | `design/tokens.json` → `color` |
 | Fonts and base text size | `design/tokens.json` → `font` |
 | Corner rounding | `design/tokens.json` → `radius` |
-| App icon (desktop apps, installers, browser tab) | replace `design/icon.png` (square PNG, 1024×1024 is ideal) |
+| App icon (desktop apps, installers, browser tab) | drawn by `design/make-icon.py` in the token colours, so it follows colour changes; to use your own artwork, delete `"icon-generator"` from `tokens.json` and replace `design/icon.png` (square PNG, 1024×1024) |
 
 Then apply it everywhere on this computer:
 
