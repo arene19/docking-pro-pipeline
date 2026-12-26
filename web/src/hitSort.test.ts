@@ -2,8 +2,19 @@
  * Hit-table sorting: which way is "better", and how a user gets back.
  */
 import { describe, expect, it } from "vitest";
-import { bestFirstDirection, nextSort, sortHitRows } from "./hitSort";
-import { LIGAND_EFFICIENCY_COLUMN, SCORE_COLUMN } from "./derivedColumns";
+import {
+  bestFirstDirection,
+  crossScaleWarning,
+  initialHitSort,
+  nextSort,
+  sortHitRows,
+} from "./hitSort";
+import {
+  LIGAND_EFFICIENCY_COLUMN,
+  SCORE_COLUMN,
+  SCORING_ENGINE_COLUMN,
+  CNN_AFFINITY_COLUMN,
+} from "./derivedColumns";
 
 const rows = [
   { Ligand_ID: "a", [SCORE_COLUMN]: -7.0, [LIGAND_EFFICIENCY_COLUMN]: 0.7 },
@@ -71,5 +82,87 @@ describe("sortHitRows", () => {
     const original = [...rows];
     sortHitRows(rows, { column: SCORE_COLUMN, direction: "asc" });
     expect(rows).toEqual(original);
+  });
+});
+
+describe("initialHitSort", () => {
+  it("opens on ligand efficiency when this run's score tracks size", () => {
+    expect(initialHitSort(true)).toEqual({
+      column: LIGAND_EFFICIENCY_COLUMN,
+      direction: "desc",
+    });
+  });
+
+  it("leaves the API's own score order alone when it does not", () => {
+    expect(initialHitSort(false)).toBeNull();
+  });
+});
+
+describe("crossScaleWarning", () => {
+  const mixed = [
+    { Ligand_ID: "a", [SCORING_ENGINE_COLUMN]: "vina", [SCORE_COLUMN]: -9.1 },
+    { Ligand_ID: "b", [SCORING_ENGINE_COLUMN]: "vinardo", [SCORE_COLUMN]: -6.4 },
+  ];
+  const oneEngine = [
+    { Ligand_ID: "a", [SCORING_ENGINE_COLUMN]: "vina", [SCORE_COLUMN]: -9.1 },
+    { Ligand_ID: "b", [SCORING_ENGINE_COLUMN]: "vina", [SCORE_COLUMN]: -8.2 },
+  ];
+
+  it("warns when an efficiency sort spans two score scales", () => {
+    const warning = crossScaleWarning(mixed, {
+      column: LIGAND_EFFICIENCY_COLUMN,
+      direction: "desc",
+    });
+    expect(warning).toContain("Vina and Vinardo");
+    expect(warning).toContain("not comparable");
+  });
+
+  it("warns on the raw score column too, for the same reason", () => {
+    expect(crossScaleWarning(mixed, { column: SCORE_COLUMN, direction: "asc" })).toContain(
+      "different scales",
+    );
+  });
+
+  it("says nothing when every row is on one scale", () => {
+    expect(
+      crossScaleWarning(oneEngine, { column: LIGAND_EFFICIENCY_COLUMN, direction: "desc" }),
+    ).toBeNull();
+  });
+
+  it("says nothing for a sort that does not compare scores", () => {
+    expect(crossScaleWarning(mixed, { column: "Ligand_ID", direction: "asc" })).toBeNull();
+    expect(crossScaleWarning(mixed, { column: "Heavy_Atom_Count", direction: "asc" })).toBeNull();
+  });
+
+  it("says nothing in the API's own order, which groups by engine already", () => {
+    expect(crossScaleWarning(mixed, null)).toBeNull();
+  });
+
+  it("treats a GNINA run with CNN scoring off as the Vina scale it is", () => {
+    const gninaWithoutCnn = [
+      ...oneEngine,
+      { Ligand_ID: "c", [SCORING_ENGINE_COLUMN]: "gnina", [SCORE_COLUMN]: -8.8 },
+    ];
+    expect(
+      crossScaleWarning(gninaWithoutCnn, {
+        column: LIGAND_EFFICIENCY_COLUMN,
+        direction: "desc",
+      }),
+    ).toBeNull();
+  });
+
+  it("ignores rows ranked on a CNN affinity, which carry no efficiency at all", () => {
+    const cnnRanked = [
+      ...oneEngine,
+      {
+        Ligand_ID: "c",
+        [SCORING_ENGINE_COLUMN]: "gnina",
+        [SCORE_COLUMN]: 6.4,
+        [CNN_AFFINITY_COLUMN]: 6.4,
+      },
+    ];
+    expect(
+      crossScaleWarning(cnnRanked, { column: LIGAND_EFFICIENCY_COLUMN, direction: "desc" }),
+    ).toBeNull();
   });
 });
