@@ -37,7 +37,11 @@ come from a clean workspace, never from leftover state. Useful variants:
 ./scripts/run-validation-benchmark.sh --host             # host venv (no GNINA there)
 ```
 
-For **screening power**, the same script with `--screening`:
+For **screening power**, the same script with `--screening` (this one needs
+`DOCKING_PRO_TIER=pro` or `enterprise`: the enrichment metrics come from the
+product's own benchmark-pack code rather than a private copy, so they are
+behind the same feature gate a customer's Benchmark pack is. The check runs
+before any docking):
 
 ```bash
 ./scripts/run-validation-benchmark.sh --screening                 # the whole set

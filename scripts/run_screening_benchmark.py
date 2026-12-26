@@ -9,6 +9,11 @@ Runs in an isolated workspace so a benchmark never touches a user's projects:
 ``DOCKING_PRO_ROOT`` is pointed at ``workspaces/_validation_benchmark`` unless
 ``--workspace`` says otherwise.
 
+**Needs ``DOCKING_PRO_TIER=pro`` (or ``enterprise``).** The metrics are computed
+with the product's own ``build_benchmark_report``, not a private copy of the
+maths, and that is gated on ``Feature.BENCHMARK_PACK``. The check runs before
+anything is docked, so a missing variable costs a second rather than a day.
+
 Examples
 --------
     # The shipped set, Vina

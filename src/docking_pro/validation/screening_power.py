@@ -453,6 +453,30 @@ def _implausible_runtimes(
     }
 
 
+def require_benchmark_pack() -> None:
+    """Fail before docking if the metrics cannot be computed afterwards.
+
+    ``summarize_target`` deliberately reuses ``build_benchmark_report``, the
+    product's own enrichment code, rather than forking the maths -- and that
+    function is gated on ``Feature.BENCHMARK_PACK``. Without the feature the
+    gate raises, but it raises at the *summarise* step, which on a full run is
+    about 24 hours after the point where the problem could have been reported.
+    Losing a day's docking to a missing environment variable is not an
+    acceptable way to find out, so the check runs first.
+    """
+    from docking_pro.licensing.tier_manager import Feature, get_tier_manager
+
+    if not get_tier_manager().is_feature_enabled(Feature.BENCHMARK_PACK):
+        raise PermissionError(
+            "The screening-power benchmark needs the benchmark/enrichment pack "
+            "(Feature.BENCHMARK_PACK, Pro or Enterprise), because it computes "
+            "its metrics with the product's own build_benchmark_report rather "
+            "than a private copy. Set DOCKING_PRO_TIER=pro (or enterprise) and "
+            "run it again. Checked now, before any docking, so a long run "
+            "cannot be lost at the summarise step."
+        )
+
+
 def _receptor_prep_record(target: "ScreeningTarget") -> dict[str, Any] | None:
     """What actually prepared this target's receptor, read from its own sidecar.
 
@@ -838,6 +862,10 @@ def run_screening_benchmark(
     from docking_pro.pipeline.orchestrator import run_pipeline
     from docking_pro.pipeline.run_defaults import DEFAULT_DOCKING_PARAMS, DEFAULT_WORKFLOW
     from docking_pro.workflow.run_manager import snapshot_environment_versions
+
+    # Before anything is docked: the metrics at the end need a licensed
+    # feature, and finding that out after a day of docking is not acceptable.
+    require_benchmark_pack()
 
     engine_list = [str(e).strip().lower() for e in engines if str(e).strip()]
     if not engine_list:

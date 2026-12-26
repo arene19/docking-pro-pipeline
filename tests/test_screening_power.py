@@ -28,6 +28,7 @@ from docking_pro.validation.screening_power import (
     load_screening_set,
     outcomes_to_csv,
     render_markdown_report,
+    require_benchmark_pack,
     resolve_id_column,
     resolve_score_column,
     summarize_screening,
@@ -36,6 +37,25 @@ from docking_pro.validation.screening_power import (
 )
 
 SHIPPED_SET = "pdb_ccd_screen_v1"
+
+
+@pytest.fixture(autouse=True)
+def _licensed_tier(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test here declares its own tier instead of inheriting one.
+
+    summarize_target computes its metrics with the product's build_benchmark_report,
+    which is gated on Feature.BENCHMARK_PACK. Without this these tests pass on a
+    machine whose shell happens to carry DOCKING_PRO_TIER=pro and fail on an
+    academic default -- which is exactly what happened: they were green on the
+    container that produced the published run, and twelve of them failed on the
+    first neutral environment to see them. A test whose verdict depends on who
+    ran it is not a test, so the tier is set here rather than assumed.
+
+    The academic path is not left uncovered: see
+    test_the_benchmark_refuses_up_front_without_the_enrichment_pack, which clears
+    this and asserts the refusal.
+    """
+    monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
 
 
 def _target(key: str = "t1", n_actives: int = 10, n_decoys: int = 90) -> ScreeningTarget:
@@ -932,3 +952,54 @@ def test_enrichment_is_untouched_by_a_timing_artefact() -> None:
     assert before["roc_auc"] == after["roc_auc"]
     assert before["ef_1pct"] == after["ef_1pct"]
     assert before["bedroc_alpha20"] == after["bedroc_alpha20"]
+
+
+# --------------------------------------------------------------------------
+# the licensed feature the metrics depend on
+# --------------------------------------------------------------------------
+
+
+def test_the_benchmark_refuses_up_front_without_the_enrichment_pack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """And refuses BEFORE docking, not after.
+
+    The metrics come from build_benchmark_report, which needs
+    Feature.BENCHMARK_PACK. On an academic tier that gate used to fire at the
+    summarise step -- roughly 24 hours into a full run, with every pose already
+    computed and thrown away. The check now runs first.
+    """
+    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
+
+    with pytest.raises(PermissionError) as caught:
+        require_benchmark_pack()
+
+    message = str(caught.value)
+    assert "DOCKING_PRO_TIER" in message, "the message must name the variable to set"
+    assert "before any docking" in message
+
+
+def test_the_preflight_runs_before_a_single_compound_is_docked(
+    isolated_root, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The guarantee is about ordering, so assert the ordering."""
+    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
+    called: list[str] = []
+
+    def fail_if_called(**_kwargs):
+        called.append("run_pipeline")
+        raise AssertionError("docking started despite a missing feature")
+
+    monkeypatch.setattr(
+        "docking_pro.pipeline.orchestrator.run_pipeline", fail_if_called
+    )
+
+    import docking_pro.validation.screening_power as module
+
+    target = _target("t", n_actives=2, n_decoys=3)
+    screening_set = ScreeningSet(name="s", targets=[target])
+
+    with pytest.raises(PermissionError):
+        module.run_screening_benchmark(screening_set, engines=["vina"])
+
+    assert called == [], "nothing may be docked before the feature check passes"
