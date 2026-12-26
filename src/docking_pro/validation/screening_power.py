@@ -367,6 +367,52 @@ def _oriented_scores(scores: "Any", direction: str) -> "Any":
     return array
 
 
+def _throughput_spread(chunk_timings: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """Summarise how much per-chunk throughput varied, and how parallel it ran.
+
+    A single seconds-per-compound figure for a run whose chunks ranged from 8
+    to 64 seconds a compound tells the reader nothing true. Reporting the
+    spread beside the effective worker count lets them see whether the
+    variation came from the machine being busy or from the run itself using a
+    different number of cores — a distinction a mean erases, and one that
+    cannot be recovered after the fact.
+    """
+    rates = [
+        entry["seconds_per_compound"]
+        for entry in (chunk_timings or [])
+        if entry.get("seconds_per_compound")
+    ]
+    workers = [
+        entry["effective_workers"]
+        for entry in (chunk_timings or [])
+        if entry.get("effective_workers")
+    ]
+    if len(rates) < 2:
+        return None
+    rates_sorted = sorted(rates)
+    middle = len(rates_sorted) // 2
+    median = (
+        rates_sorted[middle]
+        if len(rates_sorted) % 2
+        else (rates_sorted[middle - 1] + rates_sorted[middle]) / 2
+    )
+    return {
+        "n_chunks": len(rates),
+        "min_seconds_per_compound": round(min(rates), 2),
+        "median_seconds_per_compound": round(median, 2),
+        "max_seconds_per_compound": round(max(rates), 2),
+        "spread_factor": round(max(rates) / min(rates), 2) if min(rates) else None,
+        "min_effective_workers": round(min(workers), 2) if workers else None,
+        "max_effective_workers": round(max(workers), 2) if workers else None,
+        "note": (
+            "Per-chunk throughput, not a benchmark of speed. The spread has more "
+            "than one possible cause — other work on the machine, and variation in "
+            "how many workers the run itself used — and these figures do not "
+            "establish which. Read them together, not as a single mean."
+        ),
+    }
+
+
 def summarize_target(
     outcomes: Sequence[CompoundOutcome],
     *,
@@ -375,6 +421,7 @@ def summarize_target(
     score_direction: str = "lower_is_better",
     run_id: str | None = None,
     wall_clock_seconds: float | None = None,
+    chunk_timings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Per-target metrics, with the unscored compounds reported beside them.
 
@@ -420,6 +467,8 @@ def summarize_target(
         "seconds_per_compound": (
             round(sum(o.seconds or 0.0 for o in relevant) / len(scored), 2) if scored else None
         ),
+        "chunk_timings": list(chunk_timings or []),
+        "throughput_spread": _throughput_spread(chunk_timings),
         "wall_clock_seconds": (
             round(float(wall_clock_seconds), 1) if wall_clock_seconds is not None else None
         ),
@@ -504,6 +553,7 @@ def summarize_screening(
     engines: Sequence[str],
     score_direction: str = "lower_is_better",
     wall_clock: dict[tuple[str, str], float] | None = None,
+    chunk_timings: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Per-target summaries plus a clearly-labelled across-target roll-up."""
     by_key = {t.key: t for t in screening_set.targets}
@@ -520,6 +570,7 @@ def summarize_screening(
                     engine=engine,
                     score_direction=score_direction,
                     wall_clock_seconds=(wall_clock or {}).get((key, engine)),
+                    chunk_timings=(chunk_timings or {}).get((key, engine)),
                 )
             )
 
@@ -714,6 +765,7 @@ def run_screening_benchmark(
     outcomes: list[CompoundOutcome] = []
     target_failures: list[dict[str, Any]] = []
     wall_clock: dict[tuple[str, str], float] = {}
+    chunk_timing_log: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
     for index, target in enumerate(targets, start=1):
         compounds = _select_compounds(target, limit)
@@ -731,6 +783,7 @@ def run_screening_benchmark(
             ]
             scores: dict[str, float] = {}
             per_compound_seconds: dict[str, float] = {}
+            chunk_timings: list[dict[str, Any]] = []
             errors: dict[str, str] = {}
             chunk_failures: list[str] = []
             fatal: str | None = None
@@ -772,11 +825,48 @@ def run_screening_benchmark(
                 scores.update(chunk_scores)
                 per_compound_seconds.update(chunk_seconds)
                 errors.update(chunk_errors)
+
+                # Record what this chunk cost and how parallel it actually ran.
+                #
+                # Throughput on a shared machine varies several-fold between
+                # chunks, and a bare seconds-per-compound figure cannot say
+                # whether that is contention from other work or the run using
+                # a different number of cores. Dividing the engine seconds the
+                # chunk reports by the time it actually took gives the
+                # effective worker count, so the spread can be read rather
+                # than merely gawped at. Both numbers are already measured;
+                # this only divides them.
+                chunk_elapsed = time.monotonic() - clock - sum(
+                    entry["seconds"] for entry in chunk_timings
+                )
+                chunk_engine_seconds = float(sum(chunk_seconds.values()))
+                chunk_timings.append(
+                    {
+                        "chunk": number,
+                        "of": len(chunks),
+                        "n_compounds": len(piece),
+                        "n_scored": len(chunk_scores),
+                        "seconds": round(chunk_elapsed, 1),
+                        "engine_seconds": round(chunk_engine_seconds, 1),
+                        "seconds_per_compound": (
+                            round(chunk_elapsed / len(chunk_scores), 2)
+                            if chunk_scores
+                            else None
+                        ),
+                        "effective_workers": (
+                            round(chunk_engine_seconds / chunk_elapsed, 2)
+                            if chunk_elapsed > 0 and chunk_engine_seconds > 0
+                            else None
+                        ),
+                    }
+                )
                 if len(chunks) > 1:
+                    workers = chunk_timings[-1]["effective_workers"]
                     _say(
                         f"    {target.key}/{engine}: chunk {number}/{len(chunks)} "
                         f"— {len(scores)}/{len(compounds)} scored so far "
-                        f"({time.monotonic() - clock:.0f}s)"
+                        f"({time.monotonic() - clock:.0f}s"
+                        + (f", ~{workers:g} workers)" if workers else ")")
                     )
 
             elapsed = time.monotonic() - clock
@@ -826,6 +916,7 @@ def run_screening_benchmark(
                 )
 
             wall_clock[(target.key, engine)] = elapsed
+            chunk_timing_log[(target.key, engine)] = chunk_timings
             fallback_seconds = elapsed / max(1, len(compounds))
             for compound in compounds:
                 score = scores.get(compound.compound_id)
@@ -865,6 +956,7 @@ def run_screening_benchmark(
         engines=engine_list,
         score_direction=score_direction,
         wall_clock=wall_clock,
+        chunk_timings=chunk_timing_log,
     )
 
     return {

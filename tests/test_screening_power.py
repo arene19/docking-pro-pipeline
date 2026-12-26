@@ -689,3 +689,57 @@ def test_a_workspace_root_that_does_not_exist_is_an_error_not_a_new_tree(
     finally:
         get_project_root.cache_clear()
         clear_paths_cache()
+
+
+# --------------------------------------------------------------------------
+# Throughput spread
+# --------------------------------------------------------------------------
+
+
+def test_throughput_spread_reports_the_range_and_refuses_to_name_a_cause() -> None:
+    """The spread must be reported, and must not be presented as diagnosed."""
+    from docking_pro.validation.screening_power import _throughput_spread
+
+    timings = [
+        {"seconds_per_compound": 11.5, "effective_workers": 6.8},
+        {"seconds_per_compound": 63.7, "effective_workers": 1.4},
+        {"seconds_per_compound": 24.0, "effective_workers": 4.1},
+    ]
+    spread = _throughput_spread(timings)
+    assert spread is not None
+    assert spread["min_seconds_per_compound"] == 11.5
+    assert spread["max_seconds_per_compound"] == 63.7
+    assert spread["median_seconds_per_compound"] == 24.0
+    assert spread["spread_factor"] == round(63.7 / 11.5, 2)
+    assert spread["min_effective_workers"] == 1.4
+    assert spread["max_effective_workers"] == 6.8
+    # The note must offer both candidates and claim neither.
+    note = spread["note"].lower()
+    assert "more than one possible cause" in note
+    assert "do not establish which" in note
+
+
+def test_throughput_spread_is_absent_rather_than_fabricated_from_one_chunk() -> None:
+    """One chunk is not a spread, and a limit run has nothing to compare."""
+    from docking_pro.validation.screening_power import _throughput_spread
+
+    assert _throughput_spread(None) is None
+    assert _throughput_spread([]) is None
+    assert _throughput_spread([{"seconds_per_compound": 12.0}]) is None
+
+
+def test_throughput_spread_ignores_chunks_that_scored_nothing() -> None:
+    """A failed chunk has no rate; it must not become a zero that skews the range."""
+    from docking_pro.validation.screening_power import _throughput_spread
+
+    spread = _throughput_spread(
+        [
+            {"seconds_per_compound": 20.0, "effective_workers": 5.0},
+            {"seconds_per_compound": None, "effective_workers": None},
+            {"seconds_per_compound": 30.0, "effective_workers": 3.0},
+        ]
+    )
+    assert spread is not None
+    assert spread["n_chunks"] == 2
+    assert spread["min_seconds_per_compound"] == 20.0
+    assert spread["max_seconds_per_compound"] == 30.0
