@@ -5615,3 +5615,42 @@ NO WARRANTY
 16. IN NO EVENT UNLESS REQUIRED BY APPLICABLE LAW OR AGREED TO IN WRITING WILL ANY COPYRIGHT HOLDER, OR ANY OTHER PARTY WHO MAY MODIFY AND/OR REDISTRIBUTE THE LIBRARY AS PERMITTED ABOVE, BE LIABLE TO YOU FOR DAMAGES, INCLUDING ANY GENERAL, SPECIAL, INCIDENTAL OR CONSEQUENTIAL DAMAGES ARISING OUT OF THE USE OR INABILITY TO USE THE LIBRARY (INCLUDING BUT NOT LIMITED TO LOSS OF DATA OR DATA BEING RENDERED INACCURATE OR LOSSES SUSTAINED BY YOU OR THIRD PARTIES OR A FAILURE OF THE LIBRARY TO OPERATE WITH ANY OTHER SOFTWARE), EVEN IF SUCH HOLDER OR OTHER PARTY HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
 
 END OF TERMS AND CONDITIONS
+
+==============================================================================
+PART 7. BUNDLED DATA SETS
+==============================================================================
+
+Arene Docking ships a small number of scientific data files alongside its code.
+They are data, not software, and are listed here for the same reason the
+programs above are: so a customer can see where every byte came from and under
+what terms.
+
+PDB benchmark sets
+  Files:     src/docking_pro/validation/benchmark_sets/casf2013_core_subset20.json
+             src/docking_pro/validation/benchmark_sets/pdb_ccd_screen_v1.json
+  Content:   PDB entry identifiers, Chemical Component Dictionary (CCD)
+             component identifiers, and the canonical SMILES and computed
+             physicochemical properties of those components. No coordinate
+             files are vendored; receptor structures are fetched from RCSB at
+             run time.
+  Source:    RCSB PDB / wwPDB (https://www.rcsb.org/), via the public search,
+             data and GraphQL APIs. Regenerate with
+             scripts/build_screening_set.py.
+  License:   CC0 1.0 Universal (public domain dedication). The wwPDB released
+             all PDB data, the Chemical Component Dictionary included, under
+             CC0 1.0: https://www.wwpdb.org/about/usage-policies
+  Citation:  Berman, H. M. et al. The Protein Data Bank. Nucleic Acids Res.
+             2000, 28, 235-242.
+
+  NOT BUNDLED: DUD-E (dude.docking.org) and LIT-PCBA are widely used
+  actives/decoys benchmarks, and neither states redistribution terms we can
+  rely on. No DUD-E or LIT-PCBA data ships with Arene Docking. To benchmark
+  against a DUD-E target, download it yourself and ingest your own copy with
+  scripts/build_screening_set.py --from-dude <target directory>; the resulting
+  set file stays on your machine.
+
+Synthetic demonstration data
+  Files:     src/docking_pro/benchmark/data/demo_actives_decoys.csv
+             src/docking_pro/library_presets/data/*.csv
+  Content:   Invented identifiers and scores for workflow demonstration.
+  License:   Authored by Arene Docking; no third-party rights.

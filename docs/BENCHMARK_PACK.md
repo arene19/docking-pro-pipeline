@@ -83,9 +83,27 @@ attach_redock(report, "CDK2")  # no-op if sidecar has no entry for CDK2
 # report.redock → {target_name, status, rmsd_angstrom, detail, checked_at} | unchanged/None
 ```
 
+## The app's own measured enrichment
+
+The pack computes enrichment for **a customer's own** actives/decoys. Separately,
+Arene Docking's enrichment on a fixed public benchmark has been measured and
+published: see
+[VALIDATION.md — Results, screening power](VALIDATION.md#results--screening-power),
+with the machine-readable form in
+[`docs/validation/latest.json`](validation/latest.json) (`screening_power`).
+Cite that JSON from a sales or benchmark pack rather than parsing Markdown, and
+quote only the per-target figures with their n.
+
+The validation harness (`docking_pro.validation.screening_power`) calls
+`build_benchmark_report` for every target, so a number on this page and a
+number a customer sees come out of the same code. It adds BEDROC, which lives
+beside ROC-AUC and EF in `chemistry.vs_metrics` — still one home for the math.
+
 ## Explicit non-claims
 
 - Enrichment ≠ clinical validation or regulatory evidence.
+- The shipped `pdb_ccd_screen_v1` benchmark is **not DUD-E and not LIT-PCBA**;
+  its figures must not be compared with published DUD-E numbers.
 - **Not** a full CASF / PDBbind benchmarking suite.
 - Docking scores remain **approximate** — not calibrated binding affinities (Kd, IC50).
 - Demo data is for product demos only — never present as real assay results.
@@ -114,5 +132,6 @@ No new env vars required. The pack is license-gated via Pro+ `Feature.BENCHMARK_
 ## Related docs
 
 - [TIER_COMPARISON.md](TIER_COMPARISON.md) — Pro+ feature matrix
+- [VALIDATION.md](VALIDATION.md) — the app's own measured docking and screening power
 - [SCIENTIFIC_LIMITATIONS.md](SCIENTIFIC_LIMITATIONS.md) — score / redock caveats
 - [CUSTOMER_INSTALL.md](../CUSTOMER_INSTALL.md) — customer install overview

@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "description": "Release gates for the validation benchmarks. scripts/check_release_gates.py fails a build when a measured number falls below a floor here. Floors live in this file, not inline in .github/workflows/ci.yml, so loosening one is a reviewable diff with a stated reason rather than an edit buried in CI YAML. Every floor carries why it has the value it has and when it was set.",
+  "policy": [
+    "A floor is a tripwire, not a target. Set it below the measured value by a margin that absorbs ordinary noise, so it fires on a real regression and not on a rounding change.",
+    "Raising a floor after an improvement is encouraged. LOWERING a floor requires a reason recorded in the entry and in the history list below, and a reviewer who agrees the loss is intended.",
+    "A floor is only meaningful against the protocol it was measured under. Each entry records the exact command; changing the command without re-measuring invalidates the floor."
+  ],
+  "redocking": {
+    "set": "casf2013_core_subset20",
+    "protocol": "scripts/run-validation-benchmark.sh --engines vina (app defaults, --fresh)",
+    "smoke_protocol": "scripts/run_validation_benchmark.py --limit 4 --engines vina --exhaustiveness 8 --n-cpu 1 --seed 42",
+    "accuracy_floors_min_complexes": 20,
+    "accuracy_floors_min_complexes_reason": "The success-rate, median-RMSD and evaluated-fraction floors were measured over the full 20-complex set and are only applied to a run of at least that size. The per-PR smoke gate runs 4 complexes, where the numbers are too coarse to mean anything: with 3 evaluated, the achievable success rates are 0, 33, 67 and 100 %, so a 70 % floor cannot be met short of perfection, and the set's one ligand-less entry (1A30) takes the evaluated fraction to 0.75 whenever it is drawn. Those failures would be arithmetic, not regressions. The smoke gate is gated on determinism, which is size-independent.",
+    "engines": {
+      "vina": {
+        "min_success_rate_pct": 70.0,
+        "measured_success_rate_pct": 78.9,
+        "max_median_rmsd_angstrom": 1.6,
+        "measured_median_rmsd_angstrom": 1.07,
+        "min_evaluated_fraction": 0.9,
+        "set_on": "2026-12-26",
+        "reason": "Measured 78.9 % (15/19) on 2026-12-06 and reproduced to three decimals. The 95 % CI on n=19 is roughly 56-93 %, so the floor sits at 70 %: below the lower end of ordinary sampling noise for this n, but far above the ~50 % a broken prep or box step would produce. Median RMSD is floored at 1.6 A against a measured 1.07 A for the same reason — a pipeline that still passes 15 complexes but drifts every pose half an angstrom has regressed."
+      }
+    },
+    "determinism": {
+      "rmsd_decimals": 3,
+      "max_drifted_complexes": 0,
+      "set_on": "2026-12-26",
+      "reason": "Two clean-workspace runs of the published set agreed on all 19 RMSDs to three decimals on 2026-12-06, and getting there took three separate fixes to nondeterminism in receptor preparation (see docs/VALIDATION.md). That exact reproducibility is the strongest quality claim this product makes, so any drift at all is a failure, not a tolerance."
+    },
+    "performance": {
+      "baseline_seconds_per_complex": 33.0,
+      "max_seconds_per_complex": 165.0,
+      "slowdown_factor": 5.0,
+      "set_on": "2026-12-26",
+      "reason": "11 minutes for 20 complexes on 2026-12-06 is 33 s each. CI runners vary by more than 2x against a workstation, so a 5x ceiling is the smallest multiple that will not fire on runner variance. A dependency bump that makes docking five times slower is a customer-facing defect, not a tuning matter. The ceiling applies only to runs at the baseline's own settings -- see comparability.",
+      "baseline_docking_params": {
+        "exhaustiveness": 16,
+        "num_modes": 9,
+        "num_conformers": 20,
+        "n_cpu": null
+      },
+      "baseline_host": "One workstation (Linux x86_64 under WSL2, CPU only). The ceiling has never been measured on a GitHub-hosted runner, so it guards against a gross regression on comparable hardware and nothing finer. docs/reviews/PROMPT-Q8-timing-baseline.txt exists to replace it with a median and a spread measured on a quiet machine.",
+      "comparability": "Checked, not assumed. The gate compares a run against this ceiling only when the run's docking parameters match baseline_docking_params on every key above. A cut-down CI run (lower exhaustiveness, fewer conformers) is cheaper per complex for reasons that have nothing to do with a regression, so comparing it here would be meaningless in both directions; the gate reports skip and says which parameters differ."
+    }
+  },
+  "screening": {
+    "set": "pdb_ccd_screen_v1",
+    "protocol": "scripts/run_screening_benchmark.py --engines vina (app defaults, --fresh)",
+    "smoke_protocol": "scripts/run_screening_benchmark.py --targets cdk2 --limit 40 --engines vina --exhaustiveness 8",
+    "engines": {
+      "vina": {
+        "min_mean_roc_auc": 0.5,
+        "min_worst_roc_auc": 0.4,
+        "min_mean_ef_1pct": null,
+        "min_scored_fraction": 0.9,
+        "set_on": "2026-12-26",
+        "reason": "Set from the first full run of pdb_ccd_screen_v1 (mean AUC 0.5912, worst 0.4807 on ca2). These are tripwires against breakage, NOT quality bars, and two of them are deliberately low because the measured result is poor: a floor has to sit below what we actually measured or it fires on day one. min_mean_roc_auc 0.50 says the mean must stay at or above chance. min_worst_roc_auc 0.40 sits below ca2's 0.4807, which is itself below chance -- that is a statement about where this product is today, not about what is acceptable. The margins are not derived from a measured run-to-run variance, because there is only one run; they are set wide enough that only a collapse trips them. min_mean_ef_1pct stays null on purpose: the measured 1.58 is the average of 0.00, 0.00 and 4.75, and thrombin's 4.75 is one active sitting in a five-compound cut. One compound moving by one rank takes the mean to zero, and the screening run is not bit-reproducible (it does not pin --n-cpu 1), so a floor on it would fire on noise rather than on a regression. min_scored_fraction needs no measurement: if more than a tenth of a library never reaches the engine the run is broken whatever its AUC says.",
+        "measured_2026_12_26": {
+          "mean_roc_auc": 0.5912,
+          "worst_roc_auc": 0.4807,
+          "mean_ef_1pct": 1.58,
+          "mean_ef_5pct": 0.65
+        }
+      }
+    },
+    "performance": {
+      "baseline_seconds_per_compound": null,
+      "max_seconds_per_compound": null,
+      "slowdown_factor": 5.0,
+      "set_on": "2026-12-26",
+      "reason": "Still null after the first full run, deliberately. Per-chunk throughput on that run varied 3.1-4.9x, and the cause is the chemistry rather than the machine -- seconds per compound correlates with the chunk's mean heavy-atom count at r = +0.92 -- so a single seconds-per-compound figure depends on which molecules a run happens to contain and is not a property of the code. The same run also had two per-compound runtimes rejected as clock artefacts after the host slept. A ceiling off that would be a number we invented. docs/reviews/PROMPT-Q8-timing-baseline.txt exists to produce a median and a spread on a quiet machine; until it runs, the gate reports this as skipped and never as passed."
+    }
+  },
+  "history": [
+    {
+      "date": "2026-12-26",
+      "change": "File created with redocking floors from the 2026-12-06 published run; screening floors left null pending the first measured run.",
+      "by": "screening-power benchmark workstream"
+    },
+    {
+      "date": "2026-12-26",
+      "change": "redocking.performance now records the settings and host its baseline was measured under, and is skipped rather than evaluated when a run's settings differ.",
+      "reason": "The per-PR smoke gate runs at exhaustiveness 8 with 4 conformers; the 33 s baseline was measured at exhaustiveness 16 with 20 conformers. Comparing them broke this file's own policy that a floor is only meaningful against the protocol it was measured under. No floor was lowered."
+    },
+    {
+      "date": "2026-12-26",
+      "change": "screening.engines.vina enrichment floors set from the first full run: min_mean_roc_auc 0.50, min_worst_roc_auc 0.40. min_mean_ef_1pct left null.",
+      "reason": "First measurement of pdb_ccd_screen_v1. No floor was lowered -- these were null before. They are set below a poor measured result on purpose: mean AUC 0.5912 and ca2 at 0.4807, below chance. EF@1% is left ungated because its measured value rests on a single compound in a five-compound cut and the run is not bit-reproducible."
+    },
+    {
+      "date": "2026-12-26",
+      "change": "redocking accuracy floors are applied only to runs of at least 20 complexes (accuracy_floors_min_complexes); smaller runs report skip.",
+      "reason": "Running the per-PR gate end to end for the first time showed it failing on a clean tree: 66.7 % success and a 0.75 evaluated fraction over 4 complexes, both arithmetic artefacts of the subset rather than regressions. No floor was lowered; the full-set floors are unchanged and still apply nightly."
+    }
+  ]
+}

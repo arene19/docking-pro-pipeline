@@ -170,6 +170,42 @@ BUNDLED = [
     ("3Dmol.js (web UI)", "2.4.2", "BSD-3-Clause", "https://github.com/3dmol/3Dmol.js", None),
     ("Tauri and Rust crates (Windows desktop shell)", "see Cargo.lock", "mostly MIT OR Apache-2.0; MPL-2.0: cssparser, cssparser-macros, selectors, dtoa-short, option-ext; Unicode-3.0; CDLA-Permissive-2.0", "https://tauri.app/", None),
 ]
+DATA_SETS_NOTE = """Arene Docking ships a small number of scientific data files alongside its code.
+They are data, not software, and are listed here for the same reason the
+programs above are: so a customer can see where every byte came from and under
+what terms.
+
+PDB benchmark sets
+  Files:     src/docking_pro/validation/benchmark_sets/casf2013_core_subset20.json
+             src/docking_pro/validation/benchmark_sets/pdb_ccd_screen_v1.json
+  Content:   PDB entry identifiers, Chemical Component Dictionary (CCD)
+             component identifiers, and the canonical SMILES and computed
+             physicochemical properties of those components. No coordinate
+             files are vendored; receptor structures are fetched from RCSB at
+             run time.
+  Source:    RCSB PDB / wwPDB (https://www.rcsb.org/), via the public search,
+             data and GraphQL APIs. Regenerate with
+             scripts/build_screening_set.py.
+  License:   CC0 1.0 Universal (public domain dedication). The wwPDB released
+             all PDB data, the Chemical Component Dictionary included, under
+             CC0 1.0: https://www.wwpdb.org/about/usage-policies
+  Citation:  Berman, H. M. et al. The Protein Data Bank. Nucleic Acids Res.
+             2000, 28, 235-242.
+
+  NOT BUNDLED: DUD-E (dude.docking.org) and LIT-PCBA are widely used
+  actives/decoys benchmarks, and neither states redistribution terms we can
+  rely on. No DUD-E or LIT-PCBA data ships with Arene Docking. To benchmark
+  against a DUD-E target, download it yourself and ingest your own copy with
+  scripts/build_screening_set.py --from-dude <target directory>; the resulting
+  set file stays on your machine.
+
+Synthetic demonstration data
+  Files:     src/docking_pro/benchmark/data/demo_actives_decoys.csv
+             src/docking_pro/library_presets/data/*.csv
+  Content:   Invented identifiers and scores for workflow demonstration.
+  License:   Authored by Arene Docking; no third-party rights.
+"""
+
 GPU_NOTE = (
     "GPU edition only: the image is based on nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04 and "
     "contains NVIDIA CUDA and cuDNN runtime libraries, which are distributed under NVIDIA's "
@@ -320,6 +356,8 @@ def assemble(data: dict, image: str) -> str:
         for title, text in adfr:
             w(f"\n----- {title} -----\n")
             w(text.rstrip())
+    w(section("PART 7. BUNDLED DATA SETS"))
+    w(DATA_SETS_NOTE.rstrip())
     w("")
     return "\n".join(lines)
 

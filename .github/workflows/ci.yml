@@ -315,10 +315,109 @@ jobs:
       - name: Release gate on the GPU image (scripts/smoke-test-image.sh)
         run: bash scripts/smoke-test-image.sh docking-pro-gpu:ci-smoke
 
+  # Validation regression gate (per PR). docs/VALIDATION.md publishes what this
+  # app was measured to do; this job is what notices when it stops doing it.
+  #
+  # Per-PR scope is deliberately the CHEAP half: a four-complex redocking subset
+  # run TWICE, gated on bit-identical RMSDs. Exact reproducibility is this
+  # product's strongest quality claim and it took three separate fixes to
+  # nondeterministic receptor preparation to earn (docs/VALIDATION.md); a
+  # dependency bump can lose it in one line, and only a repeat run can see that.
+  # It costs ~15 minutes, which is worth paying on every PR.
+  #
+  # The expensive half — the full 20-complex set and the screening-power set —
+  # runs in .github/workflows/validation-nightly.yml. At ~11 minutes for the
+  # redocking set and hours for a full enrichment screen, it does not fit a
+  # per-PR budget, and an accuracy regression that survives one night is still
+  # caught long before a release.
+  #
+  # Floors are NOT inline here: they live in
+  # src/docking_pro/validation/release_floors.json, so loosening a gate is a
+  # reviewable diff with a stated reason.
+  validation-smoke-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        uses: ./.github/actions/build-image
+
+      - name: Redocking smoke subset, run A
+        env:
+          DOCKING_PRO_TIER: enterprise
+        run: |
+          mkdir -p workspaces runs results
+          docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/app" \
+            -e HOME=/tmp \
+            -e MPLBACKEND=Agg \
+            -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
+            docking-pro \
+            python /app/scripts/run_validation_benchmark.py \
+              --workspace /app/workspaces/_gate_a \
+              --fresh --limit 4 --engines vina \
+              --exhaustiveness 8 --num-conformers 4 --seed 42 --n-cpu 1 \
+              --out /app/workspaces/_gate_a/out
+
+      # A second, independent workspace. --n-cpu 1 because AutoDock Vina is only
+      # reproducible for a given seed when single-threaded; without it this gate
+      # would fail on thread scheduling rather than on a real regression.
+      - name: Redocking smoke subset, run B (same settings, clean workspace)
+        env:
+          DOCKING_PRO_TIER: enterprise
+        run: |
+          docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/app" \
+            -e HOME=/tmp \
+            -e MPLBACKEND=Agg \
+            -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
+            docking-pro \
+            python /app/scripts/run_validation_benchmark.py \
+              --workspace /app/workspaces/_gate_b \
+              --fresh --limit 4 --engines vina \
+              --exhaustiveness 8 --num-conformers 4 --seed 42 --n-cpu 1 \
+              --out /app/workspaces/_gate_b/out
+
+      # Determinism is the verdict here. The wall-clock check reports "skip":
+      # this subset runs at exhaustiveness 8 with 4 conformers and the ceiling
+      # was measured at 16 with 20, so the gate refuses to compare them.
+      - name: Check release gates (determinism)
+        run: |
+          docker compose run --rm --no-deps \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/app" \
+            -e HOME=/tmp \
+            -e GITHUB_STEP_SUMMARY=/app/workspaces/gate_summary.md \
+            docking-pro \
+            python /app/scripts/check_release_gates.py \
+              --floors /app/src/docking_pro/validation/release_floors.json \
+              --redock /app/workspaces/_gate_a/out/results.json \
+              --redock-repeat /app/workspaces/_gate_b/out/results.json \
+              --json-out /app/workspaces/gate_verdict.json \
+              --github-summary
+          cat workspaces/gate_summary.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload gate artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-smoke-gate
+          path: |
+            workspaces/_gate_a/out/
+            workspaces/_gate_b/out/
+            workspaces/gate_verdict.json
+          if-no-files-found: warn
+
   # P12-008: publish a lightweight combined summary of CI job outcomes for the PR.
   ci-summary:
     runs-on: ubuntu-latest
-    needs: [test, customer-deploy, customer-image-smoke, api-smoke, e2e, sdk-tests, desktop-launch-smoke, gpu-image-smoke, web-build]
+    needs: [test, customer-deploy, customer-image-smoke, api-smoke, e2e, sdk-tests, desktop-launch-smoke, gpu-image-smoke, web-build, validation-smoke-gate]
     if: always() && (github.event_name == 'push' || github.event_name == 'pull_request')
     steps:
       - name: Write combined CI summary
@@ -337,4 +436,5 @@ jobs:
             echo "| desktop-launch-smoke | ${{ needs.desktop-launch-smoke.result }} |"
             echo "| gpu-image-smoke | ${{ needs.gpu-image-smoke.result }} |"
             echo "| web-build | ${{ needs.web-build.result }} |"
+            echo "| validation-smoke-gate | ${{ needs.validation-smoke-gate.result }} |"
           } >> "$GITHUB_STEP_SUMMARY"

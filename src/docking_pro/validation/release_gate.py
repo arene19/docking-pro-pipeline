@@ -1,0 +1,671 @@
+"""Release gate: turn benchmark results into a pass/fail verdict.
+
+``scripts/check_release_gates.py`` is the command; this module is the logic, so
+the rules are unit-testable without running a benchmark. Floors come from
+``release_floors.json`` — a versioned file, not inline CI YAML, so loosening
+one shows up as a reviewable diff with a reason attached.
+
+Four independent checks, each of which can fail a build on its own:
+
+1. **Docking power** — success rate and median RMSD against committed floors.
+2. **Screening power** — mean and worst per-target ROC-AUC, mean EF@1 %, and
+   the fraction of the library that produced a score at all.
+3. **Determinism** — two runs of the same set must agree on every RMSD to the
+   committed number of decimals. Three bugs had to be fixed to earn that
+   property; this is what stops it being lost silently.
+4. **Performance** — seconds per complex / per compound against a committed
+   baseline times a slowdown factor.
+
+A floor of ``null`` is *skipped and reported as skipped*, never treated as
+passing quietly: an unmeasured gate must be visible as unmeasured.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+#: The committed floors shipped with the package.
+DEFAULT_FLOORS_PATH = Path(__file__).resolve().parent / "release_floors.json"
+
+
+@dataclass
+class GateResult:
+    """One check's verdict."""
+
+    name: str
+    status: str  # "pass" | "fail" | "skip"
+    detail: str
+    measured: Any = None
+    floor: Any = None
+
+    @property
+    def failed(self) -> bool:
+        return self.status == "fail"
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "status": self.status,
+            "detail": self.detail,
+            "measured": self.measured,
+            "floor": self.floor,
+        }
+
+
+@dataclass
+class GateReport:
+    """Every check that ran, and whether the build should fail."""
+
+    results: list[GateResult] = field(default_factory=list)
+
+    @property
+    def failures(self) -> list[GateResult]:
+        return [r for r in self.results if r.failed]
+
+    @property
+    def skipped(self) -> list[GateResult]:
+        return [r for r in self.results if r.status == "skip"]
+
+    @property
+    def ok(self) -> bool:
+        return not self.failures
+
+    def add(self, result: GateResult) -> GateResult:
+        self.results.append(result)
+        return result
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "n_checks": len(self.results),
+            "n_failed": len(self.failures),
+            "n_skipped": len(self.skipped),
+            "results": [r.as_dict() for r in self.results],
+        }
+
+    def render(self) -> str:
+        symbols = {"pass": "PASS", "fail": "FAIL", "skip": "SKIP"}
+        lines = ["Release gate", "============", ""]
+        for result in self.results:
+            lines.append(f"[{symbols.get(result.status, '????'):4}] {result.name}")
+            lines.append(f"        {result.detail}")
+        lines.append("")
+        if self.failures:
+            lines.append(f"{len(self.failures)} gate(s) FAILED:")
+            for result in self.failures:
+                lines.append(f"  - {result.name}: {result.detail}")
+        else:
+            lines.append("All gates passed.")
+        if self.skipped:
+            lines.append("")
+            lines.append(
+                f"{len(self.skipped)} gate(s) skipped. A skipped gate guards "
+                "nothing; each line above says why it was skipped."
+            )
+            for result in self.skipped:
+                lines.append(f"  - {result.name}")
+        return "\n".join(lines)
+
+
+def load_floors(path: str | Path | None = None) -> dict[str, Any]:
+    """Load the committed floors file."""
+    resolved = Path(path) if path else DEFAULT_FLOORS_PATH
+    payload = json.loads(resolved.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"Floors file {resolved} is not a JSON object")
+    return payload
+
+
+def _number(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(number) or math.isinf(number) else number
+
+
+def _check_min(
+    report: GateReport,
+    *,
+    name: str,
+    measured: Any,
+    floor: Any,
+    unit: str = "",
+    what: str = "",
+) -> None:
+    """Fail when ``measured`` is below ``floor``; skip when the floor is null."""
+    floor_value = _number(floor)
+    if floor_value is None:
+        report.add(
+            GateResult(
+                name=name,
+                status="skip",
+                detail=f"No floor set for {what or name}. Nothing is being guarded here.",
+                measured=_number(measured),
+                floor=None,
+            )
+        )
+        return
+    measured_value = _number(measured)
+    if measured_value is None:
+        report.add(
+            GateResult(
+                name=name,
+                status="fail",
+                detail=(
+                    f"{what or name} was not measured, but a floor of "
+                    f"{floor_value}{unit} is set. A missing number cannot clear a gate."
+                ),
+                measured=None,
+                floor=floor_value,
+            )
+        )
+        return
+    passed = measured_value >= floor_value
+    report.add(
+        GateResult(
+            name=name,
+            status="pass" if passed else "fail",
+            detail=(
+                f"{what or name} {measured_value:g}{unit} "
+                f"{'>=' if passed else '<'} floor {floor_value:g}{unit}"
+            ),
+            measured=measured_value,
+            floor=floor_value,
+        )
+    )
+
+
+def _check_max(
+    report: GateReport,
+    *,
+    name: str,
+    measured: Any,
+    ceiling: Any,
+    unit: str = "",
+    what: str = "",
+) -> None:
+    """Fail when ``measured`` is above ``ceiling``; skip when the ceiling is null."""
+    ceiling_value = _number(ceiling)
+    if ceiling_value is None:
+        report.add(
+            GateResult(
+                name=name,
+                status="skip",
+                detail=f"No ceiling set for {what or name}. Nothing is being guarded here.",
+                measured=_number(measured),
+                floor=None,
+            )
+        )
+        return
+    measured_value = _number(measured)
+    if measured_value is None:
+        report.add(
+            GateResult(
+                name=name,
+                status="fail",
+                detail=(
+                    f"{what or name} was not measured, but a ceiling of "
+                    f"{ceiling_value}{unit} is set."
+                ),
+                measured=None,
+                floor=ceiling_value,
+            )
+        )
+        return
+    passed = measured_value <= ceiling_value
+    report.add(
+        GateResult(
+            name=name,
+            status="pass" if passed else "fail",
+            detail=(
+                f"{what or name} {measured_value:g}{unit} "
+                f"{'<=' if passed else '>'} ceiling {ceiling_value:g}{unit}"
+            ),
+            measured=measured_value,
+            floor=ceiling_value,
+        )
+    )
+
+
+# ---------------------------------------------------------------- redocking
+
+
+def check_redocking(
+    payload: dict[str, Any], floors: dict[str, Any], *, report: GateReport | None = None
+) -> GateReport:
+    """Docking-power gates for every engine with a floor."""
+    report = report or GateReport()
+    config = (floors.get("redocking") or {}).get("engines") or {}
+    summary = payload.get("summary") or {}
+
+    if not config:
+        report.add(
+            GateResult(
+                name="redocking.floors",
+                status="skip",
+                detail="No redocking floors are configured.",
+            )
+        )
+        return report
+
+    required = _number((floors.get("redocking") or {}).get("accuracy_floors_min_complexes"))
+
+    for engine, limits in sorted(config.items()):
+        row = summary.get(engine)
+        if not row:
+            report.add(
+                GateResult(
+                    name=f"redocking.{engine}.present",
+                    status="fail",
+                    detail=(
+                        f"Engine {engine!r} has floors but produced no summary in the "
+                        "results. Either the run did not include it or it failed."
+                    ),
+                )
+            )
+            continue
+
+        attempted_now = _number(row.get("n_attempted")) or 0.0
+        if required is not None and attempted_now < required:
+            report.add(
+                GateResult(
+                    name=f"redocking.{engine}.accuracy",
+                    status="skip",
+                    detail=(
+                        f"Not comparable: {int(attempted_now)} complexes attempted, "
+                        f"and these floors were measured over {int(required)}. On a "
+                        "handful of complexes the achievable success rates are a "
+                        "coarse ladder -- with 3 evaluated it can only be 0, 33, 67 "
+                        "or 100 % -- so a 70 % floor is unmeetable short of "
+                        "perfection, and one complex without a ligand drops the "
+                        "evaluated fraction below any sensible floor. The cut-down "
+                        "run is gated on determinism, which does not care how many "
+                        "complexes it saw."
+                    ),
+                    measured=attempted_now,
+                    floor=required,
+                )
+            )
+            continue
+
+        _check_min(
+            report,
+            name=f"redocking.{engine}.success_rate",
+            measured=row.get("success_rate_pct"),
+            floor=limits.get("min_success_rate_pct"),
+            unit=" %",
+            what=f"{engine} success rate",
+        )
+        _check_max(
+            report,
+            name=f"redocking.{engine}.median_rmsd",
+            measured=row.get("median_rmsd_angstrom"),
+            ceiling=limits.get("max_median_rmsd_angstrom"),
+            unit=" A",
+            what=f"{engine} median RMSD",
+        )
+
+        attempted = _number(row.get("n_attempted")) or 0.0
+        evaluated = _number(row.get("n_evaluated")) or 0.0
+        fraction = (evaluated / attempted) if attempted else None
+        _check_min(
+            report,
+            name=f"redocking.{engine}.evaluated_fraction",
+            measured=fraction,
+            floor=limits.get("min_evaluated_fraction"),
+            what=(
+                f"{engine} fraction of complexes that produced an RMSD "
+                f"({int(evaluated)}/{int(attempted)})"
+            ),
+        )
+    return report
+
+
+def _settings_mismatch(
+    payload: dict[str, Any], baseline_params: Any
+) -> list[str]:
+    """Describe how a run's docking parameters differ from the baseline's.
+
+    A wall-clock ceiling measured at one set of docking parameters says nothing
+    about a run made at another: halving exhaustiveness halves the work, and a
+    gate that called that a pass would be congratulating itself for running a
+    cheaper benchmark. This file's own policy already says a floor is only
+    meaningful against the protocol it was measured under, so the comparison is
+    checked rather than assumed.
+
+    Returns an empty list when the run is comparable, including when the floors
+    file records no baseline parameters -- an older floors file should not start
+    failing, only stop claiming more than it knows.
+    """
+    if not isinstance(baseline_params, dict) or not baseline_params:
+        return []
+    run_params = ((payload.get("settings") or {}).get("docking_params")) or {}
+    differences: list[str] = []
+    for key, expected in baseline_params.items():
+        actual = run_params.get(key)
+        if actual == expected:
+            continue
+        differences.append(f"{key} {actual!r} vs baseline {expected!r}")
+    return differences
+
+
+def check_redocking_performance(
+    payload: dict[str, Any], floors: dict[str, Any], *, report: GateReport | None = None
+) -> GateReport:
+    """Wall-clock gate: a large slowdown is a customer-facing defect."""
+    report = report or GateReport()
+    config = (floors.get("redocking") or {}).get("performance") or {}
+    if not config:
+        report.add(
+            GateResult(
+                name="redocking.performance",
+                status="skip",
+                detail="No redocking performance ceiling is configured.",
+            )
+        )
+        return report
+
+    mismatch = _settings_mismatch(payload, config.get("baseline_docking_params"))
+    if mismatch:
+        report.add(
+            GateResult(
+                name="redocking.performance.seconds_per_complex",
+                status="skip",
+                detail=(
+                    "Not comparable: this run's docking parameters differ from the "
+                    "ones the ceiling was measured under ("
+                    + "; ".join(mismatch)
+                    + "). A cheaper protocol is faster per complex for reasons "
+                    "that are not a regression, so no verdict is given."
+                ),
+            )
+        )
+        return report
+
+    summary = payload.get("summary") or {}
+    total_seconds = 0.0
+    total_attempts = 0
+    for row in summary.values():
+        total_seconds += _number((row or {}).get("total_seconds")) or 0.0
+        total_attempts += int((row or {}).get("n_attempted") or 0)
+    measured = (total_seconds / total_attempts) if total_attempts else None
+
+    ceiling = _number(config.get("max_seconds_per_complex"))
+    if ceiling is None:
+        baseline = _number(config.get("baseline_seconds_per_complex"))
+        factor = _number(config.get("slowdown_factor"))
+        ceiling = baseline * factor if baseline is not None and factor is not None else None
+
+    _check_max(
+        report,
+        name="redocking.performance.seconds_per_complex",
+        measured=measured,
+        ceiling=ceiling,
+        unit=" s",
+        what="seconds per complex",
+    )
+    return report
+
+
+# ---------------------------------------------------------------- determinism
+
+
+def rmsd_by_key(payload: dict[str, Any]) -> dict[tuple[str, str], float]:
+    """``(pdb_id, engine) -> RMSD`` for every complex that produced one."""
+    out: dict[tuple[str, str], float] = {}
+    for row in payload.get("outcomes") or []:
+        value = _number(row.get("rmsd_angstrom"))
+        if value is None:
+            continue
+        out[(str(row.get("pdb_id", "")), str(row.get("engine", "")))] = value
+    return out
+
+
+def check_determinism(
+    first: dict[str, Any],
+    second: dict[str, Any],
+    floors: dict[str, Any],
+    *,
+    report: GateReport | None = None,
+) -> GateReport:
+    """Two runs of the same set must agree on every RMSD to N decimals.
+
+    Also fails when the two runs evaluated *different* complexes: a run that
+    silently dropped a complex would otherwise agree trivially on the rest.
+    """
+    report = report or GateReport()
+    config = (floors.get("redocking") or {}).get("determinism") or {}
+    decimals = int(config.get("rmsd_decimals") or 3)
+    max_drift = int(config.get("max_drifted_complexes") or 0)
+
+    left = rmsd_by_key(first)
+    right = rmsd_by_key(second)
+
+    if not left or not right:
+        report.add(
+            GateResult(
+                name="redocking.determinism.coverage",
+                status="fail",
+                detail=(
+                    "One of the two runs produced no RMSD at all "
+                    f"({len(left)} and {len(right)} complexes), so determinism "
+                    "cannot be asserted."
+                ),
+            )
+        )
+        return report
+
+    only_left = sorted(f"{k[0]}/{k[1]}" for k in left.keys() - right.keys())
+    only_right = sorted(f"{k[0]}/{k[1]}" for k in right.keys() - left.keys())
+    if only_left or only_right:
+        report.add(
+            GateResult(
+                name="redocking.determinism.same_complexes",
+                status="fail",
+                detail=(
+                    "The two runs did not evaluate the same complexes. "
+                    f"Only in run 1: {only_left or 'none'}. "
+                    f"Only in run 2: {only_right or 'none'}."
+                ),
+            )
+        )
+    else:
+        report.add(
+            GateResult(
+                name="redocking.determinism.same_complexes",
+                status="pass",
+                detail=f"Both runs evaluated the same {len(left)} complex/engine pairs.",
+                measured=len(left),
+            )
+        )
+
+    shared = left.keys() & right.keys()
+    drifted: list[str] = []
+    worst_delta = 0.0
+    for key in sorted(shared):
+        a = round(left[key], decimals)
+        b = round(right[key], decimals)
+        worst_delta = max(worst_delta, abs(left[key] - right[key]))
+        if a != b:
+            drifted.append(f"{key[0]}/{key[1]}: {a} vs {b}")
+
+    passed = len(drifted) <= max_drift
+    report.add(
+        GateResult(
+            name="redocking.determinism.rmsd_drift",
+            status="pass" if passed else "fail",
+            detail=(
+                f"{len(drifted)} of {len(shared)} "
+                f"complex/engine pairs differ at {decimals} decimals "
+                f"(allowed: {max_drift}; largest raw difference {worst_delta:.6f} A)"
+                + (f". Drifted: {'; '.join(drifted[:10])}" if drifted else "")
+            ),
+            measured=len(drifted),
+            floor=max_drift,
+        )
+    )
+    return report
+
+
+# ---------------------------------------------------------------- screening
+
+
+def check_screening(
+    payload: dict[str, Any], floors: dict[str, Any], *, report: GateReport | None = None
+) -> GateReport:
+    """Screening-power gates for every engine with a floor."""
+    report = report or GateReport()
+    config = (floors.get("screening") or {}).get("engines") or {}
+    summary = payload.get("summary") or {}
+    overall = summary.get("overall") or {}
+    per_target = summary.get("per_target") or []
+
+    if not config:
+        report.add(
+            GateResult(
+                name="screening.floors",
+                status="skip",
+                detail="No screening floors are configured.",
+            )
+        )
+        return report
+
+    for engine, limits in sorted(config.items()):
+        row = overall.get(engine)
+        if not row:
+            report.add(
+                GateResult(
+                    name=f"screening.{engine}.present",
+                    status="fail",
+                    detail=(
+                        f"Engine {engine!r} has floors but produced no screening "
+                        "summary in the results."
+                    ),
+                )
+            )
+            continue
+
+        _check_min(
+            report,
+            name=f"screening.{engine}.mean_roc_auc",
+            measured=row.get("mean_roc_auc"),
+            floor=limits.get("min_mean_roc_auc"),
+            what=f"{engine} mean per-target ROC-AUC",
+        )
+        _check_min(
+            report,
+            name=f"screening.{engine}.worst_roc_auc",
+            measured=row.get("worst_roc_auc"),
+            floor=limits.get("min_worst_roc_auc"),
+            what=(
+                f"{engine} worst per-target ROC-AUC — a mean can hide one target "
+                "at chance, so the worst target is gated separately"
+            ),
+        )
+        _check_min(
+            report,
+            name=f"screening.{engine}.mean_ef_1pct",
+            measured=row.get("mean_ef_1pct"),
+            floor=limits.get("min_mean_ef_1pct"),
+            what=f"{engine} mean EF@1%",
+        )
+
+        engine_targets = [t for t in per_target if t.get("engine") == engine]
+        total = sum(int(t.get("n_compounds_in_set") or 0) for t in engine_targets)
+        scored = sum(int(t.get("n_scored") or 0) for t in engine_targets)
+        fraction = (scored / total) if total else None
+        _check_min(
+            report,
+            name=f"screening.{engine}.scored_fraction",
+            measured=fraction,
+            floor=limits.get("min_scored_fraction"),
+            what=(
+                f"{engine} fraction of the library that produced a score "
+                f"({scored}/{total})"
+            ),
+        )
+    return report
+
+
+def check_screening_performance(
+    payload: dict[str, Any], floors: dict[str, Any], *, report: GateReport | None = None
+) -> GateReport:
+    """Wall-clock gate for the screening benchmark."""
+    report = report or GateReport()
+    config = (floors.get("screening") or {}).get("performance") or {}
+    if not config:
+        report.add(
+            GateResult(
+                name="screening.performance",
+                status="skip",
+                detail="No screening performance ceiling is configured.",
+            )
+        )
+        return report
+
+    per_target = ((payload.get("summary") or {}).get("per_target")) or []
+    # Wall clock, not engine time: the ceiling guards what a customer waits.
+    # Older payloads only carry total_seconds, so fall back to it.
+    total_seconds = sum(
+        _number(t.get("wall_clock_seconds"))
+        or _number(t.get("engine_seconds"))
+        or _number(t.get("total_seconds"))
+        or 0.0
+        for t in per_target
+    )
+    total_compounds = sum(int(t.get("n_compounds_in_set") or 0) for t in per_target)
+    measured = (total_seconds / total_compounds) if total_compounds else None
+
+    ceiling = _number(config.get("max_seconds_per_compound"))
+    if ceiling is None:
+        baseline = _number(config.get("baseline_seconds_per_compound"))
+        factor = _number(config.get("slowdown_factor"))
+        ceiling = baseline * factor if baseline is not None and factor is not None else None
+
+    _check_max(
+        report,
+        name="screening.performance.seconds_per_compound",
+        measured=measured,
+        ceiling=ceiling,
+        unit=" s",
+        what="seconds per compound",
+    )
+    return report
+
+
+# ---------------------------------------------------------------- all
+
+
+def evaluate(
+    *,
+    floors: dict[str, Any],
+    redocking: dict[str, Any] | None = None,
+    redocking_repeat: dict[str, Any] | None = None,
+    screening: dict[str, Any] | None = None,
+) -> GateReport:
+    """Run every gate for which results were supplied."""
+    report = GateReport()
+    if redocking is not None:
+        check_redocking(redocking, floors, report=report)
+        check_redocking_performance(redocking, floors, report=report)
+        if redocking_repeat is not None:
+            check_determinism(redocking, redocking_repeat, floors, report=report)
+    if screening is not None:
+        check_screening(screening, floors, report=report)
+        check_screening_performance(screening, floors, report=report)
+    if not report.results:
+        report.add(
+            GateResult(
+                name="gate.inputs",
+                status="fail",
+                detail="No benchmark results were supplied, so no gate could run.",
+            )
+        )
+    return report

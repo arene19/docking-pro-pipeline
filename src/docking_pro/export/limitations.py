@@ -100,6 +100,11 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "poses are not rejected. Receptor prep still removes metals and cofactors BY "
     "DEFAULT; enable 'keep metals and cofactors' in Setup for a metalloprotein, because "
     "no pose check can repair a pocket docked without its metal.",
+    "Screening power (enrichment of actives over decoys) has been measured only on the "
+    "shipped pdb_ccd_screen_v1 set, whose decoys are presumed inactive rather than "
+    "measured inactive; it is not DUD-E or LIT-PCBA and its figures must not be "
+    "compared with published DUD-E numbers. See docs/VALIDATION.md for the per-target "
+    "results and docs/validation/latest.json for the machine-readable form.",
 )
 
 SCORE_DISCLAIMER = (

@@ -59,6 +59,43 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 - These sets are **example / demo compounds for workflow setup** only. They are **not** validated screening collections, **not** DUD-E or LIT-PCBA downloads, **not** customer assay libraries, and carry **no therapeutic claims**.
 - Ligand IDs use synthetic prefixes (`PRESET_FRAG_*`, `PRESET_DRUG_*`, `PRESET_DIV_*`) so they are not confused with real project compounds. Replace them with your own library for real triage work.
 
+## Screening power (enrichment of actives over decoys)
+
+- Screening power **has been measured** on the shipped `pdb_ccd_screen_v1` set
+  and the numbers, including the poor ones, are published per target in
+  [VALIDATION.md](VALIDATION.md#results--screening-power). Read them before
+  quoting an enrichment figure for this app.
+- **The set is not DUD-E and not LIT-PCBA.** Its actives are drug-like
+  components observed co-crystallised with the target in the PDB, and its
+  decoys are property-matched components never observed with the target or
+  with any protein in the target's EC class. Both come from the PDB Chemical
+  Component Dictionary (CC0). Do **not** compare these numbers with published
+  DUD-E results — different decoy chemistry, different set size, different
+  difficulty.
+- **"Active" here means "demonstrated binder", not "potent".** There is no
+  affinity threshold: a ligand that crystallised at 100 µM counts the same as
+  one at 1 nM. The actives are also biased towards chemotypes that crystallise
+  well and towards the targets' most-studied series.
+- **"Decoy" means "presumed inactive", not "measured inactive".** A decoy that
+  genuinely binds the target is mislabelled, and every such compound pushes the
+  measured enrichment *down*. The published number is therefore conservative,
+  not flattered.
+- **A per-target number is the only honest one.** A mean across targets can
+  hide a target at chance, so the published table reports every target
+  separately and names any target below random. There is deliberately no
+  pooled across-target AUC: docking scores from different receptors are not on
+  a common scale, so pooling them measures the receptors rather than the
+  method.
+- **EF@1% is coarse on a set this size.** With a few hundred compounds per
+  target the top 1 % is a handful of molecules, so EF@1% moves in large steps.
+  The published table reports the cut size and the ceiling next to the value.
+- **BEDROC's random baseline is not 0.5.** It depends on the active fraction
+  and on alpha; the published table reports the baseline beside every BEDROC.
+- The benchmark runs with the pre-dock **PAINS and synthetic-accessibility
+  filters off**, so every compound reaches the engine and the metric's
+  denominator is the whole library. A normal run with the shipped defaults
+  filters some compounds before docking.
+
 ## ADMET and developability
 
 - **Lipinski, QED, SA, PAINS** are rule-based filters suitable for early triage. Pre-dock PAINS/SA apply to parent SMILES only (see Docking scores / prep notes above).
@@ -77,7 +114,9 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 
 - Set **random seed** in run settings for reproducible conformer embedding and Vina/GNINA stochastic steps.
 - Software versions and seed are recorded in the run **manifest** and PDF export when available.
-- Container updates (RDKit, Vina, GNINA) may change numeric results slightly even with the same seed.
+- Container updates (RDKit, Vina, GNINA) may change numeric results slightly even with the same seed. **This is now gated rather than merely disclosed**: CI runs a redocking subset twice in two clean workspaces on every pull request and fails the build if any RMSD differs at three decimals (`validation-smoke-gate` in `.github/workflows/ci.yml`). A change that moves the numbers has to be a deliberate, reviewed one.
+- AutoDock Vina is only bit-reproducible for a given seed when run **single-threaded**. A multi-threaded run at the same seed can differ in the last decimals; the determinism gate therefore pins `--n-cpu 1`.
+- Accuracy and wall-clock floors live in `src/docking_pro/validation/release_floors.json`, so loosening one is a reviewable diff with a stated reason rather than an edit inside CI YAML.
 
 ## Cloud and API
 
