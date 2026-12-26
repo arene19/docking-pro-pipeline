@@ -20,6 +20,7 @@ from docking_pro.validation.screening_power import (
     ScreeningCompound,
     ScreeningSet,
     ScreeningTarget,
+    _implausible_runtimes,
     _receptor_prep_record,
     _scores_from_frames,
     _select_compounds,
@@ -702,8 +703,17 @@ def test_a_workspace_root_that_does_not_exist_is_an_error_not_a_new_tree(
 # --------------------------------------------------------------------------
 
 
-def test_throughput_spread_reports_the_range_and_refuses_to_name_a_cause() -> None:
-    """The spread must be reported, and must not be presented as diagnosed."""
+def test_throughput_spread_reports_the_range_and_points_at_the_evidence() -> None:
+    """The spread must be reported, with the reader pointed at what settles it.
+
+    This assertion used to require the note to name no cause at all, which was
+    right while nothing had been measured. The first full run measured it:
+    per-chunk throughput tracks the chunk's mean heavy-atom count at r = +0.92,
+    and effective_workers held steady at about 0.6 throughout, so the run's own
+    parallelism did not vary and cannot be the explanation. The note now says
+    that, and tells the reader which field to check rather than leaving them to
+    pick a cause by instinct.
+    """
     from docking_pro.validation.screening_power import _throughput_spread
 
     timings = [
@@ -719,10 +729,13 @@ def test_throughput_spread_reports_the_range_and_refuses_to_name_a_cause() -> No
     assert spread["spread_factor"] == round(63.7 / 11.5, 2)
     assert spread["min_effective_workers"] == 1.4
     assert spread["max_effective_workers"] == 6.8
-    # The note must offer both candidates and claim neither.
     note = spread["note"].lower()
-    assert "more than one possible cause" in note
-    assert "do not establish which" in note
+    # Names the dominant cause, which is measured, ...
+    assert "size and flexibility" in note
+    # ... points at the field that rules the other one in or out, ...
+    assert "effective_workers" in note
+    # ... and still refuses to let a mean stand in for the range.
+    assert "never as a single mean" in note
 
 
 def test_throughput_spread_is_absent_rather_than_fabricated_from_one_chunk() -> None:
@@ -825,3 +838,97 @@ def test_the_prep_record_reaches_the_per_target_summary(isolated_root) -> None:
     )
 
     assert summary["receptor_prep"]["tool"] == "adfr"
+
+
+# --------------------------------------------------------------------------
+# a runtime longer than the window it was measured in
+# --------------------------------------------------------------------------
+
+
+def test_a_runtime_longer_than_its_own_chunk_is_rejected_as_a_clock_artefact() -> None:
+    """The real case, with the real numbers.
+
+    The host slept for eleven and a half hours during cdk2 chunk 6. The
+    pipeline times a compound on a clock that keeps running through a VM
+    suspend; the harness times a chunk with time.monotonic(), which does not.
+    So one ligand came back claiming 41 583 s inside a chunk the harness
+    measured at 1 198 s. No number of cores makes that possible: the chunk's
+    elapsed time is the whole window.
+    """
+    chunk_seconds = {
+        "cdk2_D_YZV": 41583.04,
+        "cdk2_D_4QB": 49.91,
+        "cdk2_D_C24": 47.71,
+    }
+
+    bad = _implausible_runtimes(chunk_seconds, 1198.0)
+
+    assert set(bad) == {"cdk2_D_YZV"}
+    assert _implausible_runtimes(chunk_seconds, 50000.0) == {}, (
+        "a long chunk makes the same runtime possible; the test is relative"
+    )
+    assert _implausible_runtimes(chunk_seconds, 0.0) == {}, (
+        "with no measured window there is nothing to judge against"
+    )
+
+
+def test_an_implausible_runtime_is_excluded_from_the_rate_but_still_reported() -> None:
+    """Excluded from the aggregate, never deleted from the record.
+
+    An eleven-hour artefact left in the numerator turns cdk2's 14 s a compound
+    into 100 s. Silently dropping it instead would leave no trace that the
+    machine had slept at all.
+    """
+    target = _target("t", n_actives=2, n_decoys=3)
+    outcomes = []
+    for index, compound in enumerate(target.compounds):
+        outcomes.append(
+            CompoundOutcome(
+                target="t",
+                engine="vina",
+                compound_id=compound.compound_id,
+                label=compound.label,
+                status="scored",
+                score=-9.0 + index,
+                seconds=41583.0 if index == 0 else 10.0,
+                seconds_implausible=index == 0,
+            )
+        )
+
+    summary = summarize_target(outcomes, target=target, engine="vina")
+
+    assert summary["engine_seconds"] == 40.0
+    assert summary["seconds_per_compound"] == 10.0
+    assert summary["n_runtimes_excluded_as_implausible"] == 1
+    assert summary["implausible_runtime_compound_ids"] == [
+        target.compounds[0].compound_id
+    ]
+    # The raw figure survives on the outcome itself.
+    assert outcomes[0].as_dict()["seconds"] == 41583.0
+    assert outcomes[0].as_dict()["seconds_implausible"] is True
+
+
+def test_enrichment_is_untouched_by_a_timing_artefact() -> None:
+    """Scores do not come from the clock, so the metrics must not move."""
+    target = _target("t", n_actives=5, n_decoys=15)
+    clean = _outcomes(target)
+    dirty = [
+        CompoundOutcome(
+            target=o.target,
+            engine=o.engine,
+            compound_id=o.compound_id,
+            label=o.label,
+            status=o.status,
+            score=o.score,
+            seconds=99999.0 if i == 0 else o.seconds,
+            seconds_implausible=i == 0,
+        )
+        for i, o in enumerate(clean)
+    ]
+
+    before = summarize_target(clean, target=target, engine="vina")
+    after = summarize_target(dirty, target=target, engine="vina")
+
+    assert before["roc_auc"] == after["roc_auc"]
+    assert before["ef_1pct"] == after["ef_1pct"]
+    assert before["bedroc_alpha20"] == after["bedroc_alpha20"]

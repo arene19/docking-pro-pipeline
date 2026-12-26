@@ -198,6 +198,7 @@ class CompoundOutcome:
     score: float | None = None
     ccd_id: str = ""
     seconds: float | None = None
+    seconds_implausible: bool = False
     detail: str = ""
 
     @property
@@ -375,11 +376,17 @@ def _throughput_spread(chunk_timings: list[dict[str, Any]] | None) -> dict[str, 
     """Summarise how much per-chunk throughput varied, and how parallel it ran.
 
     A single seconds-per-compound figure for a run whose chunks ranged from 8
-    to 64 seconds a compound tells the reader nothing true. Reporting the
-    spread beside the effective worker count lets them see whether the
-    variation came from the machine being busy or from the run itself using a
-    different number of cores — a distinction a mean erases, and one that
-    cannot be recovered after the fact.
+    to 64 seconds a compound tells the reader nothing true.
+
+    The spread is mostly chemistry. Vina's cost rises with the size and
+    flexibility of the ligand, so a chunk of large flexible molecules is
+    genuinely slower than a chunk of fragments; on the first full run of this
+    set, per-chunk throughput correlated with the chunk's mean heavy-atom
+    count at r = +0.92, which leaves little for anything else to explain.
+    ``effective_workers`` -- engine seconds over elapsed -- is reported beside
+    it so the other candidate can be checked rather than argued about: if it
+    holds steady across chunks, the run's own parallelism did not vary and is
+    not the cause.
     """
     rates = [
         entry["seconds_per_compound"]
@@ -409,11 +416,40 @@ def _throughput_spread(chunk_timings: list[dict[str, Any]] | None) -> dict[str, 
         "min_effective_workers": round(min(workers), 2) if workers else None,
         "max_effective_workers": round(max(workers), 2) if workers else None,
         "note": (
-            "Per-chunk throughput, not a benchmark of speed. The spread has more "
-            "than one possible cause — other work on the machine, and variation in "
-            "how many workers the run itself used — and these figures do not "
-            "establish which. Read them together, not as a single mean."
+            "Per-chunk throughput, not a benchmark of speed. Chunks differ in "
+            "the size and flexibility of the molecules they hold, and Vina "
+            "costs more on both, so most of this spread is the chemistry "
+            "rather than the machine. Check effective_workers before blaming "
+            "contention: if it is steady across chunks the run's parallelism "
+            "did not vary. Read these together, never as a single mean."
         ),
+    }
+
+
+def _implausible_runtimes(
+    chunk_seconds: dict[str, float], chunk_elapsed: float
+) -> dict[str, float]:
+    """Per-compound runtimes that exceed the window they were measured in.
+
+    A compound cannot take longer than the chunk that contains it, however
+    many cores the chunk used: the chunk's elapsed time is the whole window.
+    A runtime above it is not a slow dock, it is a clock artefact, and this
+    benchmark met a clear one. The pipeline times a compound on a clock that
+    keeps running while the Docker VM is suspended; the harness times a chunk
+    with ``time.monotonic()``, which does not. When the host slept for eleven
+    and a half hours mid-run, the single ligand in flight absorbed the whole
+    sleep as its own docking time -- 41 583 s inside a chunk that the monotonic
+    clock says took 1 198 s.
+
+    Such a value is excluded from the timing aggregates and reported, never
+    quietly corrected: the raw figure stays on the outcome so the artefact can
+    still be seen.
+    """
+    if chunk_elapsed <= 0:
+        return {}
+    ceiling = chunk_elapsed + 1.0  # a second of slack for rounding
+    return {
+        name: value for name, value in chunk_seconds.items() if float(value) > ceiling
     }
 
 
@@ -482,6 +518,13 @@ def summarize_target(
     scored = [o for o in relevant if o.scored]
     unscored = [o for o in relevant if not o.scored]
 
+    # Every compound costs time, scored or not, so the numerator covers them
+    # all; the rate is per compound that produced a score, which is what the
+    # field has always meant. Runtimes judged impossible are out of both.
+    timed = [o for o in relevant if not o.seconds_implausible]
+    timed_seconds = sum(o.seconds or 0.0 for o in timed)
+    timed_scored = [o for o in timed if o.scored]
+
     n_actives_total = sum(1 for o in relevant if o.label == 1)
     n_decoys_total = sum(1 for o in relevant if o.label == 0)
     n_actives_scored = sum(1 for o in scored if o.label == 1)
@@ -507,9 +550,16 @@ def summarize_target(
         # Engine time, and the time a customer actually waits. The second is
         # larger: it includes receptor prep, ligand embedding, protonation,
         # pose IO and reporting, and it is what the performance gate uses.
-        "engine_seconds": round(sum(o.seconds or 0.0 for o in relevant), 1),
+        # Timing aggregates skip runtimes the harness judged impossible (a
+        # compound cannot outlast the chunk containing it). They are listed
+        # below rather than deleted: the raw value stays on the outcome.
+        "engine_seconds": round(timed_seconds, 1),
         "seconds_per_compound": (
-            round(sum(o.seconds or 0.0 for o in relevant) / len(scored), 2) if scored else None
+            round(timed_seconds / len(timed_scored), 2) if timed_scored else None
+        ),
+        "n_runtimes_excluded_as_implausible": len(relevant) - len(timed),
+        "implausible_runtime_compound_ids": sorted(
+            o.compound_id for o in relevant if o.seconds_implausible
         ),
         "receptor_prep": receptor_prep,
         "chunk_timings": list(chunk_timings or []),
@@ -832,6 +882,7 @@ def run_screening_benchmark(
             scores: dict[str, float] = {}
             per_compound_seconds: dict[str, float] = {}
             chunk_timings: list[dict[str, Any]] = []
+            implausible_ids: dict[str, float] = {}
             errors: dict[str, str] = {}
             chunk_failures: list[str] = []
             fatal: str | None = None
@@ -887,7 +938,18 @@ def run_screening_benchmark(
                 chunk_elapsed = time.monotonic() - clock - sum(
                     entry["seconds"] for entry in chunk_timings
                 )
-                chunk_engine_seconds = float(sum(chunk_seconds.values()))
+                bad = _implausible_runtimes(chunk_seconds, chunk_elapsed)
+                implausible_ids.update(bad)
+                chunk_engine_seconds = float(
+                    sum(v for k, v in chunk_seconds.items() if k not in bad)
+                )
+                if bad:
+                    _say(
+                        f"    {target.key}/{engine}: chunk {number} reported "
+                        f"{len(bad)} runtime(s) longer than the chunk itself "
+                        f"({', '.join(sorted(bad))}); excluded from the timing "
+                        "aggregates as a clock artefact, scores are unaffected"
+                    )
                 chunk_timings.append(
                     {
                         "chunk": number,
@@ -896,6 +958,9 @@ def run_screening_benchmark(
                         "n_scored": len(chunk_scores),
                         "seconds": round(chunk_elapsed, 1),
                         "engine_seconds": round(chunk_engine_seconds, 1),
+                        "implausible_runtimes": {
+                            name: round(float(value), 1) for name, value in sorted(bad.items())
+                        },
                         "seconds_per_compound": (
                             round(chunk_elapsed / len(chunk_scores), 2)
                             if chunk_scores
@@ -983,6 +1048,7 @@ def run_screening_benchmark(
                         seconds=round(
                             per_compound_seconds.get(compound.compound_id, fallback_seconds), 2
                         ),
+                        seconds_implausible=compound.compound_id in implausible_ids,
                         detail=(
                             ""
                             if score is not None
