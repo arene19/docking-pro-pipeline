@@ -1003,3 +1003,35 @@ def test_the_preflight_runs_before_a_single_compound_is_docked(
         module.run_screening_benchmark(screening_set, engines=["vina"])
 
     assert called == [], "nothing may be docked before the feature check passes"
+
+
+def test_summarize_target_itself_refuses_on_an_academic_tier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pin the contract at the gate, not only at the preflight.
+
+    The preflight protects anyone who enters through
+    ``run_screening_benchmark``. ``summarize_target`` is reachable without it --
+    the publisher and any future caller can hold outcomes and ask for a summary
+    -- and it is the function that actually crosses the
+    ``Feature.BENCHMARK_PACK`` boundary, because it computes its metrics with
+    the product's own ``build_benchmark_report``.
+
+    So the intended academic behaviour is asserted here directly: a refusal,
+    with a message, and NOT a quietly degraded number. A metric that silently
+    becomes None or zero on an unlicensed tier would be far worse than an error,
+    because it would be published.
+    """
+    target = _target("t", n_actives=5, n_decoys=15)
+    outcomes = _outcomes(target)
+
+    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
+    with pytest.raises(PermissionError) as caught:
+        summarize_target(outcomes, target=target, engine="vina")
+    assert "BENCHMARK_PACK" in str(caught.value)
+
+    # And the same call succeeds once the feature is there, so the test is
+    # pinning the gate rather than a broken summariser.
+    monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
+    summary = summarize_target(outcomes, target=target, engine="vina")
+    assert summary["roc_auc"] is not None
