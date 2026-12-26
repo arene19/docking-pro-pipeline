@@ -1,0 +1,125 @@
+=== WAVE 1 · CHAT 1 of 6 · RUN IN PARALLEL WITH Q2 AND Q3 ===
+MODEL: Opus 5, effort high.
+(Do not use 5.5/5.6 here — this prompt edits src/docking_pro/pipeline/, which gets
+safety-flagged on those models. If you are on 5.5/5.6, stop and switch first.)
+
+GOAL
+Give Arene Docking a second physics-based scoring function and a real consensus
+rank, so Pro has a scientific differentiator that works on CPU. Today the app has
+exactly one scoring family (Vina + GNINA CNN), GNINA is GPU-edition-only
+(docs/VALIDATION.md proves it cannot start on CPU), and `_consensus_residues` in
+pipeline/analysis.py is about PLIP residues, not scores. There is no rank
+aggregation anywhere in src/.
+
+ALREADY VERIFIED FOR YOU — DO NOT RE-LITIGATE THIS
+Vinardo is free. It needs no new binary and no Dockerfile change. Checked against
+the shipped image docking-pro:1.0.4 on 2026-12-25:
+
+    $ docker run --rm --entrypoint python docking-pro:1.0.4 -c "..."
+    pip vina version: 1.2.7
+      sf_name='vina'     OK
+      sf_name='vinardo'  OK
+      sf_name='ad4'      OK
+
+The pipeline docks through the Python API, not the CLI: `from vina import Vina` with
+`Vina(sf_name="vina", ...)` hardcoded at src/docking_pro/pipeline/docking_engine.py
+lines 550/561, 724/726, 841/843 and 900/913, plus covalent_engine.py:254.
+`requirements-docker.txt` pins `vina==1.2.7`, and run_manager.py:89-100 records that
+module version in the run manifest (CLI only as a fallback), so the "Vina 1.2.7" in
+docs/VALIDATION.md is accurate.
+
+So Vinardo is a parameter change at those call sites — thread the scoring function
+through instead of hardcoding `sf_name="vina"`. Do not install smina. Do not touch
+the Dockerfile for this.
+
+Two notes while you are in there:
+- `ad4` instantiates too, but AutoDock4 scoring needs precomputed affinity maps
+  rather than the on-the-fly `compute_vina_maps` path the app uses. It is NOT a
+  freebie. Leave it out of v1; note it in the PR as a possible third engine.
+- The image also carries apt's `autodock-vina` 1.2.3 CLI binary, which the docking
+  path never uses. It is a version-confusion hazard sitting next to the pinned 1.2.7
+  module. Not your job to remove it, but mention it in the PR so someone decides.
+
+SCOPE — build these three things
+
+1. Vinardo as a second scoring function.
+   - Thread the scoring function through the engine plumbing in
+     src/docking_pro/pipeline/docking_engine.py: replace the five hardcoded
+     `sf_name="vina"` sites with the run's configured function, and do the same in
+     covalent_engine.py:254 if covalent docking should support it (decide and say why).
+   - `scoring_engine` already flows through the module (lines 168, 344, 403, 1098,
+     1136, 1213) as a vina/gnina selector — extend that existing concept rather than
+     adding a parallel one.
+   - Vinardo scores are NOT on the same scale as Vina scores. Any surface that shows
+     a score must say which function produced it, and `Heuristic_Binder_Band`
+     thresholds derived for Vina must not be silently reused for Vinardo. Either
+     re-derive the band or suppress it for Vinardo and say so.
+
+2. Consensus rank across available engines.
+   New module: src/docking_pro/pipeline/consensus.py
+   - Rank-based aggregation (per-target rank of each ligand under each engine, then
+     combine). Implement at least Borda/mean-rank and reciprocal-rank; pick one
+     default and say in the docstring why. Rank aggregation, not score averaging —
+     Vina and Vinardo scores are not on a common scale and must never be averaged.
+   - Output columns: `Consensus_Rank`, `Consensus_Engines` (which engines actually
+     contributed), `Rank_Disagreement` (spread of per-engine ranks — this is the
+     honest uncertainty signal and is arguably more useful to a chemist than the
+     consensus itself; surface it).
+   - Degrade cleanly: one engine available = consensus is that engine's rank, and
+     `Consensus_Engines` says so. Never present a one-engine "consensus".
+   - Cost: running two scoring functions roughly doubles dock time. Make consensus
+     opt-in per run, show the expected cost before the user commits (the app already
+     has workflow/complexity_estimate.py — reuse it), and do not make it a default.
+
+3. Fix the ensemble-docking optimism.
+   docs/SCIENTIFIC_LIMITATIONS.md admits ensemble mode reports the best-scoring
+   receptor frame and that the engine supports a worst-frame mode that is not
+   exposed. Best-of-N across frames inflates scores. Expose the frame-aggregation
+   mode (best / mean / worst) in station YAML and the Run settings UI, default it
+   to mean, and report `ensemble_score_spread` alongside the headline number
+   rather than only in a sidecar. Update that limitations bullet to match reality.
+
+WIRING
+- Feature gating: add a `CONSENSUS_SCORING = "consensus_scoring"` member to the
+  `Feature` enum in src/docking_pro/licensing/tier_manager.py (line ~20). INSERT IT
+  IMMEDIATELY AFTER `BENCHMARK_PACK` — chat Q3 is appending at the end of the same
+  enum in parallel, and a different anchor line means no merge conflict. Pro+ only;
+  Academic gets the existing teaser/upgrade-CTA treatment.
+- Run settings UI: web/src/pages/RunPage.tsx (engine selection + ensemble mode).
+  Do NOT touch web/src/pages/ResultsPage.tsx or export/report_export.py's
+  EXPORT_COLUMNS — three later chats own the results table and will conflict with you.
+  Expose consensus columns through whatever the run already returns; results-table
+  presentation is Q4's job.
+- Docs: docs/TIER_COMPARISON.md (new Pro row), README.md feature highlights,
+  docs/SCIENTIFIC_LIMITATIONS.md (what consensus does and does not buy you; that
+  rank aggregation improves enrichment on average but does not calibrate affinity;
+  that Vinardo and Vina scores are not comparable), and the LIMITATIONS_BULLETS
+  tuple in src/docking_pro/export/limitations.py if your change alters what the app
+  claims. That tuple and the doc must stay in sync.
+
+TESTS — these must prove it works, not just that it runs
+- Vinardo actually produces different scores from Vina on the same receptor/ligand
+  (a test asserting only "returns a float" proves nothing).
+- The scoring function reaching the engine is the one the run asked for — assert at
+  the `Vina(sf_name=...)` boundary, so a future refactor cannot silently re-hardcode
+  "vina" the way it is hardcoded today.
+- Rank aggregation is correct against hand-computed fixtures: known per-engine
+  ranks in, known consensus rank out. Include a tie case and a
+  ligand-missing-from-one-engine case.
+- Single-engine input yields that engine's rank and `Consensus_Engines` reporting
+  one engine.
+- `Rank_Disagreement` is 0 when engines agree and large when they are reversed.
+- Vina-derived binder-band thresholds are not applied to Vinardo scores.
+- Ensemble mean/worst/best each select the score they claim to, on a fixture with
+  three frames and known per-frame scores.
+- Tier gating: Academic cannot reach consensus scoring (match the existing gating
+  tests' style).
+- Run the suite the way CI does: `docker exec docking-pro python -m pytest tests/ -q`.
+
+HOUSE RULES
+- Work in a git worktree. Merge commits only. No stash, no force-push.
+- Do not fork existing math or helpers — reuse what is in pipeline/ and chemistry/.
+- Honesty over polish: if Vinardo turns out not to improve anything on this app's
+  benchmark set, say so in docs/VALIDATION.md and ship the finding. A measured
+  negative result is worth more here than an unmeasured feature.
+- End with a PR. Commit trailer: Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>

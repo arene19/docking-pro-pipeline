@@ -1,0 +1,92 @@
+=== WAVE 1 · CHAT 3 of 6 · RUN IN PARALLEL WITH Q1 AND Q2 ===
+MODEL: Opus 5.5, effort medium. (This chat touches db/, api/ and React — it should
+not trip anything. If it does flag, switch to Opus 5 effort high.)
+
+GOAL
+Everything in this app is run-shaped. A medicinal chemist works compound-shaped.
+Their real question is "have we docked this compound before, against which targets,
+what did it score, and what did we decide about it?" — and the app cannot answer it.
+Grep confirms there is no shortlist, no tag, no triage decision, no cross-run
+compound view anywhere in src/ or web/src/.
+
+This is the feature that makes a lab unable to leave, and it is genuine QoL rather
+than a lock-in gimmick: the data is already theirs, it is just not indexed.
+
+SCOPE
+
+1. Compound registry.
+   - Key compounds on InChIKey computed from the parent SMILES (RDKit is already a
+     dependency). Use the full InChIKey; also store the skeleton (first block) so
+     stereoisomers and protomers of one parent can be grouped. Record which
+     normalisation you applied (the app already strips salts to the largest organic
+     fragment — reuse that path, do not reimplement it).
+   - Extend src/docking_pro/db/workspace_db.py. READ ITS MIGRATION POLICY DOCSTRING
+     FIRST and obey it: numbered, idempotent, re-runnable migration, bump
+     PRAGMA user_version, never edit historical DDL in place. Installs in the field
+     must upgrade cleanly.
+   - Tables: compounds (InChIKey, skeleton, canonical SMILES, first seen, properties),
+     compound_runs (link to run_id/target/score/pose), decisions (append-only).
+   - The registry must work on every tier for the user's own station, not just
+     Enterprise team workspaces. If _team.db is Enterprise-only, put the per-station
+     index where every tier can use it and say where in the docs.
+
+2. Triage decisions — append-only, never overwritten.
+   - States: untriaged / shortlisted / ordered / rejected, plus a free-text reason
+     and who/when. An append-only decision log, so "why did we drop this in March"
+     is answerable. This doubles as audit-trail material for the Enterprise
+     compliance pack.
+   - Bulk actions from a results selection (shortlist these 20).
+
+3. Surfaces.
+   - New React page (web/src/pages/) + route in the app shell: a compound view —
+     search by SMILES/InChIKey/ID, one row per compound, every run it appeared in,
+     best score per target, current decision, decision history.
+   - A "seen before" signal at ligand upload time: when a pasted/uploaded ligand
+     matches a registered InChIKey, say so inline (previous best score, previous
+     decision) BEFORE the user spends an hour of compute re-docking it. This is the
+     single highest-QoL moment in the whole feature — do not skip it.
+   - Reuse the existing ELN payload builder (src/docking_pro/integrations/eln/
+     payload.py) so a shortlist can be pushed to Benchling/CDD/Dotmatics without a
+     second serialiser.
+
+4. Quality extras
+   - Backfill: a one-shot command that indexes existing runs under workspaces/ so
+     the feature is useful on day one instead of only for future runs. Make it
+     resumable and idempotent.
+   - Export the registry as CSV/Excel through the existing export paths.
+   - Honest caveat in docs: an InChIKey match means the same parent structure, not
+     the same assay-relevant species — protomer/tautomer/salt differences are
+     collapsed on purpose, and that is a convenience, not a chemical identity claim.
+
+WIRING / CO-ORDINATION
+- Feature gating: add a `COMPOUND_REGISTRY = "compound_registry"` member to the
+  `Feature` enum in src/docking_pro/licensing/tier_manager.py (line ~20). INSERT IT
+  AT THE VERY END, AFTER `PUBLICATION_FIGURES`. Chat Q1 is inserting after
+  `BENCHMARK_PACK` in the same enum in parallel; different anchors, clean merge.
+  Decide and state the tier: the "seen before" warning should arguably be on every
+  tier (it prevents wasted compute), with the full cross-run view Pro+.
+- New API router under src/docking_pro/api/, registered in server.py.
+- DO NOT edit src/docking_pro/pipeline/, web/src/pages/ResultsPage.tsx, or
+  EXPORT_COLUMNS in src/docking_pro/export/report_export.py — three later chats own
+  the results table. Read results, add your own page and drawer; add no results columns.
+
+TESTS
+- Migration: build a DB at the previous user_version, migrate, assert the new schema
+  and that no existing row was lost. Then run the migration twice and assert it is a
+  no-op. This test matters more than any other here — a bad migration eats a
+  customer's project.
+- InChIKey identity: the same compound written as different SMILES (kekulised,
+  different atom order, with and without a salt) registers once. Different
+  stereoisomers register separately but share a skeleton.
+- Decision log is genuinely append-only: a second decision does not destroy the first;
+  history returns in order.
+- Cross-run aggregation: fixture with one compound in three runs against two targets
+  returns the right best-per-target.
+- "Seen before" fires on a repeat upload and stays silent on a novel one.
+- Backfill is idempotent: run twice over the same workspace, identical registry.
+- `docker exec docking-pro python -m pytest tests/ -q` green, plus the React tests.
+
+HOUSE RULES
+- Worktree. Merge commits only. No stash, no force-push.
+- Never silently mutate a user's existing workspace data. Migrations are additive.
+- End with a PR. Commit trailer: Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>

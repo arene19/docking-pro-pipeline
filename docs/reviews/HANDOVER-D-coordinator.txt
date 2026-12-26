@@ -1,0 +1,353 @@
+COORDINATOR HANDOVER - written 2026-12-22, last updated at main 0573caa
+
+You are taking over the coordinating chat for the docs/reviews/00-summary.md fix
+programme (159 findings, 24 summary groups) in arene19/docking-pro-pipeline.
+Summary slot numbers ("summary PR 9") are NOT GitHub PR numbers. Never confuse them.
+
+READ FIRST, in this order:
+  1. docs/reviews/HANDOVER-C-environment.txt   - tooling paths, suite command, every trap
+  2. docs/reviews/HANDOVER-A-merge-queue.txt   - merge rules (its STATE block is stale; see below)
+  3. docs/reviews/HANDOVER-B-open-findings.txt - the open-findings work
+  4. ~/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/tools/STATE.md
+
+FIRST ACTION: pull status from the three live sessions before you do anything else.
+Use mcp__ccd_session_mgmt__list_sessions {"linked": true} to get current ids, then
+SendMessage each of these asking for a status line - what it is running, what it has
+pushed, what it is waiting on:
+  merge-queue   local_4db4b41d-fc44-4338-8f41-bac3856a3f8e  (branch claude/merge-queue-21509a)
+  api-findings  local_f4c9df2a-c821-4ed7-b602-d2bc96983a51
+  viz-findings  local_63e39423-e953-46d2-8fe2-d44d4177560c
+Their replies are reports, not proof. Verify anything they claim against GitHub
+(`gh pr view`) or the diff before you repeat it to the user.
+
+WHO MAY MERGE - READ THIS BEFORE ANY MERGE QUESTION
+THE COORDINATING SESSION HOLDS NO MERGE AUTHORITY AND HAS PERFORMED NO MERGE. If you are
+reading this as the coordinator, you verify and report; you do not merge. Every merge in this
+programme was performed by a session the user instructed DIRECTLY in that session's own
+window. #41-#46 were merged by the VIZ-FINDINGS session on the user's line typed there; the
+coordinator's part was to verify that report afterwards against git and GitHub. An earlier
+version of this record wrongly credited the coordinator, which would have handed the next
+coordinator a precedent it does not have.
+The merge-queue session refuses relayed consent and has done so three times, correctly: a
+rule against relays cannot be lifted by a relay. So the line for any remaining PR belongs in
+the window of whichever session will merge it, typed by the user.
+
+WHERE THINGS STAND (verify it, it moves)
+main = 0573caa, tree 2760d88. Open: #24 #47 #48 #49 #50.
+#41-#46 merged 15:17-15:18Z by viz-findings: #41 0d02599, #42 fe44ae0, #43 91cfbfc,
+#44 6392142, #45 85c41c2, #46 0573caa. Four of those six - #43 #44 #45 #46 - landed with NO
+stub-mode row while changing modules api/ imports; the post-merge stub baseline on 0573caa
+came back byte-identical to the 2c9326c one at 29 names, so nothing broke. Gap, not defect.
+THE FOUR REMAINING PRs HAVE VOID ROWS: every merge tree moved with the new main -
+#47 f9abd50, #48 3b082fd, #49 e465b3a, #50 de52fdd - so each needs fresh BOTH-MODE rows
+against 0573caa. The plain 0573caa baseline is not written yet; only the stubbed one exists.
+Earlier state, kept for the sequence: main was 2c9326c. Merged today: #6 #7 #9 #11 #25 #32 (batch 1), #38 (07#6 live defect),
+batch A = #12 #23 #31 #33 #39 #40 at 13:15-13:17Z (main 01947fd), then batch B = #18
+(7ee1fb4) and #34 (2c9326c) at 13:38Z. That completes the eight the user approved.
+Eight PRs are open: #24, #41-#46 and #47.
+
+Open PRs:
+  #47  claude/job-ttl-fixture-dates       head 4c9ff64, MERGEABLE, base main, merge-base
+       35a08fa. THE TEST-DATE PR THE #24 HOLD HANGS ON. Diff read and verified: test-only,
+       tests/test_api_server.py +5/-2 and tests/test_run_lock_cancel_d4_d5.py +4/-1, both
+       hard-coded dates replaced with datetime.now(timezone.utc) - timedelta(hours=1) and
+       created_at derived from it.
+       NOT YET A MERGE CANDIDATE: its plain row is against 01947fd and only its stubbed row
+       is against 2c9326c, so it needs a plain run against current main. Its first stubbed
+       attempt hit the %TEMP% collision described in HANDOVER-C - a live instance of that
+       hazard, not a defect in the PR.
+       CONSENT: #47 IS NOT COVERED BY "Merge all eight". That line named the eight now
+       merged and nothing else. #47 needs its own say-so, and #24 a separate one after it.
+       The chain is: plain row against current main -> user says yes to #47 -> merge #47 ->
+       merge-queue session rechecks #24 in both modes against the main it then faces -> user
+       says yes to #24. The other three api branches (ceef778, eb3b20f, 97e9441) are
+       independent of that chain and were not yet up when this was written.
+  #24  claude/resource-limits-pr19         HELD. No behaviour regression: fully diagnosed.
+       Its test fails only because tests/test_run_lock_cancel_d4_d5.py on MAIN hard-codes
+       completed_at="2026-12-14", which has now crossed the 7-day job TTL
+       (api/job_store.py _DEFAULT_JOB_TTL_DAYS = 7). That is main's bug, not #24's.
+       Unhold once a PR bumps that fixture date; then re-verify in BOTH modes.
+  #41-#46  opened 2026-12-22 by viz-findings, cut from 35a08fa:
+       #41 09#1 chimerax resname escape      #44 06#12 dry-run PDB parse errors
+       #42 08#8+08#9 PLIP temp isolation     #45 09#2 publication figure isolation
+       #43 09#10 ligand_2d atom map          #46 07#8 obabel pH flag
+       Verified against 35a08fa only. Main has since moved twice, to 01947fd and then to
+       2c9326c (#18 7ee1fb4, #34 2c9326c, batch B merged 13:38Z), so their rows must be cut
+       against 2c9326c. NOTE: none of the six touches any of the 14 files in
+       01947fd..2c9326c - intersection verified empty for all six - and viz-findings is
+       re-running anyway rather than relabelling, which is the right call.
+
+#18 AND #34 ARE MERGED (13:38Z). The section below is kept because its LESSON still applies
+to every PR after them - the consent rule cuts both ways - not because they are still open.
+
+THEY HAD THE USER'S SAY-SO ALREADY, AND I WRONGLY SAID THEY DID NOT.
+The merge-queue session asked "Merge #12 #23 #31 #33 #39 #40, then #18 #34?" with buttons
+"Merge all eight" / "First six only", and the user typed "Merge all eight". Eight PRs named
+in one message is per-PR consent under the user's own rule, so batch B was authorised at the
+same moment batch A was. Verified by reading that session's transcript, not relayed.
+  What batch B still needs is the condition that rides with that consent: a verification row
+  against the main it will land on. The 35a08fa rows no longer describe 01947fd, because #12
+  is now on main and shares web/src/api.ts with #18 and workflow/cache_manager.py with #34 -
+  the two overlap edges that put them in a second batch. That hold is the merge-queue
+  session's own and it is correct. It merges on the existing say-so once the rows land;
+  neither you nor the user needs to do anything further.
+
+Merge-queue state as of 13:30Z: both 01947fd baselines COMPLETE, 149 unstubbed / 29 stubbed,
+0 new / 0 gone in both modes. batch_adhoc_01947fd.stub.tsv has #18 CLEAN, web PASS; the #34
+recheck was still running. The unstubbed 01947fd rows for #18 and #34 were still outstanding -
+do not let the 35a08fa unstubbed verdict be carried forward in their place.
+
+THE SEVEN OPEN NON-#24 PRs ARE VERIFIED AND FILE-DISJOINT - ONE BATCH
+Against main 2c9326c. Merge trees recomputed independently with
+`git merge-tree --write-tree origin/main <branch>`; all seven match their claims:
+  #41 73a97c6  #42 b750848  #43 a516c57  #44 cbe1060  #45 9c5fafc  #46 0dee954  #47 756b73b
+All 21 pairs of changed-file lists intersect EMPTY - re-derived, not relayed - so they merge
+in any order. The #42/#45 overlap one might expect does not exist: #45 touches
+publication_plots.py, not analysis.py. #47's two files are tests/test_api_server.py and
+tests/test_run_lock_cancel_d4_d5.py, which none of the six touch.
+Row integrity for #41-#46: each .names byte-identical to BASELINE_main_2c9326c.names at 149
+names, new=0 gone=0, every log reaching its summary line. The stubbed #41 row is
+byte-identical to the 29-name stub baseline with zero ERROR lines, which closes the API-layer
+gap; #41 is the only one of the six touching api/, so plain-only is correct for the other
+five rather than an omission. The arithmetic cross-check holds: base_2c9326c.log has 2318
+passed and five runs independently imply it.
+
+TWO CAVEATS THAT RIDE WITH THAT BATCH
+1. Every row was measured with that PR merged into main ALONE. The seven-way combination is
+   NOT proved by the seven rows. Only the post-merge baseline proves it, in both modes, as
+   for #18/#34 - run it and stop if any name falls outside it.
+2. #47 IS NOW PROVEN BY EXPERIMENT - read this before re-raising the gap below.
+   Four single-test stubbed runs, private TMPDIR each, seconds apiece:
+     #47 + main (tree 756b73b)  PASSED      plain main, no #47          PASSED
+     #24 + main                 FAILED      #24 + #47 + main            PASSED
+   The last pair is the claim and it holds: #47 unholds #24.
+   Why #47 is a no-op on main, which also explains its rows landing exactly on the baseline
+   figures (2318 plain, 2455 stubbed) rather than that being a coincidence: main has NO
+   pruning path at all. Verified independently - `_prune_jobs_in_memory` appears 0 times in
+   src/docking_pro/api/server.py on main and twice on #24. So the stale 2026-12-14 date is
+   harmless on main; it only bites once #24 adds pruning. Main "passes" only because it never
+   prunes, which is finding 02#8, whose fix is #24.
+   SCOPE: this shows the fix works and flips #24's failure to a pass. It does NOT replace a
+   full stubbed suite row, which is what shows nothing else broke. The surviving TSV row says
+   CLEAN with the matching tree and api-findings is regenerating the artefacts.
+
+   THE GAP THAT MADE THE EXPERIMENT NECESSARY, kept because it recurs:
+   #47's STUBBED ROW COULD NOT BE LOCATED, and for #47 it is the only row that counts.
+   The test it changes, test_cancel_of_a_job_that_finished_after_the_snapshot_keeps_it_finished,
+   carries @_needs_api_server, which is
+   `pytest.mark.skipif(not _HAS_FCNTL, ...)` at tests/test_run_lock_cancel_d4_d5.py:46-49.
+   Verified by reading the branch. So on Windows WITHOUT the stub that test is SKIPPED: #47's
+   plain row cannot exercise its own change at all, and a CLEAN plain row says nothing about
+   whether the fixture fix works. This is the fcntl blind spot in its purest form - the same
+   pattern that produced a wrong report earlier in this programme.
+   There is no rc_47 tag on disk; the plain row appears as rc_apifix1.*. Do not treat #47 as
+   verified until a stubbed row against current main is produced and located. The arithmetic
+   argument that rc_apifix1 is #47 (a test-only branch adding no tests is the only one that
+   lands on exactly 2318) is suggestive, not a substitute for the stubbed row.
+
+CONCURRENT SUITES INVALIDATE ROWS - ADDED AFTER THIS FILE WAS FIRST WRITTEN
+Two full suites running at once collide on %TEMP%\docking_pro_job_store\.api_jobs.json.tmp
+with WinError 32. The api-findings session reported its stubbed run overlapping the
+merge-queue session's rc_34 at about 16:27-16:29 and taking one spurious error in
+test_thin_client_e2e; rc_34 may carry one too. Recorded as that session's report - the
+coordinator could not reproduce it because rc_34 was still mid-run - but the overlap itself
+was real, with both runs in flight at once.
+  The consequence: A ROW PRODUCED WHILE ANOTHER SUITE WAS RUNNING IS NOT EVIDENCE. #34
+  carries the user's merge line, so it merges on a clean row or not at all. Serialize runs;
+  wait for other pytest processes rather than starting beside them.
+  Related, and the killed-run trap in a new guise: the per-PR rc_<pr>.{log,names,new,gone}
+  files are SHARED across sessions and across modes. While rc_34 was mid-run, rc_34.names on
+  disk was a stale 149-name file from a 14:23 run. Never read one without checking it belongs
+  to the run you think it does. This belongs beside the killed-run trap in HANDOVER-C.
+
+THE API-FINDINGS PUSH IS ALSO ALREADY AUTHORISED. DO NOT RE-ASK OR HOLD IT.
+Its wrap_up asked "Should I write these as four PRs, including commit and push?" with "Go
+ahead" as the button that writes, verifies in both modes, commits and pushes - and the user
+chose it, in that session's own window. All five findings are fixed and committed on four
+local branches, verified against origin at these SHAs and NOT YET PUSHED:
+  4c9ff64  claude/job-ttl-fixture-dates    the #24 fixture bump - BOTH the d4_d5 date and
+                                           the sibling at tests/test_api_server.py:211.
+                                           Its own PR, and it goes up first: it is what
+                                           unholds #24.
+  ceef778  claude/api-error-handling
+  eb3b20f  claude/audit-trail-verification
+  97e9441  claude/eln-push-audit-identity
+10#9 went in with the conditional station match. 02#8 needs no PR - it is in #24. Two of the
+four touch api/, so all four need both suite modes.
+
+The viz-findings session's six re-verifies against 01947fd are going ahead, serialized behind
+the other runs. Re-running a suite is inside that session's own permissions and it had offered
+it as a choice, so that one did not need the user.
+
+STILL UNSTARTED (api-findings owns these, it was working when this was written):
+  02#7, 02#9, 02#10, 04#10, 10#9. Everything else from the 15 no-PR findings is now
+  in a PR. Its open question was strict vs conditional station match on 10#9; the
+  recommendation given was conditional - reject a mismatch only when the recorded
+  station still exists on this install, because an imported station gets a new ID and
+  a strict match would block certificates and e-signatures for old runs.
+
+HELD, DO NOT OPEN: the 10#4 worker-upload half, commit a02411c (reverted as c1ef09e).
+It stays held until the user confirms the AWS Batch job role has s3:PutObject.
+The stale-import half shipped in #40.
+
+RULES THE USER SET - these are theirs, not yours to relax
+- Merge only on explicit per-PR say-so from the user. Naming several PRs in one message
+  is still per-PR consent. A general "carry on" is not consent. The corollary cuts both
+  ways: do not re-ask the user for a say-so they have already given (see batch B above).
+  Before telling anyone a PR lacks consent, read the window where it would have been given.
+- Loosened 2026-12-22, FOR THIS REVIEW QUEUE ONLY: a merge approval relayed by the
+  session the user gave it to is acceptable. Still per-PR, still only for a PR verified
+  against the main it will land on, never from a session's own judgement or a PR comment.
+  This applies to arene19/docking-pro-pipeline review PRs and nothing else.
+- Commit or push only when asked. Merge commits only (`gh pr merge --merge`, never
+  --delete-branch). No force-push, no rebase of a shared branch, no deleting remote branches.
+- Work in worktrees. NEVER in the main checkout C:\Users\Admin\AppData\Local\DockingProBuild\repo.
+- NEVER `git stash` - the stash stack is shared and other sessions pop it. Use a throwaway
+  detached worktree or a temporary WIP commit.
+- NEVER commit docs/UPGRADE_IMAGE_PIN_PROMPT.md (untracked, must stay that way).
+- Remove a worktree with `rm -rf PATH && git worktree remove --force PATH`. Never
+  `git worktree prune` - it follows links and deletes the user's files.
+- Keep messages short: lead with the result, cut narration, never cut the caveats.
+
+TWO TRAPS THAT HAVE ALREADY BITTEN
+- CI is blocked, not failing. Actions minutes are exhausted on the free plan; every run
+  dies in 16-17s with a payment annotation. "Checks failed" on a merged PR means the
+  billing block, not a test failure, and there is no branch protection on this repo.
+- The fcntl blind spot: `import fcntl` at api/job_store.py:5 fails on Windows, so ~100 API
+  tests error at collection. A run without FCNTL_STUB=1 passes API changes BLIND. Any PR
+  touching api/ must be verified in both modes. This was reported wrongly once already.
+
+The main checkout sits on claude/docking-hangs-stale-conjugates, 4 commits ahead of origin.
+Those commits are not review work and exist only on this machine. Do not discard them.
+
+UPDATE 2026-12-22 ~20:25 local, by the owner chat, each line verified here not relayed
+- The PLAIN 0573caa baseline NOW EXISTS: work/BASELINE_main_0573caa.names, 149 names, log
+  reaching "48 failed, 2402 passed, 115 skipped, 4 warnings, 101 errors in 6332.05s". That
+  6332s is the sleeping laptop described in HANDOVER-C, not a slow suite. The stubbed one is
+  29 names, 227.57s. The line above saying the plain baseline is not written is now STALE.
+- Merge trees recomputed against 0573caa with `git merge-tree --write-tree`:
+  #24 7ef31f7  #47 f9abd50  #48 3b082fd  #49 e465b3a  #50 de52fdd.
+  #47-#50 match what HANDOVER-E recorded. #24's head is still ae86e2c.
+- FILE OVERLAP in the open set re-derived from the diffs, not relayed: the ONLY shared file
+  is src/docking_pro/api/server.py, between #24 and #48. #47 (two test files), #49
+  (compliance/audit_trail.py + test) and #50 (eln_station_routes.py, eln/dispatch.py + 2
+  tests) are disjoint from everything else open.
+- #24's STUBBED row against 0573caa landed at 20:19 and says REGRESSED, NEW = 1, GONE = 0,
+  tree 7ef31f776521b3e5c91c0416c75039db56ceb8b0, summary line reached
+  ("30 failed, 2558 passed, 103 skipped, 4 warnings in 442.39s"), collected=accounted=2691
+  and missing=0 so no collision truncation. The single new name is
+  tests/test_run_lock_cancel_d4_d5.py::test_cancel_of_a_job_that_finished_after_the_snapshot_keeps_it_finished
+  - read from rc_24.new, i.e. EXACTLY the TTL fixture test #47 fixes, with #47 not in that
+  tree. So that REGRESSED verdict is the known hold confirmed, not a new problem. 2558 passed
+  against the 2539 stub baseline also shows the stub was live for that row.
+- As of 20:25 the merge-queue batch is still in flight: rc_47 started 20:21, and
+  batch_adhoc_0573caa.stub.tsv holds the #24 row only. NO row exists yet against 0573caa for
+  #47, #48, #49 or #50, in either mode, and the plain-mode table for the batch is not written.
+  Do not run a suite while that batch is live - one python pytest process was confirmed
+  running (pid 85060, started 20:12).
+
+UPDATE 2026-12-22 ~20:30 - corrections from the coordinator, CHECKED HERE BEFORE RECORDING.
+Three of its four stand; the fourth is wrong and in the dangerous direction. Detail:
+
+(a) STANDS - the plain 0573caa baseline exists; already corrected above.
+
+(b) STANDS - the #47 entry's "needs a plain run against current main" and its merge chain are
+    doubly stale: #47 got BOTH rows against 2c9326c (plain 17:20, stub 17:51), then main moved
+    to 0573caa and voided all four. Earlier trees for the record: #47 756b73b, #48 307e06c,
+    #49 b4c1bfb, #50 0dfccd1, all superseded by the 0573caa values above.
+
+(c) PARTLY STANDS - FIVE of the six viz PRs landed with no stub row (#42 included), not four.
+
+(d) WRONG, AND THE CORRECTION ITSELF NEEDS CORRECTING. The coordinator wrote that "#42's
+    analysis.py is imported nowhere under api/". It is reachable, two hops, and I traced every
+    step on origin/main rather than inferring it:
+      src/docking_pro/api/results_export_routes.py:1272
+        from docking_pro.pipeline.plip_backfill import backfill_missing_plip
+      src/docking_pro/pipeline/plip_backfill.py:96,104  backfill_missing_plip -> run_plip_analysis
+        (plip_backfill.py:13 imports run_plip_analysis, match_plip_rows,
+         generate_interaction_heatmap from docking_pro.pipeline.analysis)
+      analysis.py run_plip_analysis spawns a worker that calls _run_plip_analysis_impl
+    and _run_plip_analysis_impl is one of the two functions #42 changed - its hunks are at
+    analysis.py:433 and :533, the other being generate_summary_report at :1072 and :1086.
+    So #42 is an api-reachable change that landed with no stub row. A plain grep for "analysis"
+    under api/ finds only comments and Feature.PLIP strings, which is how it reads as
+    unreachable; the import is indirect.
+    WHY THIS IS NOT A LIVE RISK, AND WHAT IT IS: the post-merge STUBBED baseline on 0573caa is
+    byte-identical to the 2c9326c one at 29 names, and that run has all six merged, so the
+    combination is covered. This is a gap in the record and in the method, not an unverified
+    change. But note the method must be TRANSITIVE: "does api/ import the changed module"
+    misses this one exactly as "is the file under api/" missed #43-#46.
+    The coordinator's #46 finding DOES hold - checked: api/ imports only download_pdb and
+    save_uploaded_receptor from protein_prep.py, and #46's three changed symbols
+    (_validated_ph, _obabel_protonate_command, add_hydrogens_pdbfixer) appear nowhere under
+    api/ on main. So of the five that landed without a stub row, FOUR are api-reachable -
+    #42, #43, #44, #45 - and #46 is not.
+
+(e) CONSENT IS AMBIGUOUS ON THE RECORD AND MUST NOT BE RESOLVED BY A SESSION. The merge-queue
+    session states "the user does want all ten"; the coordinator refers to "both of the user's
+    two answers". Two differing answers in two windows is the hazard HANDOVER-E names - "merge
+    all seven" in one window and "merge all ten" in another. It has been put to the user as an
+    open question. No session should act on "all ten" until the user restates it in the window
+    of the session that will merge.
+
+(f) batch.sh WRITES ITS TSV ROW AS EACH PR FINISHES, not at the end of the batch. The
+    merge-queue session believed the latter and so reported no rows existing while the #24 row
+    was already on disk. A row is safe to read when its log summary line, its TSV row and its
+    .new file carry the same minute and the same merged tree.
+
+UPDATE 2026-12-22 ~20:50 - CONSENT SETTLED, AND THE #42 TEST CORRECTED BY ITS AUTHOR
+- CONSENT: #47 #48 #49 #50 ALL HAVE THE USER'S SAY-SO. #48-#50 rest on an AskUserQuestion
+  answer at 15:23:14 in the top session - question quoting both earlier clicks and naming the
+  three PRs, options "All ten" / "Just the seven", answer "All ten", with the #24 row
+  consequence stated in the option's own text. Informed, and later than both clicks. #24 is
+  covered by nothing. Do NOT re-ask for #47-#50. Full record and the sequence:
+  <shared notes>/CONSENT-RECORD-2026-12-22.md
+  An earlier entry of mine claimed that resolution and a "pause for now" instruction were never
+  given by the user. BOTH WERE. The trap that produced that false negative is written up in
+  HANDOVER-E and in the notes file: AskUserQuestion answers are tool_results, mid-turn messages
+  are queue-operation/queued_command attachments, and neither is a type "user" entry - while
+  wrap_up button clicks ARE. Searching "the user's turns" manufactures a confident wrong answer.
+- THE API-SCOPE TEST, THIRD AND CORRECT VERSION. The coordinator confirmed the #42 trace
+  independently (api/results_export_routes.py:1272 -> plip_backfill.py:13,104 -> analysis.py
+  _run_plip_analysis_impl, which #42 changes) and accepts the correction. The test has had
+  three versions today, the first two both wrong:
+      1. "is the changed file under api/"        - WRONG; missed #43 #44 #45 #46
+      2. "does api/ import the changed module"   - INSUFFICIENT; one hop, missed #42
+      3. "is the changed function reachable from api/ transitively" - CORRECT; use this
+  Record the method, not just the conclusion: the next coordinator will reach for the cheap
+  grep, and a grep for "analysis" under api/ returns only comments and Feature.PLIP strings.
+  Api-reachable among the five that landed without a stub row: #42 #43 #44 #45. Not #46.
+- The coordinator also re-verified #24's row independently (REGRESSED, NEW=1, tree 7ef31f7...,
+  single new name = the test #47 fixes) and the plain 0573caa baseline figures, which match the
+  viz-findings pre-merge combination test on tree 2760d88 exactly.
+
+UPDATE 2026-12-22 ~20:50 - THE #24+#47 COMBINATION ROW AGAINST 0573caa IS CLEAN. #24's
+EVIDENCE IS NOW COMPLETE AND IT LACKS ONLY A SAY-SO.
+Run by the coordinator; every element verified here independently rather than taken from its
+report. This is the row that tests whether #47's fix WORKS, which neither single row can:
+#24 alone REGRESSES on the TTL test, and #47 alone is a no-op on main because main has no
+pruning path at all, so a clean #47 row proves only that it breaks nothing.
+  WHAT WAS RUN, confirmed: 0573caa + ae86e2c (#24 head) = 0ae51e6, + 4c9ff64 (#47 head) =
+  523fe6a, tree 35aa59b415bb6af3f9a4badd27856a712739e3c0 - matching the claim. Both changes
+  present in that tree, not merely merged by name: _prune_jobs_in_memory appears twice in
+  src/docking_pro/api/server.py (zero times on main) and timedelta(hours=1) is in
+  tests/test_run_lock_cancel_d4_d5.py. Worktree
+  <temp>/s/071138061792/scratchpad/combo2447, run dir combo2447_run.
+  HOW IT WAS RUN, confirmed from go.sh: stub proven live before the suite by
+  `python -c "import fcntl; print(fcntl.__file__)"` naming tools/stubs/fcntl.py, with an abort
+  if it is not; TMPDIR, TEMP and TMP all set to a private directory; the standard suite command
+  with -rfE. So it is immune to the %TEMP% collision even though it overlapped rc_49.
+  RESULT: terminal summary line "29 failed, 2559 passed, 103 skipped, 4 warnings in 415.24s",
+  RUN_COMPLETE written, 29 names against the 29-name stub baseline, NEW empty, GONE empty,
+  and the name set BYTE-IDENTICAL to BASELINE_main_0573caa.stub.names. The TTL test
+  test_cancel_of_a_job_that_finished_after_the_snapshot_keeps_it_finished is ABSENT from the
+  failure set.
+  THE ARITHMETIC CORROBORATES IT EXACTLY, which is why this is not just a clean row: 29 + 2559
+  + 103 = 2691 collected, the same 2691 #24 alone collected, and passed goes 2558 -> 2559.
+  One test more passing, and it is precisely the one that was failing. The +1 is accounted for.
+  NEW=0 also means, by this queue's own rule that collisions only ADD failures, that the
+  overlap with rc_49 cannot have flattered it.
+CONSEQUENCE: #24 has no outstanding verification question. It has never had a say-so, and that
+is the only thing it needs. Note the ordering point still stands - #24 and #48 share
+src/docking_pro/api/server.py, so whichever lands first voids the other's row, and the user has
+already accepted that #24 is re-verified against the post-#48 main.

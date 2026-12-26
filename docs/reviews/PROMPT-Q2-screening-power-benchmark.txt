@@ -1,0 +1,88 @@
+=== WAVE 1 · CHAT 2 of 6 · RUN IN PARALLEL WITH Q1 AND Q3 ===
+MODEL: Opus 5.5, effort medium. If it refuses or safety-flags anything in this
+task (it sometimes does on docking/biology code), switch to Opus 5 effort high
+and continue — do not work around a refusal by narrowing the task.
+
+GOAL
+Two things this project is one step away from and nobody else in this space has:
+(a) a measured screening-power number, and (b) a benchmark that guards releases.
+
+docs/VALIDATION.md already reports real docking power — 78.9 % success on 19/20
+complexes, reproduced to three decimals, with the bad numbers included. It says
+plainly under "Not yet measured" that screening power (enrichment of actives over
+decoys) has never been measured. Meanwhile docs/SCIENTIFIC_LIMITATIONS.md admits
+"container updates may change numeric results slightly even with the same seed" —
+and nothing in .github/workflows/ci.yml would catch it if they changed a lot.
+
+SCOPE
+
+1. Measure screening power.
+   - Add a small, honestly-chosen actives/decoys benchmark set under
+     src/docking_pro/validation/benchmark_sets/ (alongside the existing redocking
+     set). A handful of targets from DUD-E or LIT-PCBA, or property-matched decoys
+     you generate — whichever you can obtain and redistribute lawfully. CHECK THE
+     LICENCE of anything you vendor and record it in THIRD_PARTY_NOTICES.txt.
+     If a set cannot be redistributed, ship a fetch script instead of the data and
+     say so. Do not vendor data with an unclear licence.
+   - If you generate decoys, property-match them (MW, logP, rotatable bonds, net
+     charge, HBD/HBA) against the actives and state the matching procedure. Unmatched
+     random decoys inflate AUC and the number would be worthless.
+   - Reuse docking_pro.chemistry.vs_metrics (roc_auc, enrichment_factor) and
+     benchmark/pipeline.py's build_benchmark_report. DO NOT FORK THE MATH — that
+     rule is already written into docs/BENCHMARK_PACK.md.
+   - Report AUC, EF@1%, EF@5%, and BEDROC if you add it. Report per-target, not
+     just pooled: a good pooled AUC hiding one target at 0.5 is a lie by averaging.
+
+2. Publish the numbers the way this project already publishes numbers.
+   - Extend scripts/run-validation-benchmark.sh with a screening mode.
+   - Write results to docs/validation/<date>/ with the same shape as
+     docs/validation/2026-12-06/ (`*.json`, `*.csv`, `summary.md`, environment
+     block with exact tool versions, wall clock).
+   - Add a "Results — screening power" section to docs/VALIDATION.md and delete the
+     "Not yet measured" caveat for screening power once it is measured. Keep the
+     page's voice: report the bad numbers too.
+   - Also emit a machine-readable release artifact (e.g. docs/validation/latest.json)
+     so the number can be cited by the sales/benchmark pack and by CI without
+     re-parsing Markdown.
+
+3. Make it a regression gate — this is the durable half.
+   - Add a CI job to .github/workflows/ci.yml that runs a cut-down benchmark
+     (use the existing `--limit` flag so it fits a CI budget) and FAILS when
+     success rate or AUC drops below a floor committed in the repo.
+   - Floors live in a versioned file, not inline in the YAML, so a deliberate
+     change to a floor shows up as a reviewable diff with a reason.
+   - Assert determinism too: the existing set reproduces to three decimals, so run
+     the smoke subset twice and fail on any RMSD drift. That property is this
+     project's best quality claim — make it impossible to lose silently.
+   - Consider nightly rather than per-PR if per-PR is too slow; say which and why.
+
+4. Quality extras worth adding while you are here
+   - Record wall-clock per complex and fail CI on a large regression — a 5x slowdown
+     from a dependency bump is a real customer-facing defect.
+   - GNINA still has no accuracy number anywhere (VALIDATION.md says so). If a GPU
+     runner is reachable, measure it; if not, add the GPU benchmark path and an
+     explicit "still unmeasured, here is the exact command" note. Do not leave the
+     impression it was measured.
+
+CO-ORDINATION
+Chat Q1 is adding Vinardo and a consensus rank in parallel. Write the benchmark
+ENGINE-AGNOSTIC: take the score column by name, accept any engine label, and do not
+hardcode "vina". Do not edit src/docking_pro/pipeline/, web/src/pages/ResultsPage.tsx,
+or export/report_export.py — other chats own those.
+
+TESTS
+- Metrics correctness against hand-computed fixtures: a perfect ranking gives
+  AUC 1.0, a reversed ranking 0.0, random ~0.5; EF@1% on a fixture where you can
+  count the actives by hand.
+- Degenerate inputs: all actives, all decoys, one compound, empty — defined
+  behaviour, not a traceback.
+- The CI gate actually fails: a test that feeds a below-floor result and asserts
+  non-zero exit. A gate nobody has seen fail is not a gate.
+- The reproducibility assertion catches injected drift.
+- `docker exec docking-pro python -m pytest tests/ -q` green.
+
+HOUSE RULES
+- Worktree. Merge commits only. No stash, no force-push.
+- Published numbers come from a clean workspace (`--fresh`) — the script already
+  enforces this; keep it that way.
+- End with a PR. Commit trailer: Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>

@@ -1,0 +1,259 @@
+=== CHAT 7 of 7 · VERIFICATION · RUN ONLY AFTER ALL SIX PRs ARE MERGED TO main ===
+MODEL: Opus 5, effort high.
+(This chat reads and runs pipeline/ and viz/ code; 5.5/5.6 get flagged there.)
+
+YOUR JOB
+Six chats (Q1–Q6) each added a feature to Arene Docking. You are not here to be
+pleased with them. You are here to find out whether the work is actually real,
+actually correct, and actually consistent with what the app now tells customers.
+
+Assume nothing from the PR descriptions. A green test suite is evidence that tests
+pass, not that a feature works. Check the behaviour.
+
+WHAT WAS SUPPOSED TO LAND
+  Q1  Vinardo second scoring function + consensus rank + ensemble frame-aggregation mode
+  Q2  Screening-power benchmark (AUC/EF) + CI regression gate + determinism assertion
+  Q3  Compound registry (InChIKey), append-only triage decisions, "seen before" warning
+  Q4  Derived-column extension point + ligand efficiency / LipE / BEI + HAC-bias diagnostic
+  Q5  Pose validity (PoseBusters-class) + torsional strain + metal-aware prep (--keep-ions)
+  Q6  Murcko scaffolds + fingerprint clustering + diverse top-N + Tanimoto to reference
+
+PART 1 — THE MERGE DAMAGE CHECK (do this first; it is where the real risk is)
+Q4, Q5 and Q6 all wrote to the same three places, in sequence, from three worktrees:
+  - the derived-column registry Q4 created (src/docking_pro/export/derived_columns.py
+    or wherever Q4 put it — find it)
+  - `EXPORT_COLUMNS` in src/docking_pro/export/report_export.py (~line 183)
+  - the results table in web/src/pages/ResultsPage.tsx and the PDF in
+    src/docking_pro/export/pdf_export.py
+Q1 and Q3 both added members to the `Feature` enum in
+src/docking_pro/licensing/tier_manager.py from parallel branches.
+
+Verify, by reading the merged main and by running the app, that:
+  - EVERY column all three chats added is present in the registry, in EXPORT_COLUMNS,
+    in the React table, in the PDF, in Excel, and in the API results payload. A column
+    that exists in the registry but silently vanished from the PDF during a merge is
+    the exact failure this part exists to catch. Check all six surfaces per column.
+  - No column was dropped, duplicated, or renamed by a conflict resolution.
+  - Both Feature enum members survived and both gates still work.
+  - Run one real end-to-end docking run and READ THE EXPORTED CSV, EXCEL AND PDF
+    yourself. Do not infer this from tests.
+
+PART 2 — DOES EACH FEATURE ACTUALLY DO THE THING
+For each of the six, run it for real, not in a unit test:
+  - Q1: do Vina and Vinardo give different scores on the same ligand? Does the
+    consensus rank change the ordering vs either engine alone? Does
+    `Rank_Disagreement` behave? Does ensemble mean/worst/best actually differ?
+    If Q1 concluded Vinardo was unavailable, is there a docs/decisions/ record and
+    is the fallback honest?
+  - Q2: run the benchmark. Do the published numbers in docs/validation/<date>/
+    reproduce? Then DELIBERATELY BREAK something (drop the floor file's threshold
+    below the measured value, or inject drift) and confirm the CI gate FAILS. An
+    untested gate is not a gate — Q2 was told to prove this and you should re-prove it.
+  - Q3: migrate a DB from the pre-Q3 schema with real data in it and confirm nothing
+    was lost. Register the same compound written three different ways. Append two
+    decisions and confirm the first survives. Trigger "seen before" on a re-upload.
+  - Q4: take a real screen and confirm raw-score top-10 and LE top-10 genuinely
+    differ. Confirm the honest labelling ("score-derived, not assay-derived", or
+    whatever wording landed) is present in CSV comments and the PDF.
+  - Q5: feed it a deliberately broken pose and confirm it is caught AND marked in the
+    3D viewer, the publication figure, the ChimeraX export and the PDF. Feed it a real
+    crystal pose and confirm it passes. Confirm default receptor prep is unchanged for
+    users who did not opt into --keep-ions.
+  - Q6: confirm diverse-top-N returns distinct chemotypes where raw top-N returns
+    analogues. Confirm cluster IDs are stable across two runs.
+
+PART 3 — HONESTY AUDIT (this project's defining quality; protect it)
+  - docs/SCIENTIFIC_LIMITATIONS.md and the `LIMITATIONS_BULLETS` tuple in
+    src/docking_pro/export/limitations.py MUST still agree with each other and with
+    what the code now does. Both files say they must stay in sync. Diff them against
+    the six features' actual behaviour.
+  - Every new number or claim must be labelled as heuristic / score-derived /
+    predicted where that is what it is — matching the precedent of
+    `Heuristic_Binder_Band` and `ADMET_HEURISTIC_CAPTION`.
+  - README.md, docs/GUIDE.md and docs/TIER_COMPARISON.md: do they now describe an app
+    that exists? Specifically check that nothing claims a GNINA accuracy number
+    (docs/VALIDATION.md says it has never been measured) and that no new feature is
+    advertised on a tier where it cannot actually run.
+  - Check for the GNINA-shaped mistake repeating: any new dependency or binary whose
+    install check is `|| true`, or that is advertised but cannot start in the CPU
+    image. Q1 and Q5 both add dependencies. Verify both start in the CPU image.
+
+PART 4 — QUALITY, NOT JUST CORRECTNESS
+  - Run the full suite the way CI does: `docker exec docking-pro python -m pytest tests/ -q`
+    plus the React tests, on merged main. Report the real count and any skips —
+    a test skipped in CI is a test that does not exist.
+  - Look for tests that assert nothing meaningful (returns-a-float tests, tests with
+    no negative case). Each of the six was told to include a specific "headline proof"
+    test; confirm each one exists and genuinely fails if you break the feature. Try it.
+  - Performance: time a representative screen against a pre-Q1 baseline. Five new
+    per-ligand computations have landed. If a 500-compound screen is now materially
+    slower, that is a finding — quantify it, do not hand-wave it.
+  - Duplication: did any chat fork math or helpers it was told to reuse
+    (vs_metrics, compute_admet_profile, _pdbqt_model_to_pdb, the ELN payload builder,
+    the fingerprint generator)? Name any fork you find.
+  - Dead code and leftovers: unused flags, orphaned modules, TODOs, debug prints,
+    scratch files committed by accident.
+
+DELIVERABLE
+Write docs/reviews/VERIFICATION-<date>.md:
+  - A per-feature verdict: WORKS / PARTIAL / BROKEN / NOT DONE, each with the specific
+    evidence you ran, including the command and its output. No verdict without evidence.
+  - A ranked defect list, worst first, each with the file:line and a concrete
+    reproduction.
+  - What you fixed yourself (small, obvious, low-risk things — fix them) versus what
+    needs its own PR (anything touching behaviour or schema — do not quietly
+    redesign another chat's feature).
+  - An explicit statement of anything you could NOT verify and why. A gap you name is
+    worth more than a verdict you guessed.
+
+HOUSE RULES
+- Worktree. Merge commits only. No stash, no force-push.
+- Report failures plainly, with the output. If something is broken, say it is broken;
+  do not soften it. This project's whole credibility comes from docs/VALIDATION.md
+  publishing "every GNINA run failed" — hold the same bar.
+- End with a PR containing the verification document and any small fixes.
+  Commit trailer: Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+
+=== ADDED BY THE COORDINATING CHAT, 2026-12-26 — READ WITH THE ORIGINAL ABOVE ===
+
+SCOPE ADDITIONS. This prompt was written before #99 and #102 existed. Both merged.
+  Q1b/#99  Worker payload passed via file, not argv — unblocks screens over ~480
+           ligands. Verified by reverting the fix and reproducing
+           `OSError: [Errno 7] Argument list too long`. Re-prove it.
+  Q4b/#102 Row-level kcal/mol gate (`row_has_kcal_score`), fixing a false GNINA
+           blank. #100 had gated the new efficiency columns on the scoring-engine
+           LABEL; a "Vina only" run (`cnn_scoring="none"`) and any tier without
+           Feature.GNINA both carry genuine Vina kcal/mol under a 'gnina' label, so
+           shipped configurations got a withheld number PLUS a false explanation
+           printed beside it.
+
+THE SPECIFIC AUDIT #102 EARNED. Gate on what a row CONTAINS, never on what the run
+calls itself. Sweep every surface for the same class of bug: anywhere behaviour,
+a caption, a blank, or a gate keys off an engine/tier/mode LABEL rather than the
+row's actual contents. Name every instance, including ones that currently happen
+to be harmless.
+
+MOUNT THE SUITE AT /app. Mounting anywhere else silently runs the whole suite as a
+customer production deployment (the H-06 build marker is looked up at a hard-coded
+/app and deliberately ignores DOCKING_PRO_ROOT). It produced a fictitious
+"~382 pre-existing failures on main" that stood for a day and reached the handover
+as a property of the codebase. Main is CLEAN: 3352 passed / 61 skipped / 0 failed /
+0 errors at 69c4600, three runs across two sessions. Post-#103 on 5baa426: 3426
+passed / 61 skipped in a posebusters image, 3386 / 101 in stock 1.0.4 which skips
+the 40 pose tests. Treat ANY large failure count as an environment fault until
+explained, never as a baseline to diff against. An unexplained FAST suite is as
+suspicious as a failing one (~6 min mis-mounted vs ~13:41 doing real work).
+
+TWO RETRACTIONS — withdrawn claims, with the evidence so you can judge rather
+than take them on trust. Both were first retracted on one session's say-so; what
+follows is what was independently re-derived afterwards, and by whom.
+  - test_the_capabilities_payload_reports_the_gate is NOT a defect in Q6's work.
+    Re-derived by the coordinating chat with its own runs: 4 passed on main
+    69c4600 and 4 passed on #103's head 366dbe8, mounted at /app. A "pro" client
+    does not get diversity_export: false. If you intend to rely on this, the run
+    is two minutes; repeat it rather than inherit it.
+  - There is no "broken container licensing environment". The container is fine;
+    the 286 licensing failures were the mis-mount described above. Re-derived by
+    the coordinating chat: licensing trio gives 40 passed at /app in both the
+    stock and posebusters images, and the two discriminating arms (A: root
+    pointed at the mount, no split tree, marker visible -> 3 failed/37 passed;
+    B: marker masked -> 40 passed) locate the cause in the build marker.
+  Nothing else from this wave was retracted. If you find a third thing being
+  waved away, it has not been through this.
+
+CLOSED 2026-12-26 — PoseBusters IS in the shipped image. This was an open gap in
+an earlier revision of this prompt; it has since been settled by a full
+`docker build` to the `runtime` stage (no --target), exit 0, 42 steps. In the
+resulting image, using its own installed code with nothing overlaying /app:
+
+    posebusters   : 0.6.5  /opt/venv/lib/python3.11/site-packages/posebusters/
+    docking_pro   : /app/src/docking_pro/__init__.py
+    posebusters_available() : True
+    checker       : posebusters          <- the load-bearing line
+    valid_pose    : valid=True  strain=8.38 failures=()
+    self_clash    : valid=False failures=('internal_clash',)
+
+`checker == 'posebusters'` is what matters: the shipped image runs the real
+checker, not the degraded built-in fallback.
+
+CONFIRMED A SECOND TIME, INDEPENDENTLY, WITH THE CONTROL THAT MAKES IT MEAN
+SOMETHING. A second session built `--target runtime` from a verified-clean tree
+(`git status --porcelain --untracked-files=no` empty, HEAD 5baa426; the only
+untracked files are under docs/ and no COPY line touches docs/), then ran:
+
+    runtime image, mounted at /app, all four pose files : 80 passed, 0 skipped
+    stock docking-pro:1.0.4, same tree, same mount      : 11 passed, 40 SKIPPED
+      SKIPPED tests/test_pose_validity.py:572:
+        PoseBusters is not installed in this environment (it is in the app image)
+
+The control is the load-bearing half. "80 passed" alone would not distinguish a
+working feature from tests that cannot detect their own absence. Demonstrated in
+both directions on one tree: the tests ARE capable of skipping, they DO skip when
+PoseBusters is absent, and in the shipped image they run and pass. Apply this
+pattern to any feature gated on an optional dependency — prove the negative case
+skips before trusting the positive case passes.
+
+The image is left tagged `docking-pro:runtime-verify` (≈125s to rebuild warm) if
+you want it rather than rebuilding. Delete it when done; nobody owns it now. The mechanism is
+`COPY --from=python-deps /opt/venv /opt/venv` at **Dockerfile:177** (the whole
+venv, site-packages included). Note that is line 177, not 63 — the report that
+closed this cited 63, which is inside the adfr-builder stage and precedes
+python-deps at line 80, so it cannot be the copy. Verified independently.
+
+TWO CAVEATS ON THAT BUILD, both of which matter if you repeat it:
+  - The `verify_posebusters.py` layer was **CACHED** in that build (`#16 CACHED`),
+    so the build-time guard did NOT re-execute. It executed in an earlier
+    `--target python-deps` build from the same tree and printed its OK line. The
+    runtime evidence above does not depend on it and is stronger, but "full build,
+    exit 0" does NOT by itself mean the guard re-ran. If you want the guard
+    exercised, bust the cache and check the step is not marked CACHED.
+    In the OTHER session's build of the same tree the guard DID execute, uncached:
+
+        #30 [python-deps 10/10] RUN python /tmp/verify_posebusters.py && rm ...
+        #30 3.422 PoseBusters OK: 10 checks verified, strain 5.72 kcal/mol
+        #30 DONE 3.8s
+
+    That build probably populated the cache the other one then hit — so the second
+    person to build gets a green that proves less than the first person's. Both
+    halves are now evidenced: the guard executes on this tree, and the shipped
+    artefact runs the real checker.
+
+  - Marker plumbing, from the same log: runtime step #33 is
+    `RUN echo "dev" > ./src/docking_pro/_build_mode`, while the customer image
+    gets `customer` written to `/app/.docking_pro_build_mode`. So the
+    package-relative and absolute marker candidates can legitimately DISAGREE
+    depending on which image you are in. Keep that in mind before reading a
+    disagreement as corruption.
+  - The build needs `web/dist`, which is not merely uncommitted but **ignored**:
+    `.gitignore:85` has `dist/`, which matches `web/dist`, and `git ls-files
+    web/dist` returns nothing. So a clean checkout CANNOT build the image until
+    `vite build` has run, and `git status` will never tell you why, because an
+    ignored directory is invisible rather than listed as untracked. That is a
+    worse failure mode than uncommitted-and-visible. Pre-existing, not from this
+    wave, but you will hit it.
+  - Benign: the build log contains the string `ERROR:` from the secret-scanning
+    step's own echo (`echo "ERROR: secret-bearing file(s) in image: $bad"`), on a
+    branch that is not taken. Not a failure. Do not report it as one.
+
+ALSO CHECK, from q5's 1GPK finding: anything that redocks a PDB entry and takes the
+ligand SMILES from the chemical-component dictionary rather than from the deposited
+coordinates can be docking the wrong enantiomer. 1GPK's deposited huperzine A is
+the enantiomer of its CCD descriptor (/m1 vs /m0, confirmed with Open Babel). The
+redocking benchmark currently discovers the ligand from the structure at run time,
+which is the safe path, so nothing is wrong today. Confirm that is still true and
+that nothing new sources SMILES from the CCD.
+
+=== APPROVED FOLLOW-UP — NOT YOURS TO DO, DO NOT PROPOSE IT ===
+
+The owner has approved a `conftest` guard asserting `is_production_deploy()` is
+False at session start, to land as **its own PR after this audit**, not inside it.
+It touches every suite, which is why it is sequenced after you rather than before:
+it would collide with your own runs.
+
+So: do not implement it, do not fold it into your PR, and do not list it as a
+recommendation — it is already decided and scheduled. If your audit turns up a
+reason the predicate should be different, say so and say why; that is useful. A
+root-based version was considered and rejected, because in arm A above the root
+and the tests agree while the suite still runs in production mode, so a root
+assertion would report health during exactly the fault it exists to catch.

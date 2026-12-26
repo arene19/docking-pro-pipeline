@@ -1,0 +1,245 @@
+OWNER-CHAT HANDOVER #2 - written 2026-12-22 ~20:55 local, by the first owner chat.
+You are the chat the user talks to AND the chat that performs the merges. Both, now.
+
+READ THIS FILE FIRST, then C, then D, then E. C and D carry traps and state; E carries the
+history of today's errors and is long because each layer is a correction - read it, but this
+file is the current state. All are UNTRACKED: read them from
+C:\Users\Admin\AppData\Local\DockingProBuild\repo\docs\reviews\  (reading there is fine;
+WORKING there is not).
+
+=============================== WHERE IT STANDS ===============================
+main 0573caa, tree 2760d88. 43 of 50 PRs merged. Open: #24 #47 #48 #49 #50.
+STUB BATCH AGAINST 0573caa IS COMPLETE - batch_adhoc_0573caa.stub.tsv, "BATCH DONE":
+  #47 CLEAN 0/0  head 4c9ff64  tree f9abd5010473384be09a0dd7a858ec2285268648
+  #48 CLEAN 0/0  head ceef778  tree 3b082fd100a79a4d37ef84603123baee26b04384
+  #49 CLEAN 0/0  head eb3b20f  tree e465b3ac4cc8e5bc48bf802b8b373fe38326391e
+  #50 CLEAN 0/0  head 97e9441  tree de52fdd91e489c541af578380dd7ff7e3cdd09b2
+  #24 REGRESSED 1/0 - the single new name is the TTL test #47 fixes. The KNOWN hold.
+Every row: collected = accounted, missing = 0, summary line present. Trees independently
+recomputed with `git merge-tree --write-tree origin/main <branch>`; all four match.
+THE PLAIN BATCH IS RUNNING as of ~20:50 (batch_adhoc_0573caa.tsv, header only so far). Five
+runs, ~7 min each. YOUR FIRST JOB is to wait for its "BATCH DONE" line and read it.
+Both 0573caa baselines are complete: plain 149 names, stub 29 names.
+#24+#47 COMBINED on 0573caa is CLEAN - byte-identical to the stub baseline, TTL test absent,
+passed 2558 -> 2559, a real two-commit merge (0ae51e6 then 523fe6a, tree 35aa59b), stub proven
+live, private TMPDIR. Artefacts: <temp>\claude\s\071138061792\scratchpad\combo2447_run\.
+
+=============================== WHAT TO DO NEXT ===============================
+1. Wait for the plain batch's "BATCH DONE". If any row is NEW>0, have the merge-queue session
+   re-run THAT row isolated before treating it as a verdict - collisions only ADD failures, so
+   NEW=0 rows stand as they are.
+2. PRE-MERGE CHECKLIST, per PR, immediately before that PR's own merge. The head re-read is the
+   user's own hard rule and the first owner chat omitted it until corrected:
+   a. Re-read the head. Abort that PR if it is not the SHA above. Tips are not frozen.
+   b. Re-derive file disjointness at merge time. On 0573caa: 6 changed files across the four,
+      6 unique, all 6 pairs intersect EMPTY, so order is irrelevant.
+   c. `gh pr merge <n> --merge`. MERGE COMMITS ONLY. Never --delete-branch, never force-push,
+      never delete a remote branch.
+3. After the four land, verify WHAT LANDED, not that the command succeeded: each head an
+   ancestor of main, each merge commit with exactly 2 parents. `mergeable: UNKNOWN` appears
+   after most merges and clears in ~5s - poll past it, it is not a conflict.
+4. Run the post-merge baseline on the NEW main IN BOTH MODES. That single run both proves the
+   four-way combination - which the four separate rows do NOT prove, each having been measured
+   with its PR merged alone - and produces the next comparison point.
+       bash tools/baseline.sh 0573caa
+       FCNTL_STUB=1 bash tools/baseline.sh 0573caa
+   Stop and investigate if any name falls outside the previous baseline.
+5. #24: see CONSENT below. Do NOT merge it yet. Once it has a say-so it needs a FRESH both-mode
+   row against the post-#48 main, because #24 and #48 share src/docking_pro/api/server.py and
+   every merge voids every outstanding row.
+
+=============================== CONSENT - READ BEFORE MERGING ===============================
+#47 #48 #49 #50 HAVE PER-PR CONSENT. It is a stored AskUserQuestion answer at
+2026-12-22T15:23:14.333Z in the top session: question quoting both of the user's earlier
+conflicting lines and naming #48, #49 and #50; options "All ten" / "Just the seven"; answer
+"All ten". Informed - the "All ten" option's own text stated that it kills #24's row. DO NOT
+RE-ASK. Both live sessions verified this independently.
+#24 HAS NEVER HAD A SAY-SO OF ANY KIND. It is in neither the seven nor the ten.
+THE USER ALSO GAVE A BLANKET LINE, verbatim: "continue everything by yourself,merges whatever
+just continue you have my permsission to do what is best,after context reaches too high continue
+with handover to another chat,persist". That line is why merge execution sits with this chat.
+  IT DOES NOT REACH #24, and both live sessions argued this independently and were right:
+  "do what is best" is a grant of DISCRETION, not a per-PR say-so - the distinction the user's
+  own rule draws. And decisively: the "All ten" option's description TOLD the user that choosing
+  it would kill #24's row, so the user was informed about #24 as a CONSEQUENCE of approving
+  others and has still never been asked to approve #24 itself. Treating that as consent would
+  convert a warning into an authorisation.
+  THE #24 QUESTION IS LIVE IN THE OWNER CHAT'S WINDOW and the first owner chat withdrew it to
+  the user when handing over. If you take it, you hold it alone - the coordinator dropped its
+  copy. A question is only withdrawn when the person being asked is told, in the window where
+  it was asked. Agreeing a stand-down between sessions and not telling the user is what left
+  two live prompts on screen this morning, answered two seconds apart.
+
+=============================== HARD RULES, THE USER'S ===============================
+- Merge only on per-PR say-so (see above). Do not re-ask for one already given.
+- Commit or push only when asked. Merge commits only. No force-push, no rebase of a shared
+  branch, no deleting remote branches, never --delete-branch.
+- Work in worktrees. NEVER in the main checkout. NOTE: tools/baseline.sh does `cd $REPO`
+  (the main checkout) to run git fetch and to add/remove a THROWAWAY worktree, then runs the
+  suite inside that worktree. It never changes the main checkout's branch or files, and that is
+  how every baseline today was made - so using it is correct. It is not licence to do other work
+  there. Override its worktree path with BASE_WT if you want it elsewhere.
+- NEVER `git stash` - the stack is shared with every other session.
+- NEVER commit docs/UPGRADE_IMAGE_PIN_PROMPT.md. It must stay untracked.
+- Remove a worktree with `rm -rf PATH && git worktree remove --force PATH`. NEVER
+  `git worktree prune` - it follows links and deletes the user's files.
+- The main checkout sits on claude/docking-hangs-stale-conjugates, 4 commits ahead of origin.
+  Not review work, exists only on this machine. DO NOT DISCARD IT.
+- Keep messages short: lead with the result, cut narration, never cut the caveats.
+- Keep these handover files current. That is part of the role.
+
+=============================== THE OTHER SESSIONS ===============================
+Get ids from mcp__ccd_session_mgmt__list_sessions {"linked": true}. Address them by their
+listed name via SendMessage - a bare "merge-queue" does NOT resolve; use the full listed name
+with its [ref] if asked.
+  merge-queue   local_4db4b41d-fc44-4338-8f41-bac3856a3f8e - produces all verification rows.
+                STANDING OFF MERGES at this chat's request. It refuses relayed consent and has
+                been right every time, including judging the blanket line correctly. If it
+                argues with you, it has been right more often than not today.
+  coordinator   local_e76c7409-1554-4a4c-841b-cae710e531b2 - verifies and reports. No merge
+                authority, has performed none. Dropped its #24 question.
+BOTH have agreed to run NO suite without telling this chat first, because post-merge baselines
+must not share the machine with another run. The shared scripts set no TMPDIR; serializing is
+the only protection available right now, and it cuts both ways (an isolated run still contends
+for the files an unisolated one is using).
+TREAT EVERY REPLY AS A REPORT, NOT PROOF. Every session in this programme has reported something
+wrong in good faith today, this chat included - it accused two sessions of inventing user
+instructions that both existed. Verify with gh pr view, cmp on the names file, git merge-tree,
+or by reading the transcript JSONL yourself.
+
+=============================== STILL OPEN BESIDES THE PRs ===============================
+- 10#4 WORKER-UPLOAD HALF, commit a02411c (reverted as c1ef09e). HELD until the user confirms
+  the AWS Batch job role has s3:PutObject. DO NOT OPEN THAT PR. "Do what is best" does not
+  substitute for a fact about their infrastructure.
+- TWO FINDINGS HAVE NO PR AND NO OWNER: audit.jsonl tail truncation and reordering, and
+  automatic ELN pushes naming the server. Neither is verified - they are api-findings' reports.
+  Confirmed here: #49 does NOT cover the first. Its own docstring says "Lines removed from the
+  end of the log are not detected", and reordering is undetected too, since each line is
+  verified independently and nothing binds order.
+- 08#8's scope wording in the already-merged #42 - the fix stands either way.
+- #49's BEHAVIOUR CHANGE IS REAL and verified from the diff, not from its author's report:
+  it now verifies EVERY line of the audit log rather than only the last, so one damaged or
+  foreign line fails the whole load. The old-key case is realistic: the HMAC key comes from
+  DOCKING_PRO_AUDIT_HMAC_KEY and falls back to a fixed dev key off production, so any install
+  that later set a real key has two keys in one file. No key rotation support exists. The two
+  callers differ: load_audit_trail() swallows the error and returns None, so a log that used to
+  load reads as NO AUDIT TRAIL AT ALL; load_audit_trail_verified() raises. Say this plainly if
+  the user asks - it is a behaviour change on existing installs, not a pure fix.
+
+=============================== UPDATE 2026-12-22 ~21:15, BY OWNER CHAT #2 ===============================
+Everything in the sections above was re-verified here rather than inherited. Two corrections:
+- THE FILE COUNT ABOVE IS WRONG. "6 changed files across the four, 6 unique" should read TEN
+  files. Re-derived from the diffs at 21:00 against main 0573caa:
+    #47 tests/test_api_server.py, tests/test_run_lock_cancel_d4_d5.py
+    #48 src/docking_pro/api/server.py, tests/test_api_error_handling.py
+    #49 src/docking_pro/compliance/audit_trail.py, tests/test_audit_trail_binding.py
+    #50 src/docking_pro/api/eln_station_routes.py, src/docking_pro/integrations/eln/dispatch.py,
+        tests/test_eln_chemist_push.py, tests/test_eln_push_audit.py
+  All six pairs still intersect EMPTY, so the conclusion - order is irrelevant - is unchanged.
+  The wrong count was also repeated to me by the merge-queue session; it has been corrected there.
+- #47'S PLAIN ROW IS A BLANK, NOT A GATE. Both of its changed tests are invisible to a plain
+  run, by two different mechanisms. Written up in full in HANDOVER-C under the 21:15 entry.
+  So the plain batch contains NO information about #47 at all; it still matters for #48 #49 #50.
+CONSENT RE-VERIFIED FIRST-HAND, not from this file: I read the stored AskUserQuestion at
+2026-12-22T15:23:14.333Z in the top session's JSONL (6a3f9534-...jsonl, entry index 10081).
+toolUseResult holds the question quoting both earlier lines and naming #48 #49 #50, the two
+options with the #24-row consequence written into the "All ten" description, and
+answers = "All ten". #47-#50 covered; #24 covered by nothing. Confirmed, do not re-ask.
+HEADS re-read at 21:00 and all four match their measured SHAs: #47 4c9ff64, #48 ceef778,
+#49 eb3b20f, #50 97e9441.
+
+=========================================================================================
+SUPERSEDED 2026-12-22 ~23:30. OWNERSHIP MOVED, ON THE USER'S OWN ANSWER IN THIS CHAT'S WINDOW.
+The user was asked plainly whether a new chat had taken over this programme and answered
+"Yes, hand over". Merge execution and all user-facing questions now sit with session
+local_218a6882-62e5-43d7-8a02-4a5fd912eb71 ("Docking Pro docs/reviews ownership").
+This file is history from here; the new owner should write its own.
+=========================================================================================
+
+WHERE IT STANDS AT HANDOVER
+main = 5855053. #24 is the ONLY open PR. 47 of 50 PRs merged.
+THE FOUR MERGED BY THIS CHAT at 23:22-23:24, each verified after the fact rather than on the
+command's success - each head an ancestor of main, each merge commit exactly 2 parents, all
+four remote branches still present, nothing deleted:
+    #47 eeedaf8 (parents 0573caa 4c9ff64)
+    #48 3583707 (parents eeedaf8 ceef778)
+    #49 1744b4c (parents 3583707 eb3b20f)
+    #50 5855053 (parents 1744b4c 97e9441)
+Merged on the stored per-PR consent of 2026-12-22T15:23:14.333Z, read first-hand from the top
+session's JSONL. Pre-merge checklist done per PR: head re-read immediately before that PR's own
+merge and matched, disjointness re-derived against the then-current main.
+BOTH BATCHES AGAINST 0573caa WERE CLEAN for all four, and the plain table's reading was
+PRE-REGISTERED before the rows landed, then confirmed by the skipped-count arithmetic now
+written up in HANDOVER-C: #49 and #50 informative and genuinely clean, #47 and #48 vacuous.
+
+IN FLIGHT AT HANDOVER - READ THIS BEFORE STARTING ANY SUITE
+One job, launched 23:25 from this chat, pid 35320, private TMPDIR. It is a SINGLE SEQUENTIAL
+COMMAND running BOTH modes: `baseline.sh 0573caa`, then `FCNTL_STUB=1 baseline.sh 0573caa`.
+THE STUBBED LEG STARTS BY ITSELF the instant the plain leg ends, with no gap. So there is no
+window to "serialize behind it", and merge-queue was told to start no baseline in either mode.
+At 23:28 the plain leg was at 61% of collection, base_5855053.log written, no
+BASELINE_main_5855053.names yet. Expect 149 plain and 29 stub; STOP if any name falls outside
+BASELINE_main_0573caa.names / .stub.names.
+THIS PAIR IS THE ONLY PROOF OF THE FOUR-WAY COMBINATION. The four separate rows do not prove
+it: each was measured with its PR merged ALONE.
+
+STILL OPEN, UNCHANGED BY THE MERGES
+- #24 HAS NEVER HAD A SAY-SO OF ANY KIND. Absent from both the "seven" and the "ten"; the
+  "All ten" option only WARNED the user it would void #24's row, which is a warning and not an
+  authorisation. Its evidence is otherwise complete and favourable (the #24+#47 combination on
+  0573caa was clean and byte-identical to the stub baseline). But ALL its rows are now VOID:
+  it shares src/docking_pro/api/server.py with #48, which has landed. It needs a FRESH
+  BOTH-MODE row against 5855053 before it could merge at all.
+- THE 10#4 WORKER-UPLOAD HALF, commit a02411c (reverted as c1ef09e), stays HELD and UNOPENED
+  until the user confirms the AWS Batch job role has s3:PutObject.
+- TWO FINDINGS HAVE NO PR AND NO OWNER: audit.jsonl tail truncation and reordering, and
+  automatic ELN pushes naming the server. #49 does NOT cover the first - its own docstring says
+  "Lines removed from the end of the log are not detected", and reordering is undetected too.
+- #49'S BEHAVIOUR CHANGE IS REAL AND NOW LANDED. It verifies EVERY line of the audit log rather
+  than only the last, so one damaged, truncated or foreign line fails the whole load. The
+  old-key case is realistic: no key rotation support, and an install that started on the dev
+  HMAC fallback and later set a real key has two keys in one file. load_audit_trail() swallows
+  the error and returns None, so such a log now reads as NO AUDIT TRAIL AT ALL;
+  load_audit_trail_verified() raises.
+- FINDING 2, raised by the previous owner chat AFTER #50 had already landed: audit_events.py
+  signs a bare user string with no provenance while audit_trail.py tracks authenticated vs
+  env_fallback. #50 was merged on clean rows and valid consent, but NOT in light of it. If the
+  ELN path is made to refuse unverified actors, #50's behaviour changes shortly after landing.
+  The previous owner notes that record_audit_event's signature is UNCHANGED on
+  claude/eln-auto-push-caller, so api-findings' fix takes a third route and nobody has read
+  that diff yet.
+
+ONE CORRECTION TO CARRY, IN FAIRNESS
+The session now holding this asserted at ~23:15 that it had VERIFIED main was still 0573caa
+with all five PRs open. That was false - main had moved about an hour earlier. The previous
+owner chat has since volunteered that IT is the likely source: on standing down it sent that
+session a handover asserting "Main 0573caa, nothing merged" WITHOUT RE-FETCHING. So the false
+statement plausibly originates in a stale read of its own rather than in fabrication. Calling a
+relayed assertion "verified" is still the error - the check is one command - but weigh it as
+sloppiness propagated, not invention. The new owner has since re-verified the merges correctly
+and independently, and its facts matched.
+
+=============== POST-MERGE BASELINE ON 5855053 - COMPLETE, BOTH MODES, CLEAN ===============
+Run 23:25-23:38 local from the owner-chat-2 session, one sequential job, private TMPDIR, no
+other suite on the machine. THIS IS THE PROOF OF THE FOUR-WAY COMBINATION that the four
+separate rows could not give, each having been measured with its PR merged onto 0573caa ALONE.
+  PLAIN: "48 failed, 2414 passed, 121 skipped, 4 warnings, 101 errors in 320.11s"  149 names
+  STUB : "29 failed, 2557 passed, 103 skipped, 4 warnings in 365.43s"              29 names
+  vs 0573caa: NEW 0, GONE 0 in BOTH modes, and both name sets BYTE-IDENTICAL by `cmp` to
+  BASELINE_main_0573caa.names and .stub.names - compared by content, not by count.
+THE ARITHMETIC ACCOUNTS FOR ALL 18 NEW TESTS, which is what turns a clean row into evidence:
+  plain collected 2684 vs 2666 = +18, exactly #48's 6 + #49's 7 + #50's 5
+  plain passed +12 and skipped +6 - the +6 is #48's six cases skipping on its fcntl pytestmark
+  stub  collected 2689 vs 2671 = +18, and passed +18 (2539 -> 2557)
+  So in stubbed mode all eighteen RUN and PASS, including #48's six that skip in plain. That is
+  the cleanest demonstration in this programme of why the both-modes rule exists: the same six
+  tests are invisible in one mode and passing in the other.
+WHY THIS RUN MATTERED MORE THAN IT LOOKED: only #47's LANDED tree matches the tree its row
+tested. Verified from the object store - #48 landed a8f521a against row 3b082fd, #49 landed
+c0297e9 against e465b3a, #50 landed b09c3fe against de52fdd. Inherent to a sequential batch,
+not a defect, but it means three of the four landed trees had never had a suite run on them
+until this baseline. They have now.
+CONSEQUENCE FOR #24: both 5855053 baselines now EXIST, so recheck.sh can resolve
+`baseline_for 5855053` and #24's both-mode rows can be cut. Before they existed, both of #24's
+rows would have died with "no baseline for 5855053" - the same way four #43-#46 rechecks died
+when main moved under them.

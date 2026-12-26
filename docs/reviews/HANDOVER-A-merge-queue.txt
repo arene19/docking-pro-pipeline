@@ -1,0 +1,44 @@
+Read ~/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/tools/STATE.md
+first, then docs/reviews/00-summary.md. Tell me your merge order before you merge anything.
+
+YOUR JOB: merge the 13 verified PRs into main, in a sensible order, one batch at a time.
+This is the only chat doing merges. Do not write new fixes - handover B has those.
+
+STATE (verify it, it moves): main 0986934. Open: #6 #7 #9 #11 #12 #18 #23 #24 #25 #31 #32
+#33 #34. All 13 are MERGEABLE with no conflicts. Merged already: #1 #4 #5 #8 #10 #13 #14
+#15 #16 #17 #19 #20 #21 #22 #26 #27 #28 #29 #30 (+ #35/#36 merged then reverted by #37).
+
+ALL 13 ARE VERIFIED AGAINST CURRENT MAIN. On 2026-12-22 each branch had current main
+merged into it in a throwaway worktree and ran the whole suite, compared by failure-name
+set against work/BASELINE_main_0986934.names (149 names, complete, marker-verified).
+Result: 13/13 COMPLETE, twelve at exactly 0 new / 0 gone - identical failure set to main.
+Table: work/reverify_0986934.tsv.
+  The one exception: #12 showed 1 new name,
+  tests/test_webhooks.py::test_notify_run_webhook_async_does_not_raise_on_failure.
+  I re-ran it 3x in isolation on #12-with-main-merged (passed every time) and on plain
+  main (passed). It is flaky under full-suite conditions, not a regression from #12 - but
+  it DID fail once in a real run, so if it fails again after merging, it is pre-existing
+  flakiness, not something #12 introduced.
+
+CI IS BLOCKED AND IS NOT A GATE. Actions minutes are exhausted on the free plan; every run
+dies in 16-17 seconds with a payment annotation. Red checks are NOT test failures - reading
+the annotation is the only way to tell, and Auto-fix will report six failing checks on every
+push until the minutes reset. There is NO branch protection on this repo (GitHub does not
+offer it on a free private plan - verified), so failing checks do not block merging. After
+the reset: `gh run rerun <id> --failed`.
+
+HOW TO MERGE HERE
+- Explicit per-PR say-so from me before each merge. Naming several PRs in one message is
+  still per-PR consent; a general "carry on" is not.
+- Merge commits only (`gh pr merge --merge`, never --delete-branch). No force-push, no
+  rebase of a shared branch, no deleting remote branches.
+- Branch tips are not frozen - another session pushed to a PR mid-session before. Re-read
+  each head immediately before merging it.
+- After each batch lands, run tools/baseline.sh to make the new main's baseline; that one
+  run both proves the combination and produces the next comparison point.
+- Work in worktrees. Never in the main checkout. Never `git stash` (shared stack).
+- Never commit docs/UPGRADE_IMAGE_PIN_PROMPT.md.
+
+WATCH OUT: the main checkout is on `claude/docking-hangs-stale-conjugates` and is 4 commits
+AHEAD of origin. That is not from the review work and those commits exist only on this
+machine. Do not discard them; ask me before touching that branch.
