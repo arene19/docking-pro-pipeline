@@ -9,7 +9,13 @@
  * (`sort_export_dataframe`). That order stays the default; the user chooses to
  * leave it, and one click puts them back.
  */
-import { SCORE_COLUMN, derivedColumn } from "./derivedColumns";
+import {
+  LIGAND_EFFICIENCY_COLUMN,
+  SCORE_COLUMN,
+  SCORE_DERIVED_PREFIX,
+  derivedColumn,
+} from "./derivedColumns";
+import { efficiencyScales } from "./sizeBias";
 
 export type SortDirection = "asc" | "desc";
 
@@ -20,6 +26,70 @@ export interface HitSort {
 
 /** Columns where a *lower* number is the better compound. */
 const LOWER_IS_BETTER = new Set([SCORE_COLUMN, "CNN_Affinity_kcal_mol", "GNINA_Ranking_Score_kcal_mol"]);
+
+/**
+ * The order the hit table opens in, given this run's measured size bias.
+ *
+ * `null` is the API's own engine-aware score order. When a run's own scores
+ * track molecular size (Pearson r <= -0.5 between score and heavy-atom count)
+ * the table opens on ligand efficiency instead: the order a chemist reads is
+ * the order they act on, and a banner offering a better order is easy to
+ * ignore. It is a measurement of this run, not a blanket preference - where
+ * score does not track size, nothing changes - and one click puts the score
+ * order back.
+ *
+ * The *export* order is deliberately untouched by this. `sort_export_dataframe`
+ * still ranks on raw score, because that order is a shipped contract (the PDF's
+ * top-25, the medchem pack's top-N, the API's first page) and because the same
+ * function also decides which pose represents a compound in hit counting and
+ * which compounds reach PLIP analysis. Changing a screen default is reversible;
+ * changing those is not.
+ */
+export function initialHitSort(strongSizeBias: boolean): HitSort | null {
+  if (!strongSizeBias) return null;
+  return {
+    column: LIGAND_EFFICIENCY_COLUMN,
+    direction: bestFirstDirection(LIGAND_EFFICIENCY_COLUMN),
+  };
+}
+
+/** Columns whose values are only comparable within one scoring function. */
+const SCALE_LABELS: Record<string, string> = { vina: "Vina", vinardo: "Vinardo" };
+
+/**
+ * A warning when the active sort ranks values from two different score scales.
+ *
+ * The backend sorts *within* each engine group when a frame holds more than
+ * one; this table sorts client-side across whatever rows are loaded, so nothing
+ * else stops a chemist sorting a mixed Vina/Vinardo run by ligand efficiency and
+ * reading the top of it as a ranking. The captions say those values are not
+ * comparable, so the table has to say it at the moment it happens. The sort is
+ * not blocked - comparing within a group is still legitimate - but it is never
+ * silent.
+ */
+export function crossScaleWarning(
+  rows: Record<string, unknown>[],
+  sort: HitSort | null,
+): string | null {
+  if (!sort) return null;
+  const derived = derivedColumn(sort.column);
+  // Scale-dependence is read off the `Score_Derived_` prefix, not off the sort
+  // direction: a column computed from the score inherits the score's scale,
+  // while a derived column that is not (a pose RMSD, a scaffold id) is
+  // engine-independent and must not raise this warning however it sorts.
+  const scaleSensitive =
+    sort.column === SCORE_COLUMN || sort.column.startsWith(SCORE_DERIVED_PREFIX);
+  if (!scaleSensitive) return null;
+  const scales = efficiencyScales(rows);
+  if (scales.length < 2) return null;
+  const names = scales.map((s) => SCALE_LABELS[s] ?? s).join(" and ");
+  const what = derived ? derived.label : "docking score";
+  return (
+    `These rows were scored by ${names}, which sit on different scales. ` +
+    `Sorting them together by ${what} ranks values that are not comparable — ` +
+    `the Efficiency_Basis column gives each row's basis.`
+  );
+}
 
 /**
  * The direction a first click on *column* should use: best compounds first.

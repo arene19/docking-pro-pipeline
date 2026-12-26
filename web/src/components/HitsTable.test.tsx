@@ -125,3 +125,41 @@ describe("HitsTable", () => {
     expect(screen.getByText("No rows match the current filters.")).toBeInTheDocument();
   });
 });
+
+describe("HitsTable cross-scale warning", () => {
+  const MIXED = [
+    { Ligand_ID: "vina_hit", Target: "T", Scoring_Engine: "vina", [SCORE_COLUMN]: -9.4, [LIGAND_EFFICIENCY_COLUMN]: 0.48 },
+    { Ligand_ID: "vinardo_hit", Target: "T", Scoring_Engine: "vinardo", [SCORE_COLUMN]: -6.1, [LIGAND_EFFICIENCY_COLUMN]: 0.55 },
+  ];
+
+  it("warns, but still sorts, when an efficiency sort spans two engines", () => {
+    render(
+      <HitsTable
+        rows={MIXED}
+        columns={COLUMNS}
+        sort={{ column: LIGAND_EFFICIENCY_COLUMN, direction: "desc" }}
+        onSortChange={() => undefined}
+        selectedKey={null}
+        onSelect={() => undefined}
+        emptyText="No rows."
+      />,
+    );
+    expect(screen.getByTestId("hits-cross-scale-warning")).toHaveTextContent(/Vina and Vinardo/);
+    expect(ligandOrder()).toEqual(["vinardo_hit", "vina_hit"]);
+  });
+
+  it("stays quiet in the API's own order", () => {
+    render(
+      <HitsTable
+        rows={MIXED}
+        columns={COLUMNS}
+        sort={null}
+        onSortChange={() => undefined}
+        selectedKey={null}
+        onSelect={() => undefined}
+        emptyText="No rows."
+      />,
+    );
+    expect(screen.queryByTestId("hits-cross-scale-warning")).toBeNull();
+  });
+});
