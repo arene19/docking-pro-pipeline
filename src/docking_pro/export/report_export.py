@@ -12,6 +12,7 @@ import pandas as pd
 
 from docking_pro.chemistry.enantiomer_tools import count_chiral_centers, format_stereocenters
 from docking_pro.export.derived_columns import (
+    annotate_diversity,
     apply_derived_columns,
     derived_column_names,
     derived_columns_csv_comment_lines,
@@ -673,6 +674,11 @@ def build_export_dataframe(
         rows.append(record)
 
     export_df = pd.DataFrame(rows)
+    # Scaffold grouping and fingerprint clustering are whole-list properties, so
+    # they are filled once here rather than per row: the parent SMILES each row
+    # resolves to is also what the clustering runs on, so an enumerant and its
+    # parent land in the same cluster.
+    export_df = annotate_diversity(export_df, smiles_lookup=smiles_by_ligand)
     for column in export_columns:
         if column not in export_df.columns:
             export_df[column] = None
@@ -731,8 +737,86 @@ def run_caveats_csv_comment_lines(run_id: str | None, *, prefix: str = "#") -> l
     return header + [f"{prefix} - {line}" for line in lines]
 
 
+#: Cluster-aware export modes. "off" is the default everywhere: an export is a
+#: record of a run, and quietly dropping rows from one would be a lie by
+#: omission. The diversified modes are an explicit choice the caller makes.
+DIVERSITY_EXPORT_MODES = ("off", "per_scaffold", "per_cluster")
+
+
+def select_diverse_frame(
+    df: pd.DataFrame | None,
+    *,
+    mode: str = "off",
+    per_group: int = 1,
+    top_n: int = 0,
+) -> tuple[pd.DataFrame | None, str | None]:
+    """Return (frame, note): the hit list, thinned to distinct chemotypes.
+
+    ``mode`` is one of :data:`DIVERSITY_EXPORT_MODES`. ``per_scaffold`` groups
+    by ``Murcko_Scaffold``, ``per_cluster`` by ``Scaffold_Cluster_ID``; both
+    keep the frame's existing ranking order and take at most *per_group* rows
+    from each group before taking a second from any, so the purchasing list a
+    chemist builds from the CSV is diversified rather than twenty analogues of
+    whatever scored best.
+
+    ``top_n`` of 0 means "all rows, re-ordered"; a positive value truncates.
+    The note is the sentence the CSV must carry saying what was dropped — an
+    export that silently omits rows is not a record of a run.
+    """
+    selected_mode = (mode or "off").strip().lower()
+    if selected_mode in {"", "off"} or df is None or getattr(df, "empty", True):
+        return df, None
+    if selected_mode not in DIVERSITY_EXPORT_MODES:
+        raise ValueError(f"diversity_mode must be one of {'|'.join(DIVERSITY_EXPORT_MODES)}")
+
+    from docking_pro.chemistry.diversity import diverse_top_n
+
+    group_by = "scaffold" if selected_mode == "per_scaffold" else "cluster"
+    records = df.to_dict("records")
+    limit = int(top_n) if int(top_n or 0) > 0 else len(records)
+    chosen = diverse_top_n(records, limit, group_by=group_by, per_group=max(1, int(per_group)))
+    frame = pd.DataFrame(chosen, columns=list(df.columns)) if chosen else df.iloc[0:0]
+    grouping = "Murcko scaffold" if group_by == "scaffold" else "fingerprint cluster"
+    note = (
+        f"Cluster-aware export: rows re-ordered and thinned to at most {max(1, int(per_group))} "
+        f"per {grouping}"
+        + (f", capped at {limit} rows" if int(top_n or 0) > 0 else "")
+        + f" — {len(chosen)} of {len(records)} rows kept. The ranking itself is unchanged; this "
+        "is a selection, and the full list is the same export with diversity_mode=off."
+    )
+    return frame, note
+
+
+def diversity_csv_comment_lines(
+    df: pd.DataFrame | None,
+    *,
+    selection_note: str | None = None,
+    prefix: str = "#",
+) -> list[str]:
+    """Run-level chemotype diversity as CSV comment lines.
+
+    Present in every CSV, on every tier: "your top 50 is really 3 ideas" is
+    worth more to a chemist than the columns it is derived from, and a reader
+    opening the file months later cannot recompute it.
+    """
+    try:
+        from docking_pro.chemistry.diversity import diversity_summary, summary_lines
+
+        if df is None or getattr(df, "empty", True):
+            lines = ["Chemotype diversity: no ranked rows."]
+        else:
+            lines = summary_lines(diversity_summary(df.to_dict("records")))
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("Diversity summary omitted from CSV: %s", exc)
+        return []
+    if selection_note:
+        lines = [*lines, selection_note]
+    return [f"{prefix} {line}" for line in lines]
+
+
 def export_csv_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
     timezone_name = kwargs.pop("timezone_name", None)
+    diversity_selection = kwargs.pop("diversity_selection", None)
     data = df if df is not None else build_export_dataframe(**kwargs)
     view_scope = kwargs.get("view_scope")
     if view_scope == "all":
@@ -756,6 +840,8 @@ def export_csv_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
     derived_header = "\n".join(derived_columns_csv_comment_lines()) + "\n"
     bias_note = score_size_bias_note(data)
     bias_header = f"# {bias_note}\n" if bias_note else ""
+    diversity_lines = diversity_csv_comment_lines(data, selection_note=diversity_selection)
+    diversity_header = ("\n".join(diversity_lines) + "\n") if diversity_lines else ""
     caveats_header = "\n".join(run_caveats_csv_comment_lines(caveat_run_id)) + "\n"
     safe = _neutralize_export_frame(data)
     return (
@@ -764,6 +850,7 @@ def export_csv_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
         + limitations_header
         + derived_header
         + bias_header
+        + diversity_header
         + caveats_header
         + safe.to_csv(index=False)
     ).encode("utf-8")

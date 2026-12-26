@@ -84,6 +84,66 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 - **AWS Batch / Slurm** offloading requires correct S3 result paths and network access; partial remote failures may leave local checkpoints for resume.
 - The **REST API** runs full pipelines asynchronously; poll job status and verify `run_id` linkage before pulling results.
 
+## Chemotype diversity (scaffolds, clusters, diverse top-N)
+
+- **A Murcko scaffold is a structural grouping, not a medicinal-chemistry series
+  definition.** `Murcko_Scaffold` is RDKit's Bemis–Murcko scaffold: the ring
+  systems of the molecule plus the linkers between them, with terminal side
+  chains removed. Two compounds a chemist would call one series can carry
+  different scaffolds (one has an extra ring), and two compounds nobody would
+  call a series can share one (the scaffold is a benzene). It is a cheap,
+  checkable index into the hit list — not a claim about SAR, and not a
+  substitute for looking at the structures.
+- **Ring perception is RDKit's**, via `rdkit.Chem.Scaffolds.MurckoScaffold`.
+  This app writes none of its own.
+- **Awkward cases carry a defined label, never a blank.** An acyclic ligand has
+  no Murcko scaffold at all and reads `ACYCLIC (no ring system)`; a fragment
+  whose scaffold is a single ring keeps that ring as its scaffold, which is
+  defined but a weak grouping, and the diversity summary says how many groups
+  are bare rings. A **blank** cell means only one thing: the SMILES could not be
+  parsed.
+- **Enumerants inherit the parent's scaffold**, the same convention the pre-dock
+  PAINS/SA filters use. Scaffolds are computed from the parent SMILES after
+  desalting, charge neutralisation and removal of stereochemistry, so a
+  protomer, a stereoisomer and their parent group together. Ring tautomers can
+  legitimately give different scaffolds (keto/enol shifts a ring bond order);
+  those are reconciled by resolving the parent compound in the station library,
+  so an enumerant exported without its parent in the library can still differ.
+- **Tanimoto similarity is fingerprint-dependent, and the cutoff is a
+  convention.** `Scaffold_Cluster_ID` comes from Butina clustering of Morgan
+  fingerprints (radius 2, 2048 bits, chirality ignored) at **Tanimoto 0.6**.
+  That number is the common screening convention, **not a threshold above which
+  two compounds are biologically the same**; a different radius, bit count or
+  fingerprint family gives different clusters, and the cutoff is exposed so it
+  can be changed deliberately.
+- **Cluster IDs are stable, and `Cluster_Size` is not.** IDs are assigned by
+  descending cluster size then canonical SMILES, so re-exporting the same
+  compounds yields the same IDs (an export that gets cited must not renumber
+  itself). `Cluster_Size`, by contrast, counts the **exported rows** in that
+  cluster — it is a property of the list in front of you and changes with the
+  export scope and the filters.
+- **Clustering is capped.** Above 5,000 distinct compounds the pairwise distance
+  matrix is skipped and the cluster columns stay blank with a logged reason;
+  scaffold grouping and the diversity summary still apply.
+- **`Tanimoto_To_Reference` is a novelty readout, not a ranking metric.** It is
+  the Morgan Tanimoto between the compound and the target's reference /
+  co-crystal ligand: 1.0 is that ligand itself, so a high value means the hit
+  rediscovers the known binder. Neither direction is "better", and similarity
+  says nothing about shared activity. The reference comes from
+  `receptors.<target>.reference_ligand_smiles`, or from a `native_ligand_resname`
+  this app ships a structure for; with neither, the column is blank. Nothing
+  infers a SMILES from the coordinates — a PDB het group's bond orders are not
+  reliable enough to guess from.
+- **The diversity summary is descriptive.** "Your top 10 is really 2 ideas"
+  counts distinct scaffolds in the slice you are looking at. It does not say the
+  list is wrong, and a genuinely strong series legitimately fills a top-10.
+- **A diverse top-N is a selection, not a ranking.** It re-orders and thins; it
+  never re-scores. The cluster-aware export (Pro+) states in its CSV comment
+  header how many rows it left out, and the full ranking remains the ordinary
+  export. The scaffold/cluster columns and the diversity summary are in **every
+  tier** — a hit list that is secretly three ideas is a correctness problem with
+  the ranking, not a premium view of it.
+
 ## Compound registry (cross-run compound view)
 
 - Compounds are keyed on the **standard InChIKey of the parent structure**,
