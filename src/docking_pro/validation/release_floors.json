@@ -49,12 +49,18 @@
     "smoke_protocol": "scripts/run_screening_benchmark.py --targets cdk2 --limit 40 --engines vina --exhaustiveness 8",
     "engines": {
       "vina": {
-        "min_mean_roc_auc": null,
-        "min_worst_roc_auc": null,
+        "min_mean_roc_auc": 0.5,
+        "min_worst_roc_auc": 0.4,
         "min_mean_ef_1pct": null,
         "min_scored_fraction": 0.9,
         "set_on": "2026-12-26",
-        "reason": "Enrichment floors are null until the first full run of pdb_ccd_screen_v1 is published; scripts/check_release_gates.py skips a null floor and says so rather than passing silently. min_scored_fraction is set from the start because it needs no measurement: if more than a tenth of a library never reaches the engine, the run is broken whatever its AUC says."
+        "reason": "Set from the first full run of pdb_ccd_screen_v1 (mean AUC 0.5912, worst 0.4807 on ca2). These are tripwires against breakage, NOT quality bars, and two of them are deliberately low because the measured result is poor: a floor has to sit below what we actually measured or it fires on day one. min_mean_roc_auc 0.50 says the mean must stay at or above chance. min_worst_roc_auc 0.40 sits below ca2's 0.4807, which is itself below chance -- that is a statement about where this product is today, not about what is acceptable. The margins are not derived from a measured run-to-run variance, because there is only one run; they are set wide enough that only a collapse trips them. min_mean_ef_1pct stays null on purpose: the measured 1.58 is the average of 0.00, 0.00 and 4.75, and thrombin's 4.75 is one active sitting in a five-compound cut. One compound moving by one rank takes the mean to zero, and the screening run is not bit-reproducible (it does not pin --n-cpu 1), so a floor on it would fire on noise rather than on a regression. min_scored_fraction needs no measurement: if more than a tenth of a library never reaches the engine the run is broken whatever its AUC says.",
+        "measured_2026_12_26": {
+          "mean_roc_auc": 0.5912,
+          "worst_roc_auc": 0.4807,
+          "mean_ef_1pct": 1.58,
+          "mean_ef_5pct": 0.65
+        }
       }
     },
     "performance": {
@@ -62,7 +68,7 @@
       "max_seconds_per_compound": null,
       "slowdown_factor": 5.0,
       "set_on": "2026-12-26",
-      "reason": "Filled in from the first published full run."
+      "reason": "Still null after the first full run, deliberately. Per-chunk throughput on that run varied 3.1-4.9x, and the cause is the chemistry rather than the machine -- seconds per compound correlates with the chunk's mean heavy-atom count at r = +0.92 -- so a single seconds-per-compound figure depends on which molecules a run happens to contain and is not a property of the code. The same run also had two per-compound runtimes rejected as clock artefacts after the host slept. A ceiling off that would be a number we invented. docs/reviews/PROMPT-Q8-timing-baseline.txt exists to produce a median and a spread on a quiet machine; until it runs, the gate reports this as skipped and never as passed."
     }
   },
   "history": [
@@ -75,6 +81,11 @@
       "date": "2026-12-26",
       "change": "redocking.performance now records the settings and host its baseline was measured under, and is skipped rather than evaluated when a run's settings differ.",
       "reason": "The per-PR smoke gate runs at exhaustiveness 8 with 4 conformers; the 33 s baseline was measured at exhaustiveness 16 with 20 conformers. Comparing them broke this file's own policy that a floor is only meaningful against the protocol it was measured under. No floor was lowered."
+    },
+    {
+      "date": "2026-12-26",
+      "change": "screening.engines.vina enrichment floors set from the first full run: min_mean_roc_auc 0.50, min_worst_roc_auc 0.40. min_mean_ef_1pct left null.",
+      "reason": "First measurement of pdb_ccd_screen_v1. No floor was lowered -- these were null before. They are set below a poor measured result on purpose: mean AUC 0.5912 and ca2 at 0.4807, below chance. EF@1% is left ungated because its measured value rests on a single compound in a five-compound cut and the run is not bit-reproducible."
     }
   ]
 }

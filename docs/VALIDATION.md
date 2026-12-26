@@ -429,11 +429,23 @@ a published number always comes from a cleared workspace.
   `AtomValenceException`s and 2 "no template matched for residue" errors,
   all after PDBFixer prep. One of the four pose failures (1H23) is among
   them; with n = 1 that is an observation, not a demonstrated cause.
-- **The ADFR middle tier is not installed in the image.** `prepare_receptor`
-  exits 127 ("No such file or directory") on every attempt, so there is no
-  second-chance toolchain: each Meeko failure goes straight to OpenBabel.
-  The code is written for a three-tier Meeko → ADFR → OpenBabel fallback and
-  the deployed image only has two of the three.
+- **The ADFR middle tier was not installed in the image when these numbers
+  were measured.** `prepare_receptor` exited 127 ("No such file or directory")
+  on every attempt, so there was no second-chance toolchain: each Meeko
+  failure went straight to OpenBabel. The code is written for a three-tier
+  Meeko → ADFR → OpenBabel fallback and the image of 2026-12-06 had two of the
+  three.
+
+  **This has since changed.** `prepare_receptor` is present in the current
+  image and was exercised for real by the screening run of 2026-12-26, which
+  prepared carbonic anhydrase II with it after Meeko refused the mercury. So
+  the five receptors that fell back to OpenBabel above would now get ADFR
+  instead, and **the 2026-12-06 docking-power figures were measured on a
+  weaker preparation path than the product now ships.** They have not been
+  re-measured against the current image. Until they are, treat 78.9 % as a
+  floor on this set rather than as the current number — it is the one we
+  measured, and we would rather publish a stale measurement labelled as stale
+  than an estimate of what a re-run might give.
 - **No missing-residue loops were rebuilt on this set** (0 gaps), so the
   loop-modelling path is exercised by unit tests but **not** measured here.
   7 implausible terminal OXT placements were corrected.
@@ -446,6 +458,139 @@ a published number always comes from a cleared workspace.
   56–93 %. Treat it as "Vina self-docking works on this app's pipeline", not
   as a precise figure, and do not compare it with a published CASF number
   computed on 195 or 285 complexes.
+
+
+## Results — screening power (2026-12-26)
+
+Command: `./scripts/run-validation-benchmark.sh --screening`, in a clean
+workspace. Complete records in
+[`docs/validation/2026-12-26/`](validation/2026-12-26):
+`screening_results.json`, `screening_results.csv`, `screening_summary.md`.
+Machine-readable: [`docs/validation/latest.json`](validation/latest.json).
+Environment: Vina 1.2.7, Meeko 0.7.1, RDKit 2025.09.6, Open Babel 3.2.1,
+Python 3.11.18, Linux x86_64 (WSL2), CPU only. 1 416 compounds across 3
+targets, 23.9 hours of VM-active time.
+
+**The headline: on this set AutoDock Vina ranks actives barely better than
+chance, and on one of the three targets worse than chance.**
+
+| Target | Prep | Scored | Actives | ROC-AUC | EF@1 % | EF@5 % | BEDROC α=20 | random BEDROC |
+|---|---|---|---|---|---|---|---|---|
+| ca2 (1G52) | ADFR | 456/457 | 20 | **0.481** | 0.00 | 0.00 | 0.035 | 0.075 |
+| cdk2 (6GUK) | Meeko | 483/484 | 20 | 0.633 | 0.00 | 0.97 | 0.066 | 0.074 |
+| thrombin (1OYT) | Meeko | 475/475 | 20 | 0.660 | 4.75 | 0.99 | 0.159 | 0.074 |
+| **Mean** | | | | **0.591** | **1.58** | **0.65** | **0.087** | |
+
+Read the random-BEDROC column next to the measured one. BEDROC's random
+expectation is **not** 0.5 — at these actives fractions and α = 20 it is about
+0.075 — so ca2 (0.035) and cdk2 (0.066) have *worse than random* early
+enrichment, and only thrombin (0.159, about 2× random) does better.
+
+There is no pooled across-target AUC, deliberately: see
+[Protocol — screening power](#protocol--screening-power).
+
+### What these numbers mean for a user
+
+A chemist's question is "if I screen a library and take the top 1 %, how many
+more actives do I get than picking at random?" On this set the answer is:
+
+- **ca2 and cdk2: none at all.** EF@1 % is exactly 0.00 for both, which is not
+  a rounding artefact — the 1 % cut is 5 compounds, and **not one of the top 5
+  is an active** on either target. The ceiling, had all five been actives,
+  would have been about 23.
+- **thrombin: 4.75**, which means one active in the top five. Real, modest,
+  and from a single compound.
+- **EF@5 % is below 1.00 on all three targets** (0.00, 0.97, 0.99). Below 1.00
+  means the top 5 % is *depleted* of actives relative to the library as a
+  whole. Averaged, 0.65. On this set, triaging by Vina score would have left a
+  chemist slightly worse off than not triaging at all.
+
+An AUC near 0.6 with an EF@1 % near zero is a coherent picture rather than a
+contradiction: the ranking carries a little signal across the whole list and
+none at all where a screening user actually looks.
+
+### Where it does worse
+
+- **ca2 is below chance (0.481), and it was predicted to be before the run
+  finished.** Carbonic anhydrase II inhibition is dominated by direct
+  sulfonamide-to-zinc coordination, and **Vina's scoring function contains no
+  metal-coordination term**. It is being asked to rank binders by the one
+  interaction it cannot represent. The geometry shows the same thing from the
+  other side: 61 of the 66 poses examined put an atom within 4 Å of the
+  catalytic zinc, and the closest approach across them is 1.50 Å — *shorter*
+  than a real Zn–N/O coordination bond, because the contact is being scored
+  sterically rather than as coordination. The zinc is present and the poses
+  find it; the function cannot score it.
+- **Two of three targets have EF@1 % of zero.** See above. This is the number
+  a virtual-screening user cares about most and it is the worst one here.
+- **The decoys are harder than DUD-E's.** Every decoy is a real, drug-like
+  molecule that crystallised with *some* protein, property-matched to an
+  active and below ECFP4 Tanimoto 0.35 to all of them. They are not random
+  purchasable compounds. That legitimately depresses enrichment — and it is an
+  explanation of the difficulty, **not an excuse for the number**. Do not
+  compare these figures with published DUD-E AUCs; see
+  [Where the compounds come from](#where-the-compounds-come-from-and-what-they-are-not).
+- **"Active" here has no affinity threshold.** A ligand that crystallised at
+  100 µM counts the same as one at 1 nM, so part of what is being asked of the
+  scoring function is to rank weak binders above plausible non-binders. That
+  is harder than the question DUD-E asks.
+- **n = 3 targets, 20 actives each.** This says "Vina's enrichment on this app's
+  pipeline is weak on these three targets". It does not support a general
+  claim about the product, and it must not be quoted as one.
+- **One target was prepared by a different toolchain.** 1G52 carries mercury,
+  Meeko has no covalent radius for Hg and raises, so ca2 alone fell back to
+  ADFR `prepare_receptor`, whose own warning concedes atom typing and charges
+  may differ. ca2 is also the only target that keeps its metals
+  (`prep_ions: keep`); thrombin discards calcium and sodium under the default
+  policy. The per-target `receptor_prep` block in the results file records all
+  of this. **The weakest target is also the differently-prepared one**, and
+  with n = 1 that is an observation, not a demonstrated cause.
+
+### Honest notes on the timing
+
+- **Throughput varied 3.1–4.9× between chunks of the same target.** The cause
+  is measured, not guessed: per-chunk seconds-per-compound correlates with the
+  chunk's mean heavy-atom count at **r = +0.92** (and with mean rotatable bonds
+  at +0.89). Vina costs more on bigger, floppier ligands and the chunks differ
+  in what they hold. The competing explanation — the run using more or fewer
+  cores at different times — is ruled out by the data rather than argued away:
+  `effective_workers` (engine seconds ÷ elapsed) stayed between 0.46 and 0.80
+  across all thirty chunks of all three targets.
+- **The run was effectively serial, and about 40 % of it was not docking.** An
+  effective worker count near 0.6 means engine time was roughly 60 % of elapsed
+  time; the rest went to receptor prep, ligand embedding, protonation, pose IO
+  and reporting.
+- **Two per-compound runtimes were rejected as clock artefacts.** The host
+  slept twice mid-run. The pipeline times a compound on a clock that keeps
+  running through a VM suspend, while the harness times a chunk with
+  `time.monotonic()`, which does not — so the single ligand in flight when the
+  machine slept absorbed the whole sleep as its own docking time:
+  `cdk2_D_YZV` reported 41 583 s inside a chunk measured at 1 198 s. A compound
+  cannot outlast the chunk containing it, so both values are excluded from the
+  timing aggregates and named in the results file, with the raw figure left on
+  the outcome. Left in, they turned cdk2's 14 s a compound into 100 s. **No
+  enrichment number is affected** — scores do not come from the clock.
+- **Seconds here are VM-active seconds, not elapsed time**, for the same
+  reason. The run reports 23.9 hours; it spanned rather more than that.
+- **No performance floor is set from this run.** See
+  [What each gate actually checks](#what-each-gate-actually-checks).
+
+### What would make this number better, and what would not
+
+Honest about our own position: we have measured a weak result and we are not
+going to present tuning as a fix.
+
+- **A metal-aware scoring function** would be the right answer for ca2. Vinardo
+  does not add a coordination term either; GNINA's CNN rescoring might, and
+  **GNINA remains unmeasured** — see [Not yet measured](#not-yet-measured).
+- **Consensus ranking across scoring functions** is now in the product and is
+  not measured here. The harness takes the score column by name, so
+  `--score-column consensus_score` will measure it without any change to this
+  code.
+- **Raising exhaustiveness** is unlikely to help: this is a scoring-function
+  limitation, not a search failure. The poses find the zinc.
+- **Dropping ca2 from the set would improve the mean and would be dishonest.**
+  It stays.
 
 <!-- RESULTS:END -->
 
@@ -522,9 +667,9 @@ be quoted as a published number.
 | `redocking.determinism.rmsd_drift` | **Any** complex differs between two runs at three decimals |
 | `redocking.determinism.same_complexes` | The two runs did not evaluate the same complexes |
 | `redocking.performance.seconds_per_complex` | Above 5× the measured 33 s — but **only** for a run made at the baseline's own settings. The gate compares the run's recorded docking parameters against the ones in the floors file and skips, naming the differences, when they do not match |
-| `screening.<engine>.mean_roc_auc` | Below the committed floor |
-| `screening.<engine>.worst_roc_auc` | Any single target falls below the floor — a mean must not hide a target at chance |
-| `screening.<engine>.mean_ef_1pct` | Below the committed floor |
+| `screening.<engine>.mean_roc_auc` | Below 0.50, i.e. the mean stops beating chance (measured 0.591) |
+| `screening.<engine>.worst_roc_auc` | Any single target below 0.40 — a mean must not hide a target at chance (measured worst 0.481, which is *already* below chance; the floor sits under it deliberately) |
+| `screening.<engine>.mean_ef_1pct` | **Not set.** Measured 1.58, but that is the mean of 0.00, 0.00 and 4.75, and the 4.75 is one active inside a five-compound cut. One compound moving one rank takes it to zero, and the screening run is not bit-reproducible, so a floor here would fire on noise rather than regression |
 | `screening.<engine>.scored_fraction` | More than a tenth of the library never produced a score |
 | `screening.performance.seconds_per_compound` | **Not set.** The only screening run we have was made on a machine that was doing other work, and its per-chunk throughput varies several-fold; a floor off that would be a number we invented. The gate reports this as *skipped*, never as passed |
 
@@ -535,7 +680,7 @@ exit. A gate nobody has seen fail is not a gate.
 ## Not yet measured
 
 Measured now, and no longer on this list: **screening power** — see
-[Results — screening power](#results--screening-power). What follows has still
+[Results — screening power](#results--screening-power-2026-12-26). What follows has still
 never been measured for this app, and none of it should be quoted.
 
 - **GNINA accuracy — docking power or screening power.** Still nothing. The
