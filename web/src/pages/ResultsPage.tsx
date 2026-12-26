@@ -31,7 +31,7 @@ import { Tip } from "../Tip";
 import { NoStationCard } from "../components/NoStationNotice";
 import ErrorNotice from "../components/ErrorNotice";
 import { cell, columnLabel } from "../tableFormat";
-import { type HitSort, bestFirstDirection, sortHitRows } from "../hitSort";
+import { type HitSort, bestFirstDirection, initialHitSort, sortHitRows } from "../hitSort";
 import { scoreSizeBias } from "../sizeBias";
 import { LIGAND_EFFICIENCY_COLUMN, derivedColumnNames } from "../derivedColumns";
 
@@ -114,6 +114,8 @@ export function ResultsPage() {
   const [columns, setColumns] = useState<string[]>([]);
   /** null = the API's own engine-aware score order (the default). */
   const [hitSort, setHitSort] = useState<HitSort | null>(null);
+  /** True once the user has picked an order; the measured-bias default then stops. */
+  const [hitSortTouched, setHitSortTouched] = useState(false);
   const [runs, setRuns] = useState<StationRunSummary[]>([]);
   const [runsLoaded, setRunsLoaded] = useState(false);
   const [runsError, setRunsError] = useState<string | null>(null);
@@ -619,7 +621,36 @@ export function ResultsPage() {
     [diversified, showAllHits, hitSort],
   );
 
-  /** Switch the hit table to the diverse top-N view (and show it). */
+  /**
+   * Open the hit table on ligand efficiency when THIS run's scores track size.
+   *
+   * The reasoning, and why the export order is untouched, is in
+   * `initialHitSort`. It applies once: the moment the user picks any order
+   * themselves (a header, or "Back to score order") their choice stands.
+   */
+  useEffect(() => {
+    if (hitSortTouched || hitSort || !sizeBias.strong) return;
+    setHitSort(initialHitSort(true));
+  }, [hitSortTouched, hitSort, sizeBias.strong]);
+
+  /** Every order the user picks, from a header or from the bias banner. */
+  function changeHitSort(next: HitSort | null) {
+    setHitSortTouched(true);
+    setHitSort(next);
+  }
+
+  /** Switch the hit table to the diverse top-N view (and show it).
+   *
+   * Deliberately does NOT set `hitSortTouched`. That flag means "the user has
+   * chosen an order", and the diverse view is not an order: it re-selects rows
+   * and never re-ranks them, as the panel says on screen. Suppressing the
+   * measured-bias default here would be the worst of both — the diverse top-N
+   * would be taken from the raw score order, i.e. the N largest compounds of
+   * each cluster, on exactly the runs where that order is known to be a size
+   * order. The two compose instead: on a size-biased run the table opens on
+   * ligand efficiency AND thins to distinct chemotypes, and both the bias
+   * banner and the diversity panel say so.
+   */
   function showDiverseHits() {
     setDiversityView((prev) => ({ ...prev, mode: "diverse" }));
     setTab("hits");
@@ -627,7 +658,7 @@ export function ResultsPage() {
 
   /** Put the hit table on the size-normalised column (and show it). */
   function sortByLigandEfficiency() {
-    setHitSort({
+    changeHitSort({
       column: LIGAND_EFFICIENCY_COLUMN,
       direction: bestFirstDirection(LIGAND_EFFICIENCY_COLUMN),
     });
@@ -1444,15 +1475,27 @@ export function ResultsPage() {
             {sizeBias.note && (
               <div className="warn-banner" data-testid="hits-size-bias-banner" style={{ marginTop: "0.75rem" }}>
                 {sizeBias.note}{" "}
-                <button type="button" className="linkish" onClick={sortByLigandEfficiency}>
-                  Sort by ligand efficiency
-                </button>
-                {hitSort && (
+                {hitSort?.column === LIGAND_EFFICIENCY_COLUMN ? (
                   <>
-                    {" · "}
-                    <button type="button" className="linkish" onClick={() => setHitSort(null)}>
+                    This list is sorted by ligand efficiency; the CSV, Excel and PDF exports are
+                    unchanged and still come back in score order.{" "}
+                    <button type="button" className="linkish" onClick={() => changeHitSort(null)}>
                       Back to score order
                     </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="linkish" onClick={sortByLigandEfficiency}>
+                      Sort by ligand efficiency
+                    </button>
+                    {hitSort && (
+                      <>
+                        {" · "}
+                        <button type="button" className="linkish" onClick={() => changeHitSort(null)}>
+                          Back to score order
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -1460,7 +1503,7 @@ export function ResultsPage() {
             {hitSort && !sizeBias.note && (
               <p className="muted" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
                 Sorted by {columnLabel(hitSort.column)}.{" "}
-                <button type="button" className="linkish" onClick={() => setHitSort(null)}>
+                <button type="button" className="linkish" onClick={() => changeHitSort(null)}>
                   Back to score order
                 </button>
               </p>
@@ -1469,7 +1512,7 @@ export function ResultsPage() {
               rows={visibleHits}
               columns={hitColumns}
               sort={hitSort}
-              onSortChange={setHitSort}
+              onSortChange={changeHitSort}
               selectedKey={detailKey}
               onSelect={setDetailKey}
               emptyText={emptyHitsText}

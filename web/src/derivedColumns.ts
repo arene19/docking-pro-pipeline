@@ -22,7 +22,8 @@ export interface DerivedColumnMeta {
   numeric: boolean;
 }
 
-export const DERIVED_COLUMNS_TITLE = "Derived ranking columns";
+export const DERIVED_COLUMNS_TITLE =
+  "Derived ranking columns";
 
 export const DERIVED_COLUMNS_SUMMARY =
   "Derived columns are computed from the docking score and from the exported structures, never measured. Size-normalised scores correct for the heavy-atom bias in raw docking scores; they do not make a score an affinity.";
@@ -55,7 +56,7 @@ export const DERIVED_COLUMNS: DerivedColumnMeta[] = [
     units: "log units (score-derived)",
     sort: "higher_is_better",
     caption:
-      "Score_Derived_LipE = -(docking score) - LogP. Score-derived lipophilic efficiency, not an assay-derived LipE/LLE: the potency term is a docking score rather than a measured pIC50, and LogP is RDKit's computed Crippen cLogP, not a measured logD. Blank when the tier does not export LogP.",
+      "Score_Derived_LipE = -(docking score) - LogP. Score-derived lipophilic efficiency, not an assay-derived LipE/LLE: the potency term is a docking score rather than a measured pIC50, and LogP is RDKit's computed Crippen cLogP, not a measured logD. Blank when the export carries no LogP \u2014 the Academic tier does not export the ADMET profile \u2014 and Efficiency_Basis says so on the row.",
     numeric: true,
   },
   {
@@ -65,7 +66,7 @@ export const DERIVED_COLUMNS: DerivedColumnMeta[] = [
     units: "per kDa (score-derived)",
     sort: "higher_is_better",
     caption:
-      "Score_Derived_BEI = 1000 x pKd_proxy / MW, where pKd_proxy = -(docking score) / 1.3642 (dG = -1.3642 x pKd at 298.15 K). Conventional BEI uses a MEASURED pIC50/pKd; this column substitutes the docking score for it and therefore inherits every limitation of that score. It is not a measured BEI and cannot be compared with published BEI values. Blank when the tier does not export MW.",
+      "Score_Derived_BEI = 1000 x pKd_proxy / MW, where pKd_proxy = -(docking score) / 1.3642 (dG = -1.3642 x pKd at 298.15 K). Conventional BEI uses a MEASURED pIC50/pKd; this column substitutes the docking score for it and therefore inherits every limitation of that score. It is not a measured BEI and cannot be compared with published BEI values. Blank when the export carries no MW \u2014 the Academic tier does not export the ADMET profile \u2014 and Efficiency_Basis says so on the row.",
     numeric: true,
   },
   {
@@ -75,7 +76,7 @@ export const DERIVED_COLUMNS: DerivedColumnMeta[] = [
     units: "",
     sort: "none",
     caption:
-      "Efficiency_Basis names the scoring engine the efficiency columns on this row were computed from. Vina, Vinardo and GNINA scores sit on different scales, so efficiency values from different engines are not comparable; blank efficiency cells mean the row's engine produces no kcal/mol docking score.",
+      "Efficiency_Basis names the score the efficiency columns on this row were computed from, and the descriptors they were missing. Vina, Vinardo and GNINA scores sit on different scales, so efficiency values from different engines are not comparable. Blank efficiency cells mean either that the row is ranked on a score that is not in kcal/mol (GNINA CNN affinity) or that the export carries no MW/LogP for it; this column says which.",
     numeric: false,
   },
   {
@@ -131,6 +132,16 @@ export const LIGAND_EFFICIENCY_COLUMN = "Score_Derived_LE_kcal_per_HA";
 export const HEAVY_ATOM_COLUMN = "Heavy_Atom_Count";
 export const SCORE_COLUMN = "Docking_Score_kcal_mol";
 export const SCORING_ENGINE_COLUMN = "Scoring_Engine";
+/**
+ * Columns computed FROM the docking score carry this prefix, which is why it
+ * also marks the columns whose values are only comparable within one scoring
+ * function. A derived column without it (a pose RMSD, a scaffold id) is
+ * engine-independent and may be sorted across engines freely.
+ */
+export const SCORE_DERIVED_PREFIX = "Score_Derived_";
+
+/** GNINA's CNN affinity, which `Docking_Score_kcal_mol` also holds when the run ranks on it. */
+export const CNN_AFFINITY_COLUMN = "CNN_Affinity_kcal_mol";
 
 /** The derived columns a chemist should see in the hit table, in registry order. */
 export function derivedColumnNames(): string[] {

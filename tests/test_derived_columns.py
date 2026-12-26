@@ -259,7 +259,14 @@ def test_backend_sort_order_is_still_raw_score() -> None:
         ({"Docking_Score_kcal_mol": None}, "missing score"),
         ({"Docking_Score_kcal_mol": float("nan")}, "NaN score"),
         ({"Docking_Score_kcal_mol": ""}, "empty-string score"),
-        ({"Scoring_Engine": "gnina"}, "CNN affinity is not a kcal/mol score"),
+        (
+            {
+                "Scoring_Engine": "gnina",
+                "Docking_Score_kcal_mol": 6.4,
+                "CNN_Affinity_kcal_mol": 6.4,
+            },
+            "row is ranked on GNINA's CNN affinity, a predicted pK",
+        ),
         ({"Scoring_Engine": "something_new"}, "unrecognised engine"),
     ],
 )
@@ -331,7 +338,6 @@ def test_efficiency_basis_names_the_engine() -> None:
     """A Vinardo LE must never be silently compared with a Vina LE."""
     vina = apply_derived_columns(_row(Scoring_Engine="vina"))
     vinardo = apply_derived_columns(_row(Scoring_Engine="vinardo"))
-    gnina = apply_derived_columns(_row(Scoring_Engine="gnina"))
 
     assert "Vina" in vina[EFFICIENCY_BASIS_COLUMN]
     assert "Vinardo" in vinardo[EFFICIENCY_BASIS_COLUMN]
@@ -339,10 +345,77 @@ def test_efficiency_basis_names_the_engine() -> None:
     # Both compute (same kcal/mol units) but are labelled apart.
     assert vina[LIGAND_EFFICIENCY_COLUMN] == vinardo[LIGAND_EFFICIENCY_COLUMN] == 0.654
 
-    # GNINA's CNN affinity is on another scale: no number, and a reason.
-    assert gnina[LIGAND_EFFICIENCY_COLUMN] is None
-    assert "GNINA" in gnina[EFFICIENCY_BASIS_COLUMN]
-    assert "not a kcal/mol" in gnina[EFFICIENCY_BASIS_COLUMN]
+
+def test_gnina_row_ranked_on_cnn_affinity_gets_no_efficiency() -> None:
+    """A CNN affinity is a predicted pK: -score/HA would be meaningless.
+
+    ``report_export`` writes the CNN affinity into ``Docking_Score_kcal_mol``
+    when that is what the run ranks on, and the row reports it a second time in
+    ``CNN_Affinity_kcal_mol``.  The two being equal is how the row says which
+    score it is carrying.
+    """
+    record = apply_derived_columns(
+        _row(Scoring_Engine="gnina", Docking_Score_kcal_mol=6.4, CNN_Affinity_kcal_mol=6.4)
+    )
+    assert record[LIGAND_EFFICIENCY_COLUMN] is None
+    assert record[LIPE_COLUMN] is None
+    assert record[BEI_COLUMN] is None
+    assert "CNN affinity" in record[EFFICIENCY_BASIS_COLUMN]
+    assert "not a kcal/mol" in record[EFFICIENCY_BASIS_COLUMN]
+
+
+def test_gnina_run_with_cnn_scoring_off_gets_efficiency() -> None:
+    """``cnn_scoring: none`` ranks on the Vina affinity GNINA still reports.
+
+    "Vina only - classic scoring, no AI" is a shipped UI mode, and a tier
+    without ``Feature.GNINA`` produces the same row shape: engine ``gnina``, no
+    CNN affinity, and a genuine kcal/mol Vina score in the score column.
+    Blanking those cells would withhold a defined number and, worse, print a
+    reason that is false for the row.
+    """
+    record = apply_derived_columns(_row(Scoring_Engine="gnina"))
+    assert record[LIGAND_EFFICIENCY_COLUMN] == 0.654
+    assert record[LIPE_COLUMN] == 6.4
+    basis = record[EFFICIENCY_BASIS_COLUMN]
+    assert "Vina score (kcal/mol)" in basis
+    assert "CNN scoring off" in basis
+    assert "not a kcal/mol" not in basis
+
+
+def test_unrecognised_engine_still_fails_closed() -> None:
+    """Only GNINA is decided per row; anything unknown gets nothing."""
+    record = apply_derived_columns(_row(Scoring_Engine="something_new"))
+    assert record[LIGAND_EFFICIENCY_COLUMN] is None
+    assert "something_new" in record[EFFICIENCY_BASIS_COLUMN]
+    assert "not a recognised kcal/mol scoring engine" in record[EFFICIENCY_BASIS_COLUMN]
+
+
+def test_efficiency_basis_names_the_missing_descriptors() -> None:
+    """The Academic shape: LE computed, LipE/BEI blank, and the row says why.
+
+    Academic does not export the ADMET profile, so MW and LogP never reach the
+    export row.  The caption says that; this column says it on the row, which is
+    what survives a chemist filtering the CSV down to fifty compounds.
+    """
+    academic = apply_derived_columns(_row(MW=None, LogP=None))
+    assert academic[LIGAND_EFFICIENCY_COLUMN] == 0.654
+    assert academic[LIPE_COLUMN] is None
+    assert academic[BEI_COLUMN] is None
+    basis = academic[EFFICIENCY_BASIS_COLUMN]
+    assert "Vina score (kcal/mol)" in basis
+    assert "no MW or LogP on this row" in basis
+    assert "BEI/LipE is blank" in basis
+
+    # One missing descriptor blanks one column, and the text says which.
+    no_logp = apply_derived_columns(_row(LogP=None))
+    assert no_logp[BEI_COLUMN] == 20.77
+    assert "so LipE is blank" in no_logp[EFFICIENCY_BASIS_COLUMN]
+
+    # And an unparseable SMILES is not confused with a missing descriptor.
+    bad_smiles = apply_derived_columns(_row(SMILES="not-a-smiles"))
+    assert bad_smiles[LIGAND_EFFICIENCY_COLUMN] is None
+    assert "no Heavy_Atom_Count on this row" in bad_smiles[EFFICIENCY_BASIS_COLUMN]
+    assert "so LE is blank" in bad_smiles[EFFICIENCY_BASIS_COLUMN]
 
 
 def test_blank_engine_is_treated_as_vina() -> None:
@@ -377,16 +450,26 @@ def test_score_size_correlation_needs_three_comparable_rows() -> None:
     assert score_size_bias_note(frame) is None
 
 
-def test_score_size_correlation_ignores_non_kcal_engines() -> None:
-    """GNINA rows must not be mixed into the fit; their score is another scale."""
-    rows = [
-        dict(_ladder_frame().iloc[i])
-        for i in range(len(_ladder_frame()))
-    ]
+def test_score_size_correlation_ignores_rows_ranked_on_cnn_affinity() -> None:
+    """CNN-ranked rows must not be mixed into the fit; a pK is another scale."""
+    frame = _ladder_frame()
+    rows = [dict(frame.iloc[i]) for i in range(len(frame))]
+    for row in rows:
+        row["Scoring_Engine"] = "gnina"
+        row["CNN_Affinity_kcal_mol"] = row["Docking_Score_kcal_mol"]
+    r, n = score_size_correlation(pd.DataFrame(rows))
+    assert r is None and n == 0
+
+
+def test_score_size_correlation_keeps_gnina_runs_scored_by_vina() -> None:
+    """The same rows without a CNN affinity are Vina-scored and belong in the fit."""
+    frame = _ladder_frame()
+    rows = [dict(frame.iloc[i]) for i in range(len(frame))]
     for row in rows:
         row["Scoring_Engine"] = "gnina"
     r, n = score_size_correlation(pd.DataFrame(rows))
-    assert r is None and n == 0
+    assert n == len(rows)
+    assert r is not None and r < -0.9
 
 
 # ---------------------------------------------------------------------------

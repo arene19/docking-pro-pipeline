@@ -57,10 +57,13 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "score-implied pKd for the measured pIC50 the conventional definition uses. Size "
     "normalisation removes a size bias; it does not turn a score into an affinity, and it "
     "does not fix a wrong pose, a wrong protonation state or a wrong binding site.",
-    "Efficiency metrics are computed only for kcal/mol scoring engines (Vina, Vinardo) "
-    "and are never comparable across engines; Efficiency_Basis records which engine each "
-    "row's metrics came from, and is blank-with-a-reason for engines (GNINA) whose score "
-    "is not in kcal/mol.",
+    "Efficiency metrics are computed only from a kcal/mol docking score and are never "
+    "comparable across engines. Which rows qualify is decided per row, not per engine "
+    "name: Vina and Vinardo rows qualify, and so does a GNINA run with CNN scoring off, "
+    "which ranks on the Vina affinity GNINA still reports. Rows ranked on GNINA's CNN "
+    "affinity — a predicted pK, not an energy — get blank efficiency cells. "
+    "Efficiency_Basis records, per row, which score the metrics came from and which "
+    "descriptors were missing.",
     "Murcko_Scaffold is a STRUCTURAL GROUPING (RDKit's Bemis-Murcko scaffold: ring systems "
     "plus linkers, side chains removed), not a medicinal-chemistry series definition. "
     "Compounds a chemist would call one series can carry different scaffolds, and unrelated "

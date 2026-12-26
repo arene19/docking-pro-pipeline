@@ -75,18 +75,28 @@ logger = get_logger(__name__)
 
 SortDirection = Literal["higher_is_better", "lower_is_better", "none"]
 
-#: Scoring engines whose primary score is an AutoDock-style kcal/mol docking
-#: score, i.e. the only ones for which "-score / heavy atoms" has units of
-#: kcal/mol per heavy atom.  GNINA's CNN affinity sits on a different scale and
-#: is deliberately excluded (the row's efficiency cells stay blank and
-#: ``Efficiency_Basis`` says why) — the same fail-closed stance
-#: ``_binder_band`` takes for the Strong/Medium/Weak band.
+#: Scoring engines whose primary score is *always* an AutoDock-style kcal/mol
+#: docking score, i.e. the ones for which "-score / heavy atoms" has units of
+#: kcal/mol per heavy atom whatever else is on the row.
 #:
 #: Vinardo re-weights Vina's terms and scores systematically less negative on
 #: the same complex, so its efficiency numbers are computable but are **not**
-#: comparable with Vina's.  ``Efficiency_Basis`` records which engine each
-#: row's metrics came from precisely so that comparison is never silent.
+#: comparable with Vina's.  ``Efficiency_Basis`` records which score each row's
+#: metrics came from precisely so that comparison is never silent.
+#:
+#: GNINA is deliberately not in this set — but it is not excluded by name
+#: either; see :func:`row_has_kcal_score`.  A GNINA run ranks on the CNN
+#: affinity only when it has one: ``cnn_scoring: none`` ("Vina only — classic
+#: scoring, no AI" in the UI) and any tier without ``Feature.GNINA`` both leave
+#: ``Docking_Score_kcal_mol`` holding the Vina affinity GNINA still reports.
+#: Such a row carries a genuine kcal/mol score and gets efficiency metrics; a
+#: row actually ranked on the CNN affinity (a predicted pK, not an energy) does
+#: not.  Any other engine fails closed, the stance ``_binder_band`` takes.
 KCAL_SCORE_ENGINES: frozenset[str] = frozenset({"", "vina", "vinardo"})
+
+#: The one engine whose score column holds either a kcal/mol Vina affinity or a
+#: CNN affinity, decided per row rather than per run.
+GNINA_ENGINE = "gnina"
 
 #: kcal/mol per log unit of affinity: RT·ln(10) at 298.15 K
 #: (1.98720425e-3 kcal/mol/K × 298.15 K × ln 10).  Used only to turn a docking
@@ -102,6 +112,10 @@ EFFICIENCY_BASIS_COLUMN = "Efficiency_Basis"
 
 SCORE_COLUMN = "Docking_Score_kcal_mol"
 ENGINE_COLUMN = "Scoring_Engine"
+#: GNINA's CNN affinity, as ``report_export`` also writes it into
+#: ``Docking_Score_kcal_mol`` when that is what the run ranks on.  Comparing the
+#: two is how a row says which of the two scores it is carrying.
+CNN_AFFINITY_COLUMN = "CNN_Affinity_kcal_mol"
 
 
 @dataclass(frozen=True)
@@ -206,35 +220,93 @@ def is_kcal_score_engine(engine: Any) -> bool:
     return text in KCAL_SCORE_ENGINES
 
 
+def ranks_on_cnn_affinity(record: Mapping[str, Any]) -> bool:
+    """True when this row's ``Docking_Score_kcal_mol`` holds a CNN affinity.
+
+    This is the same test ``_export_rank_key`` in ``report_export`` uses to
+    decide which rows sort higher-is-better: the engine is GNINA *and* the score
+    column holds the CNN affinity the row also reports.  One rule in both places
+    means the rows ranked as a predicted pK are exactly the rows no efficiency
+    is computed from.
+    """
+    if _engine(record) != GNINA_ENGINE:
+        return False
+    score = _number(record.get(SCORE_COLUMN))
+    cnn = _number(record.get(CNN_AFFINITY_COLUMN))
+    if score is None or cnn is None:
+        return False
+    return score == cnn
+
+
+def row_has_kcal_score(record: Mapping[str, Any]) -> bool:
+    """True when the docking score on *this row* is in kcal/mol.
+
+    Engine-level for every engine but GNINA, row-level for GNINA, and
+    fail-closed for anything unrecognised — see :data:`KCAL_SCORE_ENGINES`.
+    """
+    engine = _engine(record)
+    if is_kcal_score_engine(engine):
+        return True
+    if engine != GNINA_ENGINE:
+        return False
+    return not ranks_on_cnn_affinity(record)
+
+
 def kcal_score(record: Mapping[str, Any]) -> float | None:
     """The row's docking score, but only when it is a kcal/mol score.
 
-    Returns ``None`` for engines outside :data:`KCAL_SCORE_ENGINES` so that no
+    Returns ``None`` whenever :func:`row_has_kcal_score` is False, so that no
     efficiency metric is ever computed from a score that is not in kcal/mol.
     """
-    if not is_kcal_score_engine(_engine(record)):
+    if not row_has_kcal_score(record):
         return None
     return _number(record.get(SCORE_COLUMN))
 
 
 def _efficiency_basis(record: Mapping[str, Any]) -> str:
-    """Text naming the engine the efficiency columns on this row came from."""
+    """Text naming the score — and the descriptors — this row's metrics used.
+
+    Carried per row rather than once in a header, because a row outlives its
+    export: a chemist filters the CSV down to fifty compounds and pastes them
+    into someone else's spreadsheet, and the basis has to travel with them.
+    """
     engine = _engine(record)
-    if not is_kcal_score_engine(engine):
-        label = engine or "unknown"
-        if engine == "gnina":
+    if not row_has_kcal_score(record):
+        if engine == GNINA_ENGINE:
             return (
-                "n/a — GNINA CNN affinity is not a kcal/mol docking score; "
-                "efficiency metrics are not defined for this row"
+                "n/a — this row is ranked on GNINA's CNN affinity, a predicted pK "
+                "and not a kcal/mol docking score; efficiency metrics are not "
+                "defined for it"
             )
         return (
-            f"n/a — '{label}' is not a recognised kcal/mol scoring engine; "
-            "efficiency metrics are not defined for this row"
+            f"n/a — '{engine or 'unknown'}' is not a recognised kcal/mol scoring "
+            "engine; efficiency metrics are not defined for this row"
         )
     if _number(record.get(SCORE_COLUMN)) is None:
         return "n/a — no docking score on this row"
-    name = {"": "Vina", "vina": "Vina", "vinardo": "Vinardo"}.get(engine, engine)
-    return f"{name} score (kcal/mol) — compare efficiency values only within one engine"
+    if engine == GNINA_ENGINE:
+        basis = "Vina score (kcal/mol) from a GNINA run with CNN scoring off"
+    else:
+        name = {"": "Vina", "vina": "Vina", "vinardo": "Vinardo"}.get(engine, engine)
+        basis = f"{name} score (kcal/mol)"
+    basis += " — compare efficiency values only within one engine"
+    # Say which inputs were missing, so a blank cell is never ambiguous between
+    # "not defined for this engine", "the tier does not export that descriptor"
+    # and "that SMILES would not parse".
+    unavailable = [
+        (column, blanked)
+        for column, blanked in (
+            (HEAVY_ATOM_COLUMN, "LE"),
+            ("MW", "BEI"),
+            ("LogP", "LipE"),
+        )
+        if _number(record.get(column)) is None
+    ]
+    if unavailable:
+        names = " or ".join(column for column, _ in unavailable)
+        blanks = "/".join(blanked for _, blanked in unavailable)
+        basis += f" · no {names} on this row, so {blanks} is blank"
+    return basis
 
 
 def _compute_heavy_atoms(record: Mapping[str, Any]) -> int | None:
@@ -385,7 +457,9 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
             "Score_Derived_LipE = -(docking score) - LogP. Score-derived lipophilic "
             "efficiency, not an assay-derived LipE/LLE: the potency term is a docking "
             "score rather than a measured pIC50, and LogP is RDKit's computed Crippen "
-            "cLogP, not a measured logD. Blank when the tier does not export LogP."
+            "cLogP, not a measured logD. Blank when the export carries no LogP — the "
+            "Academic tier does not export the ADMET profile — and Efficiency_Basis "
+            "says so on the row."
         ),
         compute=_compute_lipe,
         decimals=3,
@@ -401,7 +475,9 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
             "/ 1.3642 (dG = -1.3642 x pKd at 298.15 K). Conventional BEI uses a MEASURED "
             "pIC50/pKd; this column substitutes the docking score for it and therefore "
             "inherits every limitation of that score. It is not a measured BEI and cannot "
-            "be compared with published BEI values. Blank when the tier does not export MW."
+            "be compared with published BEI values. Blank when the export carries no MW — "
+            "the Academic tier does not export the ADMET profile — and "
+            "Efficiency_Basis says so on the row."
         ),
         compute=_compute_bei,
         decimals=2,
@@ -413,10 +489,12 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
         units="",
         sort="none",
         caption=(
-            "Efficiency_Basis names the scoring engine the efficiency columns on this row "
-            "were computed from. Vina, Vinardo and GNINA scores sit on different scales, "
-            "so efficiency values from different engines are not comparable; blank "
-            "efficiency cells mean the row's engine produces no kcal/mol docking score."
+            "Efficiency_Basis names the score the efficiency columns on this row were "
+            "computed from, and the descriptors they were missing. Vina, Vinardo and GNINA "
+            "scores sit on different scales, so efficiency values from different engines "
+            "are not comparable. Blank efficiency cells mean either that the row is ranked "
+            "on a score that is not in kcal/mol (GNINA CNN affinity) or that the export "
+            "carries no MW/LogP for it; this column says which."
         ),
         compute=_efficiency_basis,
         numeric=False,
@@ -635,7 +713,7 @@ def score_size_correlation(df: Any) -> tuple[float | None, int]:
         return None, 0
     pairs: list[tuple[float, float]] = []
     for record in df.to_dict("records"):
-        if not is_kcal_score_engine(record.get(ENGINE_COLUMN)):
+        if not row_has_kcal_score(record):
             continue
         score = _number(record.get(SCORE_COLUMN))
         heavy = _number(record.get(HEAVY_ATOM_COLUMN))

@@ -5,7 +5,7 @@
  * arithmetic under it is pinned here rather than left to the eye.
  */
 import { describe, expect, it } from "vitest";
-import { leastSquares, pearson, scoreSizeBias } from "./sizeBias";
+import { efficiencyScales, leastSquares, pearson, scoreSizeBias } from "./sizeBias";
 
 function ladder(): Record<string, unknown>[] {
   // score = -(4 + 0.22 * heavy): exactly the bias the feature is about.
@@ -70,11 +70,37 @@ describe("scoreSizeBias", () => {
     expect(bias.note).toBeNull();
   });
 
-  it("ignores rows from engines whose score is not in kcal/mol", () => {
-    const rows = ladder().map((r) => ({ ...r, Scoring_Engine: "gnina" }));
+  it("ignores rows ranked on a CNN affinity, whose score is not in kcal/mol", () => {
+    const rows = ladder().map((r) => ({
+      ...r,
+      Scoring_Engine: "gnina",
+      CNN_Affinity_kcal_mol: r.Docking_Score_kcal_mol,
+    }));
     const bias = scoreSizeBias(rows);
     expect(bias.n).toBe(0);
     expect(bias.r).toBeNull();
+  });
+
+  it("keeps a GNINA run with CNN scoring off, which ranks on the Vina affinity", () => {
+    // cnn_scoring: none, and any tier without the GNINA feature, leave the Vina
+    // kcal/mol score in the score column under a "gnina" engine name. Dropping
+    // those rows would measure the bias on a subset of the run.
+    const rows = ladder().map((r) => ({ ...r, Scoring_Engine: "gnina" }));
+    const bias = scoreSizeBias(rows);
+    expect(bias.n).toBe(rows.length);
+    expect(bias.r).not.toBeNull();
+  });
+
+  it("separates the two scales a mixed run carries", () => {
+    const mixed = [
+      ...ladder().map((r) => ({ ...r, Scoring_Engine: "vina" })),
+      ...ladder().map((r) => ({ ...r, Scoring_Engine: "vinardo" })),
+    ];
+    expect(efficiencyScales(mixed)).toEqual(["vina", "vinardo"]);
+    // A GNINA run with CNN scoring off is on the Vina scale, not a third one.
+    expect(efficiencyScales(ladder().map((r) => ({ ...r, Scoring_Engine: "gnina" })))).toEqual([
+      "vina",
+    ]);
   });
 
   it("keeps Vinardo rows, which are kcal/mol, and blank-engine legacy rows", () => {
