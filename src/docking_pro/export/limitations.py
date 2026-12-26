@@ -80,6 +80,26 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "about shared activity. Blank when no reference ligand is configured for the target. "
     "A diverse top-N export re-orders and thins the hit list; it never re-scores it, and the "
     "file states how many rows the selection left out.",
+    "Pose_Valid reports whether the top-ranked pose is physically POSSIBLE (ligand "
+    "geometry and aromatic planarity via PoseBusters, internal and receptor steric "
+    "clash, stereochemistry against the input SMILES, search-box containment) \u2014 not "
+    "whether it is the RIGHT pose. A physically valid pose can still be the wrong "
+    "binding mode, the wrong site, or a non-binder. A failing pose is MARKED, never "
+    "removed or reordered, on every surface that renders it, and "
+    "Pose_Validity_Failures names the checks it failed. A BLANK Pose_Valid means "
+    "the pose was not checked (no input SMILES, unreadable pose, or results predating "
+    "this check); blank is not a pass, and a check that could not be run is listed as "
+    "'not checked: <name>' rather than left out, so a gap in what was verified shows "
+    "on the row.",
+    "Pose_Strain_kcal_mol is a heuristic force-field estimate (MMFF94s/UFF energy of the "
+    "docked conformer minus the same conformer locally relaxed), not a measurement. It "
+    "is a lower bound on true strain, is not comparable between ligands of different "
+    "size, and is deliberately NOT part of the Pose_Valid verdict.",
+    "The receptor-clash check treats a receptor metal 1.7-3.0 A from a ligand "
+    "N/O/S/Se/P/halogen as coordination rather than a clash, so correct metalloprotein "
+    "poses are not rejected. Receptor prep still removes metals and cofactors BY "
+    "DEFAULT; enable 'keep metals and cofactors' in Setup for a metalloprotein, because "
+    "no pose check can repair a pocket docked without its metal.",
 )
 
 SCORE_DISCLAIMER = (

@@ -1,0 +1,10 @@
+REMARK  Acetate with a carboxylate O 2.05 A from zinc_receptor.pdb's Zn.
+MODEL        1
+ROOT
+ATOM      1 C1   UNL A   1      -1.922  -1.342   1.920  1.00  0.00     0.000 C 
+ATOM      2 C2   UNL A   1      -0.411  -1.192   1.972  1.00  0.00     0.000 C 
+ATOM      3 O1   UNL A   1       0.000   0.000   2.050  1.00  0.00     0.000 OA
+ATOM      4 O2   UNL A   1       0.239  -2.272   1.930  1.00  0.00     0.000 OA
+ENDROOT
+TORSDOF 0
+ENDMDL

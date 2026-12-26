@@ -2055,6 +2055,8 @@ export type GridPatch = {
   prep_waters?: "keep" | "remove";
   prep_ions?: "keep" | "remove";
   prep_cofactors?: "keep" | "remove";
+  /** One switch for a metalloprotein: expands to prep_ions + prep_cofactors = keep. */
+  prep_keep_metals_and_cofactors?: boolean;
   prep_ph?: number;
   prep_rebuild_missing_loops?: boolean;
   prep_complete_side_chains?: boolean;

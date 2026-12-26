@@ -169,6 +169,84 @@ def _render_derived_metrics_section(pdf: FPDF, df: pd.DataFrame) -> None:
     pdf.ln(2)
 
 
+def _render_pose_validity_section(pdf: FPDF, df: pd.DataFrame) -> None:
+    """Report, by name, every pose in this report that is not physically possible.
+
+    The hit table above already glyphs the failing rows, but a glyph can be
+    read past. This section states the count in a sentence and then names each
+    failing compound and the checks it failed, so a reader who skims the table
+    still cannot carry a bad pose into a slide deck without having been told.
+
+    A clean run gets a sentence too: "we checked and they pass" is what makes
+    the absence of this section meaningful rather than ambiguous.
+    """
+    from docking_pro.pipeline.pose_validity import (
+        POSE_INVALID_EXPLANATION,
+        POSE_INVALID_MARKER,
+        failures_by_ligand,
+        failure_labels,
+        summarize_frame,
+    )
+
+    summary = summarize_frame(df)
+    sentence = summary.sentence()
+    if sentence is None and not summary.unchecked:
+        return
+
+    pdf.ln(4)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "Pose physical validity", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "", 9)
+    if sentence:
+        pdf.multi_cell(pdf.epw, 4.5, _pdf_safe(sentence), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    if summary.unchecked:
+        pdf.multi_cell(
+            pdf.epw,
+            4.5,
+            _pdf_safe(
+                f"{summary.unchecked} pose(s) were not checked. Unchecked is not a pass: "
+                "nothing is known about whether those poses are physically possible."
+            ),
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
+
+    flagged = failures_by_ligand(df, ligand_column="Ligand_ID")
+    if not flagged:
+        return
+    pdf.ln(1)
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.multi_cell(pdf.epw, 4.5, _pdf_safe(POSE_INVALID_MARKER), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "", 8)
+    for name, failures in sorted(flagged.items()):
+        pdf.multi_cell(
+            pdf.epw,
+            4,
+            _pdf_safe(f"  {name}: {'; '.join(failure_labels(failures))}"),
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
+    pdf.set_font("Helvetica", "I", 7)
+    pdf.multi_cell(
+        pdf.epw, 4, _pdf_safe(POSE_INVALID_EXPLANATION), new_x=XPos.LMARGIN, new_y=YPos.NEXT
+    )
+
+
+def _pose_validity_glyph(row: pd.Series) -> str:
+    """The glyph appended to a hit-table ligand name when its pose failed."""
+    from docking_pro.pipeline.pose_validity import (
+        POSE_INVALID_FIGURE_GLYPH,
+        POSE_VALIDITY_CHECKS_COLUMN,
+        PoseValidity,
+        decode_checks,
+    )
+
+    checks = decode_checks(row.get(POSE_VALIDITY_CHECKS_COLUMN))
+    if not checks:
+        return ""
+    return POSE_INVALID_FIGURE_GLYPH if PoseValidity(checks=checks).valid is False else ""
+
+
 def _render_derived_definitions_section(pdf: FPDF) -> None:
     """Print every registry caption, so no derived column travels uncaptioned."""
     pdf.ln(3)
@@ -703,7 +781,11 @@ def build_pdf_report(
         for _, row in sorted_df.head(25).iterrows():
             score = row.get("Docking_Score_kcal_mol")
             cells = [
-                _fit_text(pdf, str(row.get("Ligand_ID", "")), widths[0]),
+                _fit_text(
+                    pdf,
+                    f"{row.get('Ligand_ID', '')}{_pose_validity_glyph(row)}",
+                    widths[0],
+                ),
                 _fit_text(pdf, str(row.get("Target", "")), widths[1]),
                 f"{score:.2f}" if score is not None and not pd.isna(score) else "n/a",
                 _fit_text(pdf, _heuristic_band(row), widths[3]),
@@ -714,6 +796,8 @@ def build_pdf_report(
             pdf.ln()
             pdf.set_x(pdf.l_margin)
         _render_plip_details_section(pdf, sorted_df, cutoff_a=plip_cutoff)
+
+    _render_pose_validity_section(pdf, sorted_df if not df.empty else df)
 
     _render_derived_metrics_section(pdf, sorted_df if not df.empty else df)
 

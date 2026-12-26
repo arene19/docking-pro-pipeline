@@ -14,6 +14,7 @@ import {
   SCORE_COLUMN,
   SCORING_ENGINE_COLUMN,
   CNN_AFFINITY_COLUMN,
+  POSE_STRAIN_COLUMN,
 } from "./derivedColumns";
 
 const rows = [
@@ -141,6 +142,12 @@ describe("crossScaleWarning", () => {
     // carrying the score's scale.
     expect(crossScaleWarning(mixed, { column: "Pose_RMSD_A", direction: "asc" })).toBeNull();
     expect(crossScaleWarning(mixed, { column: "Scaffold_Cluster_ID", direction: "asc" })).toBeNull();
+    // The shipped case rather than a placeholder: pose strain is an MMFF94s/UFF
+    // energy difference, computed from the geometry and not from the docking
+    // score, so it means the same thing on a Vina row and a Vinardo row.
+    expect(
+      crossScaleWarning(mixed, { column: POSE_STRAIN_COLUMN, direction: "asc" }),
+    ).toBeNull();
   });
 
   it("says nothing in the API's own order, which groups by engine already", () => {

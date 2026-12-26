@@ -30,6 +30,20 @@ from typing import Any, Literal
 
 HeteroDisposition = Literal["keep", "remove"]
 
+#: Per-receptor (or workflow) key that keeps metals and cofactors in one step,
+#: instead of setting ``prep_ions`` and ``prep_cofactors`` separately. It is
+#: the first-class form of the behaviour the validation benchmark has always
+#: reached through ``--keep-ions`` / ``--keep-cofactors``.
+#:
+#: Resolved in :meth:`ReceptorPrepPolicy.from_config` below, so every call site
+#: honours it without having to know it exists. Waters are deliberately not
+#: part of it: a conserved bridging water and a catalytic metal are different
+#: decisions, and a docking engine treats a retained water as a rigid obstacle.
+#:
+#: Absent or false, nothing changes: ions removed, cofactors removed, exactly
+#: as before.
+KEEP_METALS_AND_COFACTORS_KEY = "prep_keep_metals_and_cofactors"
+
 #: Crystallographic water (and heavy-water / force-field water) residue names.
 WATER_RESNAMES: frozenset[str] = frozenset(
     {"HOH", "WAT", "H2O", "DOD", "D2O", "SOL", "TIP", "TIP3", "TIP4"}
@@ -179,6 +193,22 @@ def _disposition(value: Any, default: HeteroDisposition) -> HeteroDisposition:
     return default
 
 
+def _truthy(value: Any) -> bool | None:
+    """``True``/``False`` for a set flag, ``None`` when it was never set.
+
+    "Unset" has to stay distinct from "false": an unset switch falls through to
+    the next source of precedence, a false one does not.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    token = str(value).strip().lower()
+    if token == "":
+        return None
+    return token not in {"0", "false", "no", "off", "none"}
+
+
 @dataclass(frozen=True)
 class ReceptorPrepPolicy:
     """Explicit, recorded choices for how a receptor structure is prepared.
@@ -265,9 +295,19 @@ class ReceptorPrepPolicy:
         receptor_legacy = info.get("retain_heterogens")
         workflow_legacy = wf.get("retain_heterogens")
 
+        # "Keep metals and cofactors" sits between the explicit per-category
+        # keys and the legacy switch: somebody who set prep_ions explicitly
+        # meant it, and the one-switch form must not override the finer control
+        # it is a shorthand for.
+        keep_metals = _truthy(info.get(KEEP_METALS_AND_COFACTORS_KEY))
+        if keep_metals is None:
+            keep_metals = _truthy(wf.get(KEEP_METALS_AND_COFACTORS_KEY))
+
         def _resolve_hetero(key: str, *, legacy_applies: bool) -> HeteroDisposition:
             if info.get(key) is not None:
                 return _disposition(info.get(key), "remove")
+            if keep_metals and key in {"prep_ions", "prep_cofactors"}:
+                return "keep"
             if legacy_applies and receptor_legacy is not None:
                 return "keep" if bool(receptor_legacy) else "remove"
             if wf.get(key) is not None:

@@ -117,6 +117,19 @@ ENGINE_COLUMN = "Scoring_Engine"
 #: two is how a row says which of the two scores it is carrying.
 CNN_AFFINITY_COLUMN = "CNN_Affinity_kcal_mol"
 
+# Pose-validity column names and the strain caption live in the pipeline
+# module that produces them, so there is one spelling of each. Imported at
+# module scope because they are needed to build the registry; the heavier
+# RDKit-backed helpers are imported inside the compute functions, as the
+# efficiency metrics do.
+from docking_pro.pipeline.pose_validity import (  # noqa: E402
+    POSE_STRAIN_CAPTION,
+    POSE_STRAIN_COLUMN,
+    POSE_VALID_COLUMN,
+    POSE_VALIDITY_CHECKS_COLUMN,
+    POSE_VALIDITY_FAILURES_COLUMN,
+)
+
 
 @dataclass(frozen=True)
 class DerivedColumn:
@@ -313,6 +326,56 @@ def _compute_heavy_atoms(record: Mapping[str, Any]) -> int | None:
     return heavy_atom_count(record.get("SMILES"))
 
 
+def _pose_checks(record: Mapping[str, Any]) -> dict[str, bool | None]:
+    """Decode the pipeline's encoded check map off the row."""
+    from docking_pro.pipeline.pose_validity import decode_checks
+
+    return decode_checks(record.get(POSE_VALIDITY_CHECKS_COLUMN))
+
+
+def _compute_pose_valid(record: Mapping[str, Any]) -> bool | None:
+    """``False`` when a check failed, ``True`` when the checks that ran passed.
+
+    ``None`` — a blank cell — when the pose was not checked.  An unchecked
+    pose must not read as a valid one, which is why there is no sentinel here
+    and no default of ``True``.
+    """
+    from docking_pro.pipeline.pose_validity import PoseValidity
+
+    checks = _pose_checks(record)
+    if not checks:
+        return None
+    return PoseValidity(checks=checks).valid
+
+
+def _compute_pose_validity_failures(record: Mapping[str, Any]) -> str | None:
+    """The failed checks' human labels, with the skipped ones named too.
+
+    Skips are listed rather than dropped: "we checked and it passed" and "we
+    could not check" are different statements, and the row is where a reader
+    finds out which one they are looking at.
+    """
+    from docking_pro.pipeline.pose_validity import CHECK_LABELS, PoseValidity
+
+    checks = _pose_checks(record)
+    if not checks:
+        return None
+    result = PoseValidity(checks=checks)
+    parts = [CHECK_LABELS.get(name, name) for name in result.failures]
+    parts += [f"not checked: {CHECK_LABELS.get(name, name)}" for name in result.skipped]
+    return "; ".join(parts) if parts else ""
+
+
+def _compute_pose_strain(record: Mapping[str, Any]) -> float | None:
+    """Pass the pipeline's strain value through, coerced and rounded.
+
+    Nothing is recomputed: the strain needs the pose geometry, which the export
+    row does not carry.  The column exists in the registry so that the
+    heuristic caption travels with the number to every surface.
+    """
+    return _number(record.get(POSE_STRAIN_COLUMN))
+
+
 def _compute_ligand_efficiency(record: Mapping[str, Any]) -> float | None:
     """LE = -(docking score) / heavy-atom count.
 
@@ -446,7 +509,57 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     # after the ligand-efficiency entry and before the LipE entry. Keep this
     # comment in place; it is the agreed insertion point so that Q5 and Q6 never
     # edit the same lines.
+    #
+    # These three read the encoded check map the pipeline wrote into
+    # Pose_Validity_Checks (docking_pro.pipeline.pose_validity), rather than
+    # recomputing anything: the checks need the pose file and the receptor,
+    # which a frame row does not carry. Deriving the verdict here instead of
+    # storing it keeps one definition of "valid" — the pipeline records what was
+    # checked, this module decides what that means.
     # ---------------------------------------------------------------------------
+    DerivedColumn(
+        name=POSE_VALID_COLUMN,
+        label="Pose physically valid",
+        short_label="Pose OK",
+        units="",
+        sort="none",
+        caption=(
+            "Pose_Valid is False when the top-ranked pose failed a physical-validity check "
+            "(ligand geometry, internal or receptor steric clash, stereochemistry, or "
+            "search-box containment), True when every check that ran passed, and BLANK when "
+            "the pose was not checked — blank is not a pass. A physically valid pose can "
+            "still be the wrong pose: these checks say the geometry is possible, not that "
+            "the binding mode is right. Failing poses are marked, never removed from the "
+            "results."
+        ),
+        compute=_compute_pose_valid,
+        numeric=False,
+    ),
+    DerivedColumn(
+        name=POSE_VALIDITY_FAILURES_COLUMN,
+        label="Pose validity failures",
+        short_label="Pose fails",
+        units="",
+        sort="none",
+        caption=(
+            "Pose_Validity_Failures names the checks the top-ranked pose failed, "
+            "semicolon-separated, and is blank when none failed. Where a check could not be "
+            "run it is listed as 'not checked: <name>' rather than omitted, so a gap in what "
+            "was verified is visible on the row itself."
+        ),
+        compute=_compute_pose_validity_failures,
+        numeric=False,
+    ),
+    DerivedColumn(
+        name=POSE_STRAIN_COLUMN,
+        label="Pose strain (heuristic)",
+        short_label="Strain",
+        units="kcal/mol (heuristic)",
+        sort="lower_is_better",
+        caption=POSE_STRAIN_CAPTION,
+        compute=_compute_pose_strain,
+        decimals=2,
+    ),
     DerivedColumn(
         name=LIPE_COLUMN,
         label="LipE / LLE (score-derived)",

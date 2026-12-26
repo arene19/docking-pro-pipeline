@@ -112,6 +112,59 @@ def load_docking_results(receptor_names: list[str] | None = None) -> pd.DataFram
     raise FileNotFoundError("No docking result files or target-specific screening CSVs detected")
 
 
+def load_pose_validity_flags(receptor_names: list[str] | None = None) -> dict[str, tuple[str, ...]]:
+    """Compounds whose top-ranked pose failed physical validity, per figure run.
+
+    Read from the per-target screening CSVs rather than from the combined
+    affinity matrix, because the matrix is reshaped to ligand x target and
+    drops every column that is not a score. Figures are built from that matrix,
+    so without this they would render a failing pose with no sign of it — which
+    is the slide-deck failure this whole check exists to prevent.
+
+    Returns ``{}`` when nothing failed or when the results predate pose-validity
+    checking; an empty map means "mark nothing", never "all clear".
+    """
+    from docking_pro.pipeline.pose_validity import failures_by_ligand
+
+    receptor_names = receptor_names or []
+    flagged: dict[str, tuple[str, ...]] = {}
+    docked_root = rel("results", "docked_poses")
+    if not docked_root.exists():
+        return flagged
+    for target_dir in sorted(docked_root.iterdir()):
+        if not target_dir.is_dir():
+            continue
+        if receptor_names and target_dir.name not in receptor_names:
+            continue
+        for csv_name in (f"{target_dir.name}_screening_results.csv", "screening_results.csv"):
+            csv_path = target_dir / csv_name
+            if not csv_path.exists():
+                continue
+            try:
+                frame = pd.read_csv(csv_path)
+            except Exception as exc:
+                logger.warning("Could not read %s for pose-validity flags: %s", csv_path, exc)
+                break
+            flagged.update(failures_by_ligand(frame))
+            break
+    return flagged
+
+
+def label_with_pose_flag(name: str, flagged: dict[str, tuple[str, ...]]) -> str:
+    """A figure's axis label for *name*, glyph-marked when its pose failed."""
+    from docking_pro.pipeline.pose_validity import POSE_INVALID_FIGURE_GLYPH
+
+    return f"{name}{POSE_INVALID_FIGURE_GLYPH}" if name in flagged else str(name)
+
+
+def _figure_caption(base: str, flagged: dict[str, tuple[str, ...]]) -> str:
+    """A figure caption with the pose-validity line appended when needed."""
+    from docking_pro.pipeline.pose_validity import figure_caption_line
+
+    extra = figure_caption_line(flagged)
+    return f"{base}\n{extra}" if extra else base
+
+
 def load_admet_results() -> pd.DataFrame:
     """Load ADMET profiling data."""
     from docking_pro.licensing.tier_manager import Feature, get_tier_manager
@@ -428,7 +481,12 @@ def generate_heatmap_figure(df: pd.DataFrame, out_dir: Path, suffix: str, primar
     else:
         df_sorted = df
 
+    flagged = load_pose_validity_flags()
     heatmap_data = df_sorted.set_index(ligand_col)[receptor_cols]
+    # Mark the flagged rows on the axis itself, not only in the caption: an
+    # axis label travels with a cropped figure and a caption does not.
+    heatmap_data.index = [label_with_pose_flag(str(name), flagged) for name in heatmap_data.index]
+    figure_flagged = {name: fails for name, fails in flagged.items() if name in set(df_sorted[ligand_col].astype(str))}
     fig = Figure(figsize=(6, 8))
     ax = fig.subplots()
     sns.heatmap(
@@ -449,7 +507,7 @@ def generate_heatmap_figure(df: pd.DataFrame, out_dir: Path, suffix: str, primar
     fig.text(
         0.5,
         -0.02,
-        SCORE_DISCLAIMER,
+        _figure_caption(SCORE_DISCLAIMER, figure_flagged),
         ha="center",
         va="top",
         fontsize=7,

@@ -97,6 +97,8 @@ Optional: install [ChimeraX](https://www.cgl.ucsf.edu/chimerax/) on the host for
 - **Post-dock suite** — publication figures, ChimeraX export, affinity plots, 3D viewer (py3Dmol)
 - **Size-normalised ranking (all tiers)** — ligand efficiency, LipE and BEI computed from the docking score, plus a score-vs-heavy-atom figure, so a hit list is not ranked by molecular weight ([derived columns](src/docking_pro/export/derived_columns.py))
 - **Chemotype diversity (all tiers)** — Murcko scaffold and fingerprint-cluster columns, a run-level "your top 10 is really 2 ideas" summary, a diverse top-N results view, and similarity to the target's reference ligand so a hit reads as novel chemotype or rediscovery ([scaffolds](src/docking_pro/chemistry/scaffolds.py), [diversity](src/docking_pro/chemistry/diversity.py)). Cluster-aware export is Pro
+- **Pose physical validity (all tiers)** — every top-ranked pose is checked for whether its geometry is *possible*: ligand bond lengths and angles and aromatic planarity via [PoseBusters](https://github.com/maabuu/posebusters), internal and receptor steric clash (metal coordination is not counted as a clash), stereochemistry against the input SMILES, and containment in the search box. A failing pose is **marked, never hidden** — in the hits table, the 3D viewer, the figures, the ChimeraX session and the PDF. A valid pose can still be the wrong pose: [the decision record](docs/decisions/POSE_VALIDITY_POSEBUSTERS.md)
+- **Keep metals and cofactors** — one Setup switch to prepare a metalloprotein with its metal in place, instead of the default heterogen strip. Default behaviour is unchanged
 - **Export** — CSV, Excel, PDF; run comparison (Pro)
 - **Enterprise cloud** — Slurm `sbatch`, AWS Batch via S3, audit certificate PDF
 
@@ -189,6 +191,7 @@ Full detail: **[docs/SCIENTIFIC_LIMITATIONS.md](docs/SCIENTIFIC_LIMITATIONS.md)*
 | Pre-built customer image | No source mount — use `docker load` + new image for updates, not `./refresh.sh` |
 | Pharmacophore H-bond filter | Requires PLIP data; optional post-dock enforcement in orchestrator |
 | Covalent (TCI) docking | Pro tier; Meeko tethered prep — GNINA not supported in covalent mode |
+| Pose validity | Checks whether a pose is physically *possible*, not whether it is *right*; only the top-ranked pose of each row is checked; a blank verdict means unchecked, not valid |
 
 ---
 

@@ -11,6 +11,10 @@ from typing import Any
 import pandas as pd
 
 from docking_pro.chemistry.enantiomer_tools import count_chiral_centers, format_stereocenters
+from docking_pro.pipeline.pose_validity import (
+    POSE_STRAIN_COLUMN,
+    POSE_VALIDITY_CHECKS_COLUMN,
+)
 from docking_pro.export.derived_columns import (
     annotate_diversity,
     apply_derived_columns,
@@ -197,6 +201,10 @@ EXPORT_COLUMNS = [
     # an entry to DERIVED_COLUMNS is the whole of adding a column — see
     # docking_pro/export/derived_columns.py.
     *derived_column_names(),
+    # The encoded check map the derived Pose_* columns are computed from. It
+    # travels with them so a reader of the CSV can see exactly which checks ran
+    # and which were skipped, not only the verdict.
+    POSE_VALIDITY_CHECKS_COLUMN,
     "Key_Interactions_PLIP",
     "H_Bond_Residues",
     "Weighted_Contact_Count",
@@ -579,6 +587,12 @@ def build_export_dataframe(
             "Interaction_Score": None,
             "Num_Total_Contacts": None,
             "PLIP_Status": "",
+            # The pipeline's raw pose-validity output. The derived columns
+            # below turn it into Pose_Valid / Pose_Validity_Failures; it is
+            # exported alongside them so a re-read of the CSV can derive the
+            # same verdict instead of trusting a stored one.
+            POSE_VALIDITY_CHECKS_COLUMN: row.get(POSE_VALIDITY_CHECKS_COLUMN),
+            POSE_STRAIN_COLUMN: row.get(POSE_STRAIN_COLUMN),
             "MW": None,
             "LogP": None,
             "QED": None,
