@@ -417,6 +417,45 @@ def _throughput_spread(chunk_timings: list[dict[str, Any]] | None) -> dict[str, 
     }
 
 
+def _receptor_prep_record(target: "ScreeningTarget") -> dict[str, Any] | None:
+    """What actually prepared this target's receptor, read from its own sidecar.
+
+    Not cosmetic. Meeko cannot assign a covalent radius to every element -- a
+    receptor carrying mercury, for instance, makes it raise -- and the pipeline
+    then falls back to ADFR ``prepare_receptor``, whose own warning concedes
+    that atom typing and charges may differ. A benchmark that compares targets
+    to each other can therefore be comparing two toolchains, and if that fact
+    lives only in a log line nobody reads it, so it goes in the results file
+    beside the number it qualifies.
+
+    Returns ``None`` when no sidecar is found, rather than guessing a tool.
+    """
+    from docking_pro.paths import rel
+
+    try:
+        directory = rel("pdbqt_receptors")
+    except Exception:  # noqa: BLE001 - a path we cannot build is a missing record
+        return None
+    if not directory.is_dir():
+        return None
+    matches = sorted(directory.glob(f"*{target.pdb_id}*.prep_tool.json"))
+    if not matches:
+        return None
+    try:
+        raw = json.loads(matches[0].read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    prep = raw.get("preparation") or {}
+    return {
+        "tool": raw.get("tool"),
+        "heterogens_stripped": raw.get("heterogens_stripped") or [],
+        "ions_kept": prep.get("ions_kept") or [],
+        "ions_removed": prep.get("ions_removed") or [],
+        "cofactors_removed": prep.get("cofactors_removed") or [],
+        "waters_removed": prep.get("waters_removed"),
+    }
+
+
 def summarize_target(
     outcomes: Sequence[CompoundOutcome],
     *,
@@ -426,6 +465,7 @@ def summarize_target(
     run_id: str | None = None,
     wall_clock_seconds: float | None = None,
     chunk_timings: list[dict[str, Any]] | None = None,
+    receptor_prep: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Per-target metrics, with the unscored compounds reported beside them.
 
@@ -471,6 +511,7 @@ def summarize_target(
         "seconds_per_compound": (
             round(sum(o.seconds or 0.0 for o in relevant) / len(scored), 2) if scored else None
         ),
+        "receptor_prep": receptor_prep,
         "chunk_timings": list(chunk_timings or []),
         "throughput_spread": _throughput_spread(chunk_timings),
         "wall_clock_seconds": (
@@ -558,6 +599,7 @@ def summarize_screening(
     score_direction: str = "lower_is_better",
     wall_clock: dict[tuple[str, str], float] | None = None,
     chunk_timings: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
+    receptor_prep: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Per-target summaries plus a clearly-labelled across-target roll-up."""
     by_key = {t.key: t for t in screening_set.targets}
@@ -575,6 +617,7 @@ def summarize_screening(
                     score_direction=score_direction,
                     wall_clock_seconds=(wall_clock or {}).get((key, engine)),
                     chunk_timings=(chunk_timings or {}).get((key, engine)),
+                    receptor_prep=(receptor_prep or {}).get(key),
                 )
             )
 
@@ -770,6 +813,7 @@ def run_screening_benchmark(
     target_failures: list[dict[str, Any]] = []
     wall_clock: dict[tuple[str, str], float] = {}
     chunk_timing_log: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    receptor_prep_log: dict[str, dict[str, Any]] = {}
 
     for index, target in enumerate(targets, start=1):
         compounds = _select_compounds(target, limit)
@@ -921,6 +965,9 @@ def run_screening_benchmark(
 
             wall_clock[(target.key, engine)] = elapsed
             chunk_timing_log[(target.key, engine)] = chunk_timings
+            prep_record = _receptor_prep_record(target)
+            if prep_record is not None:
+                receptor_prep_log[target.key] = prep_record
             fallback_seconds = elapsed / max(1, len(compounds))
             for compound in compounds:
                 score = scores.get(compound.compound_id)
@@ -961,6 +1008,7 @@ def run_screening_benchmark(
         score_direction=score_direction,
         wall_clock=wall_clock,
         chunk_timings=chunk_timing_log,
+        receptor_prep=receptor_prep_log,
     )
 
     return {

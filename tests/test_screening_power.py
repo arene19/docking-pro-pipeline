@@ -20,6 +20,7 @@ from docking_pro.validation.screening_power import (
     ScreeningCompound,
     ScreeningSet,
     ScreeningTarget,
+    _receptor_prep_record,
     _scores_from_frames,
     _select_compounds,
     list_screening_sets,
@@ -748,3 +749,79 @@ def test_throughput_spread_ignores_chunks_that_scored_nothing() -> None:
     assert spread["n_chunks"] == 2
     assert spread["min_seconds_per_compound"] == 20.0
     assert spread["max_seconds_per_compound"] == 30.0
+
+
+# --------------------------------------------------------------------------
+# which toolchain actually prepared each receptor
+# --------------------------------------------------------------------------
+
+
+def _write_prep_sidecar(root, pdb_id: str, tool: str) -> None:
+    directory = root / "pdbqt_receptors"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"ca2_{pdb_id}_allchains_protonated.prep_tool.json").write_text(
+        json.dumps(
+            {
+                "tool": tool,
+                "heterogens_stripped": ["F2B"],
+                "preparation": {
+                    "ions_kept": ["HG", "ZN"],
+                    "ions_removed": [],
+                    "cofactors_removed": ["F2B"],
+                    "waters_removed": 83,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_the_tool_that_prepared_a_receptor_is_read_from_its_own_sidecar(
+    isolated_root,
+) -> None:
+    """Meeko cannot type every element; when it fails the pipeline uses ADFR.
+
+    That happened for real: 1G52 carries mercury, Meeko raised on the covalent
+    radius, and ca2 alone was prepared by ADFR while the other two targets were
+    prepared by Meeko. A cross-target enrichment table that does not say so is
+    inviting the reader to compare two toolchains as if they were one.
+    """
+    target = ScreeningTarget(key="ca2", pdb_id="1G52")
+    assert _receptor_prep_record(target) is None, (
+        "with no sidecar on disk the harness must report nothing, not guess a tool"
+    )
+
+    _write_prep_sidecar(isolated_root, "1G52", "adfr")
+    record = _receptor_prep_record(target)
+
+    assert record is not None
+    assert record["tool"] == "adfr"
+    assert record["heterogens_stripped"] == ["F2B"]
+    # The catalytic zinc of a zinc metalloenzyme is not an incidental detail.
+    assert "ZN" in record["ions_kept"]
+
+
+def test_the_prep_record_reaches_the_per_target_summary(isolated_root) -> None:
+    """It has to be in the results file, not only in a log line nobody reads."""
+    _write_prep_sidecar(isolated_root, "1G52", "adfr")
+    target = ScreeningTarget(key="ca2", pdb_id="1G52")
+    outcomes = [
+        CompoundOutcome(
+            target="ca2",
+            engine="vina",
+            compound_id=f"c{i}",
+            label=1 if i < 3 else 0,
+            status="scored",
+            score=-9.0 + i,
+        )
+        for i in range(10)
+    ]
+
+    summary = summarize_target(
+        outcomes,
+        target=target,
+        engine="vina",
+        receptor_prep=_receptor_prep_record(target),
+    )
+
+    assert summary["receptor_prep"]["tool"] == "adfr"
