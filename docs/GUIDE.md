@@ -38,30 +38,58 @@ beside the score, in all tiers:
 | `Score_Derived_LE_kcal_per_HA` | −score / heavy atoms | higher |
 | `Score_Derived_LipE` | −score − cLogP | higher |
 | `Score_Derived_BEI` | 1000 × (−score / 1.3642) / MW | higher |
-| `Efficiency_Basis` | which engine the row's metrics came from | — |
+| `Efficiency_Basis` | which score the row's metrics came from, and which descriptors were missing | — |
 
 `Heavy_Atom_Count` and `Score_Derived_LE_kcal_per_HA` need only the docking
 score and the SMILES, so they are filled on **every tier**, including Academic.
 `Score_Derived_LipE` and `Score_Derived_BEI` additionally need LogP and MW,
-which come from the ADMET profile (Pro+); on Academic those two cells are
-blank rather than guessed.
+which come from the ADMET profile (Pro+); on Academic those two cells are blank
+rather than guessed, and `Efficiency_Basis` says so on the row. The export layer
+does not recompute those descriptors from the SMILES: that would put two
+differently-sourced numbers under one header and re-implement a licensed feature
+to get around its own gate. Little ranking information is lost either way — BEI
+is close to collinear with LE, since molecular weight runs at roughly 13–14 ×
+heavy-atom count across drug-like space.
 
 These are **size-normalised docking scores, not measured ligand efficiencies**
 — the potency term is a docking score, not an assay result, so they cannot be
-compared with published LE/LipE/BEI values. They are computed only for kcal/mol
-engines (Vina, Vinardo) and never across engines; GNINA rows leave them blank
-and say so in `Efficiency_Basis`.
+compared with published LE/LipE/BEI values. They are computed only from a
+kcal/mol score, and never compared across engines.
+
+Which rows qualify is decided **per row, not per engine**. Vina and Vinardo rows
+qualify. So does a GNINA run with CNN scoring off (**Vina only — classic
+scoring, no AI**, and any tier without the GNINA feature): such a run ranks on
+the Vina affinity GNINA still reports, which is a genuine kcal/mol score, so its
+efficiency columns are filled and `Efficiency_Basis` names it. Only rows actually
+ranked on the CNN affinity — a predicted pK, not an energy — are left blank,
+with the reason on the row.
 
 **Results → Analysis** plots docking score against heavy-atom count with a
-fitted trend and the run's Pearson r. When score tracks size strongly (r ≤
-−0.5) the Hits tab shows a banner with a one-click **Sort by ligand
-efficiency**. The default order is still the engine-aware score order the API
-sends; clicking a sorted header a third time, or **Back to score order**,
-restores it.
+fitted trend and the run's Pearson r.
 
-Practical reading: shortlist on raw score, then re-read the same rows by LE.
-A compound that is top-10 on both is worth more of your attention than one that
-is top-10 on score alone.
+**When score tracks size strongly in your run (r ≤ −0.5), the Hits tab opens
+sorted by ligand efficiency**, and says so in a banner with **Back to score
+order** beside it. That is a measurement of your run, not a blanket preference:
+where score does not track size, the table opens in the API's own engine-aware
+score order as before. Clicking a sorted header a third time also restores it,
+and once you have picked an order yourself it stays picked.
+
+**Exports are not re-ordered.** The CSV, Excel, PDF, medchem pack and the API's
+first page all still come back in score order. That order is what customers
+order compounds off, and the same ranking also decides which pose represents a
+compound in hit counts and which compounds reach PLIP analysis — so it is left
+alone, and the size-normalised columns travel beside it.
+
+Sorting a table that holds rows from two engines by an efficiency column is
+warned about in place: Vina and Vinardo scores sit on different scales, so the
+top of such a list mixes values that are not comparable. The sort is not
+blocked — comparing within one engine is still fine — but it is never silent.
+
+Practical reading: read both orders. A compound that is top-10 on raw score and
+on LE is worth more of your attention than one that is top-10 on either alone.
+An efficiency sort tilts the other way from a score sort: it favours small
+compounds, and a fragment at the top of it is not automatically what to make
+next.
 
 ### Is the pose even possible?
 

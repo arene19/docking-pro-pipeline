@@ -5,13 +5,14 @@
  * efficiency columns above all — is sortable, and so that a test can click a
  * header and assert the order that comes back.
  *
- * The default is still the API's own engine-aware score order: changing a
- * default changes what customers order, so the size-normalised sort is offered
- * (prominently, from the bias banner) rather than imposed, and a third click on
- * a header puts the score order back.
+ * The order is given by the caller: `initialHitSort` opens a size-biased run on
+ * ligand efficiency, a third click on any header restores the API's own
+ * engine-aware score order, and the export order is never changed from here.
+ * When the loaded rows span more than one score scale, an efficiency sort over
+ * them is warned about rather than blocked.
  */
 import { bandClass, cell, columnCaption, columnLabel } from "../tableFormat";
-import { type HitSort, nextSort, sortHitRows } from "../hitSort";
+import { type HitSort, crossScaleWarning, nextSort, sortHitRows } from "../hitSort";
 import { derivedColumn } from "../derivedColumns";
 
 function indicator(sort: HitSort | null, column: string): string {
@@ -42,6 +43,7 @@ export function HitsTable({
   emptyText: string;
 }) {
   const ordered = sortHitRows(rows, sort);
+  const crossScale = crossScaleWarning(rows, sort);
   return (
     <div style={{ overflowX: "auto", marginTop: "0.75rem" }}>
       <table>
@@ -100,6 +102,11 @@ export function HitsTable({
           )}
         </tbody>
       </table>
+      {crossScale && (
+        <p className="warn-banner" data-testid="hits-cross-scale-warning" style={{ marginTop: "0.5rem" }}>
+          {crossScale}
+        </p>
+      )}
       {columns.some((c) => derivedColumn(c)) && (
         <p className="muted" style={{ marginTop: "0.5rem" }}>
           * Computed from the docking score, not measured. Hover a starred header for what it means;
