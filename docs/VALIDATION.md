@@ -488,6 +488,15 @@ scheduling rather than on a real regression. It also fails when the two runs
 evaluate *different* complexes — a run that silently dropped one would
 otherwise agree trivially on the rest.
 
+**It does not give a wall-clock verdict.** The subset runs at exhaustiveness 8
+with 4 conformers, and the 33 s baseline was measured at exhaustiveness 16 with
+20 conformers; a complex is faster here for reasons that are not a regression.
+The gate detects that mismatch from the run's own recorded settings and reports
+the wall-clock check as *skipped*, naming the parameters that differ. Passing a
+cut-down run against a full-protocol ceiling would be worse than not checking,
+because it reads as evidence. Wall clock is judged in the nightly, which runs
+the baseline's own settings.
+
 ### Nightly — `validation-nightly.yml`
 
 The expensive half: the full 20-complex redocking set, and the screening set
@@ -512,7 +521,7 @@ be quoted as a published number.
 | `redocking.vina.evaluated_fraction` | Fewer than 90 % of complexes produce an RMSD |
 | `redocking.determinism.rmsd_drift` | **Any** complex differs between two runs at three decimals |
 | `redocking.determinism.same_complexes` | The two runs did not evaluate the same complexes |
-| `redocking.performance.seconds_per_complex` | Above 5× the measured 33 s |
+| `redocking.performance.seconds_per_complex` | Above 5× the measured 33 s — but **only** for a run made at the baseline's own settings. The gate compares the run's recorded docking parameters against the ones in the floors file and skips, naming the differences, when they do not match |
 | `screening.<engine>.mean_roc_auc` | Below the committed floor |
 | `screening.<engine>.worst_roc_auc` | Any single target falls below the floor — a mean must not hide a target at chance |
 | `screening.<engine>.mean_ef_1pct` | Below the committed floor |

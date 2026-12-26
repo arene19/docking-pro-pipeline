@@ -32,7 +32,15 @@
       "max_seconds_per_complex": 165.0,
       "slowdown_factor": 5.0,
       "set_on": "2026-12-26",
-      "reason": "11 minutes for 20 complexes on 2026-12-06 is 33 s each. CI runners vary by more than 2x against a workstation, so a 5x ceiling is the smallest multiple that will not fire on runner variance. A dependency bump that makes docking five times slower is a customer-facing defect, not a tuning matter."
+      "reason": "11 minutes for 20 complexes on 2026-12-06 is 33 s each. CI runners vary by more than 2x against a workstation, so a 5x ceiling is the smallest multiple that will not fire on runner variance. A dependency bump that makes docking five times slower is a customer-facing defect, not a tuning matter. The ceiling applies only to runs at the baseline's own settings -- see comparability.",
+      "baseline_docking_params": {
+        "exhaustiveness": 16,
+        "num_modes": 9,
+        "num_conformers": 20,
+        "n_cpu": null
+      },
+      "baseline_host": "One workstation (Linux x86_64 under WSL2, CPU only). The ceiling has never been measured on a GitHub-hosted runner, so it guards against a gross regression on comparable hardware and nothing finer. docs/reviews/PROMPT-Q8-timing-baseline.txt exists to replace it with a median and a spread measured on a quiet machine.",
+      "comparability": "Checked, not assumed. The gate compares a run against this ceiling only when the run's docking parameters match baseline_docking_params on every key above. A cut-down CI run (lower exhaustiveness, fewer conformers) is cheaper per complex for reasons that have nothing to do with a regression, so comparing it here would be meaningless in both directions; the gate reports skip and says which parameters differ."
     }
   },
   "screening": {
@@ -62,6 +70,11 @@
       "date": "2026-12-26",
       "change": "File created with redocking floors from the 2026-12-06 published run; screening floors left null pending the first measured run.",
       "by": "screening-power benchmark workstream"
+    },
+    {
+      "date": "2026-12-26",
+      "change": "redocking.performance now records the settings and host its baseline was measured under, and is skipped rather than evaluated when a run's settings differ.",
+      "reason": "The per-PR smoke gate runs at exhaustiveness 8 with 4 conformers; the 33 s baseline was measured at exhaustiveness 16 with 20 conformers. Comparing them broke this file's own policy that a floor is only meaningful against the protocol it was measured under. No floor was lowered."
     }
   ]
 }

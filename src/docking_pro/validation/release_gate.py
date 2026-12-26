@@ -103,8 +103,8 @@ class GateReport:
         if self.skipped:
             lines.append("")
             lines.append(
-                f"{len(self.skipped)} gate(s) skipped (floor not yet set). A skipped "
-                "gate guards nothing — set its floor once the number is measured."
+                f"{len(self.skipped)} gate(s) skipped. A skipped gate guards "
+                "nothing; each line above says why it was skipped."
             )
             for result in self.skipped:
                 lines.append(f"  - {result.name}")
@@ -303,6 +303,34 @@ def check_redocking(
     return report
 
 
+def _settings_mismatch(
+    payload: dict[str, Any], baseline_params: Any
+) -> list[str]:
+    """Describe how a run's docking parameters differ from the baseline's.
+
+    A wall-clock ceiling measured at one set of docking parameters says nothing
+    about a run made at another: halving exhaustiveness halves the work, and a
+    gate that called that a pass would be congratulating itself for running a
+    cheaper benchmark. This file's own policy already says a floor is only
+    meaningful against the protocol it was measured under, so the comparison is
+    checked rather than assumed.
+
+    Returns an empty list when the run is comparable, including when the floors
+    file records no baseline parameters -- an older floors file should not start
+    failing, only stop claiming more than it knows.
+    """
+    if not isinstance(baseline_params, dict) or not baseline_params:
+        return []
+    run_params = ((payload.get("settings") or {}).get("docking_params")) or {}
+    differences: list[str] = []
+    for key, expected in baseline_params.items():
+        actual = run_params.get(key)
+        if actual == expected:
+            continue
+        differences.append(f"{key} {actual!r} vs baseline {expected!r}")
+    return differences
+
+
 def check_redocking_performance(
     payload: dict[str, Any], floors: dict[str, Any], *, report: GateReport | None = None
 ) -> GateReport:
@@ -315,6 +343,23 @@ def check_redocking_performance(
                 name="redocking.performance",
                 status="skip",
                 detail="No redocking performance ceiling is configured.",
+            )
+        )
+        return report
+
+    mismatch = _settings_mismatch(payload, config.get("baseline_docking_params"))
+    if mismatch:
+        report.add(
+            GateResult(
+                name="redocking.performance.seconds_per_complex",
+                status="skip",
+                detail=(
+                    "Not comparable: this run's docking parameters differ from the "
+                    "ones the ceiling was measured under ("
+                    + "; ".join(mismatch)
+                    + "). A cheaper protocol is faster per complex for reasons "
+                    "that are not a regression, so no verdict is given."
+                ),
             )
         )
         return report

@@ -50,6 +50,12 @@ def _floors(**overrides) -> dict:
                 "baseline_seconds_per_complex": 33.0,
                 "max_seconds_per_complex": 165.0,
                 "slowdown_factor": 5.0,
+                "baseline_docking_params": {
+                    "exhaustiveness": 16,
+                    "num_modes": 9,
+                    "num_conformers": 20,
+                    "n_cpu": None,
+                },
             },
         },
         "screening": {
@@ -80,9 +86,18 @@ def _redock_payload(
     total_seconds: float = 660.0,
     n_attempted: int = 20,
     n_evaluated: int = 19,
+    docking_params: dict | None = None,
 ) -> dict:
     rmsds = rmsds if rmsds is not None else {"1BCU": 0.07, "1E66": 0.23, "4TMN": 3.48}
+    if docking_params is None:
+        docking_params = {
+            "exhaustiveness": 16,
+            "num_modes": 9,
+            "num_conformers": 20,
+            "n_cpu": None,
+        }
     return {
+        "settings": {"docking_params": docking_params},
         "summary": {
             "vina": {
                 "n_attempted": n_attempted,
@@ -214,6 +229,63 @@ def test_normal_wall_clock_passes_and_a_five_times_slowdown_fails() -> None:
     slow = check_redocking_performance(_redock_payload(total_seconds=3960.0), _floors())
     assert not slow.ok
     assert "seconds_per_complex" in [r.name for r in slow.failures][0]
+
+
+def test_a_cut_down_run_gets_no_wall_clock_verdict_rather_than_a_free_pass() -> None:
+    """The per-PR gate runs a cheaper protocol than the baseline was measured at.
+
+    At exhaustiveness 8 with 4 conformers a complex is faster for reasons that
+    have nothing to do with a regression. Comparing that against a ceiling
+    measured at exhaustiveness 16 with 20 conformers would hand out a pass for
+    running a smaller benchmark, which is worse than not checking: it reads as
+    evidence. The gate has to say it cannot tell.
+    """
+    cut_down = _redock_payload(
+        total_seconds=160.0,
+        n_attempted=4,
+        n_evaluated=4,
+        docking_params={
+            "exhaustiveness": 8,
+            "num_modes": 9,
+            "num_conformers": 4,
+            "n_cpu": 1,
+        },
+    )
+    report = check_redocking_performance(cut_down, _floors())
+
+    assert report.ok, "a run we cannot judge must not fail the build"
+    statuses = {r.name: r.status for r in report.results}
+    assert statuses["redocking.performance.seconds_per_complex"] == "skip"
+
+    detail = [r.detail for r in report.results][0]
+    assert "exhaustiveness" in detail and "num_conformers" in detail
+    assert "n_cpu" in detail
+
+
+def test_a_slowdown_at_the_baseline_settings_still_fails() -> None:
+    """The skip must be about comparability, not an escape hatch."""
+    slow = check_redocking_performance(_redock_payload(total_seconds=3960.0), _floors())
+    assert not slow.ok
+
+
+def test_floors_without_baseline_settings_still_compare() -> None:
+    """An older floors file should claim less, not start failing."""
+    floors = _floors()
+    floors["redocking"]["performance"].pop("baseline_docking_params")
+    report = check_redocking_performance(
+        _redock_payload(total_seconds=3960.0, docking_params={"exhaustiveness": 8}),
+        floors,
+    )
+    assert not report.ok, "with no baseline settings recorded, the ceiling applies"
+
+
+def test_the_shipped_floors_record_what_the_wall_clock_baseline_was_measured_under() -> None:
+    """A ceiling with no protocol beside it cannot be checked by a reviewer."""
+    floors = load_floors()
+    perf = floors["redocking"]["performance"]
+    assert perf["baseline_docking_params"]["exhaustiveness"] == 16
+    assert perf["baseline_docking_params"]["num_conformers"] == 20
+    assert "GitHub-hosted runner" in perf["baseline_host"]
 
 
 def test_screening_wall_clock_gate_fires_on_a_large_slowdown() -> None:

@@ -384,7 +384,10 @@ jobs:
               --exhaustiveness 8 --num-conformers 4 --seed 42 --n-cpu 1 \
               --out /app/workspaces/_gate_b/out
 
-      - name: Check release gates (determinism + wall clock)
+      # Determinism is the verdict here. The wall-clock check reports "skip":
+      # this subset runs at exhaustiveness 8 with 4 conformers and the ceiling
+      # was measured at 16 with 20, so the gate refuses to compare them.
+      - name: Check release gates (determinism)
         run: |
           docker compose run --rm --no-deps \
             --user "$(id -u):$(id -g)" \
