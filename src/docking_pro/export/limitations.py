@@ -85,9 +85,12 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "clash, stereochemistry against the input SMILES, search-box containment) \u2014 not "
     "whether it is the RIGHT pose. A physically valid pose can still be the wrong "
     "binding mode, the wrong site, or a non-binder. A failing pose is MARKED, never "
-    "removed or reordered, on every surface that renders it. A BLANK Pose_Valid means "
+    "removed or reordered, on every surface that renders it, and "
+    "Pose_Validity_Failures names the checks it failed. A BLANK Pose_Valid means "
     "the pose was not checked (no input SMILES, unreadable pose, or results predating "
-    "this check); blank is not a pass.",
+    "this check); blank is not a pass, and a check that could not be run is listed as "
+    "'not checked: <name>' rather than left out, so a gap in what was verified shows "
+    "on the row.",
     "Pose_Strain_kcal_mol is a heuristic force-field estimate (MMFF94s/UFF energy of the "
     "docked conformer minus the same conformer locally relaxed), not a measurement. It "
     "is a lower bound on true strain, is not comparable between ligands of different "

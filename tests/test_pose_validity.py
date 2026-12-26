@@ -28,6 +28,7 @@ from docking_pro.pipeline.pose_validity import (
     CHECK_LABELS,
     CHECK_NAMES,
     POSE_INVALID_EXPLANATION,
+    POSE_INVALID_FIGURE_GLYPH,
     POSE_INVALID_MARKER,
     POSE_STRAIN_COLUMN,
     POSE_VALID_COLUMN,
@@ -504,6 +505,112 @@ def test_the_figure_caption_names_the_flagged_compounds() -> None:
 
 def test_a_clean_figure_gets_no_pose_validity_caption() -> None:
     assert figure_caption_line({}) is None
+
+
+def test_the_rendered_affinity_figure_carries_the_marker(tmp_path: Path, monkeypatch) -> None:
+    """The real figure, not the caption builder: what a reader actually sees.
+
+    A caption string that is correct and never drawn would satisfy the builder
+    test above and still put an implausible pose into a slide deck unmarked,
+    which is the outcome this whole feature exists to prevent. So the figure is
+    rendered and inspected: the glyph must be on the tick label (it survives a
+    crop of the caption), the bar must be hatched (it survives a greyscale
+    print), and the caption must be a text artist on the figure.
+    """
+    import matplotlib.pyplot as plt
+
+    from docking_pro.pipeline.analysis import plot_binding_affinities
+
+    frame = pd.DataFrame(
+        [
+            {
+                "ligand_name": "GoodPose",
+                "best_affinity": -9.4,
+                POSE_VALIDITY_CHECKS_COLUMN: "pose_parsed=pass;internal_clash=pass",
+            },
+            {
+                "ligand_name": "BadPose",
+                "best_affinity": -9.9,
+                POSE_VALIDITY_CHECKS_COLUMN: "pose_parsed=pass;internal_clash=fail",
+            },
+        ]
+    )
+
+    captured: dict[str, object] = {}
+    real_savefig = plt.savefig
+
+    def capture(*args, **kwargs):
+        figure = plt.gcf()
+        axes = figure.axes[0]
+        captured["labels"] = [label.get_text() for label in axes.get_xticklabels()]
+        captured["texts"] = [text.get_text() for text in figure.texts]
+        captured["hatches"] = {
+            patch.get_x(): patch.get_hatch() for patch in axes.patches
+        }
+        return real_savefig(*args, **kwargs)
+
+    monkeypatch.setattr(plt, "savefig", capture)
+    out = tmp_path / "affinity.png"
+    plot_binding_affinities(frame, target_name="T1", output_path=out)
+
+    assert out.is_file(), "the figure was not written at all"
+    labels = captured["labels"]
+    assert f"BadPose{POSE_INVALID_FIGURE_GLYPH}" in labels
+    assert "GoodPose" in labels, "a passing compound must not be glyphed"
+    assert f"GoodPose{POSE_INVALID_FIGURE_GLYPH}" not in labels
+
+    caption = " ".join(str(text) for text in captured["texts"])
+    assert POSE_INVALID_MARKER in caption
+    assert "BadPose" in caption
+    assert CHECK_LABELS["internal_clash"] in caption
+
+    # Exactly one bar is hatched: the failing one, and not its neighbour.
+    hatched = [hatch for hatch in captured["hatches"].values() if hatch]
+    assert len(hatched) == 1, f"expected one hatched bar, got {captured['hatches']}"
+
+
+def test_a_clean_affinity_figure_is_not_marked(tmp_path: Path, monkeypatch) -> None:
+    """The counterpart: nothing is glyphed, hatched or captioned on a clean run.
+
+    Without this, a figure that marked every compound would pass the test above.
+    """
+    import matplotlib.pyplot as plt
+
+    from docking_pro.pipeline.analysis import plot_binding_affinities
+
+    frame = pd.DataFrame(
+        [
+            {
+                "ligand_name": "GoodPose",
+                "best_affinity": -9.4,
+                POSE_VALIDITY_CHECKS_COLUMN: "pose_parsed=pass;internal_clash=pass",
+            },
+            {
+                "ligand_name": "AlsoGood",
+                "best_affinity": -8.1,
+                POSE_VALIDITY_CHECKS_COLUMN: "pose_parsed=pass;internal_clash=pass",
+            },
+        ]
+    )
+
+    captured: dict[str, object] = {}
+    real_savefig = plt.savefig
+
+    def capture(*args, **kwargs):
+        figure = plt.gcf()
+        captured["labels"] = [
+            label.get_text() for label in figure.axes[0].get_xticklabels()
+        ]
+        captured["texts"] = [text.get_text() for text in figure.texts]
+        captured["hatches"] = [patch.get_hatch() for patch in figure.axes[0].patches]
+        return real_savefig(*args, **kwargs)
+
+    monkeypatch.setattr(plt, "savefig", capture)
+    plot_binding_affinities(frame, target_name="T1", output_path=tmp_path / "clean.png")
+
+    assert captured["labels"] == ["GoodPose", "AlsoGood"]
+    assert POSE_INVALID_MARKER not in " ".join(str(t) for t in captured["texts"])
+    assert not any(captured["hatches"])
 
 
 def test_the_pdf_report_names_the_failing_pose(tmp_path: Path, monkeypatch) -> None:
