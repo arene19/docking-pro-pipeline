@@ -720,6 +720,16 @@ scheduling rather than on a real regression. It also fails when the two runs
 evaluate *different* complexes — a run that silently dropped one would
 otherwise agree trivially on the rest.
 
+**It does not give an accuracy verdict either**, for the same reason, and this
+was found by running it rather than by reading it. Over 4 complexes, 3 of
+which produce an RMSD, the only achievable success rates are 0, 33, 67 and
+100 %, so the 70 % floor cannot be met short of perfection; and the set's one
+ligand-less entry (1A30) takes the evaluated fraction to 0.75 against a 0.9
+floor whenever it is drawn. On a clean tree the gate failed on both. Those are
+arithmetic, not regressions, and a gate that fails every PR for a reason no
+author can fix is a gate people learn to ignore. The accuracy floors now apply
+only to runs of at least 20 complexes and report *skipped* below that.
+
 **It does not give a wall-clock verdict.** The subset runs at exhaustiveness 8
 with 4 conformers, and the 33 s baseline was measured at exhaustiveness 16 with
 20 conformers; a complex is faster here for reasons that are not a regression.
@@ -748,9 +758,10 @@ be quoted as a published number.
 
 | Gate | Fails when |
 |---|---|
-| `redocking.vina.success_rate` | Below 70 % (measured 78.9 %) |
-| `redocking.vina.median_rmsd` | Above 1.6 Å (measured 1.07 Å) |
-| `redocking.vina.evaluated_fraction` | Fewer than 90 % of complexes produce an RMSD |
+| `redocking.vina.success_rate` | Below 70 % (measured 78.9 %) — full set only |
+| `redocking.vina.median_rmsd` | Above 1.6 Å (measured 1.07 Å) — full set only |
+| `redocking.vina.evaluated_fraction` | Fewer than 90 % of complexes produce an RMSD — full set only |
+| `redocking.vina.accuracy` | Reports *skipped* on a run of fewer than 20 complexes: on a handful the figures are too coarse to carry a floor |
 | `redocking.determinism.rmsd_drift` | **Any** complex differs between two runs at three decimals |
 | `redocking.determinism.same_complexes` | The two runs did not evaluate the same complexes |
 | `redocking.performance.seconds_per_complex` | Above 5× the measured 33 s — but **only** for a run made at the baseline's own settings. The gate compares the run's recorded docking parameters against the ones in the floors file and skips, naming the differences, when they do not match |

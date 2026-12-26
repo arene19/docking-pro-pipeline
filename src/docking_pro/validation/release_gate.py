@@ -255,6 +255,8 @@ def check_redocking(
         )
         return report
 
+    required = _number((floors.get("redocking") or {}).get("accuracy_floors_min_complexes"))
+
     for engine, limits in sorted(config.items()):
         row = summary.get(engine)
         if not row:
@@ -266,6 +268,29 @@ def check_redocking(
                         f"Engine {engine!r} has floors but produced no summary in the "
                         "results. Either the run did not include it or it failed."
                     ),
+                )
+            )
+            continue
+
+        attempted_now = _number(row.get("n_attempted")) or 0.0
+        if required is not None and attempted_now < required:
+            report.add(
+                GateResult(
+                    name=f"redocking.{engine}.accuracy",
+                    status="skip",
+                    detail=(
+                        f"Not comparable: {int(attempted_now)} complexes attempted, "
+                        f"and these floors were measured over {int(required)}. On a "
+                        "handful of complexes the achievable success rates are a "
+                        "coarse ladder -- with 3 evaluated it can only be 0, 33, 67 "
+                        "or 100 % -- so a 70 % floor is unmeetable short of "
+                        "perfection, and one complex without a ligand drops the "
+                        "evaluated fraction below any sensible floor. The cut-down "
+                        "run is gated on determinism, which does not care how many "
+                        "complexes it saw."
+                    ),
+                    measured=attempted_now,
+                    floor=required,
                 )
             )
             continue

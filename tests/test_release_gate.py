@@ -45,6 +45,7 @@ def _floors(**overrides) -> dict:
                     "min_evaluated_fraction": 0.9,
                 }
             },
+            "accuracy_floors_min_complexes": 20,
             "determinism": {"rmsd_decimals": 3, "max_drifted_complexes": 0},
             "performance": {
                 "baseline_seconds_per_complex": 33.0,
@@ -229,6 +230,45 @@ def test_normal_wall_clock_passes_and_a_five_times_slowdown_fails() -> None:
     slow = check_redocking_performance(_redock_payload(total_seconds=3960.0), _floors())
     assert not slow.ok
     assert "seconds_per_complex" in [r.name for r in slow.failures][0]
+
+
+def test_a_four_complex_subset_gets_no_accuracy_verdict() -> None:
+    """Found by running the per-PR gate end to end for the first time.
+
+    It failed on a clean tree. Not a regression -- arithmetic. Over 4
+    complexes, 3 of which produce an RMSD, the achievable success rates are
+    0, 33, 67 and 100 %, so a floor of 70 % cannot be met short of perfection;
+    and the set's one ligand-less entry takes the evaluated fraction to 0.75
+    against a 0.9 floor whenever it is drawn. A gate that fails every PR for
+    reasons no author can fix teaches people to ignore it.
+    """
+    subset = _redock_payload(success_rate=66.7, n_attempted=4, n_evaluated=3)
+
+    report = check_redocking(subset, _floors())
+
+    assert report.ok, "a subset we cannot judge must not fail the build"
+    statuses = {r.name: r.status for r in report.results}
+    assert statuses["redocking.vina.accuracy"] == "skip"
+    assert "redocking.vina.success_rate" not in statuses
+    assert "redocking.vina.evaluated_fraction" not in statuses
+
+
+def test_the_full_set_still_gets_a_real_accuracy_verdict() -> None:
+    """The skip is about size, not an escape hatch."""
+    bad = _redock_payload(success_rate=51.0, n_attempted=20, n_evaluated=19)
+    report = check_redocking(bad, _floors())
+    assert not report.ok
+    assert "redocking.vina.success_rate" in {r.name for r in report.failures}
+
+
+def test_floors_without_a_minimum_size_still_judge_every_run() -> None:
+    """An older floors file should claim less, not start failing."""
+    floors = _floors()
+    floors["redocking"].pop("accuracy_floors_min_complexes")
+    report = check_redocking(
+        _redock_payload(success_rate=51.0, n_attempted=4, n_evaluated=3), floors
+    )
+    assert not report.ok, "with no minimum recorded, the floors apply as before"
 
 
 def test_a_cut_down_run_gets_no_wall_clock_verdict_rather_than_a_free_pass() -> None:

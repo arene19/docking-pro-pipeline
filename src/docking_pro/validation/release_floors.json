@@ -10,6 +10,8 @@
     "set": "casf2013_core_subset20",
     "protocol": "scripts/run-validation-benchmark.sh --engines vina (app defaults, --fresh)",
     "smoke_protocol": "scripts/run_validation_benchmark.py --limit 4 --engines vina --exhaustiveness 8 --n-cpu 1 --seed 42",
+    "accuracy_floors_min_complexes": 20,
+    "accuracy_floors_min_complexes_reason": "The success-rate, median-RMSD and evaluated-fraction floors were measured over the full 20-complex set and are only applied to a run of at least that size. The per-PR smoke gate runs 4 complexes, where the numbers are too coarse to mean anything: with 3 evaluated, the achievable success rates are 0, 33, 67 and 100 %, so a 70 % floor cannot be met short of perfection, and the set's one ligand-less entry (1A30) takes the evaluated fraction to 0.75 whenever it is drawn. Those failures would be arithmetic, not regressions. The smoke gate is gated on determinism, which is size-independent.",
     "engines": {
       "vina": {
         "min_success_rate_pct": 70.0,
@@ -86,6 +88,11 @@
       "date": "2026-12-26",
       "change": "screening.engines.vina enrichment floors set from the first full run: min_mean_roc_auc 0.50, min_worst_roc_auc 0.40. min_mean_ef_1pct left null.",
       "reason": "First measurement of pdb_ccd_screen_v1. No floor was lowered -- these were null before. They are set below a poor measured result on purpose: mean AUC 0.5912 and ca2 at 0.4807, below chance. EF@1% is left ungated because its measured value rests on a single compound in a five-compound cut and the run is not bit-reproducible."
+    },
+    {
+      "date": "2026-12-26",
+      "change": "redocking accuracy floors are applied only to runs of at least 20 complexes (accuracy_floors_min_complexes); smaller runs report skip.",
+      "reason": "Running the per-PR gate end to end for the first time showed it failing on a clean tree: 66.7 % success and a 0.75 evaluated fraction over 4 complexes, both arithmetic artefacts of the subset rather than regressions. No floor was lowered; the full-set floors are unchanged and still apply nightly."
     }
   ]
 }
