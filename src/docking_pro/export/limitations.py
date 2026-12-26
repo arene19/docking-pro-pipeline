@@ -64,6 +64,22 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "affinity — a predicted pK, not an energy — get blank efficiency cells. "
     "Efficiency_Basis records, per row, which score the metrics came from and which "
     "descriptors were missing.",
+    "Murcko_Scaffold is a STRUCTURAL GROUPING (RDKit's Bemis-Murcko scaffold: ring systems "
+    "plus linkers, side chains removed), not a medicinal-chemistry series definition. "
+    "Compounds a chemist would call one series can carry different scaffolds, and unrelated "
+    "compounds can share one. It is computed from the parent SMILES, so protomers, tautomers "
+    "and stereoisomers inherit the parent's scaffold; 'ACYCLIC (no ring system)' is a defined "
+    "label, and a blank cell means only that the SMILES could not be parsed.",
+    "Scaffold_Cluster_ID comes from Butina clustering of Morgan fingerprints (radius 2, 2048 "
+    "bits) at Tanimoto 0.6. Tanimoto similarity is FINGERPRINT-DEPENDENT and the cutoff is a "
+    "CONVENTION, not a threshold of biological meaning — a different fingerprint or radius "
+    "gives different clusters. Cluster IDs are stable across re-exports; Cluster_Size counts "
+    "the exported rows in the cluster and therefore changes with the export scope.",
+    "Tanimoto_To_Reference is similarity to the target's reference / co-crystal ligand (1.0 "
+    "is that ligand itself): a novelty readout, not a ranking metric and not a statement "
+    "about shared activity. Blank when no reference ligand is configured for the target. "
+    "A diverse top-N export re-orders and thins the hit list; it never re-scores it, and the "
+    "file states how many rows the selection left out.",
     "Pose_Valid reports whether the top-ranked pose is physically POSSIBLE (ligand "
     "geometry and aromatic planarity via PoseBusters, internal and receptor steric "
     "clash, stereochemistry against the input SMILES, search-box containment) \u2014 not "

@@ -48,6 +48,8 @@ Vinardo and consensus scoring need no GPU: both run in the standard CPU edition.
 | Library screening presets (demo mini-libraries) | Teaser | ✓ | ✓ |
 | Compound registry — cross-run compound view, triage decisions, backfill, export | — | ✓ | ✓ |
 | "Already docked here?" check at ligand upload | ✓ | ✓ | ✓ |
+| Diverse (cluster-aware) export — top N per scaffold / per cluster | — | ✓ | ✓ |
+| Scaffold / cluster columns + chemotype diversity summary | ✓ | ✓ | ✓ |
 | Cross-project "which project has this compound" | — | — | ✓ |
 | Guided first docking (first paid hour) | Academic quick start | ✓ | ✓ |
 | PDF reports with embedded figures | — | ✓ | ✓ |

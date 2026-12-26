@@ -59,6 +59,16 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Literal
 
+from docking_pro.chemistry.diversity import (
+    CLUSTER_ID_COLUMN,
+    CLUSTER_SIZE_COLUMN,
+    DEFAULT_TANIMOTO_CUTOFF,
+    MORGAN_BITS,
+    MORGAN_RADIUS,
+    SCAFFOLD_COLUMN,
+    TANIMOTO_DECIMALS,
+    TANIMOTO_REFERENCE_COLUMN,
+)
 from docking_pro.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -414,6 +424,39 @@ def _compute_bei(record: Mapping[str, Any]) -> float | None:
     return 1000.0 * pkd_proxy / mw
 
 
+def _compute_murcko_scaffold(record: Mapping[str, Any]) -> str | None:
+    """The row's Bemis-Murcko scaffold, from its SMILES.
+
+    Per-row, so a single record exported on its own still carries a scaffold.
+    ``annotate_frame`` overwrites it for a whole hit list with the *parent*
+    compound's scaffold where the station library knows the parent, which is
+    the convention the pre-dock filters already use for enumerants.
+    """
+    from docking_pro.chemistry.scaffolds import scaffold_smiles
+
+    return scaffold_smiles(record.get("SMILES"))
+
+
+def _carry_whole_list_value(column: str) -> Callable[[Mapping[str, Any]], Any]:
+    """A compute for a column that only a whole hit list can define.
+
+    A cluster ID, the size of that cluster and the similarity to a target's
+    reference ligand are not row-local: the first two are a property of the set
+    being exported, and the third needs the run's receptor configuration. They
+    are filled by ``docking_pro.chemistry.diversity.annotate_frame`` once the
+    frame exists. The compute returned here passes an already-filled value
+    through, so ``apply_derived_columns`` stays idempotent and can be re-run
+    over an annotated record without blanking it, and yields ``None`` — the
+    registry's "undefined for this row" — when the row was never part of a
+    list.
+    """
+
+    def compute(record: Mapping[str, Any]) -> Any:
+        return record.get(column)
+
+    return compute
+
+
 # ---------------------------------------------------------------------------
 # The registry.
 #
@@ -574,6 +617,77 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     # the end of the tuple. Keep this comment as the last thing in the list; it
     # is the agreed append point so that Q5 and Q6 never edit the same lines.
     # ---------------------------------------------------------------------------
+    DerivedColumn(
+        name=SCAFFOLD_COLUMN,
+        label="Murcko scaffold",
+        short_label="Scaffold",
+        units="",
+        sort="none",
+        caption=(
+            "Murcko_Scaffold is the Bemis-Murcko scaffold (ring systems plus the linkers "
+            "between them, side chains removed) computed by RDKit from the compound's parent "
+            "SMILES, so protomers, tautomers and stereoisomers inherit the parent's scaffold. "
+            "It is a STRUCTURAL GROUPING, not a medicinal-chemistry series definition: "
+            "compounds a chemist would call one series can carry different scaffolds, and "
+            "unrelated compounds can share one. 'ACYCLIC (no ring system)' means the ligand "
+            "has no ring at all; a blank cell means the SMILES could not be read."
+        ),
+        compute=_compute_murcko_scaffold,
+        numeric=False,
+    ),
+    DerivedColumn(
+        name=CLUSTER_ID_COLUMN,
+        label="Scaffold cluster",
+        short_label="Cluster",
+        units="",
+        sort="none",
+        caption=(
+            f"Scaffold_Cluster_ID groups the exported rows by Butina clustering of Morgan "
+            f"fingerprints (radius {MORGAN_RADIUS}, {MORGAN_BITS} bits) at Tanimoto "
+            f"{DEFAULT_TANIMOTO_CUTOFF:g}. That cutoff is a CONVENTION, not a threshold of "
+            "biological meaning, and Tanimoto similarity is fingerprint-dependent: a different "
+            "fingerprint or radius gives different clusters. Cluster 1 is the largest, and IDs "
+            "are assigned by size then canonical SMILES so re-exporting the same compounds "
+            "gives the same IDs. Blank when the SMILES could not be read, when the row is not "
+            "part of an exported list, or when the library exceeds the clustering size cap."
+        ),
+        compute=_carry_whole_list_value(CLUSTER_ID_COLUMN),
+        decimals=0,
+    ),
+    DerivedColumn(
+        name=CLUSTER_SIZE_COLUMN,
+        label="Cluster size",
+        short_label="Cl. size",
+        units="rows",
+        sort="none",
+        caption=(
+            "Cluster_Size is how many of THE EXPORTED ROWS share this row's fingerprint "
+            "cluster - a property of the list in front of you, not of the compound. A large "
+            "value means the hit list is repeating one chemotype, so it changes when the "
+            "export scope or the filters change. Blank wherever Scaffold_Cluster_ID is blank."
+        ),
+        compute=_carry_whole_list_value(CLUSTER_SIZE_COLUMN),
+        decimals=0,
+    ),
+    DerivedColumn(
+        name=TANIMOTO_REFERENCE_COLUMN,
+        label="Tanimoto to reference ligand",
+        short_label="Tc ref",
+        units="Tanimoto (0-1)",
+        sort="none",
+        caption=(
+            f"Tanimoto_To_Reference is Morgan (radius {MORGAN_RADIUS}, {MORGAN_BITS} bits) "
+            "Tanimoto similarity to the target's reference / co-crystal ligand: 1.0 is that "
+            "ligand itself, so a high value means the hit rediscovers the known binder rather "
+            "than finding a novel chemotype. Neither direction is 'better' - it is a novelty "
+            "readout, not a ranking metric. Similarity is fingerprint-dependent and says "
+            "nothing about shared activity. Blank when no reference ligand is configured for "
+            "the target (receptors.<target>.reference_ligand_smiles, or a native_ligand_resname "
+            "this app ships a structure for)."
+        ),
+        compute=_carry_whole_list_value(TANIMOTO_REFERENCE_COLUMN),
+        decimals=TANIMOTO_DECIMALS,
+    ),
 )
 
 DERIVED_COLUMNS_BY_NAME: dict[str, DerivedColumn] = {column.name: column for column in DERIVED_COLUMNS}
@@ -581,7 +695,8 @@ DERIVED_COLUMNS_BY_NAME: dict[str, DerivedColumn] = {column.name: column for col
 DERIVED_COLUMNS_TITLE = "Derived ranking columns"
 
 DERIVED_COLUMNS_SUMMARY = (
-    "Derived columns are computed from the docking score, not measured. "
+    "Derived columns are computed from the docking score and from the exported "
+    "structures, never measured. "
     "Size-normalised scores correct for the heavy-atom bias in raw docking "
     "scores; they do not make a score an affinity."
 )
@@ -650,7 +765,28 @@ def add_derived_columns(df: Any) -> Any:
     working = df.copy()
     for column in DERIVED_COLUMNS:
         working[column.name] = [row.get(column.name) for row in values]
-    return working
+    # The diversity columns are the one thing a per-row compute cannot answer:
+    # a cluster ID and its size are properties of the whole list. Fill them once
+    # the frame exists — after the row pass, so nothing it wrote is blanked.
+    return annotate_diversity(working)
+
+
+def annotate_diversity(df: Any, **kwargs: Any) -> Any:
+    """Fill the scaffold/cluster/reference columns on an export frame.
+
+    Thin wrapper over ``docking_pro.chemistry.diversity.annotate_frame`` so that
+    export surfaces depend on this module alone. Never raises: a diversity
+    metric must not be able to fail an export.
+    """
+    if df is None or getattr(df, "empty", True):
+        return df
+    try:
+        from docking_pro.chemistry.diversity import annotate_frame
+
+        return annotate_frame(df, **kwargs)
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("Scaffold diversity columns left blank: %s", exc)
+        return df
 
 
 def derived_columns_block(*, bullet_prefix: str = "- ", title: str | None = DERIVED_COLUMNS_TITLE) -> str:

@@ -47,6 +47,11 @@ class Feature(str, Enum):
     MEDCHEM_PACK = "medchem_pack"
     PUBLICATION_FIGURES = "publication_figures"
     COMPOUND_REGISTRY = "compound_registry"
+    # Cluster-aware (diverse top-N) exports. The scaffold/cluster COLUMNS and the
+    # run-level diversity summary are on every tier — a hit list that is secretly
+    # three ideas is a correctness problem, not an upsell — and only the
+    # diversified CSV/Excel selection is gated here.
+    DIVERSITY_EXPORT = "diversity_export"
 
 
 _PRO_FEATURES = frozenset(
@@ -74,6 +79,7 @@ _PRO_FEATURES = frozenset(
         # compute, and withholding it from Academic would mean selling a tier
         # that re-docks what it already docked.
         Feature.COMPOUND_REGISTRY,
+        Feature.DIVERSITY_EXPORT,
     }
 )
 

@@ -11,7 +11,14 @@ import {
 } from "../api";
 import { finishDownload, type DownloadOutcome } from "../download";
 import { canStationZip } from "../tierRules";
+import { DiverseHitsPanel } from "../components/DiverseHitsPanel";
 import { HitsTable } from "../components/HitsTable";
+import { ScaffoldDiversityCard } from "../components/ScaffoldDiversityCard";
+import {
+  DEFAULT_DIVERSITY_VIEW,
+  type DiversityView,
+  applyDiversityView,
+} from "../diversity";
 import { ResultsAnalyticsPanel } from "../components/ResultsAnalyticsPanel";
 import { ResultsOverviewPanel } from "../components/ResultsOverviewPanel";
 import { PoseValiditySummaryCard } from "../components/PoseValiditySummaryCard";
@@ -494,6 +501,9 @@ export function ResultsPage() {
     };
   }, [benchlingOpen, elnEnabled, stationId, pushRunId, canPush]);
 
+  /** Whether the Hits table is showing every ranked row or a diverse top-N. */
+  const [diversityView, setDiversityView] = useState<DiversityView>(DEFAULT_DIVERSITY_VIEW);
+
   const bandCol = useMemo(() => resolveBandCol(rows, columns), [rows, columns]);
 
   const targetOptions = useMemo(() => {
@@ -590,14 +600,17 @@ export function ResultsPage() {
 
   const sizeBias = useMemo(() => scoreSizeBias(rows), [rows]);
 
-  /** Jump from the overview's pose-validity card to the failing rows.
+  /** The filtered rows in display order, before the row cap.
    *
-   * It narrows the existing free-text filter to the encoded failure marker
-   * ("<check>=fail" appears in Pose_Validity_Checks on exactly the failing
-   * rows), so this is the same operation a user could type by hand. Nothing is
-   * dropped from the underlying results — clearing the filter brings every row
-   * straight back.
+   * A diverse top-N is taken from the *sorted* list, because "N per cluster"
+   * means the N best of each cluster by whatever the user is sorting on. With
+   * the view off this is just the sorted list.
    */
+  const diversified = useMemo(
+    () => applyDiversityView(sortHitRows(filtered, hitSort), diversityView),
+    [filtered, hitSort, diversityView],
+  );
+
   /** Pose-validity verdicts by ligand name, for the 3D viewer.
    *
    * The pose files the viewer loads carry no verdict of their own; it comes
@@ -616,6 +629,14 @@ export function ResultsPage() {
     return map;
   }, [rows]);
 
+  /** Jump from the overview's pose-validity card to the failing rows.
+   *
+   * It narrows the existing free-text filter to the encoded failure marker
+   * ("<check>=fail" appears in Pose_Validity_Checks on exactly the failing
+   * rows), so this is the same operation a user could type by hand. Nothing is
+   * dropped from the underlying results — clearing the filter brings every row
+   * straight back.
+   */
   function showOnlyFailingPoses() {
     setTab("hits");
     setFilter("=fail");
@@ -629,8 +650,8 @@ export function ResultsPage() {
    * walking the order the user is actually looking at.
    */
   const visibleHits = useMemo(
-    () => sortHitRows(showAllHits ? filtered : filtered.slice(0, 500), hitSort),
-    [filtered, showAllHits, hitSort],
+    () => sortHitRows(showAllHits ? diversified : diversified.slice(0, 500), hitSort),
+    [diversified, showAllHits, hitSort],
   );
 
   /**
@@ -649,6 +670,23 @@ export function ResultsPage() {
   function changeHitSort(next: HitSort | null) {
     setHitSortTouched(true);
     setHitSort(next);
+  }
+
+  /** Switch the hit table to the diverse top-N view (and show it).
+   *
+   * Deliberately does NOT set `hitSortTouched`. That flag means "the user has
+   * chosen an order", and the diverse view is not an order: it re-selects rows
+   * and never re-ranks them, as the panel says on screen. Suppressing the
+   * measured-bias default here would be the worst of both — the diverse top-N
+   * would be taken from the raw score order, i.e. the N largest compounds of
+   * each cluster, on exactly the runs where that order is known to be a size
+   * order. The two compose instead: on a size-biased run the table opens on
+   * ligand efficiency AND thins to distinct chemotypes, and both the bias
+   * banner and the diversity panel say so.
+   */
+  function showDiverseHits() {
+    setDiversityView((prev) => ({ ...prev, mode: "diverse" }));
+    setTab("hits");
   }
 
   /** Put the hit table on the size-normalised column (and show it). */
@@ -1326,6 +1364,15 @@ export function ResultsPage() {
               physically possible, that governs how every figure below should
               be read. */}
           <PoseValiditySummaryCard rows={rows} onShowFailing={showOnlyFailingPoses} />
+          <ScaffoldDiversityCard
+            rows={rows}
+            stationId={stationId}
+            viewScope={viewScope}
+            selectedRunId={selectedRunId}
+            diverseExportEnabled={Boolean(caps?.features.diversity_export ?? isProPlus)}
+            upgradeUrl={upgradeUrl}
+            onShowDiverseHits={showDiverseHits}
+          />
           <ResultsOverviewPanel
             stationId={stationId}
             viewScope={viewScope}
@@ -1434,11 +1481,22 @@ export function ResultsPage() {
             </div>
           </div>
 
+          <DiverseHitsPanel
+            rows={filtered}
+            view={diversityView}
+            onViewChange={setDiversityView}
+            shownCount={visibleHits.length}
+          />
+
           <div className="card">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <span className="muted">
-                Showing {Math.min(filtered.length, showAllHits ? filtered.length : 500)} / {total}
-                {filtered.length > 500 && !showAllHits ? " (capped — enable Show all)" : ""}
+                Showing {Math.min(diversified.length, showAllHits ? diversified.length : 500)} /{" "}
+                {total}
+                {diversified.length > 500 && !showAllHits ? " (capped — enable Show all)" : ""}
+                {diversityView.mode === "diverse"
+                  ? ` (diverse top-${diversityView.topN}, ${filtered.length} filtered)`
+                  : ""}
               </span>
               <div className="check-row">
                 <label className="check-row" style={{ margin: 0 }}>

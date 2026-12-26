@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 from Bio.PDB import PDBIO, PDBParser, Select
 from rdkit import Chem
-from rdkit.Chem import AllChem, Descriptors, QED, rdFingerprintGenerator
+from rdkit.Chem import AllChem, Descriptors, QED
 from docking_pro.chemistry.sascorer import calculate_sa_score
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import rel
@@ -1373,10 +1373,14 @@ def generate_chemical_space_map(
     output_dir = Path(output_dir) if output_dir else rel("results", "plots")
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    try:
-        mf_gen = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048, includeChirality=True)
-    except TypeError:
-        mf_gen = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
+    # One definition of "the Morgan fingerprint this app uses" lives in
+    # docking_pro.chemistry.diversity; the clustering layer and this map share
+    # it rather than each declaring its own radius and bit count. Chirality
+    # stays on here (it was on before, and the map is a per-ligand figure);
+    # clustering turns it off, because a pair of enantiomers is one idea to buy.
+    from docking_pro.chemistry.diversity import morgan_generator
+
+    mf_gen = morgan_generator(include_chirality=True)
 
     fps: list[np.ndarray] = []
     valid_ligands: list[str] = []
@@ -1487,3 +1491,111 @@ def generate_chemical_space_map(
     plt.savefig(out_path, dpi=300)
     plt.close()
     logger.info("Chemical space map saved: %s", out_path)
+
+    _chemical_space_scaffold_map(plot_df, smiles_dict, output_dir)
+
+
+def _chemical_space_scaffold_map(
+    plot_df: pd.DataFrame,
+    smiles_dict: dict[str, str],
+    output_dir: Path,
+) -> Path | None:
+    """The same PCA, coloured by scaffold cluster instead of by score.
+
+    The affinity-coloured map answers "which compounds scored well"; it says
+    nothing about whether the cluster of good scores is one chemotype. This
+    companion figure colours the identical coordinates by Butina cluster and
+    names each cluster's Murcko scaffold in the legend, so a glance says how
+    many ideas the good corner of the map contains.
+
+    Written as a second file rather than by re-colouring the first: the
+    affinity map is a published figure, and silently changing what its colours
+    mean would invalidate every caption already written against it.
+    """
+    import matplotlib.pyplot as plt
+    import seaborn as sns
+
+    try:
+        from docking_pro.chemistry.diversity import cluster_assignments
+        from docking_pro.chemistry.scaffolds import scaffold_smiles
+    except Exception as exc:  # pragma: no cover - chemistry layer is a hard dep
+        logger.warning("Scaffold-coloured chemical space map skipped: %s", exc)
+        return None
+
+    ligands = [str(name) for name in plot_df["Ligand"]]
+    smiles = [smiles_dict.get(name) for name in ligands]
+    if not any(smiles):
+        return None
+
+    try:
+        assignment = cluster_assignments(smiles)
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("Scaffold clustering for the chemical space map failed: %s", exc)
+        return None
+    if not assignment.cluster_of:
+        logger.info("No fingerprint clusters for this library; scaffold map skipped")
+        return None
+
+    cluster_ids = [assignment.cluster_for_smiles(s) for s in smiles]
+    sizes: dict[int, int] = {}
+    for cluster_id in cluster_ids:
+        if cluster_id is not None:
+            sizes[cluster_id] = sizes.get(cluster_id, 0) + 1
+
+    def _legend_label(cluster_id: int | None, smi: str | None) -> str:
+        if cluster_id is None:
+            return "unclustered (SMILES unreadable)"
+        scaffold = scaffold_smiles(smi) or "?"
+        if len(scaffold) > 28:
+            scaffold = scaffold[:27] + "\u2026"
+        return f"{cluster_id}: {scaffold} (n={sizes.get(cluster_id, 0)})"
+
+    frame = plot_df.copy()
+    frame["Scaffold cluster"] = [
+        _legend_label(cluster_id, smi) for cluster_id, smi in zip(cluster_ids, smiles)
+    ]
+
+    fig, ax = plt.subplots(figsize=(9.5, 6))
+    sns.scatterplot(
+        data=frame,
+        x="PC1",
+        y="PC2",
+        hue="Scaffold cluster",
+        palette="tab20",
+        s=110,
+        edgecolor="black",
+        linewidth=0.8,
+        ax=ax,
+    )
+    ax.set_title(
+        "Chemical Space by Scaffold Cluster (PCA of Morgan Fingerprints)",
+        pad=15,
+        fontweight="bold",
+    )
+    ax.set_xlabel("Principal Component 1", fontweight="semibold")
+    ax.set_ylabel("Principal Component 2", fontweight="semibold")
+    ax.legend(
+        title=f"Butina cluster at Tanimoto {assignment.cutoff:g}",
+        bbox_to_anchor=(1.02, 1),
+        loc="upper left",
+        fontsize=8,
+        title_fontsize=9,
+    )
+    ax.text(
+        0.0,
+        -0.14,
+        "Murcko scaffolds are a structural grouping, not a med-chem series definition; "
+        "the Tanimoto cutoff is a convention, not a threshold of biological meaning.",
+        transform=ax.transAxes,
+        fontsize=7.5,
+        color="dimgray",
+    )
+    sns.despine(ax=ax, top=True, right=True)
+    ax.grid(True, linestyle="--", alpha=0.3)
+    plt.tight_layout()
+
+    out_path = output_dir / "publication_chemical_space_scaffolds.png"
+    plt.savefig(out_path, dpi=300, bbox_inches="tight")
+    plt.close()
+    logger.info("Scaffold-coloured chemical space map saved: %s", out_path)
+    return out_path

@@ -41,6 +41,11 @@ TIER_COMPARISON_ROWS: list[tuple[str, str, str, str, Feature | None]] = [
     # Not gated on COMPOUND_REGISTRY: the upload-time check only stops someone
     # re-docking what this project already docked, so it is on every tier.
     ("\u2003↳ \u201calready docked here\u201d check at ligand upload", "✓", "✓", "✓", None),
+    ("Diverse (cluster-aware) export — top N per scaffold / per cluster", "—", "✓", "✓", Feature.DIVERSITY_EXPORT),
+    # Not gated: the Murcko scaffold and cluster columns, and the run-level
+    # chemotype diversity summary, ship on every tier. A top-50 that is really
+    # three ideas is a correctness problem with the hit list, not a premium view.
+    ("\u2003↳ scaffold / cluster columns + diversity summary", "✓", "✓", "✓", None),
     ("Guided first docking (first paid hour)", "Teaser", "✓", "✓", None),
     ("Cloud batch", "—", "—", "✓", Feature.CLOUD_BATCH),
     ("Audit trail", "—", "—", "✓", Feature.AUDIT_TRAIL),
