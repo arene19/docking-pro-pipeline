@@ -9,7 +9,12 @@
  * (`sort_export_dataframe`). That order stays the default; the user chooses to
  * leave it, and one click puts them back.
  */
-import { LIGAND_EFFICIENCY_COLUMN, SCORE_COLUMN, derivedColumn } from "./derivedColumns";
+import {
+  LIGAND_EFFICIENCY_COLUMN,
+  SCORE_COLUMN,
+  SCORE_DERIVED_PREFIX,
+  derivedColumn,
+} from "./derivedColumns";
 import { efficiencyScales } from "./sizeBias";
 
 export type SortDirection = "asc" | "desc";
@@ -68,7 +73,12 @@ export function crossScaleWarning(
 ): string | null {
   if (!sort) return null;
   const derived = derivedColumn(sort.column);
-  const scaleSensitive = sort.column === SCORE_COLUMN || (derived != null && derived.sort !== "none");
+  // Scale-dependence is read off the `Score_Derived_` prefix, not off the sort
+  // direction: a column computed from the score inherits the score's scale,
+  // while a derived column that is not (a pose RMSD, a scaffold id) is
+  // engine-independent and must not raise this warning however it sorts.
+  const scaleSensitive =
+    sort.column === SCORE_COLUMN || sort.column.startsWith(SCORE_DERIVED_PREFIX);
   if (!scaleSensitive) return null;
   const scales = efficiencyScales(rows);
   if (scales.length < 2) return null;

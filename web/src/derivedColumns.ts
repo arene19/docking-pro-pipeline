@@ -92,6 +92,14 @@ export const LIGAND_EFFICIENCY_COLUMN = "Score_Derived_LE_kcal_per_HA";
 export const HEAVY_ATOM_COLUMN = "Heavy_Atom_Count";
 export const SCORE_COLUMN = "Docking_Score_kcal_mol";
 export const SCORING_ENGINE_COLUMN = "Scoring_Engine";
+/**
+ * Columns computed FROM the docking score carry this prefix, which is why it
+ * also marks the columns whose values are only comparable within one scoring
+ * function. A derived column without it (a pose RMSD, a scaffold id) is
+ * engine-independent and may be sorted across engines freely.
+ */
+export const SCORE_DERIVED_PREFIX = "Score_Derived_";
+
 /** GNINA's CNN affinity, which `Docking_Score_kcal_mol` also holds when the run ranks on it. */
 export const CNN_AFFINITY_COLUMN = "CNN_Affinity_kcal_mol";
 

@@ -134,6 +134,15 @@ describe("crossScaleWarning", () => {
     expect(crossScaleWarning(mixed, { column: "Heavy_Atom_Count", direction: "asc" })).toBeNull();
   });
 
+  it("says nothing for a derived column that is not computed from the score", () => {
+    // What Q5 and Q6 will add: a pose RMSD or a scaffold id is the same number
+    // whatever engine scored the row, so sorting it across engines is fine. The
+    // `Score_Derived_` prefix, not the sort direction, is what marks a column as
+    // carrying the score's scale.
+    expect(crossScaleWarning(mixed, { column: "Pose_RMSD_A", direction: "asc" })).toBeNull();
+    expect(crossScaleWarning(mixed, { column: "Scaffold_Cluster_ID", direction: "asc" })).toBeNull();
+  });
+
   it("says nothing in the API's own order, which groups by engine already", () => {
     expect(crossScaleWarning(mixed, null)).toBeNull();
   });
