@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-25T21:41:23Z",
+  "generated_at": "2026-12-26T21:45:32Z",
   "product": "Arene Docking",
   "product_version": "1.0.4",
   "generated_by": "scripts/publish_validation_results.py",
@@ -58,7 +58,124 @@
     },
     "results_dir": "docs/validation/2026-12-06/"
   },
-  "screening_power": null,
+  "screening_power": {
+    "measured_on": "2026-12-26",
+    "set": "pdb_ccd_screen_v1",
+    "set_licence": "CC0 1.0 Universal (public domain dedication). wwPDB released all PDB data, the Chemical Component Dictionary included, under CC0 in 2023: https://www.wwpdb.org/about/usage-policies",
+    "n_targets": 3,
+    "n_compounds": 1416,
+    "is_cut_down_run": false,
+    "compounds_per_target_limit": null,
+    "definitions": {
+      "active": "A drug-like chemical component observed co-crystallised with this target in at least one PDB entry. Demonstrated binder; NO affinity threshold is applied, and the set is biased towards ligands that crystallise well.",
+      "decoy": "A drug-like chemical component never observed with this target nor with any protein in the target's EC class, property-matched to an active and below ECFP4 Tanimoto 0.35 to every active. PRESUMED inactive, not measured inactive: unlabelled true binders depress the measured enrichment, so the number is conservative.",
+      "property_matching": "Each decoy matches its active within MW +/-25.0 Da, cLogP +/-1.0, rotatable bonds +/-2, HBD +/-1, HBA +/-2, and net formal charge exactly equal. RDKit descriptors (Descriptors.MolWt, Crippen.MolLogP, rdMolDescriptors.CalcNumRotatableBonds/CalcNumHBD/CalcNumHBA, Chem.GetFormalCharge).",
+      "not_dude": "This is NOT DUD-E and NOT LIT-PCBA. It is smaller, its decoys come from the PDB rather than from purchasable chemical space, and its numbers must not be compared with published DUD-E numbers.",
+      "protonation": "Property matching uses the NEUTRAL deposited CCD form. The pipeline then applies its own physiological protonation (pH 7.4) to actives and decoys alike, so a benzamidine active and its matched decoy are both protonated by the same code before docking; the charge match is on the input, not on the docked species."
+    },
+    "protocol": {
+      "docking_mode": "standard",
+      "exhaustiveness": 16,
+      "num_modes": 9,
+      "energy_range": 3.0,
+      "min_rmsd": 1.0,
+      "num_conformers": 20,
+      "random_seed": 42,
+      "n_cpu": null,
+      "dock_timeout_s": 900,
+      "scoring_engine": "vina",
+      "cnn_scoring": "rescore",
+      "cnn_model": "default"
+    },
+    "environment": {
+      "python": "3.11.18",
+      "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.36",
+      "rdkit": "2025.09.6",
+      "meeko": "0.7.1",
+      "vina": "1.2.7",
+      "obabel": "Open Babel 3.2.1 -- Jul 11 2026 -- 19:56:28"
+    },
+    "wall_clock_seconds": 86117.1,
+    "overall": {
+      "vina": {
+        "n_targets_measured": 3,
+        "n_targets_in_set": 3,
+        "mean_roc_auc": 0.5912,
+        "worst_roc_auc": 0.4807,
+        "best_roc_auc": 0.66,
+        "mean_ef_1pct": 1.58,
+        "worst_ef_1pct": 0.0,
+        "mean_ef_5pct": 0.65,
+        "worst_ef_5pct": 0.0,
+        "mean_bedroc_alpha20": 0.0866,
+        "worst_bedroc_alpha20": 0.0353,
+        "targets_below_random_auc": [
+          "ca2"
+        ],
+        "engine_seconds": 27053.3,
+        "wall_clock_seconds": 41633.3,
+        "note": "Means are over targets, not over compounds: a target with more compounds does not weigh more. There is deliberately no pooled across-target AUC \u2014 docking scores are not comparable between receptors, so pooling them measures the receptors, not the method."
+      }
+    },
+    "per_target": [
+      {
+        "target": "ca2",
+        "label": "Carbonic anhydrase II (human)",
+        "pdb_id": "1G52",
+        "engine": "vina",
+        "n_compounds": 457,
+        "n_actives": 20,
+        "n_scored": 456,
+        "n_actives_unscored": 0,
+        "n_decoys_unscored": 1,
+        "roc_auc": 0.48067660550458713,
+        "ef_1pct": 0.0,
+        "ef_1pct_ceiling": 22.8,
+        "ef_5pct": 0.0,
+        "bedroc_alpha20": 0.035287,
+        "bedroc_random_baseline": 0.075096,
+        "wall_clock_seconds_per_compound": 23.83
+      },
+      {
+        "target": "cdk2",
+        "label": "Cyclin-dependent kinase 2 (human)",
+        "pdb_id": "6GUK",
+        "engine": "vina",
+        "n_compounds": 484,
+        "n_actives": 20,
+        "n_scored": 483,
+        "n_actives_unscored": 0,
+        "n_decoys_unscored": 1,
+        "roc_auc": 0.6327753779697625,
+        "ef_1pct": 0.0,
+        "ef_1pct_ceiling": 24.15,
+        "ef_5pct": 0.9660000000000001,
+        "bedroc_alpha20": 0.06575,
+        "bedroc_random_baseline": 0.073529,
+        "wall_clock_seconds_per_compound": 21.95
+      },
+      {
+        "target": "thrombin",
+        "label": "Thrombin, alpha chain (human)",
+        "pdb_id": "1OYT",
+        "engine": "vina",
+        "n_compounds": 475,
+        "n_actives": 20,
+        "n_scored": 475,
+        "n_actives_unscored": 0,
+        "n_decoys_unscored": 0,
+        "roc_auc": 0.66,
+        "ef_1pct": 4.75,
+        "ef_1pct_ceiling": 23.75,
+        "ef_5pct": 0.9895833333333333,
+        "bedroc_alpha20": 0.158654,
+        "bedroc_random_baseline": 0.073973,
+        "wall_clock_seconds_per_compound": 42.35
+      }
+    ],
+    "results_dir": "docs/validation/2026-12-26/",
+    "comparability_warning": "This set is not DUD-E and not LIT-PCBA. Its decoys come from the PDB Chemical Component Dictionary and are presumed inactive, not measured inactive. Do not compare these figures with published DUD-E numbers."
+  },
   "reproducibility": {
     "independent_runs": 2,
     "rmsd_agreement_decimals": 3,
