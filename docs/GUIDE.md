@@ -62,3 +62,59 @@ restores it.
 Practical reading: shortlist on raw score, then re-read the same rows by LE.
 A compound that is top-10 on both is worth more of your attention than one that
 is top-10 on score alone.
+
+### Is the pose even possible?
+
+A score says nothing about whether the geometry it scored can exist. Vina will
+return a ligand folded through itself, with a distorted bond, a buckled
+aromatic ring, an inverted stereocentre, overlapping the protein, or sitting
+half outside the search box — and score it respectably. So every top-ranked
+pose is checked, on every tier:
+
+| Column | What it says |
+| --- | --- |
+| `Pose_Valid` | `True` when every check that ran passed, `False` when one failed, **blank when the pose was not checked** |
+| `Pose_Validity_Failures` | which checks failed, and which could not be run |
+| `Pose_Strain_kcal_mol` | heuristic torsional strain — reported, never part of the verdict |
+
+The checks are: bond lengths, bond angles, aromatic-ring planarity, double-bond
+planarity, saturated-ring puckering and internal steric clash (all from
+PoseBusters); steric clash with the receptor; stereochemistry against the input
+SMILES; and containment in the search box.
+
+Three things to know about how to read them.
+
+**A failing pose is marked, not removed.** It stays in the hit list, the export,
+the figures and the report, carrying `PHYSICALLY IMPLAUSIBLE POSE` and the names
+of the checks it failed. You may well want to look at *why* it failed, and a
+result silently dropped is worse than a bad one shown. The **Results → Overview**
+card says how many failed ("3 of 50 top poses fail physical validity") and names
+them; the hits table, the ligand drawer and the 3D viewer badge each row; the
+figures glyph the compound and say so in the caption; the ChimeraX script draws
+the marker over the scene and colours the ligand red; the PDF has its own
+section.
+
+**A valid pose can still be the wrong pose.** Passing means the geometry is
+possible — not that the binding mode is right, not that the ligand binds at all,
+and not that it binds in this site. `Pose_Valid` is a floor, not evidence.
+[docs/VALIDATION_CHECKLIST.md](VALIDATION_CHECKLIST.md) says what to do about
+each failure.
+
+**Blank is not a pass.** An empty `Pose_Valid` means nothing was checked: a run
+that predates this feature, a ligand whose SMILES the run did not record (bond
+orders cannot be recovered from a PDB file, and the geometry checks need them),
+or a pose file that could not be read. It is drawn in grey and says "Pose not
+checked" rather than looking like a tick.
+
+### Metalloproteins: keep the metal
+
+Receptor prep removes metals and cofactors **by default**. For a metalloprotein
+that is the wrong pocket before any pose is scored, and no pose check can repair
+it. Tick **"Keep metals and cofactors"** in Setup → the receptor's advanced
+fields (equivalent to setting both *Ions / metals* and *Other heteroatoms* to
+*Keep*; those dropdowns still win where you set them explicitly). Waters are a
+separate choice, and buffers and cryoprotectants are always removed.
+
+The receptor-clash check is metal-aware, so a genuine coordination contact
+(1.7-3.0 A from a receptor metal to a ligand N/O/S/P/halogen) is not reported as
+a clash. Closer than 1.7 A it is a clash regardless.

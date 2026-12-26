@@ -74,6 +74,7 @@ from docking_pro.pipeline.docking_engine import (
     virtual_screening,
 )
 from docking_pro.pipeline.grid_box import resolve_docking_box
+from docking_pro.pipeline.pose_validity import annotate_screening_frame
 from docking_pro.pipeline.ligand_prep import (
     batch_convert_ligands,
     generate_3d_conformers,
@@ -1122,6 +1123,10 @@ def _run_pipeline_locked(
                     )
                     if frame_label == "primary":
                         binding_site_summary[target_name] = site_record
+                        # Kept for the pose-validity box-containment check,
+                        # which must use this target's primary box rather than
+                        # whichever ensemble frame happened to be resolved last.
+                        primary_box_params = dict(box_params)
                     box_params["exhaustiveness"] = dock_cfg.get("exhaustiveness", 16)
                     box_params["num_modes"] = dock_cfg.get("num_modes", 9)
                     cache_identity = docking_param_fingerprint(
@@ -1367,6 +1372,31 @@ def _run_pipeline_locked(
                                 max_poses=plip_max_poses,
                                 plip_weights=plip_weights,
                             )
+                # Pose validity: every tier, every row, before the frame is
+                # collapsed or written. It runs after PLIP because both read
+                # the same pose files, and before the collapse so an enumerant
+                # that wins on score still carries its own verdict.
+                try:
+                    annotate_screening_frame(
+                        df_target,
+                        smiles_by_ligand=flat_ligands,
+                        box_center=primary_box_params.get("center"),
+                        box_size=primary_box_params.get("size"),
+                        receptor_path=str(
+                            protonated_pdb if protonated_pdb.exists() else raw_pdb
+                        ),
+                        metal_aware=True,
+                    )
+                except Exception as exc:  # pragma: no cover - defensive
+                    logger.warning(
+                        "Pose-validity annotation failed for %s: %s", target_name, exc
+                    )
+                    add_run_warning(
+                        f"Pose-validity checks could not run for {target_name}: {exc}. "
+                        "Pose_Valid is blank for this target, which means unchecked, "
+                        "not valid."
+                    )
+
                 if post_dock_enforce_hbond and required_hbond_residues:
                     plip_csv = rel("results", "interaction_profile.csv")
                     plip_df = pd.read_csv(plip_csv) if plip_csv.exists() else pd.DataFrame()

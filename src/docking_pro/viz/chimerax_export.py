@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 import pandas as pd
@@ -268,14 +269,64 @@ def generate_headless_cxc(
     return temp_cxc.name
 
 
+def pose_validity_cxc_lines(failures: Sequence[str]) -> list[str]:
+    """ChimeraX commands that mark a failing pose in the scene, not just in a comment.
+
+    A comment at the top of a script is not a mark: the script is opened, the
+    scene is rendered, and the comment never reaches the image that ends up in
+    a slide deck. So the marker is drawn as a 2D label over the render and the
+    ligand is recoloured red, and the comment block is there as well for anyone
+    reading the file.
+
+    The label text is built only from :data:`CHECK_LABELS` values and the
+    module's own constants, never from user or structure data — ChimeraX
+    atom-specs and command arguments have no escape syntax, which is why the
+    native-ligand residue name is validated before interpolation a few lines
+    below (09#1).
+    """
+    from docking_pro.pipeline.pose_validity import (
+        CHECK_LABELS,
+        POSE_INVALID_EXPLANATION,
+        POSE_INVALID_MARKER,
+        pose_marker_lines,
+    )
+
+    safe = [CHECK_LABELS[name] for name in failures if name in CHECK_LABELS]
+    lines = [f"# {line}" for line in pose_marker_lines(failures)]
+    lines += [
+        "",
+        "# This pose failed physical validity: mark it in the scene itself, so the",
+        "# marker survives into any image rendered from this session.",
+        f'2dlabels text "{POSE_INVALID_MARKER}" xpos 0.03 ypos 0.94 size 22 color red',
+    ]
+    if safe:
+        lines.append(
+            f'2dlabels text "Failed: {"; ".join(safe)}" '
+            "xpos 0.03 ypos 0.90 size 14 color red"
+        )
+    lines.append(
+        f'2dlabels text "{POSE_INVALID_EXPLANATION}" xpos 0.03 ypos 0.03 size 11 color red'
+    )
+    lines.append("")
+    return lines
+
+
 def generate_universal_cxc(
     receptor_pdb_rel: str,
     docked_pose_rel: str,
     output_cxc_path: Path,
     raw_crystal_rel: str | None = None,
     native_resname: str | None = None,
+    pose_validity_failures: Sequence[str] | None = None,
 ) -> None:
-    """Write a portable ChimeraX script with publication styling."""
+    """Write a portable ChimeraX script with publication styling.
+
+    ``pose_validity_failures`` names the physical-validity checks this pose
+    failed. When it is non-empty the script marks the pose: the ligand is drawn
+    red instead of magenta and the marker is labelled over the scene. The pose
+    is still drawn — a chemist who wants to see *why* it failed needs to see it.
+    """
+    failing = list(pose_validity_failures or [])
     cxc_lines = [
         "# Load models (Model #1 = Protein, Model #2 = Clean Ligand)",
         f'open "{_cxc_safe_path(receptor_pdb_rel)}"',
@@ -296,10 +347,14 @@ def generate_universal_cxc(
         "show #2",
         "style #2 stick",
         "size #2 stickRadius 0.25",
-        "color #2 magenta",
+        # Red for a pose that failed physical validity, magenta otherwise, so
+        # the colour itself says which one a viewer is looking at.
+        "color #2 red" if failing else "color #2 magenta",
         "color #2 byhetero",
         "",
     ]
+    if failing:
+        cxc_lines = pose_validity_cxc_lines(failing) + cxc_lines
 
     if raw_crystal_rel and native_resname and not is_valid_pdb_resname(native_resname):
         # The name is interpolated into an atom-spec, which has no escape
@@ -345,6 +400,32 @@ def generate_universal_cxc(
         ]
     )
     output_cxc_path.write_text("\n".join(cxc_lines), encoding="utf-8")
+
+
+def _pose_validity_failures(screening_df: pd.DataFrame, compound_name: str) -> list[str]:
+    """The checks this compound's top pose failed, read off the screening frame.
+
+    Empty when the pose passed, when it was never checked, or when the frame
+    predates pose-validity checking — all three mean "nothing to mark", and
+    only a recorded *failure* ever produces a marker.
+    """
+    from docking_pro.pipeline.pose_validity import (
+        POSE_VALIDITY_CHECKS_COLUMN,
+        PoseValidity,
+        decode_checks,
+    )
+
+    if screening_df is None or screening_df.empty:
+        return []
+    if POSE_VALIDITY_CHECKS_COLUMN not in screening_df.columns:
+        return []
+    if "ligand_name" not in screening_df.columns:
+        return []
+    match = screening_df[screening_df["ligand_name"].astype(str) == str(compound_name)]
+    if match.empty:
+        return []
+    checks = decode_checks(match.iloc[-1][POSE_VALIDITY_CHECKS_COLUMN])
+    return list(PoseValidity(checks=checks).failures)
 
 
 def check_chimerax_installation() -> str | None:
@@ -457,6 +538,9 @@ def export_chimerax_visualizations(
                 output_cxc_path=output_cxc_universal,
                 raw_crystal_rel=raw_crystal_rel,
                 native_resname=native_resname,
+                pose_validity_failures=_pose_validity_failures(
+                    screening_df, compound_name
+                ),
             )
 
             if not render_headless or not chimerax_bin:

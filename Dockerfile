@@ -104,6 +104,13 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
 COPY src ./src
 RUN pip install --no-cache-dir -e . --no-deps
 
+# Prove PoseBusters works, not merely that pip said it installed. No "|| true":
+# a pose-validity checker that silently degrades to "nothing was checked" is
+# the GNINA failure again (docs/VALIDATION.md), and worse, because an
+# unchecked pose must never be mistakable for a valid one.
+COPY docker/verify_posebusters.py /tmp/verify_posebusters.py
+RUN python /tmp/verify_posebusters.py && rm /tmp/verify_posebusters.py
+
 # ── Stage 3: production runtime ────────────────────────────────────────────────
 FROM python:3.11-slim-bookworm AS runtime
 

@@ -49,6 +49,36 @@ export const DERIVED_COLUMNS: DerivedColumnMeta[] = [
     numeric: true,
   },
   {
+    name: "Pose_Valid",
+    label: "Pose physically valid",
+    shortLabel: "Pose OK",
+    units: "",
+    sort: "none",
+    caption:
+      "Pose_Valid is False when the top-ranked pose failed a physical-validity check (ligand geometry, internal or receptor steric clash, stereochemistry, or search-box containment), True when every check that ran passed, and BLANK when the pose was not checked \u2014 blank is not a pass. A physically valid pose can still be the wrong pose: these checks say the geometry is possible, not that the binding mode is right. Failing poses are marked, never removed from the results.",
+    numeric: false,
+  },
+  {
+    name: "Pose_Validity_Failures",
+    label: "Pose validity failures",
+    shortLabel: "Pose fails",
+    units: "",
+    sort: "none",
+    caption:
+      "Pose_Validity_Failures names the checks the top-ranked pose failed, semicolon-separated, and is blank when none failed. Where a check could not be run it is listed as 'not checked: <name>' rather than omitted, so a gap in what was verified is visible on the row itself.",
+    numeric: false,
+  },
+  {
+    name: "Pose_Strain_kcal_mol",
+    label: "Pose strain (heuristic)",
+    shortLabel: "Strain",
+    units: "kcal/mol (heuristic)",
+    sort: "lower_is_better",
+    caption:
+      "Pose_Strain_kcal_mol is a HEURISTIC force-field estimate, not a measurement: the MMFF94s (or UFF) energy of the docked conformer minus the energy of the same conformer after local relaxation. It is a lower bound on true torsional strain (the relaxed reference is the nearest local minimum, not the global one), it is not comparable between ligands of different size, and it is deliberately NOT part of the Pose_Valid verdict. High strain is a reason to look at a pose, not a reason to reject it.",
+    numeric: true,
+  },
+  {
     name: "Score_Derived_LipE",
     label: "LipE / LLE (score-derived)",
     shortLabel: "LipE (score)",
@@ -88,6 +118,9 @@ export function derivedColumn(name: string): DerivedColumnMeta | undefined {
 }
 
 export const LIGAND_EFFICIENCY_COLUMN = "Score_Derived_LE_kcal_per_HA";
+export const POSE_VALID_COLUMN = "Pose_Valid";
+export const POSE_VALIDITY_FAILURES_COLUMN = "Pose_Validity_Failures";
+export const POSE_STRAIN_COLUMN = "Pose_Strain_kcal_mol";
 export const HEAVY_ATOM_COLUMN = "Heavy_Atom_Count";
 export const SCORE_COLUMN = "Docking_Score_kcal_mol";
 export const SCORING_ENGINE_COLUMN = "Scoring_Engine";

@@ -26,11 +26,18 @@ method) and a **redocking validation** result (pass/marginal/fail) for each targ
   "Cofactors/heterogens removed" line, if present).
 - You're using scores to **prioritize a shortlist**, not to claim a compound's absolute
   potency.
+- The pose-validity card on the Results overview says **all top poses pass** — i.e. the
+  geometry a chemist is about to look at is at least physically possible. Note what that
+  does *not* say: a valid pose can still be the wrong binding mode (see "When to send
+  compounds to the assay bench" below).
 
 ## 🔁 When to re-prep the receptor
 
 - The target is a **metalloprotein or cofactor-dependent site** (the docked pocket
   includes a metal ion, heme, or cofactor that PDBFixer would strip by default).
+  **Fix first:** tick **"Keep metals and cofactors"** in Setup → the receptor's advanced
+  fields and re-prep. Without it the pocket is missing its metal, and no amount of pose
+  checking can repair a result docked into the wrong site.
 - The prep badge shows **🟠 OpenBabel** — this is a last-resort fallback with
   lower-fidelity charges and atom typing; treat scores from it with extra caution.
 - The heterogens-stripped warning lists a **cofactor near the binding site** (e.g.
@@ -64,6 +71,23 @@ method) and a **redocking validation** result (pass/marginal/fail) for each targ
 - See [SCIENTIFIC_LIMITATIONS.md](SCIENTIFIC_LIMITATIONS.md#redocking-validation-validate-this-target)
   for the full detail behind the pass/marginal/fail thresholds.
 
+- A compound is marked **`PHYSICALLY IMPLAUSIBLE POSE`** in the hits table, the viewer,
+  a figure or the report. Which check failed tells you what to do:
+  - **no steric clash with the receptor** — most often a prep problem. Re-prep (check
+    the metal/cofactor case above) before concluding anything about the compound.
+  - **ligand inside the search box** — the box is too small or mis-centred for this
+    ligand. Re-detect the pocket or widen the box, then re-dock.
+  - **stereochemistry preserved from input** — the pose is a different stereoisomer from
+    the one you supplied. Check the input SMILES and the stereo-enumeration settings.
+  - **bond lengths / bond angles / aromatic rings planar / no internal steric clash** —
+    the ligand's own geometry is distorted. Re-prep the *ligand* (embedding and MMFF
+    optimisation) and re-dock; if it recurs, the input structure is the problem.
+  - **blank, "Pose not checked"** — nothing is known either way. Usually a run that
+    predates pose checking, or a ligand with no recorded SMILES. Re-run to get a verdict.
+- A high **`Pose_Strain_kcal_mol`** on an otherwise-valid pose. It is a heuristic, so it
+  is not grounds to reject the compound — but it is grounds to open the pose and look
+  before putting it in a deck.
+
 ## 🧪 When to send compounds to the assay bench regardless of score
 
 - **Top-N triage** — a docking score is a filter, not a verdict. Send your top hits to
@@ -76,6 +100,9 @@ method) and a **redocking validation** result (pass/marginal/fail) for each targ
   caveat.
 - **Any hERG/CYP/logS flag** — these are heuristics, not validated ADMET models;
   flagged compounds need experimental follow-up regardless of docking score.
+- **A compound whose pose passes every validity check.** Passing means the geometry is
+  possible, not that the binding mode is right: the app has no way to tell a correct
+  pose from a physically plausible but wrong one. `Pose_Valid` is a floor, not evidence.
 
 ---
 

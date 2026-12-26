@@ -92,6 +92,10 @@ export function SetupPage() {
   const [prepWaters, setPrepWaters] = useState<PrepDisposition>("");
   const [prepIons, setPrepIons] = useState<PrepDisposition>("");
   const [prepCofactors, setPrepCofactors] = useState<PrepDisposition>("");
+  // One switch for "this is a metalloprotein". It expands server-side to
+  // prep_ions + prep_cofactors = keep, below the two dropdowns in precedence,
+  // so an explicit dropdown choice still wins.
+  const [keepMetalsAndCofactors, setKeepMetalsAndCofactors] = useState(false);
   const [prepPh, setPrepPh] = useState("");
   const [prepLoops, setPrepLoops] = useState(true);
   const [prepSideChains, setPrepSideChains] = useState(true);
@@ -177,6 +181,7 @@ export function SetupPage() {
     setPrepWaters((focusEntry.prep_waters as PrepDisposition) || "");
     setPrepIons((focusEntry.prep_ions as PrepDisposition) || "");
     setPrepCofactors((focusEntry.prep_cofactors as PrepDisposition) || "");
+    setKeepMetalsAndCofactors(Boolean(focusEntry.prep_keep_metals_and_cofactors));
     setPrepPh(focusEntry.prep_ph == null ? "" : String(focusEntry.prep_ph));
     setPrepLoops(focusEntry.prep_rebuild_missing_loops !== false);
     setPrepSideChains(focusEntry.prep_complete_side_chains !== false);
@@ -395,6 +400,7 @@ export function SetupPage() {
           prep_waters: prepWaters || undefined,
           prep_ions: prepIons || undefined,
           prep_cofactors: prepCofactors || undefined,
+          prep_keep_metals_and_cofactors: keepMetalsAndCofactors,
           prep_ph: prepPh.trim() === "" ? undefined : Number(prepPh),
           prep_rebuild_missing_loops: prepLoops,
           prep_complete_side_chains: prepSideChains,
@@ -859,6 +865,16 @@ export function SetupPage() {
             />
             Retain heterogens / cofactors during prep
             <Tip text="Legacy all-or-nothing switch, kept for existing projects. The three dropdowns below override it per category. Click Save grid / advanced fields after changing." />
+          </label>
+
+          <label className="check-row" style={{ marginTop: "0.35rem" }}>
+            <input
+              type="checkbox"
+              checked={keepMetalsAndCofactors}
+              onChange={(e) => setKeepMetalsAndCofactors(e.target.checked)}
+            />
+            Keep metals and cofactors
+            <Tip text="Keep the receptor's metal ions and cofactors (Zn, Mg, Mn, Fe, Ca, HEM, NAD, ...) instead of stripping them. Turn this on for a metalloprotein: docking into a site whose catalytic metal has been removed still returns a score, and that score is for the wrong pocket. Equivalent to setting both Ions/metals and Other heteroatoms below to Keep; those dropdowns still win where you set them explicitly. Buffers and cryoprotectants are still removed, and waters remain a separate choice. Click Save grid / advanced fields after changing." />
           </label>
 
           <h4 style={{ marginTop: "1.25rem" }}>

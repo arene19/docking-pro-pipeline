@@ -14,6 +14,8 @@ import { canStationZip } from "../tierRules";
 import { HitsTable } from "../components/HitsTable";
 import { ResultsAnalyticsPanel } from "../components/ResultsAnalyticsPanel";
 import { ResultsOverviewPanel } from "../components/ResultsOverviewPanel";
+import { PoseValiditySummaryCard } from "../components/PoseValiditySummaryCard";
+import { poseValidityOf, type PoseValidityState } from "../poseValidity";
 import { LigandDetailDrawer } from "../components/LigandDetailDrawer";
 import { PlipDetailCard } from "../components/PlipDetailCard";
 import { RunNotesPanel } from "../components/RunNotesPanel";
@@ -586,6 +588,37 @@ export function ResultsPage() {
 
   const sizeBias = useMemo(() => scoreSizeBias(rows), [rows]);
 
+  /** Jump from the overview's pose-validity card to the failing rows.
+   *
+   * It narrows the existing free-text filter to the encoded failure marker
+   * ("<check>=fail" appears in Pose_Validity_Checks on exactly the failing
+   * rows), so this is the same operation a user could type by hand. Nothing is
+   * dropped from the underlying results — clearing the filter brings every row
+   * straight back.
+   */
+  /** Pose-validity verdicts by ligand name, for the 3D viewer.
+   *
+   * The pose files the viewer loads carry no verdict of their own; it comes
+   * from the results rows, which is what this map is for. A ligand with no
+   * entry gets no banner — the viewer must not imply a pass it was never told
+   * about.
+   */
+  const validityByLigand = useMemo(() => {
+    const map: Record<string, PoseValidityState | null> = {};
+    for (const row of rows) {
+      const name = String(row.Ligand_ID ?? row.ligand_name ?? "").trim();
+      if (!name) continue;
+      const state = poseValidityOf(row);
+      if (state) map[name] = state;
+    }
+    return map;
+  }, [rows]);
+
+  function showOnlyFailingPoses() {
+    setTab("hits");
+    setFilter("=fail");
+  }
+
   /** The rows on screen, in the order they are shown.
    *
    * `HitsTable` applies the same `sortHitRows` to render its body (it owns the
@@ -924,6 +957,7 @@ export function ResultsPage() {
               stationId={stationId}
               targets={poseTargets}
               preferredLigand={topLigand}
+              validityByLigand={validityByLigand}
             />
           </div>
         )}
@@ -1267,11 +1301,17 @@ export function ResultsPage() {
       </div>
 
       {tab === "overview" && (
-        <ResultsOverviewPanel
-          stationId={stationId}
-          viewScope={viewScope}
-          selectedRunId={selectedRunId}
-        />
+        <>
+          {/* Above the charts: if some of this run's top poses are not
+              physically possible, that governs how every figure below should
+              be read. */}
+          <PoseValiditySummaryCard rows={rows} onShowFailing={showOnlyFailingPoses} />
+          <ResultsOverviewPanel
+            stationId={stationId}
+            viewScope={viewScope}
+            selectedRunId={selectedRunId}
+          />
+        </>
       )}
 
       {tab === "hits" && (
@@ -1534,7 +1574,11 @@ export function ResultsPage() {
           {posesError ? (
             <p className="muted">Pose gallery unavailable: {posesError}</p>
           ) : (
-            <StructureViewer stationId={stationId} targets={poseTargets} />
+            <StructureViewer
+              stationId={stationId}
+              targets={poseTargets}
+              validityByLigand={validityByLigand}
+            />
           )}
         </div>
       )}

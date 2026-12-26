@@ -1059,9 +1059,29 @@ def plot_binding_affinities(
         linewidth=0.8,
         width=bar_width,
     )
+    # Mark the bars whose top-ranked pose failed physical validity: hatched,
+    # red-edged, glyph on the label. The bar stays — never drop or reorder a
+    # result because of a validity failure — but it cannot look like the others.
+    from docking_pro.pipeline.pose_validity import (
+        POSE_INVALID_FIGURE_GLYPH,
+        failures_by_ligand,
+        figure_caption_line,
+    )
+
+    flagged = failures_by_ligand(df)
+    if flagged:
+        for bar, name in zip(bars, df["ligand_name"].astype(str)):
+            if name in flagged:
+                bar.set_hatch("xx")
+                bar.set_edgecolor("#c0392b")
+                bar.set_linewidth(1.6)
+
     ax.set_xticks(x_pos)
     ax.set_xticklabels(
-        df["ligand_name"].astype(str),
+        [
+            f"{name}{POSE_INVALID_FIGURE_GLYPH}" if name in flagged else name
+            for name in df["ligand_name"].astype(str)
+        ],
         rotation=0 if n <= 4 else 45,
         ha="center" if n <= 4 else "right",
     )
@@ -1101,7 +1121,12 @@ def plot_binding_affinities(
     # Bars grow from zero: keep zero in view for positive (CNN pK) scores too.
     ax.set_ylim(min(0.0, score_min - pad_low), max(0.5, score_max + pad_high))
 
-    fig.tight_layout(pad=1.2)
+    caption = figure_caption_line(flagged)
+    if caption:
+        fig.text(0.5, 0.005, caption, ha="center", va="bottom", fontsize=6.5,
+                 wrap=True, color="#c0392b")
+
+    fig.tight_layout(pad=1.2, rect=(0, 0.06, 1, 1) if caption else None)
     plt.savefig(output_path, dpi=300, bbox_inches="tight", pad_inches=0.35, facecolor="white")
     plt.close()
 

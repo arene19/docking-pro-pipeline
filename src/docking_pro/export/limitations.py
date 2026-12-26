@@ -61,6 +61,23 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "and are never comparable across engines; Efficiency_Basis records which engine each "
     "row's metrics came from, and is blank-with-a-reason for engines (GNINA) whose score "
     "is not in kcal/mol.",
+    "Pose_Valid reports whether the top-ranked pose is physically POSSIBLE (ligand "
+    "geometry and aromatic planarity via PoseBusters, internal and receptor steric "
+    "clash, stereochemistry against the input SMILES, search-box containment) \u2014 not "
+    "whether it is the RIGHT pose. A physically valid pose can still be the wrong "
+    "binding mode, the wrong site, or a non-binder. A failing pose is MARKED, never "
+    "removed or reordered, on every surface that renders it. A BLANK Pose_Valid means "
+    "the pose was not checked (no input SMILES, unreadable pose, or results predating "
+    "this check); blank is not a pass.",
+    "Pose_Strain_kcal_mol is a heuristic force-field estimate (MMFF94s/UFF energy of the "
+    "docked conformer minus the same conformer locally relaxed), not a measurement. It "
+    "is a lower bound on true strain, is not comparable between ligands of different "
+    "size, and is deliberately NOT part of the Pose_Valid verdict.",
+    "The receptor-clash check treats a receptor metal 1.7-3.0 A from a ligand "
+    "N/O/S/Se/P/halogen as coordination rather than a clash, so correct metalloprotein "
+    "poses are not rejected. Receptor prep still removes metals and cofactors BY "
+    "DEFAULT; enable 'keep metals and cofactors' in Setup for a metalloprotein, because "
+    "no pose check can repair a pocket docked without its metal.",
 )
 
 SCORE_DISCLAIMER = (

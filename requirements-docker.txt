@@ -14,6 +14,14 @@ scipy==1.17.1
 seaborn==0.13.2
 vina==1.2.7
 
+# Pose validity (physical-plausibility checks on docked poses).
+# Pure-Python wheel; every dependency it declares (rdkit, pandas, numpy,
+# pyyaml) is already pinned above, so it adds no new transitive package. The
+# Dockerfile verifies the import and runs one real check, with no "|| true" —
+# see docs/decisions/POSE_VALIDITY_POSEBUSTERS.md for why that is not
+# negotiable here.
+posebusters==0.6.5
+
 # Protonation
 pdbfixer
 openmm

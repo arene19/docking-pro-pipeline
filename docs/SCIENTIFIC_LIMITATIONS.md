@@ -106,6 +106,59 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 - A registry that is missing or out of date can be rebuilt in full from the run
   artefacts; nothing scientific depends on it.
 
+## Pose physical validity
+
+- Every top-ranked pose is checked for whether its geometry is **physically
+  possible**: ligand bond lengths and angles, aromatic-ring planarity,
+  double-bond planarity, saturated-ring puckering, internal steric clash,
+  steric clash with the receptor, stereochemistry against the input SMILES, and
+  containment in the search box. Ligand geometry is checked with
+  [PoseBusters](https://github.com/maabuu/posebusters) (Buttenschoen, Morris &
+  Deane, *Chem. Sci.* 2024); the receptor-clash, search-box and stereochemistry
+  checks are this app's own, because none of the three is knowable without the
+  app's receptor prep, box parameters and input SMILES. See
+  `docs/decisions/POSE_VALIDITY_POSEBUSTERS.md`.
+- **A physically valid pose can still be the wrong pose.** These checks say the
+  geometry is possible, not that the binding mode is right, not that the ligand
+  binds at all, and not that it binds in this site. `Pose_Valid` is a floor, not
+  a result, and it is independent of the docking score: a pose can pass every
+  check and score well and still be nothing like the crystallographic binding
+  mode. Redocking validation (above) is the check that speaks to pose accuracy,
+  and it is per-target and optional.
+- **A failing pose is marked, never hidden.** It stays in the hit list, in the
+  export, in the figures and in the report, carrying the marker
+  `PHYSICALLY IMPLAUSIBLE POSE` and the names of the checks it failed, on every
+  surface that renders it — the 3D viewer, the publication figures, the
+  ChimeraX session and the PDF. Results are never dropped or reordered because
+  of a validity failure.
+- **Blank is not a pass.** `Pose_Valid` is empty when the pose was not checked,
+  which happens for results produced before this check existed, for a ligand
+  whose input SMILES the run did not record (bond orders cannot be recovered
+  from a PDB file, and without them ring planarity and bond orders are
+  meaningless), and when a pose file could not be read. An unchecked pose is
+  reported as unchecked, never as valid.
+- `Pose_Strain_kcal_mol` is a **heuristic**, not a measurement: the MMFF94s (or
+  UFF) energy of the docked conformer minus the energy of the same conformer
+  after local relaxation. The relaxed reference is the nearest local minimum,
+  not the global one, so the number is a **lower bound** on true torsional
+  strain; it is not comparable between ligands of different size; and it is
+  deliberately **not** part of the `Pose_Valid` verdict. High strain is a reason
+  to look at a pose, not a reason to reject it.
+- The receptor-clash check is **metal-aware**: a receptor metal within 1.7-3.0 A
+  of a ligand N/O/S/Se/P/halogen is treated as coordination rather than a clash,
+  because a correct metalloprotein pose would otherwise be rejected (a
+  Zn-carboxylate contact at 2.0 A is far inside the generic clash limit).
+  Closer than 1.7 A it is a clash regardless. Note that receptor prep **removes
+  metals and cofactors by default** (see "Ligand preparation" and the
+  "Keep metals and cofactors" option in Setup): a metalloprotein docked without
+  its metal is wrong before any pose is checked, and no pose check can fix that.
+- The receptor-clash check uses **heavy atoms only**. Receptor protonation is
+  model-dependent, and a clash test built on predicted hydrogen positions would
+  flag hydrogen bonds as clashes.
+- Only the **top-ranked pose** of each row is checked — the one every surface
+  renders and the one the row's score belongs to. Lower-ranked poses in the same
+  PDBQT are not checked.
+
 ## Not in scope (v1)
 
 - MM-GBSA, FEP, or absolute binding free energy
