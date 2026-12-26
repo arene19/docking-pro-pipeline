@@ -17,8 +17,8 @@ SCIENTIFIC_LIMITATIONS_DOC = "docs/SCIENTIFIC_LIMITATIONS.md"
 LIMITATIONS_TITLE = "Scientific limitations"
 
 LIMITATIONS_BULLETS: tuple[str, ...] = (
-    "Docking scores (AutoDock Vina / GNINA) are approximate free-energy proxies for "
-    "ranking, not calibrated binding affinities (Kd, IC50).",
+    "Docking scores (AutoDock Vina / Vinardo / GNINA) are approximate free-energy proxies "
+    "for ranking, not calibrated binding affinities (Kd, IC50).",
     "heuristic_hERG_risk, heuristic_cyp_inhibition_risk, and heuristic_logS_estimate are "
     "simple rule-based heuristics, not validated QSAR or DMPK models.",
     "PLIP interaction profiles report predicted, not experimentally confirmed, "
@@ -35,8 +35,71 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "the campaign screening CSV collapses to the best-scoring parent ligand after the run "
     "(enumerants remain in run-scoped *_pre_collapse_screening.csv). "
     "Exports may still offer Parent_Ligand_ID columns for provenance.",
-    "GNINA CNN affinity and Vina score are not interchangeable — always rank within "
-    "one scoring engine (see Scoring_Engine column).",
+    "GNINA CNN affinity, Vinardo score and Vina score are not interchangeable — always "
+    "rank within one scoring engine (see Scoring_Engine column). Vinardo re-weights Vina's "
+    "terms and scores less negative on the same complex; the Vina-derived "
+    "Heuristic_Binder_Band is suppressed for Vinardo rows rather than reused.",
+    "Consensus scoring (Pro) aggregates per-engine ranks, never scores. It improves "
+    "enrichment on average in the literature but does not calibrate affinity, and this "
+    "app's own single-target probe did not improve on Vina alone (docs/VALIDATION.md). "
+    "Rank_Disagreement — the spread of the per-engine ranks — is the uncertainty signal; "
+    "it is empty, not 0, when only one engine contributed.",
+    "Ensemble docking reports the mean across receptor frames by default "
+    "(docking_params.ensemble_scoring: best | mean | worst). Best-of-N is optimistic: it "
+    "improves as frames are added whether or not the ligand binds better. "
+    "ensemble_score_spread and ensemble_aggregation sit next to the headline score.",
+    "Raw docking scores scale with heavy-atom count, so a hit list sorted on "
+    "Docking_Score_kcal_mol alone is largely a list sorted by molecular size. The "
+    "Score_Derived_* columns normalise for size; Heavy_Atom_Count is the denominator.",
+    "Score_Derived_LE_kcal_per_HA, Score_Derived_LipE and Score_Derived_BEI are computed "
+    "FROM the docking score, not from measured affinity. They are size-normalised scores, "
+    "not assay-derived ligand efficiencies, and Score_Derived_BEI substitutes a "
+    "score-implied pKd for the measured pIC50 the conventional definition uses. Size "
+    "normalisation removes a size bias; it does not turn a score into an affinity, and it "
+    "does not fix a wrong pose, a wrong protonation state or a wrong binding site.",
+    "Efficiency metrics are computed only from a kcal/mol docking score and are never "
+    "comparable across engines. Which rows qualify is decided per row, not per engine "
+    "name: Vina and Vinardo rows qualify, and so does a GNINA run with CNN scoring off, "
+    "which ranks on the Vina affinity GNINA still reports. Rows ranked on GNINA's CNN "
+    "affinity — a predicted pK, not an energy — get blank efficiency cells. "
+    "Efficiency_Basis records, per row, which score the metrics came from and which "
+    "descriptors were missing.",
+    "Murcko_Scaffold is a STRUCTURAL GROUPING (RDKit's Bemis-Murcko scaffold: ring systems "
+    "plus linkers, side chains removed), not a medicinal-chemistry series definition. "
+    "Compounds a chemist would call one series can carry different scaffolds, and unrelated "
+    "compounds can share one. It is computed from the parent SMILES, so protomers, tautomers "
+    "and stereoisomers inherit the parent's scaffold; 'ACYCLIC (no ring system)' is a defined "
+    "label, and a blank cell means only that the SMILES could not be parsed.",
+    "Scaffold_Cluster_ID comes from Butina clustering of Morgan fingerprints (radius 2, 2048 "
+    "bits) at Tanimoto 0.6. Tanimoto similarity is FINGERPRINT-DEPENDENT and the cutoff is a "
+    "CONVENTION, not a threshold of biological meaning — a different fingerprint or radius "
+    "gives different clusters. Cluster IDs are stable across re-exports; Cluster_Size counts "
+    "the exported rows in the cluster and therefore changes with the export scope.",
+    "Tanimoto_To_Reference is similarity to the target's reference / co-crystal ligand (1.0 "
+    "is that ligand itself): a novelty readout, not a ranking metric and not a statement "
+    "about shared activity. Blank when no reference ligand is configured for the target. "
+    "A diverse top-N export re-orders and thins the hit list; it never re-scores it, and the "
+    "file states how many rows the selection left out.",
+    "Pose_Valid reports whether the top-ranked pose is physically POSSIBLE (ligand "
+    "geometry and aromatic planarity via PoseBusters, internal and receptor steric "
+    "clash, stereochemistry against the input SMILES, search-box containment) \u2014 not "
+    "whether it is the RIGHT pose. A physically valid pose can still be the wrong "
+    "binding mode, the wrong site, or a non-binder. A failing pose is MARKED, never "
+    "removed or reordered, on every surface that renders it, and "
+    "Pose_Validity_Failures names the checks it failed. A BLANK Pose_Valid means "
+    "the pose was not checked (no input SMILES, unreadable pose, or results predating "
+    "this check); blank is not a pass, and a check that could not be run is listed as "
+    "'not checked: <name>' rather than left out, so a gap in what was verified shows "
+    "on the row.",
+    "Pose_Strain_kcal_mol is a heuristic force-field estimate (MMFF94s/UFF energy of the "
+    "docked conformer minus the same conformer locally relaxed), not a measurement. It "
+    "is a lower bound on true strain, is not comparable between ligands of different "
+    "size, and is deliberately NOT part of the Pose_Valid verdict.",
+    "The receptor-clash check treats a receptor metal 1.7-3.0 A from a ligand "
+    "N/O/S/Se/P/halogen as coordination rather than a clash, so correct metalloprotein "
+    "poses are not rejected. Receptor prep still removes metals and cofactors BY "
+    "DEFAULT; enable 'keep metals and cofactors' in Setup for a metalloprotein, because "
+    "no pose check can repair a pocket docked without its metal.",
     "Screening power (enrichment of actives over decoys) has been measured only on the "
     "shipped pdb_ccd_screen_v1 set, whose decoys are presumed inactive rather than "
     "measured inactive; it is not DUD-E or LIT-PCBA and its figures must not be "

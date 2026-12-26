@@ -36,6 +36,7 @@ from docking_pro.paths import rel
 from docking_pro.pipeline.covalent_prep import parse_covalent_residue_token
 from docking_pro.pipeline.docking_engine import (
     DEFAULT_DOCK_TIMEOUT_S,
+    WORKER_PAYLOAD_PREAMBLE,
     DockingResult,
     _run_python_worker,
     add_run_warning,
@@ -48,6 +49,13 @@ from docking_pro.workflow.results_policy import (
 )
 
 logger = get_logger(__name__)
+
+#: Why a Vinardo run cannot be a covalent run. Raised by the orchestrator and
+#: reported by the dry run, mirroring GNINA's covalent rejection.
+VINARDO_COVALENT_MESSAGE = (
+    "Vinardo scoring is not supported for covalent docking — its weights were "
+    "fitted on non-covalent complexes. Use Vina for covalent runs."
+)
 
 # Meeko's tethered covalent PDBQT output represents the ligand+reactive-residue
 # unit as a Vina flexible-residue block delimited by BEGIN_RES/END_RES markers,
@@ -210,14 +218,14 @@ def run_covalent_vina_docking(
         return result
 
 
-_COVALENT_WORKER_CODE = """
-import json, os, sys
+_COVALENT_WORKER_CODE = (
+    WORKER_PAYLOAD_PREAMBLE
+    + """
 from dataclasses import asdict
-os.environ["_DOCKING_PRO_VINA_WORKER"] = "1"
-payload = json.loads(sys.argv[1])
 from docking_pro.pipeline.covalent_engine import _dock_covalent_conjugate_impl
 print(json.dumps(asdict(_dock_covalent_conjugate_impl(**payload))))
 """
+)
 
 
 def _dock_covalent_conjugate_impl(
@@ -251,6 +259,13 @@ def _dock_covalent_conjugate_impl(
                 "installed in this environment."
             )
         allocated_cpus = resolve_cpu_count(n_cpu)
+        # Deliberately pinned to Vina. Vinardo's re-fitted weights were derived
+        # and validated on non-covalent complexes, and this path scores a
+        # receptor-ligand conjugate (the warhead-tethered side chain docks as a
+        # flexible receptor part), which is already a different quantity from a
+        # non-covalent score. There is no benchmark here for covalent+Vinardo,
+        # so the run is refused upstream (VINARDO_COVALENT_MESSAGE) rather than
+        # scored with a function nobody has checked on this problem.
         vina = Vina(sf_name="vina", cpu=allocated_cpus, seed=seed, verbosity=0)
         vina.set_receptor(
             rigid_pdbqt_filename=receptor_pdbqt,

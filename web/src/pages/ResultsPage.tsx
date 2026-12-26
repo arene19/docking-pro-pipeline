@@ -11,8 +11,18 @@ import {
 } from "../api";
 import { finishDownload, type DownloadOutcome } from "../download";
 import { canStationZip } from "../tierRules";
+import { DiverseHitsPanel } from "../components/DiverseHitsPanel";
+import { HitsTable } from "../components/HitsTable";
+import { ScaffoldDiversityCard } from "../components/ScaffoldDiversityCard";
+import {
+  DEFAULT_DIVERSITY_VIEW,
+  type DiversityView,
+  applyDiversityView,
+} from "../diversity";
 import { ResultsAnalyticsPanel } from "../components/ResultsAnalyticsPanel";
 import { ResultsOverviewPanel } from "../components/ResultsOverviewPanel";
+import { PoseValiditySummaryCard } from "../components/PoseValiditySummaryCard";
+import { poseValidityOf, type PoseValidityState } from "../poseValidity";
 import { LigandDetailDrawer } from "../components/LigandDetailDrawer";
 import { PlipDetailCard } from "../components/PlipDetailCard";
 import { RunNotesPanel } from "../components/RunNotesPanel";
@@ -22,6 +32,10 @@ import { HELP } from "../helpTips";
 import { Tip } from "../Tip";
 import { NoStationCard } from "../components/NoStationNotice";
 import ErrorNotice from "../components/ErrorNotice";
+import { cell, columnLabel } from "../tableFormat";
+import { type HitSort, bestFirstDirection, initialHitSort, sortHitRows } from "../hitSort";
+import { scoreSizeBias } from "../sizeBias";
+import { LIGAND_EFFICIENCY_COLUMN, derivedColumnNames } from "../derivedColumns";
 
 type TabId = "overview" | "hits" | "interactions" | "structures" | "compare" | "analysis";
 
@@ -39,30 +53,10 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** Hit-table header text; the score column is a docking score, not a binding affinity. */
-function columnLabel(c: string): string {
-  if (c === "Docking_Score_kcal_mol") return "Docking score (kcal/mol)";
-  return c.replace(/_/g, " ");
-}
-
 function formatRunTime(value: unknown): string {
   if (!value) return "";
   const d = new Date(String(value));
   return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString();
-}
-
-function cell(v: unknown): string {
-  if (v == null || v === "") return "—";
-  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "—";
-  return String(v);
-}
-
-function bandClass(band: unknown): string {
-  const b = String(band || "").toLowerCase();
-  if (b.includes("strong")) return "band-strong";
-  if (b.includes("medium")) return "band-medium";
-  if (b.includes("weak")) return "band-weak";
-  return "";
 }
 
 function traffic(value: unknown): string {
@@ -120,6 +114,10 @@ export function ResultsPage() {
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [total, setTotal] = useState(0);
   const [columns, setColumns] = useState<string[]>([]);
+  /** null = the API's own engine-aware score order (the default). */
+  const [hitSort, setHitSort] = useState<HitSort | null>(null);
+  /** True once the user has picked an order; the measured-bias default then stops. */
+  const [hitSortTouched, setHitSortTouched] = useState(false);
   const [runs, setRuns] = useState<StationRunSummary[]>([]);
   const [runsLoaded, setRunsLoaded] = useState(false);
   const [runsError, setRunsError] = useState<string | null>(null);
@@ -503,6 +501,9 @@ export function ResultsPage() {
     };
   }, [benchlingOpen, elnEnabled, stationId, pushRunId, canPush]);
 
+  /** Whether the Hits table is showing every ranked row or a diverse top-N. */
+  const [diversityView, setDiversityView] = useState<DiversityView>(DEFAULT_DIVERSITY_VIEW);
+
   const bandCol = useMemo(() => resolveBandCol(rows, columns), [rows, columns]);
 
   const targetOptions = useMemo(() => {
@@ -597,12 +598,115 @@ export function ResultsPage() {
     statusOptions.length,
   ]);
 
+  const sizeBias = useMemo(() => scoreSizeBias(rows), [rows]);
+
+  /** The filtered rows in display order, before the row cap.
+   *
+   * A diverse top-N is taken from the *sorted* list, because "N per cluster"
+   * means the N best of each cluster by whatever the user is sorting on. With
+   * the view off this is just the sorted list.
+   */
+  const diversified = useMemo(
+    () => applyDiversityView(sortHitRows(filtered, hitSort), diversityView),
+    [filtered, hitSort, diversityView],
+  );
+
+  /** Pose-validity verdicts by ligand name, for the 3D viewer.
+   *
+   * The pose files the viewer loads carry no verdict of their own; it comes
+   * from the results rows, which is what this map is for. A ligand with no
+   * entry gets no banner — the viewer must not imply a pass it was never told
+   * about.
+   */
+  const validityByLigand = useMemo(() => {
+    const map: Record<string, PoseValidityState | null> = {};
+    for (const row of rows) {
+      const name = String(row.Ligand_ID ?? row.ligand_name ?? "").trim();
+      if (!name) continue;
+      const state = poseValidityOf(row);
+      if (state) map[name] = state;
+    }
+    return map;
+  }, [rows]);
+
+  /** Jump from the overview's pose-validity card to the failing rows.
+   *
+   * It narrows the existing free-text filter to the encoded failure marker
+   * ("<check>=fail" appears in Pose_Validity_Checks on exactly the failing
+   * rows), so this is the same operation a user could type by hand. Nothing is
+   * dropped from the underlying results — clearing the filter brings every row
+   * straight back.
+   */
+  function showOnlyFailingPoses() {
+    setTab("hits");
+    setFilter("=fail");
+  }
+
+  /** The rows on screen, in the order they are shown.
+   *
+   * `HitsTable` applies the same `sortHitRows` to render its body (it owns the
+   * header controls); re-running a stable sort on already-sorted rows is a
+   * no-op, and computing it here keeps the detail drawer's previous/next
+   * walking the order the user is actually looking at.
+   */
+  const visibleHits = useMemo(
+    () => sortHitRows(showAllHits ? diversified : diversified.slice(0, 500), hitSort),
+    [diversified, showAllHits, hitSort],
+  );
+
+  /**
+   * Open the hit table on ligand efficiency when THIS run's scores track size.
+   *
+   * The reasoning, and why the export order is untouched, is in
+   * `initialHitSort`. It applies once: the moment the user picks any order
+   * themselves (a header, or "Back to score order") their choice stands.
+   */
+  useEffect(() => {
+    if (hitSortTouched || hitSort || !sizeBias.strong) return;
+    setHitSort(initialHitSort(true));
+  }, [hitSortTouched, hitSort, sizeBias.strong]);
+
+  /** Every order the user picks, from a header or from the bias banner. */
+  function changeHitSort(next: HitSort | null) {
+    setHitSortTouched(true);
+    setHitSort(next);
+  }
+
+  /** Switch the hit table to the diverse top-N view (and show it).
+   *
+   * Deliberately does NOT set `hitSortTouched`. That flag means "the user has
+   * chosen an order", and the diverse view is not an order: it re-selects rows
+   * and never re-ranks them, as the panel says on screen. Suppressing the
+   * measured-bias default here would be the worst of both — the diverse top-N
+   * would be taken from the raw score order, i.e. the N largest compounds of
+   * each cluster, on exactly the runs where that order is known to be a size
+   * order. The two compose instead: on a size-biased run the table opens on
+   * ligand efficiency AND thins to distinct chemotypes, and both the bias
+   * banner and the diversity panel say so.
+   */
+  function showDiverseHits() {
+    setDiversityView((prev) => ({ ...prev, mode: "diverse" }));
+    setTab("hits");
+  }
+
+  /** Put the hit table on the size-normalised column (and show it). */
+  function sortByLigandEfficiency() {
+    changeHitSort({
+      column: LIGAND_EFFICIENCY_COLUMN,
+      direction: bestFirstDirection(LIGAND_EFFICIENCY_COLUMN),
+    });
+    setTab("hits");
+  }
+
   const hitColumns = useMemo(() => {
     const preferred = [
       "Ligand_ID",
       "Target",
       "Docking_Score_kcal_mol",
       "Heuristic_Binder_Band",
+      // Size-normalised ranking metrics sit next to the score they normalise,
+      // so the bias and its correction are read together.
+      ...derivedColumnNames(),
       "Key_Interactions_PLIP",
       "PLIP_Status",
       "Lipinski_Pass",
@@ -911,6 +1015,7 @@ export function ResultsPage() {
               stationId={stationId}
               targets={poseTargets}
               preferredLigand={topLigand}
+              validityByLigand={validityByLigand}
             />
           </div>
         )}
@@ -1254,11 +1359,26 @@ export function ResultsPage() {
       </div>
 
       {tab === "overview" && (
-        <ResultsOverviewPanel
-          stationId={stationId}
-          viewScope={viewScope}
-          selectedRunId={selectedRunId}
-        />
+        <>
+          {/* Above the charts: if some of this run's top poses are not
+              physically possible, that governs how every figure below should
+              be read. */}
+          <PoseValiditySummaryCard rows={rows} onShowFailing={showOnlyFailingPoses} />
+          <ScaffoldDiversityCard
+            rows={rows}
+            stationId={stationId}
+            viewScope={viewScope}
+            selectedRunId={selectedRunId}
+            diverseExportEnabled={Boolean(caps?.features.diversity_export ?? isProPlus)}
+            upgradeUrl={upgradeUrl}
+            onShowDiverseHits={showDiverseHits}
+          />
+          <ResultsOverviewPanel
+            stationId={stationId}
+            viewScope={viewScope}
+            selectedRunId={selectedRunId}
+          />
+        </>
       )}
 
       {tab === "hits" && (
@@ -1361,11 +1481,22 @@ export function ResultsPage() {
             </div>
           </div>
 
+          <DiverseHitsPanel
+            rows={filtered}
+            view={diversityView}
+            onViewChange={setDiversityView}
+            shownCount={visibleHits.length}
+          />
+
           <div className="card">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <span className="muted">
-                Showing {Math.min(filtered.length, showAllHits ? filtered.length : 500)} / {total}
-                {filtered.length > 500 && !showAllHits ? " (capped — enable Show all)" : ""}
+                Showing {Math.min(diversified.length, showAllHits ? diversified.length : 500)} /{" "}
+                {total}
+                {diversified.length > 500 && !showAllHits ? " (capped — enable Show all)" : ""}
+                {diversityView.mode === "diverse"
+                  ? ` (diverse top-${diversityView.topN}, ${filtered.length} filtered)`
+                  : ""}
               </span>
               <div className="check-row">
                 <label className="check-row" style={{ margin: 0 }}>
@@ -1379,50 +1510,56 @@ export function ResultsPage() {
                 <Tip text="Loads up to 5000 export rows from the API (opt-in beyond the default 500-row display)." />
               </div>
             </div>
-            <div style={{ overflowX: "auto", marginTop: "0.75rem" }}>
-              <table>
-                <thead>
-                  <tr>
-                    {hitColumns.map((c) => (
-                      <th key={c}>{columnLabel(c)}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {(showAllHits ? filtered : filtered.slice(0, 500)).map((r, i) => {
-                    const lig = String(r.Ligand_ID || r.ligand_id || r.Ligand || "");
-                    const target = String(r.Target || r.target || "");
-                    const key = `${lig}@@${target}`;
-                    return (
-                      <tr
-                        key={i}
-                        className={detailKey === key ? "row-selected" : undefined}
-                        style={{ cursor: "pointer" }}
-                        onClick={() => setDetailKey(key)}
-                      >
-                        {hitColumns.map((c) => (
-                          <td key={c} className={c.includes("Band") ? bandClass(r[c]) : undefined}>
-                            {cell(r[c])}
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
-                  {!filtered.length && (
-                    <tr>
-                      <td colSpan={Math.max(hitColumns.length, 1)} className="muted">
-                        {emptyHitsText}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            {sizeBias.note && (
+              <div className="warn-banner" data-testid="hits-size-bias-banner" style={{ marginTop: "0.75rem" }}>
+                {sizeBias.note}{" "}
+                {hitSort?.column === LIGAND_EFFICIENCY_COLUMN ? (
+                  <>
+                    This list is sorted by ligand efficiency; the CSV, Excel and PDF exports are
+                    unchanged and still come back in score order.{" "}
+                    <button type="button" className="linkish" onClick={() => changeHitSort(null)}>
+                      Back to score order
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="linkish" onClick={sortByLigandEfficiency}>
+                      Sort by ligand efficiency
+                    </button>
+                    {hitSort && (
+                      <>
+                        {" · "}
+                        <button type="button" className="linkish" onClick={() => changeHitSort(null)}>
+                          Back to score order
+                        </button>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+            {hitSort && !sizeBias.note && (
+              <p className="muted" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+                Sorted by {columnLabel(hitSort.column)}.{" "}
+                <button type="button" className="linkish" onClick={() => changeHitSort(null)}>
+                  Back to score order
+                </button>
+              </p>
+            )}
+            <HitsTable
+              rows={visibleHits}
+              columns={hitColumns}
+              sort={hitSort}
+              onSortChange={changeHitSort}
+              selectedKey={detailKey}
+              onSelect={setDetailKey}
+              emptyText={emptyHitsText}
+            />
           </div>
 
           <LigandDetailDrawer
             stationId={stationId}
-            rows={showAllHits ? filtered : filtered.slice(0, 500)}
+            rows={visibleHits}
             selectedKey={detailKey}
             onSelect={setDetailKey}
           />
@@ -1527,7 +1664,11 @@ export function ResultsPage() {
           {posesError ? (
             <p className="muted">Pose gallery unavailable: {posesError}</p>
           ) : (
-            <StructureViewer stationId={stationId} targets={poseTargets} />
+            <StructureViewer
+              stationId={stationId}
+              targets={poseTargets}
+              validityByLigand={validityByLigand}
+            />
           )}
         </div>
       )}
@@ -1617,6 +1758,8 @@ export function ResultsPage() {
 
       {tab === "analysis" && (
         <ResultsAnalyticsPanel
+          rows={rows}
+          onSortByEfficiency={sortByLigandEfficiency}
           stationId={stationId}
           isProPlus={isProPlus}
           benchmarkEnabled={Boolean(caps?.features.benchmark_pack)}

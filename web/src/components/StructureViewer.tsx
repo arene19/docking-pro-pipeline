@@ -8,6 +8,12 @@ import {
 import { finishDownload, type DownloadOutcome } from "../download";
 import { INTERACTION_STYLE } from "../interactionStyle";
 import { InteractionDiagram } from "./InteractionDiagram";
+import {
+  POSE_INVALID_EXPLANATION,
+  POSE_INVALID_MARKER,
+  poseFailureLabels,
+  type PoseValidityState,
+} from "../poseValidity";
 
 /* Minimal surface of 3Dmol.js we use. The library is bundled (npm "3dmol",
    BSD-3-Clause) and loaded on demand from this app's own assets, so the viewer
@@ -92,6 +98,7 @@ export function StructureViewer({
   targets,
   preferredLigand = "",
   showDiagram = true,
+  validityByLigand,
 }: {
   stationId: string;
   targets: Array<{
@@ -101,6 +108,13 @@ export function StructureViewer({
   }>;
   preferredLigand?: string;
   showDiagram?: boolean;
+  /**
+   * Ligand name -> pose-validity state, from the results rows. The pose files
+   * the viewer loads carry no verdict of their own, so the caller supplies it.
+   * Absent, or missing an entry, means "no verdict": the viewer then says
+   * nothing rather than implying the pose is fine.
+   */
+  validityByLigand?: Record<string, PoseValidityState | null>;
 }) {
   const [target, setTarget] = useState("");
   const [stem, setStem] = useState("");
@@ -368,8 +382,29 @@ export function StructureViewer({
   const scores = Object.entries(pose?.scores || {});
   const runContext = Object.entries(pose?.run_context || {}).filter(([, val]) => contextText(val));
 
+  // The pose on screen, and whether it is physically possible. The banner is
+  // deliberately above the canvas and not a corner badge: this viewer is where
+  // a pose gets screenshotted, and a mark that can be cropped out is no mark.
+  const selectedLigand = poses.find((p) => p.stem === stem)?.ligand ?? "";
+  const selectedValidity = validityByLigand?.[selectedLigand] ?? null;
+
   return (
     <div>
+      {selectedValidity && !selectedValidity.valid && (
+        <div
+          className="error"
+          role="alert"
+          style={{ marginBottom: "0.75rem", fontWeight: 600 }}
+        >
+          {POSE_INVALID_MARKER}
+          <div style={{ fontWeight: 400, marginTop: "0.25rem" }}>
+            Failed: {poseFailureLabels(selectedValidity.failures).join("; ")}.
+          </div>
+          <div className="muted" style={{ fontWeight: 400, marginTop: "0.25rem" }}>
+            {POSE_INVALID_EXPLANATION}
+          </div>
+        </div>
+      )}
       <div className="row" style={{ marginBottom: "0.75rem", flexWrap: "wrap" }}>
         <label>
           Target

@@ -39,9 +39,19 @@ class Feature(str, Enum):
     COMPLIANCE_PACK = "compliance_pack"
     IDENTITY_METERING = "identity_metering"
     BENCHMARK_PACK = "benchmark_pack"
+    # Vinardo as a second physics-based scoring function plus the cross-engine
+    # consensus rank. Inserted here, right after BENCHMARK_PACK, rather than at
+    # the end of the enum, so parallel work appending members does not conflict.
+    CONSENSUS_SCORING = "consensus_scoring"
     LIBRARY_PRESETS = "library_presets"
     MEDCHEM_PACK = "medchem_pack"
     PUBLICATION_FIGURES = "publication_figures"
+    COMPOUND_REGISTRY = "compound_registry"
+    # Cluster-aware (diverse top-N) exports. The scaffold/cluster COLUMNS and the
+    # run-level diversity summary are on every tier — a hit list that is secretly
+    # three ideas is a correctness problem, not an upsell — and only the
+    # diversified CSV/Excel selection is gated here.
+    DIVERSITY_EXPORT = "diversity_export"
 
 
 _PRO_FEATURES = frozenset(
@@ -60,9 +70,16 @@ _PRO_FEATURES = frozenset(
         Feature.PDF_EMBEDDED_FIGURES,
         Feature.REST_API,
         Feature.BENCHMARK_PACK,
+        Feature.CONSENSUS_SCORING,
         Feature.LIBRARY_PRESETS,
         Feature.MEDCHEM_PACK,
         Feature.PUBLICATION_FIGURES,
+        # The cross-run compound view is Pro+. The "seen before?" check at
+        # ligand-upload time is NOT gated on this: it only prevents wasted
+        # compute, and withholding it from Academic would mean selling a tier
+        # that re-docks what it already docked.
+        Feature.COMPOUND_REGISTRY,
+        Feature.DIVERSITY_EXPORT,
     }
 )
 
@@ -104,7 +121,7 @@ _TIER_LIMITS: dict[ProductTier, TierLimits] = {
     ProductTier.PRO: TierLimits(
         plip_max_poses=3,
         pocket_engines=("fpocket", "p2rank"),
-        scoring_engines=("vina", "gnina"),
+        scoring_engines=("vina", "vinardo", "gnina"),
         cloud_backends=("local",),
         docking_modes=("standard", "covalent"),
         max_ensemble_frames=20,
@@ -113,7 +130,7 @@ _TIER_LIMITS: dict[ProductTier, TierLimits] = {
     ProductTier.ENTERPRISE: TierLimits(
         plip_max_poses=3,
         pocket_engines=("fpocket", "p2rank"),
-        scoring_engines=("vina", "gnina"),
+        scoring_engines=("vina", "vinardo", "gnina"),
         cloud_backends=("local", "slurm", "aws"),
         docking_modes=("standard", "covalent"),
         max_ensemble_frames=20,

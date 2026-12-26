@@ -11,6 +11,17 @@ from typing import Any
 import pandas as pd
 
 from docking_pro.chemistry.enantiomer_tools import count_chiral_centers, format_stereocenters
+from docking_pro.pipeline.pose_validity import (
+    POSE_STRAIN_COLUMN,
+    POSE_VALIDITY_CHECKS_COLUMN,
+)
+from docking_pro.export.derived_columns import (
+    annotate_diversity,
+    apply_derived_columns,
+    derived_column_names,
+    derived_columns_csv_comment_lines,
+    score_size_bias_note,
+)
 from docking_pro.export.ligand_provenance import (
     derive_ligand_provenance,
     is_enumerant_of,
@@ -185,6 +196,15 @@ EXPORT_COLUMNS = [
     "Enum_Type",
     "Docking_Score_kcal_mol",
     "Heuristic_Binder_Band",
+    # Registry-driven derived ranking metrics (ligand efficiency and friends).
+    # They are spliced in here, next to the score they normalise, so that adding
+    # an entry to DERIVED_COLUMNS is the whole of adding a column — see
+    # docking_pro/export/derived_columns.py.
+    *derived_column_names(),
+    # The encoded check map the derived Pose_* columns are computed from. It
+    # travels with them so a reader of the CSV can see exactly which checks ran
+    # and which were skipped, not only the verdict.
+    POSE_VALIDITY_CHECKS_COLUMN,
     "Key_Interactions_PLIP",
     "H_Bond_Residues",
     "Weighted_Contact_Count",
@@ -567,6 +587,12 @@ def build_export_dataframe(
             "Interaction_Score": None,
             "Num_Total_Contacts": None,
             "PLIP_Status": "",
+            # The pipeline's raw pose-validity output. The derived columns
+            # below turn it into Pose_Valid / Pose_Validity_Failures; it is
+            # exported alongside them so a re-read of the CSV can derive the
+            # same verdict instead of trusting a stored one.
+            POSE_VALIDITY_CHECKS_COLUMN: row.get(POSE_VALIDITY_CHECKS_COLUMN),
+            POSE_STRAIN_COLUMN: row.get(POSE_STRAIN_COLUMN),
             "MW": None,
             "LogP": None,
             "QED": None,
@@ -655,9 +681,18 @@ def build_export_dataframe(
                 record["Num_Total_Contacts"] = pl.get("Num_Total_Contacts")
                 record["PLIP_Status"] = pl.get("PLIP_Status", "ok")
 
+        # Derived ranking metrics last: they read the score, engine, SMILES, MW
+        # and LogP this record has just collected, and never recompute them.
+        apply_derived_columns(record)
+
         rows.append(record)
 
     export_df = pd.DataFrame(rows)
+    # Scaffold grouping and fingerprint clustering are whole-list properties, so
+    # they are filled once here rather than per row: the parent SMILES each row
+    # resolves to is also what the clustering runs on, so an enumerant and its
+    # parent land in the same cluster.
+    export_df = annotate_diversity(export_df, smiles_lookup=smiles_by_ligand)
     for column in export_columns:
         if column not in export_df.columns:
             export_df[column] = None
@@ -716,8 +751,86 @@ def run_caveats_csv_comment_lines(run_id: str | None, *, prefix: str = "#") -> l
     return header + [f"{prefix} - {line}" for line in lines]
 
 
+#: Cluster-aware export modes. "off" is the default everywhere: an export is a
+#: record of a run, and quietly dropping rows from one would be a lie by
+#: omission. The diversified modes are an explicit choice the caller makes.
+DIVERSITY_EXPORT_MODES = ("off", "per_scaffold", "per_cluster")
+
+
+def select_diverse_frame(
+    df: pd.DataFrame | None,
+    *,
+    mode: str = "off",
+    per_group: int = 1,
+    top_n: int = 0,
+) -> tuple[pd.DataFrame | None, str | None]:
+    """Return (frame, note): the hit list, thinned to distinct chemotypes.
+
+    ``mode`` is one of :data:`DIVERSITY_EXPORT_MODES`. ``per_scaffold`` groups
+    by ``Murcko_Scaffold``, ``per_cluster`` by ``Scaffold_Cluster_ID``; both
+    keep the frame's existing ranking order and take at most *per_group* rows
+    from each group before taking a second from any, so the purchasing list a
+    chemist builds from the CSV is diversified rather than twenty analogues of
+    whatever scored best.
+
+    ``top_n`` of 0 means "all rows, re-ordered"; a positive value truncates.
+    The note is the sentence the CSV must carry saying what was dropped — an
+    export that silently omits rows is not a record of a run.
+    """
+    selected_mode = (mode or "off").strip().lower()
+    if selected_mode in {"", "off"} or df is None or getattr(df, "empty", True):
+        return df, None
+    if selected_mode not in DIVERSITY_EXPORT_MODES:
+        raise ValueError(f"diversity_mode must be one of {'|'.join(DIVERSITY_EXPORT_MODES)}")
+
+    from docking_pro.chemistry.diversity import diverse_top_n
+
+    group_by = "scaffold" if selected_mode == "per_scaffold" else "cluster"
+    records = df.to_dict("records")
+    limit = int(top_n) if int(top_n or 0) > 0 else len(records)
+    chosen = diverse_top_n(records, limit, group_by=group_by, per_group=max(1, int(per_group)))
+    frame = pd.DataFrame(chosen, columns=list(df.columns)) if chosen else df.iloc[0:0]
+    grouping = "Murcko scaffold" if group_by == "scaffold" else "fingerprint cluster"
+    note = (
+        f"Cluster-aware export: rows re-ordered and thinned to at most {max(1, int(per_group))} "
+        f"per {grouping}"
+        + (f", capped at {limit} rows" if int(top_n or 0) > 0 else "")
+        + f" — {len(chosen)} of {len(records)} rows kept. The ranking itself is unchanged; this "
+        "is a selection, and the full list is the same export with diversity_mode=off."
+    )
+    return frame, note
+
+
+def diversity_csv_comment_lines(
+    df: pd.DataFrame | None,
+    *,
+    selection_note: str | None = None,
+    prefix: str = "#",
+) -> list[str]:
+    """Run-level chemotype diversity as CSV comment lines.
+
+    Present in every CSV, on every tier: "your top 50 is really 3 ideas" is
+    worth more to a chemist than the columns it is derived from, and a reader
+    opening the file months later cannot recompute it.
+    """
+    try:
+        from docking_pro.chemistry.diversity import diversity_summary, summary_lines
+
+        if df is None or getattr(df, "empty", True):
+            lines = ["Chemotype diversity: no ranked rows."]
+        else:
+            lines = summary_lines(diversity_summary(df.to_dict("records")))
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("Diversity summary omitted from CSV: %s", exc)
+        return []
+    if selection_note:
+        lines = [*lines, selection_note]
+    return [f"{prefix} {line}" for line in lines]
+
+
 def export_csv_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
     timezone_name = kwargs.pop("timezone_name", None)
+    diversity_selection = kwargs.pop("diversity_selection", None)
     data = df if df is not None else build_export_dataframe(**kwargs)
     view_scope = kwargs.get("view_scope")
     if view_scope == "all":
@@ -736,9 +849,25 @@ def export_csv_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
         export_metadata_csv_comment_lines(run_id=metadata_run_id, timezone_name=timezone_name)
     ) + "\n"
     limitations_header = "\n".join(limitations_csv_comment_lines()) + "\n"
+    # Derived ranking columns carry their own captions: a reader opening the CSV
+    # months later must be able to see that LE came from a docking score.
+    derived_header = "\n".join(derived_columns_csv_comment_lines()) + "\n"
+    bias_note = score_size_bias_note(data)
+    bias_header = f"# {bias_note}\n" if bias_note else ""
+    diversity_lines = diversity_csv_comment_lines(data, selection_note=diversity_selection)
+    diversity_header = ("\n".join(diversity_lines) + "\n") if diversity_lines else ""
     caveats_header = "\n".join(run_caveats_csv_comment_lines(caveat_run_id)) + "\n"
     safe = _neutralize_export_frame(data)
-    return (scope_banner + metadata_header + limitations_header + caveats_header + safe.to_csv(index=False)).encode("utf-8")
+    return (
+        scope_banner
+        + metadata_header
+        + limitations_header
+        + derived_header
+        + bias_header
+        + diversity_header
+        + caveats_header
+        + safe.to_csv(index=False)
+    ).encode("utf-8")
 
 
 def export_excel_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
@@ -780,8 +909,41 @@ def export_excel_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
         caveats_worksheet = writer.sheets["Run Caveats"]
         caveats_worksheet.column_dimensions["A"].width = 110
 
+        from docking_pro.export.derived_columns import (
+            DERIVED_COLUMNS,
+            DERIVED_COLUMNS_SUMMARY,
+        )
+
+        derived_df = _neutralize_export_frame(
+            pd.DataFrame(
+                [
+                    {
+                        "Column": column.name,
+                        "Label": column.label,
+                        "Units": column.units,
+                        "Better": {
+                            "higher_is_better": "higher",
+                            "lower_is_better": "lower",
+                            "none": "n/a",
+                        }[column.sort],
+                        "What it means": column.caption,
+                    }
+                    for column in DERIVED_COLUMNS
+                ]
+            )
+        )
+        derived_df.to_excel(writer, index=False, sheet_name="Derived Columns")
+        derived_worksheet = writer.sheets["Derived Columns"]
+        for letter, width in (("A", 32), ("B", 32), ("C", 26), ("D", 10), ("E", 110)):
+            derived_worksheet.column_dimensions[letter].width = width
+
+        metadata_rows = dict(metadata)
+        metadata_rows["derived_columns"] = DERIVED_COLUMNS_SUMMARY
+        bias_note = score_size_bias_note(data)
+        if bias_note:
+            metadata_rows["score_size_bias"] = bias_note
         metadata_df = pd.DataFrame(
-            {"Field": list(metadata.keys()), "Value": [str(v) for v in metadata.values()]}
+            {"Field": list(metadata_rows.keys()), "Value": [str(v) for v in metadata_rows.values()]}
         )
         metadata_df.to_excel(writer, index=False, sheet_name="Export Metadata")
         metadata_worksheet = writer.sheets["Export Metadata"]

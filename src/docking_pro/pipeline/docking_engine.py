@@ -38,6 +38,56 @@ logger = get_logger(__name__)
 
 DEFAULT_DOCK_TIMEOUT_S = 900
 
+#: Scoring functions this module can run through the ``vina`` Python API.
+#:
+#: Both are shipped by the pinned ``vina==1.2.7`` wheel and need no extra
+#: binary. ``ad4`` instantiates too but AutoDock4 scoring wants precomputed
+#: affinity maps rather than the on-the-fly ``compute_vina_maps`` path used
+#: here, so it is deliberately absent.
+VINA_SCORING_FUNCTIONS: tuple[str, ...] = ("vina", "vinardo")
+
+DEFAULT_SCORING_FUNCTION = "vina"
+
+
+def resolve_sf_name(scoring_engine: str | None) -> str:
+    """Map a run's ``scoring_engine`` to the ``vina`` API's ``sf_name``.
+
+    Unknown names raise rather than falling back to ``vina``: silently scoring a
+    run with a function the user did not ask for is exactly the failure this
+    plumbing exists to prevent. ``gnina`` and ``covalent`` runs are dispatched
+    to their own engines before reaching any call site here, so they are not
+    accepted either.
+    """
+    engine = str(scoring_engine or DEFAULT_SCORING_FUNCTION).lower().strip()
+    if not engine:
+        return DEFAULT_SCORING_FUNCTION
+    if engine not in VINA_SCORING_FUNCTIONS:
+        raise ValueError(
+            f"Unsupported scoring function {scoring_engine!r} for the Vina engine; "
+            f"expected one of {', '.join(VINA_SCORING_FUNCTIONS)}"
+        )
+    return engine
+
+
+#: Preamble every worker spawned through :func:`_run_python_worker` starts with.
+#:
+#: ``sys.argv[1]`` is the *path* to the payload, never the payload itself.
+#: Linux caps a single argv entry at ``MAX_ARG_STRLEN`` (128 KiB) however
+#: large the total ``ARG_MAX`` is, and a screening batch's payload carries one
+#: job per ligand: at roughly 270 bytes a ligand that ceiling landed near 480
+#: ligands, where the spawn died with ``[Errno 7] Argument list too long``
+#: after receptor prep and every ligand prep had already been paid for. A path
+#: is a few dozen bytes whatever the batch size.
+#:
+#: Workers share this text so a new one cannot quietly reintroduce the limit by
+#: reading ``sys.argv[1]`` as JSON.
+WORKER_PAYLOAD_PREAMBLE = """
+import json, os, sys
+os.environ["_DOCKING_PRO_VINA_WORKER"] = "1"
+with open(sys.argv[1], "r", encoding="utf-8") as _payload_file:
+    payload = json.load(_payload_file)
+"""
+
 
 def _run_python_worker(worker_code: str, payload_json: str, timeout: int) -> subprocess.CompletedProcess[str]:
     """Run an isolated Python worker subprocess with cooperative cancellation.
@@ -45,11 +95,30 @@ def _run_python_worker(worker_code: str, payload_json: str, timeout: int) -> sub
     The worker's stdout and stderr are drained while it runs (07#1): a batch
     worker prints one JSON blob for every ligand at the end, which can exceed
     the pipe buffer and would otherwise block the worker until the deadline.
+
+    The payload travels in a temp file whose path is ``argv[1]``, because it
+    does not fit in an argv entry past a few hundred ligands — see
+    :data:`WORKER_PAYLOAD_PREAMBLE`.
+
+    The parent removes that file, not the worker: a worker that is cancelled,
+    killed on timeout or killed outright never reaches its own cleanup, while
+    this ``finally`` runs on every one of those paths. Unlinking it while a
+    timed-out worker still runs is safe on POSIX — the worker read it at
+    startup and its open handle keeps the inode alive.
     """
     from docking_pro.pipeline.cancel import run_cancellable_subprocess
 
-    cmd = [sys.executable, "-c", worker_code, payload_json]
-    return run_cancellable_subprocess(cmd, timeout=max(120, int(timeout)), env=python_worker_env())
+    handle, payload_path = tempfile.mkstemp(prefix="docking_pro_worker_", suffix=".json")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as payload_file:
+            payload_file.write(payload_json)
+        cmd = [sys.executable, "-c", worker_code, payload_path]
+        return run_cancellable_subprocess(cmd, timeout=max(120, int(timeout)), env=python_worker_env())
+    finally:
+        try:
+            os.unlink(payload_path)
+        except OSError as exc:  # pragma: no cover - a held handle on Windows
+            logger.debug("Could not remove worker payload %s: %s", payload_path, exc)
 
 
 SCREENING_COLUMNS = [
@@ -530,6 +599,7 @@ def _run_vina_docking_impl(
     min_rmsd: float = 1.0,
     energy_range: float = 3.0,
     n_cpu: int | None = None,
+    scoring_engine: str = DEFAULT_SCORING_FUNCTION,
 ) -> DockingResult:
     """Run Vina in the current process (internal helper)."""
     ligand_name = Path(ligand_pdbqt).stem
@@ -537,11 +607,13 @@ def _run_vina_docking_impl(
     logger.debug("Docking %s -> %s", ligand_name, target_display)
     start_time = time.time()
 
+    sf_name = resolve_sf_name(scoring_engine)
     result = DockingResult(
         ligand_name=ligand_name,
         target_name=target_display,
         best_affinity=float("inf"),
         docked_pdbqt=output_pdbqt,
+        scoring_engine=sf_name,
         docking_mode="standard",
         docking_mode_used=requested_pose_mode(flex_res_list),
     )
@@ -558,7 +630,7 @@ def _run_vina_docking_impl(
         )
         result.docking_mode_used = pose_mode_from_flex(receptor_flex)
         allocated_cpus = resolve_cpu_count(n_cpu)
-        vina = Vina(sf_name="vina", cpu=allocated_cpus, seed=seed, verbosity=0)
+        vina = Vina(sf_name=sf_name, cpu=allocated_cpus, seed=seed, verbosity=0)
 
         if receptor_flex and Path(receptor_rigid).exists() and Path(receptor_flex).exists():
             vina.set_receptor(rigid_pdbqt_filename=receptor_rigid, flex_pdbqt_filename=receptor_flex)
@@ -608,8 +680,10 @@ def run_vina_docking(
     energy_range: float = 3.0,
     n_cpu: int | None = None,
     dock_timeout_s: int | None = None,
+    scoring_engine: str = DEFAULT_SCORING_FUNCTION,
 ) -> DockingResult:
     """Run a single Vina docking job in an isolated subprocess by default."""
+    sf_name = resolve_sf_name(scoring_engine)
     if os.environ.get("_DOCKING_PRO_VINA_WORKER") == "1":
         return _run_vina_docking_impl(
             receptor_pdbqt,
@@ -626,6 +700,7 @@ def run_vina_docking(
             min_rmsd=min_rmsd,
             energy_range=energy_range,
             n_cpu=n_cpu,
+            scoring_engine=sf_name,
         )
 
     ligand_name = Path(ligand_pdbqt).stem
@@ -646,12 +721,10 @@ def run_vina_docking(
         "min_rmsd": min_rmsd,
         "energy_range": energy_range,
         "n_cpu": n_cpu,
+        "scoring_engine": sf_name,
     }
-    worker_code = """
-import json, os, sys
+    worker_code = WORKER_PAYLOAD_PREAMBLE + """
 from dataclasses import asdict
-os.environ["_DOCKING_PRO_VINA_WORKER"] = "1"
-payload = json.loads(sys.argv[1])
 from docking_pro.pipeline.docking_engine import _run_vina_docking_impl
 result = _run_vina_docking_impl(**payload)
 print(json.dumps(asdict(result)))
@@ -676,6 +749,7 @@ print(json.dumps(asdict(result)))
             docked_pdbqt=output_pdbqt,
             success=False,
             error=proc.stderr.strip() or "Vina subprocess failed",
+            scoring_engine=sf_name,
             docking_mode="standard",
             docking_mode_used=requested_mode,
         )
@@ -688,6 +762,7 @@ print(json.dumps(asdict(result)))
             docked_pdbqt=output_pdbqt,
             success=False,
             error="Vina subprocess returned no result",
+            scoring_engine=sf_name,
             docking_mode="standard",
             docking_mode_used=requested_mode,
         )
@@ -703,6 +778,7 @@ print(json.dumps(asdict(result)))
             docked_pdbqt=output_pdbqt,
             success=False,
             error=str(exc),
+            scoring_engine=sf_name,
             docking_mode="standard",
             docking_mode_used=requested_mode,
         )
@@ -719,11 +795,12 @@ def _dock_worker(
     seed: int,
     n_cpu: int,
     queue,
+    scoring_engine: str = DEFAULT_SCORING_FUNCTION,
 ) -> None:
     try:
         from vina import Vina
 
-        vina = Vina(sf_name="vina", cpu=n_cpu, seed=seed, verbosity=0)
+        vina = Vina(sf_name=resolve_sf_name(scoring_engine), cpu=n_cpu, seed=seed, verbosity=0)
         vina.load_maps(maps_prefix)
         vina.set_ligand_from_file(ligand_pdbqt)
         vina.dock(exhaustiveness=exhaustiveness, n_poses=num_modes, min_rmsd=min_rmsd)
@@ -749,15 +826,18 @@ def _dock_with_timeout(
     seed: int,
     n_cpu: int,
     dock_timeout: int,
+    scoring_engine: str = DEFAULT_SCORING_FUNCTION,
 ) -> DockingResult:
     ligand_name = Path(ligand_pdbqt).stem
     logger.debug("Docking %s -> %s", ligand_name, target_name)
     start_time = time.time()
+    sf_name = resolve_sf_name(scoring_engine)
     result = DockingResult(
         ligand_name=ligand_name,
         target_name=target_name,
         best_affinity=float("inf"),
         docked_pdbqt=output_pdbqt,
+        scoring_engine=sf_name,
     )
 
     ctx = multiprocessing.get_context("spawn")
@@ -775,6 +855,7 @@ def _dock_with_timeout(
             seed,
             n_cpu,
             queue,
+            sf_name,
         ),
     )
     proc.start()
@@ -826,21 +907,29 @@ def _dock_with_precomputed_maps(
     energy_range: float,
     seed: int,
     n_cpu: int,
+    scoring_engine: str = DEFAULT_SCORING_FUNCTION,
 ) -> DockingResult:
-    """Dock one ligand against precomputed Vina maps (in-process, worker-only)."""
+    """Dock one ligand against precomputed Vina maps (in-process, worker-only).
+
+    The maps must have been written by the same scoring function: Vina and
+    Vinardo weight different terms, so a Vinardo dock against Vina maps is a
+    silently wrong number.
+    """
     ligand_name = Path(ligand_pdbqt).stem
     logger.debug("Docking %s -> %s (map reuse)", ligand_name, target_name)
     start_time = time.time()
+    sf_name = resolve_sf_name(scoring_engine)
     result = DockingResult(
         ligand_name=ligand_name,
         target_name=target_name,
         best_affinity=float("inf"),
         docked_pdbqt=output_pdbqt,
+        scoring_engine=sf_name,
     )
     try:
         from vina import Vina
 
-        vina = Vina(sf_name="vina", cpu=n_cpu, seed=seed, verbosity=0)
+        vina = Vina(sf_name=sf_name, cpu=n_cpu, seed=seed, verbosity=0)
         vina.load_maps(maps_prefix)
         vina.set_ligand_from_file(ligand_pdbqt)
         vina.dock(exhaustiveness=exhaustiveness, n_poses=num_modes, min_rmsd=min_rmsd)
@@ -879,7 +968,11 @@ def _run_vina_screening_batch_impl(payload: dict) -> list[dict]:
     seed = int(payload.get("seed", 42))
     allocated_cpus = resolve_cpu_count(payload.get("n_cpu"))
     dock_timeout = int(payload.get("dock_timeout") or DEFAULT_DOCK_TIMEOUT_S)
-    map_cache_suffix = str(payload.get("map_cache_suffix", target_name))
+    sf_name = resolve_sf_name(payload.get("scoring_engine"))
+    # Maps are scoring-function specific, so the cache prefix carries the
+    # function's name: a Vinardo batch must never load Vina maps left by an
+    # earlier batch on the same target.
+    map_cache_suffix = f"{payload.get('map_cache_suffix', target_name)}_{sf_name}"
     center = [float(x) for x in box_params["center"]]
     box_size = [float(x) for x in box_params["size"]]
 
@@ -909,8 +1002,8 @@ def _run_vina_screening_batch_impl(payload: dict) -> list[dict]:
                     os.remove(stale)
                 except OSError:
                     pass
-            logger.info("Computing reusable Vina maps for %s", target_name)
-            v_setup = Vina(sf_name="vina", cpu=allocated_cpus, seed=seed, verbosity=0)
+            logger.info("Computing reusable %s maps for %s", sf_name, target_name)
+            v_setup = Vina(sf_name=sf_name, cpu=allocated_cpus, seed=seed, verbosity=0)
             v_setup.set_receptor(rigid_pdbqt_filename=receptor_rigid)
             v_setup.compute_vina_maps(center=center, box_size=box_size, force_even_voxels=True)
             v_setup.write_maps(maps_prefix)
@@ -945,6 +1038,7 @@ def _run_vina_screening_batch_impl(payload: dict) -> list[dict]:
                     energy_range,
                     seed,
                     allocated_cpus,
+                    scoring_engine=sf_name,
                 )
             else:
                 result = _dock_with_timeout(
@@ -959,6 +1053,7 @@ def _run_vina_screening_batch_impl(payload: dict) -> list[dict]:
                     seed,
                     allocated_cpus,
                     dock_timeout,
+                    scoring_engine=sf_name,
                 )
         else:
             result = run_vina_docking(
@@ -977,8 +1072,10 @@ def _run_vina_screening_batch_impl(payload: dict) -> list[dict]:
                 energy_range=energy_range,
                 n_cpu=allocated_cpus,
                 dock_timeout_s=dock_timeout,
+                scoring_engine=sf_name,
             )
         result.ligand_name = ligand_name
+        result.scoring_engine = sf_name
         result.docking_mode = "standard"
         result.docking_mode_used = mode_used
         results.append(asdict(result))
@@ -1018,10 +1115,7 @@ def _run_vina_screening_batch(payload: dict, *, dock_timeout: int) -> list[dict]
     if os.environ.get("_DOCKING_PRO_VINA_WORKER") == "1":
         return _run_vina_screening_batch_impl(payload)
 
-    worker_code = """
-import json, os, sys
-os.environ["_DOCKING_PRO_VINA_WORKER"] = "1"
-payload = json.loads(sys.argv[1])
+    worker_code = WORKER_PAYLOAD_PREAMBLE + """
 from docking_pro.pipeline.docking_engine import _run_vina_screening_batch_impl
 print(json.dumps(_run_vina_screening_batch_impl(payload)))
 """
@@ -1133,7 +1227,7 @@ def virtual_screening(
             dock_timeout=dock_timeout,
         )
 
-    engine = (scoring_engine or "vina").lower().strip()
+    engine = (scoring_engine or DEFAULT_SCORING_FUNCTION).lower().strip()
     if engine == "gnina":
         from docking_pro.pipeline.gnina_engine import virtual_screening_gnina
 
@@ -1162,6 +1256,9 @@ def virtual_screening(
             cnn_model=cnn_model,
             param_fingerprint=param_fingerprint,
         )
+
+    # Raises on anything that is neither vina nor vinardo, before any work.
+    engine = resolve_sf_name(engine)
 
     ligand_dir = Path(ligand_pdbqt_dir)
     out_dir = Path(output_dir) if output_dir else rel("results", "docked_poses", target_name)
@@ -1210,7 +1307,7 @@ def virtual_screening(
         "map_cache_suffix": f"{target_name}_{param_fingerprint[:12]}"
         if param_fingerprint
         else target_name,
-        "scoring_engine": scoring_engine or "vina",
+        "scoring_engine": engine,
         "docking_mode": "standard",
         "docking_mode_used": requested_pose_mode(flex_res_list),
     }

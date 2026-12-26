@@ -224,6 +224,58 @@ def _report_metal_ions(
     )
 
 
+def _covalent_vinardo_requested(dock_cfg: dict) -> bool:
+    """True when a covalent run would need Vinardo, directly or via consensus."""
+    from docking_pro.pipeline.consensus import resolve_consensus_settings
+
+    try:
+        settings = resolve_consensus_settings(dock_cfg)
+    except ValueError:
+        return str(dock_cfg.get("scoring_engine", "vina")).lower().strip() == "vinardo"
+    return "vinardo" in settings.run_engines
+
+
+def _check_scoring_consensus(result: DryRunResult, dock_cfg: dict, tier_manager) -> None:
+    """Validate the scoring function and consensus settings before a run starts.
+
+    Reports the extra dock cost as a message rather than an error: consensus is
+    a deliberate trade, but the user should see the multiplier before starting.
+    """
+    from docking_pro.pipeline.consensus import resolve_consensus_settings
+
+    try:
+        settings = resolve_consensus_settings(dock_cfg)
+    except ValueError as exc:
+        result.errors.append(str(exc))
+        return
+
+    allowed = tier_manager.limits.scoring_engines
+    for engine in settings.run_engines:
+        if engine == "gnina":
+            continue  # GNINA has its own availability check above.
+        if engine not in allowed:
+            result.errors.append(
+                f"Scoring engine '{engine}' requires Pro tier (DOCKING_PRO_TIER=pro)."
+            )
+
+    if settings.enabled:
+        if not tier_manager.is_feature_enabled(Feature.CONSENSUS_SCORING):
+            result.errors.append("Consensus scoring requires Pro tier (DOCKING_PRO_TIER=pro).")
+        else:
+            result.messages.append(
+                f"Consensus scoring: {len(settings.run_engines)} scoring functions "
+                f"({', '.join(settings.run_engines)}) by {settings.method} — roughly "
+                f"{settings.cost_multiplier()}x the dock time of a single-engine run."
+            )
+
+    try:
+        from docking_pro.chemistry.ensemble_tools import normalize_ensemble_aggregation
+
+        normalize_ensemble_aggregation(dock_cfg.get("ensemble_scoring"))
+    except ValueError as exc:
+        result.errors.append(str(exc))
+
+
 def validate_pipeline_config(
     config: dict,
     *,
@@ -381,6 +433,8 @@ def validate_pipeline_config(
     if workflow_cfg.get("tautomer_enum") and not tier_manager.is_feature_enabled(Feature.TAUTOMER_ENUM):
         result.errors.append("Tautomer enumeration requires Pro tier (DOCKING_PRO_TIER=pro).")
 
+    _check_scoring_consensus(result, dock_cfg, tier_manager)
+
     docking_mode = str(dock_cfg.get("docking_mode", "standard")).lower().strip()
     if docking_mode == "covalent":
         tier_manager = get_tier_manager()
@@ -388,6 +442,10 @@ def validate_pipeline_config(
             result.errors.append("Covalent docking requires Pro tier (DOCKING_PRO_TIER=pro).")
         if str(dock_cfg.get("scoring_engine", "vina")).lower() == "gnina":
             result.errors.append("GNINA rescoring is not supported for covalent docking.")
+        if _covalent_vinardo_requested(dock_cfg):
+            from docking_pro.pipeline.covalent_engine import VINARDO_COVALENT_MESSAGE
+
+            result.errors.append(VINARDO_COVALENT_MESSAGE)
         for target_name, target_info in active_receptors.items():
             token = str(target_info.get("covalent_residue", "")).strip()
             if not token:

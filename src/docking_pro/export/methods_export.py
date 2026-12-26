@@ -9,6 +9,7 @@ from typing import Any
 
 import yaml
 
+from docking_pro.export.derived_columns import derived_columns_block
 from docking_pro.export.limitations import limitations_block
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.paths import rel
@@ -265,7 +266,15 @@ def build_methods_paragraph(
             f"\n\nSee run caveats — {warning_count} warning{plural} recorded for this run "
             "(exported PDF/CSV/Excel reports for this run include the full list)."
         )
-    return f"{methods_paragraph}\n\n{limitations_block()}"
+    # Derived ranking columns are reported in the methods text too: a manuscript
+    # quoting a ligand efficiency from this app must carry the fact that it was
+    # computed from a docking score.
+    methods_paragraph += (
+        "\n\nSize-normalised ranking metrics (ligand efficiency, LipE and BEI) were "
+        "computed from the docking score, not from measured affinity; see the derived "
+        "column definitions below."
+    )
+    return f"{methods_paragraph}\n\n{derived_columns_block()}\n\n{limitations_block()}"
 
 
 def export_methods_bytes(

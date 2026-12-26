@@ -195,6 +195,7 @@ export function Layout() {
           <NavLink to="/ligands">Ligands</NavLink>
           <NavLink to="/run">Run</NavLink>
           <NavLink to="/results">Results</NavLink>
+          <NavLink to="/compounds">Compounds</NavLink>
           <NavLink to="/export">Export</NavLink>
           {tierHint === "enterprise" && <NavLink to="/admin">Admin</NavLink>}
           <div className="sidebar-divider" role="separator" />

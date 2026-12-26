@@ -27,6 +27,7 @@ from docking_pro.pipeline.pipeline_utils import (
     run_external_command,
 )
 from docking_pro.pipeline.prep_policy import (
+    KEEP_METALS_AND_COFACTORS_KEY as _KEEP_METALS_AND_COFACTORS_KEY,
     SOLVENT_RESNAMES,
     WATER_RESNAMES,
     ReceptorPrepPolicy,
@@ -57,6 +58,44 @@ class ReceptorPrepResult:
     tool: str
     heterogens_stripped: list[str] = field(default_factory=list)
     preparation: dict = field(default_factory=dict)
+
+
+#: Re-exported so the API, the Setup UI and the benchmark script all name the
+#: same key. The resolution itself lives in
+#: :meth:`docking_pro.pipeline.prep_policy.ReceptorPrepPolicy.from_config`, so
+#: every receptor-prep call site honours it without knowing it exists.
+#:
+#: Why it exists: metalloproteins are a large slice of real targets, and the
+#: shipped default strips their metal. ``docs/SCIENTIFIC_LIMITATIONS.md`` says
+#: so, but a user who has not read it docks into a pocket missing its catalytic
+#: zinc and gets a plausible-looking score for the wrong site. One named switch
+#: makes that a choice rather than an accident. It does not change the default:
+#: unset or false, prep is byte-for-byte what it was.
+KEEP_METALS_AND_COFACTORS_KEY = _KEEP_METALS_AND_COFACTORS_KEY
+
+#: Label and help text for the Setup UI, kept next to the key so the two cannot
+#: drift. Waters are deliberately not part of this switch: a conserved bridging
+#: water and a catalytic metal are different decisions.
+KEEP_METALS_AND_COFACTORS_LABEL = "Keep metals and cofactors"
+
+KEEP_METALS_AND_COFACTORS_HELP = (
+    "Keep the receptor's metal ions and cofactors (Zn, Mg, Mn, Fe, Ca, HEM, NAD, ...) "
+    "instead of stripping them. Turn this on for a metalloprotein: docking into a site "
+    "whose catalytic metal has been removed still returns a score, and that score is for "
+    "the wrong pocket. Equivalent to setting both Ions/metals and Other heteroatoms to "
+    "Keep; the per-category dropdowns still win where they are set explicitly. Buffers "
+    "and cryoprotectants are still removed, and waters remain a separate choice."
+)
+
+
+def keep_metals_and_cofactors_overrides() -> dict[str, str]:
+    """The per-category dispositions this switch is shorthand for.
+
+    One function so the API, the UI and
+    ``scripts/run_validation_benchmark.py``'s ``--keep-ions`` /
+    ``--keep-cofactors`` cannot disagree about what it means.
+    """
+    return {"prep_ions": "keep", "prep_cofactors": "keep"}
 
 
 def _crystallographic_heterogen_resnames(pdb_path: Path) -> set[str]:

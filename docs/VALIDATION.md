@@ -594,6 +594,93 @@ going to present tuning as a fix.
 
 <!-- RESULTS:END -->
 
+## Vinardo and consensus ranking — 2026-12-26
+
+Vinardo (a second physics-based scoring function, shipped by the same pinned
+`vina==1.2.7` wheel as Vina, no GPU and no extra binary) and the cross-engine
+consensus rank were measured before being shipped. **The result is negative on
+the one target tested: Vinardo was worse than Vina, and the consensus did not
+beat Vina alone.** The feature ships anyway, off by default, with this page
+saying so.
+
+### What was run
+
+One target, 1HSG (HIV-1 protease, chains A+B, box from the co-crystal MK1,
+6 Å padding), the app's own receptor and ligand prep, `exhaustiveness=16`,
+`seed=42`, 9 poses, inside `docking-pro:1.0.4`. Fourteen ligands: seven
+approved HIV-protease inhibitors (indinavir, saquinavir, ritonavir,
+nelfinavir, amprenavir, lopinavir, darunavir) as actives and seven unrelated
+oral drugs (aspirin, ibuprofen, caffeine, paracetamol, metformin, naproxen,
+warfarin) as presumed inactives, plus a redock of the native MK1 ligand.
+
+> **This is a probe, not a benchmark.** One target, fourteen ligands and seven
+> hand-picked "decoys" that are not property-matched. It is enough to show
+> that the two functions differ and roughly how much they agree; it is not an
+> enrichment measurement and no enrichment claim should be made from it. Real
+> screening power is measured separately and on a proper set — see
+> [Results — screening power](#results--screening-power-2026-12-26), which
+> postdates this probe. The consensus column below has **not** been run
+> against that set; the harness takes the score column by name, so
+> `--score-column consensus_score` would measure it.
+
+### Results
+
+| | Vina | Vinardo | Consensus (mean rank) | Consensus (RRF) |
+|---|---|---|---|---|
+| Actives-over-decoys AUC (7×7 pairs) | **1.000** | 0.980 | 1.000 | 1.000 |
+| EF@20% | 2.00 | 2.00 | 2.00 | 2.00 |
+| Native MK1 redock RMSD | **1.70 Å** (pass) | 3.95 Å (fail) | n/a | n/a |
+| Wall clock, 15 ligands | 573 s | 1028 s | 1601 s (both) | 1601 s |
+
+- **Vinardo ranked worse than Vina here.** Its one inversion was ritonavir,
+  which it placed 8th — below warfarin, a decoy — where Vina placed it 5th.
+  That is the single pair that drops its AUC from 1.000 to 0.980.
+- **Consensus recovered Vina's ordering but did not improve on it.** Both
+  aggregators return AUC 1.000, the same as Vina alone. On a target where one
+  engine is already perfect, a consensus can at best match it.
+- **The two functions mostly agree.** Spearman ρ between the two rank orders
+  is 0.956, so Vinardo adds little independent information on this target —
+  which is the mechanism behind the result above, not a separate finding.
+- **Vinardo is slower, not faster.** 1028 s versus 573 s for the same 15
+  ligands (1.8×). A consensus run therefore cost **2.8× a Vina-only run**
+  here, not the 2× a naive "two engines" estimate suggests. The pre-run
+  complexity estimate reports a task multiplier, which is a task count, not
+  wall clock — treat it as a floor.
+- **Vinardo lost the pose, not just the rank.** The native MK1 redock is
+  1.70 Å under Vina (inside the conventional 2 Å success bar) and 3.95 Å under
+  Vinardo. One complex is one complex, but it is the complex this box was
+  built from.
+- **The scales really are different.** Vinardo scored every ligand *less*
+  negative than Vina, by 0.86 to 3.22 kcal/mol (mean 2.03). A Vinardo −7.3 and
+  a Vina −7.3 are not the same statement, which is why nothing in the app
+  averages them and why the Vina-derived `Heuristic_Binder_Band` is suppressed
+  for Vinardo rows.
+
+### What was useful
+
+`Rank_Disagreement` found the one place the engines genuinely diverged:
+ritonavir, spread 3 ranks (Vina 5th, Vinardo 8th) against a spread of 0 or 1
+for every other ligand. Vina was right. A chemist reading the consensus
+column alone would have seen ritonavir at rank 6 with nothing to flag it; the
+disagreement column is what says "these two functions do not agree about this
+compound, look at it yourself". That is the honest value on offer here, and it
+is why the column is reported next to the rank rather than in a sidecar.
+
+### What this does and does not license
+
+Shipping: Vinardo and consensus are available on Pro, **off by default**, with
+the cost shown before the run starts. Not shipping: any claim that consensus
+ranking improves this app's hit rate. One target cannot support that claim,
+and on this target it was not true. The literature case for rank aggregation
+across scoring functions is an average-case argument over many targets; this
+app has not measured that average and does not assert it.
+
+Reproducing: the script is not part of `run-validation-benchmark.sh` (it is a
+single-target probe, not a benchmark set). The procedure is written out above
+in full — prep 1HSG chains A+B with the app's own `clean_protein` →
+`add_hydrogens_pdbfixer` → `protein_to_pdbqt`, box from MK1 chain B with 6 Å
+padding, then dock each ligand twice through `vina.Vina(sf_name=...)`.
+
 ## Release gates: what CI will not let you lose
 
 Publishing a number once is a press release. Keeping it true is engineering.

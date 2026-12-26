@@ -894,6 +894,53 @@ export const api = {
     return `${API_BASE}/stations/${stationId}/results/assets/${kind}/${encodeURIComponent(filename)}${q}`;
   },
 
+  // --- Compound registry ---
+  compoundRegistryMeta: () => request<CompoundRegistryMeta>("/compounds/meta"),
+  compounds: (stationId: string, q = "", limit = 100, offset = 0) =>
+    request<CompoundSearch>(
+      `/stations/${stationId}/compounds?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`,
+    ),
+  compound: (stationId: string, inchikey: string) =>
+    request<CompoundDetail>(
+      `/stations/${stationId}/compounds/${encodeURIComponent(inchikey)}`,
+    ),
+  compoundDecisions: (stationId: string, inchikey: string) =>
+    request<{ station_id: string; inchikey: string; history: CompoundDecision[] }>(
+      `/stations/${stationId}/compounds/${encodeURIComponent(inchikey)}/decisions`,
+    ),
+  recordCompoundDecisions: (
+    stationId: string,
+    body: { inchikeys: string[]; state: string; reason?: string; run_id?: string },
+  ) =>
+    request<{ station_id: string; recorded: number; decisions: CompoundDecision[] }>(
+      `/stations/${stationId}/compounds/decisions`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  /** Every tier: has this project docked these ligands before? */
+  compoundsSeenBefore: (stationId: string, ligands: Record<string, string>) =>
+    request<SeenBeforeResult>(`/stations/${stationId}/compounds/seen-before`, {
+      method: "POST",
+      body: JSON.stringify({ ligands }),
+    }),
+  backfillCompounds: (stationId: string, force = false) =>
+    request<BackfillReport>(
+      `/stations/${stationId}/compounds/backfill?force=${force ? "true" : "false"}`,
+      { method: "POST" },
+    ),
+  downloadCompoundRegistry: async (stationId: string, fmt: "csv" | "xlsx") =>
+    downloadBlob(
+      `/stations/${stationId}/compounds/export/${fmt}`,
+      `compound_registry.${fmt}`,
+    ),
+  shortlistElnPayload: (
+    stationId: string,
+    body: { inchikeys?: string[]; states?: string[] },
+  ) =>
+    request<Record<string, unknown>>(
+      `/stations/${stationId}/compounds/shortlist/eln-payload`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
   fetchResultsAsset: async (
     stationId: string,
     kind: "figures" | "plots" | "publication",
@@ -1239,9 +1286,25 @@ export const api = {
 
   downloadBlob,
 
-  downloadReportCsv: (stationId: string, viewScope = "all", runId?: string | null) => {
+  /**
+   * The results CSV. `diversity` asks the server for the cluster-aware
+   * selection instead of the full list: at most `perGroup` rows per Murcko
+   * scaffold or per fingerprint cluster, capped at `topN` (0 = no cap). Pro+;
+   * the file's comment header states how many rows the selection left out.
+   */
+  downloadReportCsv: (
+    stationId: string,
+    viewScope = "all",
+    runId?: string | null,
+    diversity?: { mode: "per_scaffold" | "per_cluster"; perGroup?: number; topN?: number },
+  ) => {
     const q = withTimezone(new URLSearchParams({ view_scope: viewScope }));
     if (runId) q.set("selected_run_id", runId);
+    if (diversity) {
+      q.set("diversity_mode", diversity.mode);
+      q.set("diversity_per_group", String(diversity.perGroup ?? 1));
+      q.set("diversity_top_n", String(diversity.topN ?? 0));
+    }
     return downloadBlob(
       `/stations/${stationId}/exports/report.csv?${q}`,
       `${stationId}_results.csv`,
@@ -1615,6 +1678,8 @@ export type ResultsCapabilities = {
     chimerax_export?: boolean;
     eln_connectors?: boolean;
     station_zip?: boolean;
+    /** Cluster-aware (diverse top-N) export. The columns it reads are untiered. */
+    diversity_export?: boolean;
   };
   /** What this caller may do (export_data, station ZIP export/import). */
   permissions?: {
@@ -1990,6 +2055,8 @@ export type GridPatch = {
   prep_waters?: "keep" | "remove";
   prep_ions?: "keep" | "remove";
   prep_cofactors?: "keep" | "remove";
+  /** One switch for a metalloprotein: expands to prep_ions + prep_cofactors = keep. */
+  prep_keep_metals_and_cofactors?: boolean;
   prep_ph?: number;
   prep_rebuild_missing_loops?: boolean;
   prep_complete_side_chains?: boolean;
@@ -2134,6 +2201,8 @@ export type RunPreflight = {
     receptor_conformations: number;
     total_tasks: number;
     per_target_frames: Record<string, number>;
+    scoring_engine_multiplier?: number;
+    scoring_engines?: string[];
     eta_seconds_low?: number | null;
     eta_seconds_high?: number | null;
     eta_caption?: string | null;
@@ -2188,6 +2257,119 @@ export type FirstRunStatus = {
   can_redock: boolean;
   primary_target: string | null;
   wizard_pending: boolean;
+};
+
+// --- Compound registry (cross-run compound view + triage decisions) ---
+
+export type CompoundDecision = {
+  id?: number;
+  inchikey?: string;
+  state: string;
+  reason?: string | null;
+  decided_by?: string;
+  decided_at?: string;
+  run_id?: string | null;
+  source?: string;
+};
+
+export type CompoundBestPerTarget = {
+  target: string;
+  best_score: number;
+  run_id: string;
+  ligand_name?: string | null;
+  cnn_affinity?: number | null;
+  pose_path?: string | null;
+};
+
+export type CompoundRow = {
+  inchikey: string;
+  skeleton: string;
+  canonical_smiles: string;
+  normalisation: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  properties: Record<string, number>;
+  run_count: number;
+  target_count: number;
+  best_score: number | null;
+  ligand_names: string[];
+  best_per_target: CompoundBestPerTarget[];
+  current_decision: CompoundDecision;
+};
+
+export type CompoundSearch = {
+  station_id: string;
+  query: string;
+  matched_as: "all" | "inchikey" | "skeleton" | "smiles" | "text";
+  total: number;
+  limit: number;
+  offset: number;
+  compounds: CompoundRow[];
+  registry_present?: boolean;
+};
+
+export type CompoundRunRow = {
+  run_id: string;
+  target: string;
+  ligand_name: string;
+  score: number | null;
+  cnn_affinity: number | null;
+  pose_path: string | null;
+  recorded_at: string;
+};
+
+export type CompoundDetail = CompoundRow & {
+  input_smiles?: string | null;
+  runs: CompoundRunRow[];
+  decision_history: CompoundDecision[];
+  related_by_skeleton: { inchikey: string; canonical_smiles: string }[];
+  other_projects?: { station_id: string; first_seen_at: string; updated_at: string }[];
+  identity_caveat: string;
+};
+
+/** One "have we docked this before?" answer for a pasted/uploaded ligand. */
+export type SeenBeforeEntry = {
+  ligand_name?: string;
+  input_smiles: string;
+  known: boolean;
+  inchikey: string | null;
+  skeleton: string | null;
+  canonical_smiles?: string;
+  desalted?: boolean;
+  reason?: string | null;
+  run_count?: number;
+  previous_best_score?: number | null;
+  best_per_target?: CompoundBestPerTarget[];
+  previous_decision?: CompoundDecision;
+  related_by_skeleton?: { inchikey: string; canonical_smiles: string }[];
+  first_seen_at?: string;
+  last_seen_at?: string;
+};
+
+export type SeenBeforeResult = {
+  station_id: string;
+  checked: SeenBeforeEntry[];
+  known_count: number;
+};
+
+export type CompoundRegistryMeta = {
+  decision_states: string[];
+  identity_caveat: string;
+  cross_run_view_enabled: boolean;
+  seen_before_enabled: boolean;
+  eln_push_enabled: boolean;
+  tier: string;
+};
+
+export type BackfillReport = {
+  station_id: string;
+  runs_seen: number;
+  runs_indexed: number;
+  runs_skipped: number;
+  compounds_registered: number;
+  observations: number;
+  unparseable: number;
+  problems: string[];
 };
 
 export type ReceptorPrepRow = {

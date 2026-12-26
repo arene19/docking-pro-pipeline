@@ -708,6 +708,9 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                 "publication_figures": tm.is_feature_enabled(Feature.PUBLICATION_FIGURES),
                 "chimerax_export": tm.is_feature_enabled(Feature.PUBLICATION_FIGURES),
                 "eln_connectors": tm.is_feature_enabled(Feature.ELN_CONNECTORS),
+                # Cluster-aware export is Pro+; the scaffold/cluster columns and
+                # the diversity summary they feed are on every tier.
+                "diversity_export": tm.is_feature_enabled(Feature.DIVERSITY_EXPORT),
             },
             "large_export_row_threshold": LARGE_EXPORT_ROW_THRESHOLD,
         }
@@ -2026,14 +2029,41 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
         view_scope: str = "comparable",
         selected_run_id: str | None = None,
         timezone: str | None = None,
+        diversity_mode: str = "off",
+        diversity_per_group: int = 1,
+        diversity_top_n: int = 0,
     ):
+        """Results CSV, optionally thinned to distinct chemotypes.
+
+        ``diversity_mode=per_scaffold|per_cluster`` turns the download into the
+        purchasing list a chemist actually wants: at most
+        ``diversity_per_group`` rows from each Murcko scaffold (or fingerprint
+        cluster) before a second comes from any, in the export's own ranking
+        order, optionally capped at ``diversity_top_n`` rows. Off by default —
+        an export is a record of a run, and the CSV says in its comment header
+        exactly how many rows a diversified selection left out.
+        """
         caller = auth_fn(x_api_key)
         station_id = _station_guard(station_id, caller)
         _require_export_permission(caller)
+        mode = (diversity_mode or "off").strip().lower()
+        from docking_pro.export.report_export import DIVERSITY_EXPORT_MODES
+
+        if mode not in DIVERSITY_EXPORT_MODES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"diversity_mode must be {'|'.join(DIVERSITY_EXPORT_MODES)}",
+            )
+        if mode != "off":
+            _require_feature(Feature.DIVERSITY_EXPORT, "Diverse (cluster-aware) export")
         kwargs = _export_kwargs(view_scope, selected_run_id, timezone)
         with active_station_context(station_id):
             clear_paths_cache()
-            from docking_pro.export.report_export import build_export_dataframe, export_csv_bytes
+            from docking_pro.export.report_export import (
+                build_export_dataframe,
+                export_csv_bytes,
+                select_diverse_frame,
+            )
 
             try:
                 frame = build_export_dataframe(
@@ -2041,7 +2071,13 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                 )
                 if getattr(frame, "empty", True):
                     return _empty_export("this scope has no result rows.", "text/csv")
-                payload = export_csv_bytes(df=frame, **kwargs)
+                frame, selection_note = select_diverse_frame(
+                    frame,
+                    mode=mode,
+                    per_group=diversity_per_group,
+                    top_n=diversity_top_n,
+                )
+                payload = export_csv_bytes(df=frame, diversity_selection=selection_note, **kwargs)
             except HTTPException:
                 raise
             except Exception as exc:

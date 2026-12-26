@@ -93,13 +93,15 @@ def test_sort_best_first_puts_missing_scores_last_and_parses_strings() -> None:
 
 
 def test_ensemble_collapse_keeps_highest_cnn_frame_with_gnina() -> None:
+    # ``scoring`` is named here because the default is ``mean``; this test is
+    # about which direction best/worst sort in, not about the default.
     df = _variants(["lig", "lig"])
-    best = collapse_ensemble_screening_results(df, scoring_engine="gnina")
+    best = collapse_ensemble_screening_results(df, scoring="best", scoring_engine="gnina")
     assert best.iloc[0]["tag"] == "cnn_best"
     worst = collapse_ensemble_screening_results(df, scoring="worst", scoring_engine="gnina")
     assert worst.iloc[0]["tag"] == "vina_best"
     # The Vina path is unchanged.
-    assert collapse_ensemble_screening_results(df).iloc[0]["tag"] == "vina_best"
+    assert collapse_ensemble_screening_results(df, scoring="best").iloc[0]["tag"] == "vina_best"
 
 
 def test_protonation_collapse_keeps_highest_cnn_protomer_with_gnina() -> None:
@@ -137,7 +139,11 @@ def test_orchestrator_passes_engine_to_every_collapse() -> None:
         "collapse_stereoisomer_screening_results(",
     ):
         call = source.split(name, 1)[1].split(")", 1)[0]
-        assert "scoring_engine=scoring_engine" in call, name
+        assert "scoring_engine=" in call, name
+        # It must be a variable. A literal "vina" here is the bug this catches.
+        # The ensemble collapse runs once per engine, so its variable is ``engine``.
+        passed = call.split("scoring_engine=", 1)[1].split(",", 1)[0].strip()
+        assert passed in {"scoring_engine", "engine"}, (name, passed)
 
 
 # --- 08#2: summary report and affinity plot --------------------------------------

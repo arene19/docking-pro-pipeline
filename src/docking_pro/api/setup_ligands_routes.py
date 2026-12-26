@@ -40,6 +40,7 @@ from docking_pro.paths import (
     rel,
     validate_path_component,
 )
+from docking_pro.pipeline.prep_policy import KEEP_METALS_AND_COFACTORS_KEY
 from docking_pro.shared.residue_names import RESNAME_FORMAT_HELP, is_valid_pdb_resname
 from docking_pro.workspace.manager import sanitize_station_id, station_exists, validate_station_id
 
@@ -239,6 +240,10 @@ class GridPatchBody(BaseModel):
     prep_waters: str | None = None
     prep_ions: str | None = None
     prep_cofactors: str | None = None
+    # One switch for "this is a metalloprotein": expands to prep_ions=keep and
+    # prep_cofactors=keep in ReceptorPrepPolicy.from_config, below the explicit
+    # per-category keys so those still win where they are set.
+    prep_keep_metals_and_cofactors: bool | None = None
     prep_ph: float | None = None
     prep_rebuild_missing_loops: bool | None = None
     prep_complete_side_chains: bool | None = None
@@ -637,6 +642,10 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
                 entry["require_cofactors"] = bool(body.require_cofactors)
             if body.retain_heterogens is not None:
                 entry["retain_heterogens"] = bool(body.retain_heterogens)
+            if body.prep_keep_metals_and_cofactors is not None:
+                entry[KEEP_METALS_AND_COFACTORS_KEY] = bool(
+                    body.prep_keep_metals_and_cofactors
+                )
             for field_name in ("prep_waters", "prep_ions", "prep_cofactors"):
                 value = getattr(body, field_name)
                 if value is None:
@@ -782,6 +791,7 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
                 "atom_count": int(validation.atom_count),
                 "chain_ids": list(validation.chain_ids or []),
                 "retain_heterogens": entry.get("retain_heterogens"),
+                KEEP_METALS_AND_COFACTORS_KEY: entry.get(KEEP_METALS_AND_COFACTORS_KEY),
                 "master": master,
             }
 

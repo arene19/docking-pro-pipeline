@@ -5,6 +5,7 @@ import { api, type StructurePreview } from "../api";
 import { StructurePreviewCard } from "./StructurePreviewCard";
 import { triggerDownload } from "../download";
 import { Tip } from "../Tip";
+import { PoseValidityPanel } from "./PoseValidityBadge";
 
 function cell(v: unknown): string {
   if (v == null || v === "") return "—";
@@ -137,6 +138,10 @@ export function LigandDetailDrawer({
           </div>
         </div>
       )}
+      {/* Pose validity above the score and the structure: if this pose is not
+          physically possible, that is the first thing a chemist needs to know
+          about it, not a footnote under the ADMET line. */}
+      {selected && <PoseValidityPanel row={row} />}
       {selected && (
         <div style={{ marginTop: "0.75rem" }}>
           <p>
