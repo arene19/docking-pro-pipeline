@@ -11,6 +11,12 @@ from typing import Any
 import pandas as pd
 
 from docking_pro.chemistry.enantiomer_tools import count_chiral_centers, format_stereocenters
+from docking_pro.export.derived_columns import (
+    apply_derived_columns,
+    derived_column_names,
+    derived_columns_csv_comment_lines,
+    score_size_bias_note,
+)
 from docking_pro.export.ligand_provenance import (
     derive_ligand_provenance,
     is_enumerant_of,
@@ -185,6 +191,11 @@ EXPORT_COLUMNS = [
     "Enum_Type",
     "Docking_Score_kcal_mol",
     "Heuristic_Binder_Band",
+    # Registry-driven derived ranking metrics (ligand efficiency and friends).
+    # They are spliced in here, next to the score they normalise, so that adding
+    # an entry to DERIVED_COLUMNS is the whole of adding a column — see
+    # docking_pro/export/derived_columns.py.
+    *derived_column_names(),
     "Key_Interactions_PLIP",
     "H_Bond_Residues",
     "Weighted_Contact_Count",
@@ -655,6 +666,10 @@ def build_export_dataframe(
                 record["Num_Total_Contacts"] = pl.get("Num_Total_Contacts")
                 record["PLIP_Status"] = pl.get("PLIP_Status", "ok")
 
+        # Derived ranking metrics last: they read the score, engine, SMILES, MW
+        # and LogP this record has just collected, and never recompute them.
+        apply_derived_columns(record)
+
         rows.append(record)
 
     export_df = pd.DataFrame(rows)
@@ -736,9 +751,22 @@ def export_csv_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
         export_metadata_csv_comment_lines(run_id=metadata_run_id, timezone_name=timezone_name)
     ) + "\n"
     limitations_header = "\n".join(limitations_csv_comment_lines()) + "\n"
+    # Derived ranking columns carry their own captions: a reader opening the CSV
+    # months later must be able to see that LE came from a docking score.
+    derived_header = "\n".join(derived_columns_csv_comment_lines()) + "\n"
+    bias_note = score_size_bias_note(data)
+    bias_header = f"# {bias_note}\n" if bias_note else ""
     caveats_header = "\n".join(run_caveats_csv_comment_lines(caveat_run_id)) + "\n"
     safe = _neutralize_export_frame(data)
-    return (scope_banner + metadata_header + limitations_header + caveats_header + safe.to_csv(index=False)).encode("utf-8")
+    return (
+        scope_banner
+        + metadata_header
+        + limitations_header
+        + derived_header
+        + bias_header
+        + caveats_header
+        + safe.to_csv(index=False)
+    ).encode("utf-8")
 
 
 def export_excel_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
@@ -780,8 +808,41 @@ def export_excel_bytes(df: pd.DataFrame | None = None, **kwargs) -> bytes:
         caveats_worksheet = writer.sheets["Run Caveats"]
         caveats_worksheet.column_dimensions["A"].width = 110
 
+        from docking_pro.export.derived_columns import (
+            DERIVED_COLUMNS,
+            DERIVED_COLUMNS_SUMMARY,
+        )
+
+        derived_df = _neutralize_export_frame(
+            pd.DataFrame(
+                [
+                    {
+                        "Column": column.name,
+                        "Label": column.label,
+                        "Units": column.units,
+                        "Better": {
+                            "higher_is_better": "higher",
+                            "lower_is_better": "lower",
+                            "none": "n/a",
+                        }[column.sort],
+                        "What it means": column.caption,
+                    }
+                    for column in DERIVED_COLUMNS
+                ]
+            )
+        )
+        derived_df.to_excel(writer, index=False, sheet_name="Derived Columns")
+        derived_worksheet = writer.sheets["Derived Columns"]
+        for letter, width in (("A", 32), ("B", 32), ("C", 26), ("D", 10), ("E", 110)):
+            derived_worksheet.column_dimensions[letter].width = width
+
+        metadata_rows = dict(metadata)
+        metadata_rows["derived_columns"] = DERIVED_COLUMNS_SUMMARY
+        bias_note = score_size_bias_note(data)
+        if bias_note:
+            metadata_rows["score_size_bias"] = bias_note
         metadata_df = pd.DataFrame(
-            {"Field": list(metadata.keys()), "Value": [str(v) for v in metadata.values()]}
+            {"Field": list(metadata_rows.keys()), "Value": [str(v) for v in metadata_rows.values()]}
         )
         metadata_df.to_excel(writer, index=False, sheet_name="Export Metadata")
         metadata_worksheet = writer.sheets["Export Metadata"]

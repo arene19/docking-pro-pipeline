@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type PublicationFigurePlanItem } from "../api";
 import { Tip } from "../Tip";
 import { figuresMessage, nothingExported, triggerDownload } from "../download";
+import { ScoreSizeBiasCard } from "./ScoreSizeBiasCard";
 
 function b64ToBlob(b64: string, mime: string) {
   const bin = atob(b64);
@@ -11,6 +12,8 @@ function b64ToBlob(b64: string, mime: string) {
 }
 
 export function ResultsAnalyticsPanel({
+  rows,
+  onSortByEfficiency,
   stationId,
   isProPlus,
   benchmarkEnabled,
@@ -20,6 +23,9 @@ export function ResultsAnalyticsPanel({
   selectedRunId,
   previewTarget,
 }: {
+  /** The loaded export rows, for the score-vs-size figure. */
+  rows: Record<string, unknown>[];
+  onSortByEfficiency?: () => void;
   stationId: string;
   isProPlus: boolean;
   benchmarkEnabled: boolean;
@@ -91,6 +97,8 @@ export function ResultsAnalyticsPanel({
     <>
       {error && <div className="error">{error}</div>}
       {msg && <div className="success">{msg}</div>}
+
+      <ScoreSizeBiasCard rows={rows} onSortByEfficiency={onSortByEfficiency} />
 
       <div className="card">
         <h3>

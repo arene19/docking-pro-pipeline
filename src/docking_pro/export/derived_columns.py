@@ -1,0 +1,540 @@
+"""Derived export columns — the extension point for computed ranking metrics.
+
+Why this module exists
+----------------------
+An AutoDock Vina score scales with heavy-atom count: add atoms, pick up more
+favourable contacts, score more negatively.  A hit list sorted on
+``Docking_Score_kcal_mol`` alone is therefore, to a first approximation, a hit
+list sorted by molecular weight — the oldest known failure mode in
+structure-based triage.  Size-normalised metrics (ligand efficiency and
+friends) are the standard correction, and this module computes them.
+
+Every metric here is derived from a **docking score**, which is a ranking
+proxy and not a measured free energy.  A ligand efficiency computed from one
+is a size-normalised *score*, not an assay-derived ligand efficiency.  That is
+why each column name carries a ``Score_Derived_`` prefix and each registry
+entry carries a ``caption`` that every export surface is required to print —
+the same precedent ``Heuristic_Binder_Band`` set for the Strong/Medium/Weak
+band.
+
+The registry
+------------
+``DERIVED_COLUMNS`` is the single source of truth.  Adding an entry to it is
+all that is needed to make a column appear in:
+
+* the export row assembly and ``EXPORT_COLUMNS``
+  (``docking_pro.export.report_export``),
+* the CSV export (values **and** caption comment lines),
+* the Excel export (values, plus the "Derived Columns" sheet),
+* the PDF report (the derived-metrics table and the caption block),
+* the API results payload (``/stations/{id}/results/export`` serialises
+  whatever columns the frame carries), and
+* the React results table (labels and captions mirrored in
+  ``web/src/derivedColumns.ts``, which ``tests/test_derived_columns.py``
+  asserts stays in sync).
+
+Two insertion anchors are marked in the registry list below so that parallel
+workstreams do not collide:
+
+* ``DERIVED_COLUMN_ANCHOR_POSE_VALIDITY`` — insert pose-validity columns there
+  (directly after the ligand-efficiency entry).
+* ``DERIVED_COLUMN_ANCHOR_SCAFFOLD_DIVERSITY`` — append scaffold-diversity
+  columns there (at the end of the tuple).
+
+Compute contract
+----------------
+``compute`` receives the export record as a mapping and returns the cell value
+(or ``None`` when the metric is undefined for that row — never a sentinel
+number, never a division by zero).  ``apply_derived_columns`` fills the record
+in registry order, so an entry may read a value an earlier entry wrote; that
+is how the efficiency metrics reuse ``Heavy_Atom_Count`` instead of parsing
+the SMILES again.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping, MutableMapping
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Any, Literal
+
+from docking_pro.logging_config import get_logger
+
+logger = get_logger(__name__)
+
+SortDirection = Literal["higher_is_better", "lower_is_better", "none"]
+
+#: Scoring engines whose primary score is an AutoDock-style kcal/mol docking
+#: score, i.e. the only ones for which "-score / heavy atoms" has units of
+#: kcal/mol per heavy atom.  GNINA's CNN affinity sits on a different scale and
+#: is deliberately excluded (the row's efficiency cells stay blank and
+#: ``Efficiency_Basis`` says why) — the same fail-closed stance
+#: ``_binder_band`` takes for the Strong/Medium/Weak band.
+#:
+#: Vinardo re-weights Vina's terms and scores systematically less negative on
+#: the same complex, so its efficiency numbers are computable but are **not**
+#: comparable with Vina's.  ``Efficiency_Basis`` records which engine each
+#: row's metrics came from precisely so that comparison is never silent.
+KCAL_SCORE_ENGINES: frozenset[str] = frozenset({"", "vina", "vinardo"})
+
+#: kcal/mol per log unit of affinity: RT·ln(10) at 298.15 K
+#: (1.98720425e-3 kcal/mol/K × 298.15 K × ln 10).  Used only to turn a docking
+#: score into the *score-implied* pKd that BEI conventionally takes from a
+#: measured pIC50/pKd.
+KCAL_PER_LOG_UNIT = 1.3642
+
+LIGAND_EFFICIENCY_COLUMN = "Score_Derived_LE_kcal_per_HA"
+LIPE_COLUMN = "Score_Derived_LipE"
+BEI_COLUMN = "Score_Derived_BEI"
+HEAVY_ATOM_COLUMN = "Heavy_Atom_Count"
+EFFICIENCY_BASIS_COLUMN = "Efficiency_Basis"
+
+SCORE_COLUMN = "Docking_Score_kcal_mol"
+ENGINE_COLUMN = "Scoring_Engine"
+
+
+@dataclass(frozen=True)
+class DerivedColumn:
+    """One computed export column, declared once and wired everywhere.
+
+    Attributes:
+        name: Export column name (CSV/Excel header, API payload key).
+        label: Human-readable display label for the UI and PDF.
+        short_label: Narrow-column label for the PDF table header.
+        units: Units of the value, or ``""`` for a dimensionless/text column.
+        sort: Which direction counts as better, for sortable table headers.
+        caption: The honest caption this column must carry on every surface.
+            Printed in CSV comment lines, the Excel "Derived Columns" sheet,
+            the PDF caption block, and as the React column tooltip.
+        compute: ``record -> value``; returns ``None`` when undefined.
+        numeric: False for text columns (they are never sorted numerically).
+        decimals: Rounding applied to numeric results, so exports are readable
+            and tests are exact.
+    """
+
+    name: str
+    label: str
+    short_label: str
+    units: str
+    sort: SortDirection
+    caption: str
+    compute: Callable[[Mapping[str, Any]], Any]
+    numeric: bool = True
+    decimals: int = 3
+
+
+def _number(value: Any) -> float | None:
+    """Coerce a cell to a finite float, or ``None``.
+
+    Absorbs every "missing" shape an export row can carry: ``None``, the empty
+    string, pandas ``NaN``/``NaT``, and numeric strings read back from CSV.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            value = float(text)
+        except ValueError:
+            return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(number) or math.isinf(number):
+        return None
+    return number
+
+
+@lru_cache(maxsize=4096)
+def _heavy_atoms_from_smiles(smiles: str) -> int | None:
+    """Heavy (non-hydrogen) atom count for a SMILES string, or ``None``.
+
+    Cached because a screening export calls it once per row and libraries
+    repeat scaffolds heavily.  Never raises: an unparseable SMILES yields
+    ``None`` and the dependent metrics stay blank rather than wrong.
+    """
+    from rdkit import Chem
+
+    try:
+        mol = Chem.MolFromSmiles(smiles)
+    except Exception:  # pragma: no cover - RDKit guards its own parse
+        return None
+    if mol is None:
+        return None
+    return int(mol.GetNumHeavyAtoms())
+
+
+def heavy_atom_count(smiles: Any) -> int | None:
+    """Public heavy-atom count helper (``None`` for missing/unparseable input)."""
+    if smiles is None:
+        return None
+    text = str(smiles).strip()
+    if not text or text.lower() == "nan":
+        return None
+    return _heavy_atoms_from_smiles(text)
+
+
+def _engine(record: Mapping[str, Any]) -> str:
+    value = record.get(ENGINE_COLUMN)
+    if value is None:
+        return ""
+    text = str(value).strip().lower()
+    return "" if text == "nan" else text
+
+
+def is_kcal_score_engine(engine: Any) -> bool:
+    """True when *engine* reports an AutoDock-style kcal/mol docking score."""
+    text = "" if engine is None else str(engine).strip().lower()
+    if text == "nan":
+        text = ""
+    return text in KCAL_SCORE_ENGINES
+
+
+def kcal_score(record: Mapping[str, Any]) -> float | None:
+    """The row's docking score, but only when it is a kcal/mol score.
+
+    Returns ``None`` for engines outside :data:`KCAL_SCORE_ENGINES` so that no
+    efficiency metric is ever computed from a score that is not in kcal/mol.
+    """
+    if not is_kcal_score_engine(_engine(record)):
+        return None
+    return _number(record.get(SCORE_COLUMN))
+
+
+def _efficiency_basis(record: Mapping[str, Any]) -> str:
+    """Text naming the engine the efficiency columns on this row came from."""
+    engine = _engine(record)
+    if not is_kcal_score_engine(engine):
+        label = engine or "unknown"
+        if engine == "gnina":
+            return (
+                "n/a — GNINA CNN affinity is not a kcal/mol docking score; "
+                "efficiency metrics are not defined for this row"
+            )
+        return (
+            f"n/a — '{label}' is not a recognised kcal/mol scoring engine; "
+            "efficiency metrics are not defined for this row"
+        )
+    if _number(record.get(SCORE_COLUMN)) is None:
+        return "n/a — no docking score on this row"
+    name = {"": "Vina", "vina": "Vina", "vinardo": "Vinardo"}.get(engine, engine)
+    return f"{name} score (kcal/mol) — compare efficiency values only within one engine"
+
+
+def _compute_heavy_atoms(record: Mapping[str, Any]) -> int | None:
+    return heavy_atom_count(record.get("SMILES"))
+
+
+def _compute_ligand_efficiency(record: Mapping[str, Any]) -> float | None:
+    """LE = -(docking score) / heavy-atom count.
+
+    ``None`` when the score is missing, the engine is not a kcal/mol engine, or
+    the heavy-atom count is missing or non-positive — so the division can never
+    be by zero.  A one-heavy-atom ligand is left in rather than special-cased:
+    the arithmetic is well defined and suppressing it would hide the row.
+    """
+    score = kcal_score(record)
+    if score is None:
+        return None
+    heavy = record.get(HEAVY_ATOM_COLUMN)
+    heavy_atoms = _number(heavy)
+    if heavy_atoms is None or heavy_atoms < 1:
+        return None
+    return -score / heavy_atoms
+
+
+def _compute_lipe(record: Mapping[str, Any]) -> float | None:
+    """LipE (LLE) = -(docking score) - cLogP.  ``None`` when either is missing."""
+    score = kcal_score(record)
+    if score is None:
+        return None
+    logp = _number(record.get("LogP"))
+    if logp is None:
+        return None
+    return -score - logp
+
+
+def _compute_bei(record: Mapping[str, Any]) -> float | None:
+    """Score-derived BEI = 1000 x pKd_proxy / MW, pKd_proxy = -(score)/1.3642.
+
+    Conventional BEI divides a *measured* pIC50/pKd by molecular weight.  This
+    app has no measured activity, so the pKd is read off the docking score
+    through dG = -1.3642 x pKd at 298.15 K.  That substitution is the whole
+    caveat, and the column's caption states it — the alternative considered was
+    omitting BEI entirely rather than printing a number that reads as measured.
+    """
+    score = kcal_score(record)
+    if score is None:
+        return None
+    mw = _number(record.get("MW"))
+    if mw is None or mw <= 0:
+        return None
+    pkd_proxy = -score / KCAL_PER_LOG_UNIT
+    return 1000.0 * pkd_proxy / mw
+
+
+# ---------------------------------------------------------------------------
+# The registry.
+#
+# Adding an entry here is the whole of adding a derived column: CSV, Excel,
+# PDF, the API payload and the React table all read this tuple (the React
+# labels/captions are mirrored in web/src/derivedColumns.ts, which
+# tests/test_derived_columns.py keeps honest).
+#
+# SILE (pKd / HA^0.3) was considered and deliberately left out.  Its 0.3
+# exponent is fitted to *measured* affinities; applying it to a score-implied
+# pKd compounds one approximation with another for no ranking information that
+# LE does not already carry.  A fourth near-duplicate column would pad the
+# table, not improve the hit list.
+# ---------------------------------------------------------------------------
+DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
+    DerivedColumn(
+        name=HEAVY_ATOM_COLUMN,
+        label="Heavy atoms",
+        short_label="HA",
+        units="atoms",
+        sort="none",
+        caption=(
+            "Heavy_Atom_Count is the number of non-hydrogen atoms in the exported "
+            "SMILES. It is the denominator of ligand efficiency and the variable raw "
+            "docking scores scale with — a hit list sorted on score alone is largely "
+            "sorted on this column."
+        ),
+        compute=_compute_heavy_atoms,
+        decimals=0,
+    ),
+    DerivedColumn(
+        name=LIGAND_EFFICIENCY_COLUMN,
+        label="Ligand efficiency (score-derived)",
+        short_label="LE (score)",
+        units="kcal/mol per heavy atom",
+        sort="higher_is_better",
+        caption=(
+            "Score_Derived_LE_kcal_per_HA = -(docking score) / Heavy_Atom_Count. This is "
+            "a size-normalised DOCKING SCORE, not a measured ligand efficiency: a Vina or "
+            "Vinardo score is a ranking proxy, not an experimental binding free energy, so "
+            "this number is not assay-derived and must not be compared with published LE "
+            "values from measured affinities. Comparable only within one scoring engine "
+            "(see Efficiency_Basis)."
+        ),
+        compute=_compute_ligand_efficiency,
+        decimals=3,
+    ),
+    # ---- DERIVED_COLUMN_ANCHOR_POSE_VALIDITY ----------------------------------
+    # Pose-validity derived columns (workstream Q5) are inserted HERE, directly
+    # after the ligand-efficiency entry and before the LipE entry. Keep this
+    # comment in place; it is the agreed insertion point so that Q5 and Q6 never
+    # edit the same lines.
+    # ---------------------------------------------------------------------------
+    DerivedColumn(
+        name=LIPE_COLUMN,
+        label="LipE / LLE (score-derived)",
+        short_label="LipE (score)",
+        units="log units (score-derived)",
+        sort="higher_is_better",
+        caption=(
+            "Score_Derived_LipE = -(docking score) - LogP. Score-derived lipophilic "
+            "efficiency, not an assay-derived LipE/LLE: the potency term is a docking "
+            "score rather than a measured pIC50, and LogP is RDKit's computed Crippen "
+            "cLogP, not a measured logD. Blank when the tier does not export LogP."
+        ),
+        compute=_compute_lipe,
+        decimals=3,
+    ),
+    DerivedColumn(
+        name=BEI_COLUMN,
+        label="BEI (score-derived)",
+        short_label="BEI (score)",
+        units="per kDa (score-derived)",
+        sort="higher_is_better",
+        caption=(
+            "Score_Derived_BEI = 1000 x pKd_proxy / MW, where pKd_proxy = -(docking score) "
+            "/ 1.3642 (dG = -1.3642 x pKd at 298.15 K). Conventional BEI uses a MEASURED "
+            "pIC50/pKd; this column substitutes the docking score for it and therefore "
+            "inherits every limitation of that score. It is not a measured BEI and cannot "
+            "be compared with published BEI values. Blank when the tier does not export MW."
+        ),
+        compute=_compute_bei,
+        decimals=2,
+    ),
+    DerivedColumn(
+        name=EFFICIENCY_BASIS_COLUMN,
+        label="Efficiency basis",
+        short_label="Basis",
+        units="",
+        sort="none",
+        caption=(
+            "Efficiency_Basis names the scoring engine the efficiency columns on this row "
+            "were computed from. Vina, Vinardo and GNINA scores sit on different scales, "
+            "so efficiency values from different engines are not comparable; blank "
+            "efficiency cells mean the row's engine produces no kcal/mol docking score."
+        ),
+        compute=_efficiency_basis,
+        numeric=False,
+    ),
+    # ---- DERIVED_COLUMN_ANCHOR_SCAFFOLD_DIVERSITY -----------------------------
+    # Scaffold-diversity derived columns (workstream Q6) are APPENDED HERE, at
+    # the end of the tuple. Keep this comment as the last thing in the list; it
+    # is the agreed append point so that Q5 and Q6 never edit the same lines.
+    # ---------------------------------------------------------------------------
+)
+
+DERIVED_COLUMNS_BY_NAME: dict[str, DerivedColumn] = {column.name: column for column in DERIVED_COLUMNS}
+
+DERIVED_COLUMNS_TITLE = "Derived ranking columns"
+
+DERIVED_COLUMNS_SUMMARY = (
+    "Derived columns are computed from the docking score, not measured. "
+    "Size-normalised scores correct for the heavy-atom bias in raw docking "
+    "scores; they do not make a score an affinity."
+)
+
+
+def derived_column_names() -> list[str]:
+    """Export column names contributed by the registry, in registry order."""
+    return [column.name for column in DERIVED_COLUMNS]
+
+
+def numeric_derived_column_names() -> list[str]:
+    """Registry columns that hold numbers (the sortable efficiency columns)."""
+    return [column.name for column in DERIVED_COLUMNS if column.numeric]
+
+
+def get_derived_column(name: str) -> DerivedColumn | None:
+    """Look up one registry entry by export column name."""
+    return DERIVED_COLUMNS_BY_NAME.get(name)
+
+
+def _round(value: Any, column: DerivedColumn) -> Any:
+    if not column.numeric or value is None:
+        return value
+    number = _number(value)
+    if number is None:
+        return None
+    if column.decimals == 0:
+        return int(round(number))
+    return round(number, column.decimals)
+
+
+def apply_derived_columns(record: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
+    """Fill every registry column into *record*, in registry order.
+
+    Mutates and returns *record* so the export row assembly can call it inline.
+    A compute that raises is logged and the cell left blank: a derived metric
+    must never be able to fail an export.
+    """
+    for column in DERIVED_COLUMNS:
+        try:
+            value = column.compute(record)
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning("Derived column %s failed for a row: %s", column.name, exc)
+            value = None
+        record[column.name] = _round(value, column)
+    return record
+
+
+def add_derived_columns(df: Any) -> Any:
+    """Return *df* with every registry column computed from its rows.
+
+    Frame-level entry point for callers that already hold an export frame
+    (tests, and any surface that builds rows some other way).
+    """
+    import pandas as pd
+
+    if df is None:
+        return df
+    if getattr(df, "empty", True):
+        working = df.copy() if hasattr(df, "copy") else df
+        for column in DERIVED_COLUMNS:
+            if column.name not in working.columns:
+                working[column.name] = pd.Series(dtype="object")
+        return working
+    values = [apply_derived_columns(dict(record)) for record in df.to_dict("records")]
+    working = df.copy()
+    for column in DERIVED_COLUMNS:
+        working[column.name] = [row.get(column.name) for row in values]
+    return working
+
+
+def derived_columns_block(*, bullet_prefix: str = "- ", title: str | None = DERIVED_COLUMNS_TITLE) -> str:
+    """The derived-column captions as a titled bullet-list block.
+
+    Mirrors ``limitations.limitations_block`` so CSV, Excel, PDF and the
+    methods paragraph all print the same caption text.
+    """
+    lines: list[str] = []
+    if title:
+        lines.append(f"{title} — {DERIVED_COLUMNS_SUMMARY}")
+    lines.extend(f"{bullet_prefix}{column.caption}" for column in DERIVED_COLUMNS)
+    return "\n".join(lines)
+
+
+def derived_columns_csv_comment_lines(*, prefix: str = "#") -> list[str]:
+    """The derived-column caption block as CSV comment lines."""
+    return [f"{prefix} {line}" if line else prefix for line in derived_columns_block().splitlines()]
+
+
+def score_size_correlation(df: Any) -> tuple[float | None, int]:
+    """Pearson r between docking score and heavy-atom count, and the row count.
+
+    Restricted to rows from a kcal/mol scoring engine that carry both values,
+    because that is the only population where the bias statement means
+    anything.  Returns ``(None, n)`` when fewer than three such rows exist or
+    either variable has no spread.
+
+    The React results page computes the same quantity from the same two columns
+    (``web/src/sizeBias.ts``) so the figure a chemist sees on screen and the one
+    in the PDF agree.
+    """
+    if df is None or getattr(df, "empty", True):
+        return None, 0
+    columns = getattr(df, "columns", [])
+    if SCORE_COLUMN not in columns or HEAVY_ATOM_COLUMN not in columns:
+        return None, 0
+    pairs: list[tuple[float, float]] = []
+    for record in df.to_dict("records"):
+        if not is_kcal_score_engine(record.get(ENGINE_COLUMN)):
+            continue
+        score = _number(record.get(SCORE_COLUMN))
+        heavy = _number(record.get(HEAVY_ATOM_COLUMN))
+        if score is None or heavy is None:
+            continue
+        pairs.append((heavy, score))
+    n = len(pairs)
+    if n < 3:
+        return None, n
+    mean_x = sum(x for x, _ in pairs) / n
+    mean_y = sum(y for _, y in pairs) / n
+    sxy = sum((x - mean_x) * (y - mean_y) for x, y in pairs)
+    sxx = sum((x - mean_x) ** 2 for x, _ in pairs)
+    syy = sum((y - mean_y) ** 2 for _, y in pairs)
+    if sxx <= 0 or syy <= 0:
+        return None, n
+    return sxy / math.sqrt(sxx * syy), n
+
+
+def score_size_bias_note(df: Any) -> str | None:
+    """One-line run-level note when raw score tracks molecular size.
+
+    ``None`` when there is nothing to say (too few rows, or no appreciable
+    correlation).  The threshold is on the *negative* correlation: a Vina score
+    becomes more negative as a ligand grows, so a strongly size-biased run has
+    r at or below -0.5.
+    """
+    r, n = score_size_correlation(df)
+    if r is None:
+        return None
+    if r > -0.5:
+        return None
+    return (
+        f"Docking score tracks molecular size in this run (Pearson r = {r:.2f} between "
+        f"score and heavy-atom count, n = {n}). The top of a list sorted on raw score is "
+        f"largely the largest compounds; sort by {LIGAND_EFFICIENCY_COLUMN} as well before "
+        "choosing what to make."
+    )

@@ -11,6 +11,7 @@ import {
 } from "../api";
 import { finishDownload, type DownloadOutcome } from "../download";
 import { canStationZip } from "../tierRules";
+import { HitsTable } from "../components/HitsTable";
 import { ResultsAnalyticsPanel } from "../components/ResultsAnalyticsPanel";
 import { ResultsOverviewPanel } from "../components/ResultsOverviewPanel";
 import { LigandDetailDrawer } from "../components/LigandDetailDrawer";
@@ -22,6 +23,10 @@ import { HELP } from "../helpTips";
 import { Tip } from "../Tip";
 import { NoStationCard } from "../components/NoStationNotice";
 import ErrorNotice from "../components/ErrorNotice";
+import { cell, columnLabel } from "../tableFormat";
+import { type HitSort, bestFirstDirection, sortHitRows } from "../hitSort";
+import { scoreSizeBias } from "../sizeBias";
+import { LIGAND_EFFICIENCY_COLUMN, derivedColumnNames } from "../derivedColumns";
 
 type TabId = "overview" | "hits" | "interactions" | "structures" | "compare" | "analysis";
 
@@ -39,30 +44,10 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** Hit-table header text; the score column is a docking score, not a binding affinity. */
-function columnLabel(c: string): string {
-  if (c === "Docking_Score_kcal_mol") return "Docking score (kcal/mol)";
-  return c.replace(/_/g, " ");
-}
-
 function formatRunTime(value: unknown): string {
   if (!value) return "";
   const d = new Date(String(value));
   return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString();
-}
-
-function cell(v: unknown): string {
-  if (v == null || v === "") return "—";
-  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "—";
-  return String(v);
-}
-
-function bandClass(band: unknown): string {
-  const b = String(band || "").toLowerCase();
-  if (b.includes("strong")) return "band-strong";
-  if (b.includes("medium")) return "band-medium";
-  if (b.includes("weak")) return "band-weak";
-  return "";
 }
 
 function traffic(value: unknown): string {
@@ -120,6 +105,8 @@ export function ResultsPage() {
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [total, setTotal] = useState(0);
   const [columns, setColumns] = useState<string[]>([]);
+  /** null = the API's own engine-aware score order (the default). */
+  const [hitSort, setHitSort] = useState<HitSort | null>(null);
   const [runs, setRuns] = useState<StationRunSummary[]>([]);
   const [runsLoaded, setRunsLoaded] = useState(false);
   const [runsError, setRunsError] = useState<string | null>(null);
@@ -597,12 +584,38 @@ export function ResultsPage() {
     statusOptions.length,
   ]);
 
+  const sizeBias = useMemo(() => scoreSizeBias(rows), [rows]);
+
+  /** The rows on screen, in the order they are shown.
+   *
+   * `HitsTable` applies the same `sortHitRows` to render its body (it owns the
+   * header controls); re-running a stable sort on already-sorted rows is a
+   * no-op, and computing it here keeps the detail drawer's previous/next
+   * walking the order the user is actually looking at.
+   */
+  const visibleHits = useMemo(
+    () => sortHitRows(showAllHits ? filtered : filtered.slice(0, 500), hitSort),
+    [filtered, showAllHits, hitSort],
+  );
+
+  /** Put the hit table on the size-normalised column (and show it). */
+  function sortByLigandEfficiency() {
+    setHitSort({
+      column: LIGAND_EFFICIENCY_COLUMN,
+      direction: bestFirstDirection(LIGAND_EFFICIENCY_COLUMN),
+    });
+    setTab("hits");
+  }
+
   const hitColumns = useMemo(() => {
     const preferred = [
       "Ligand_ID",
       "Target",
       "Docking_Score_kcal_mol",
       "Heuristic_Binder_Band",
+      // Size-normalised ranking metrics sit next to the score they normalise,
+      // so the bias and its correction are read together.
+      ...derivedColumnNames(),
       "Key_Interactions_PLIP",
       "PLIP_Status",
       "Lipinski_Pass",
@@ -1379,50 +1392,44 @@ export function ResultsPage() {
                 <Tip text="Loads up to 5000 export rows from the API (opt-in beyond the default 500-row display)." />
               </div>
             </div>
-            <div style={{ overflowX: "auto", marginTop: "0.75rem" }}>
-              <table>
-                <thead>
-                  <tr>
-                    {hitColumns.map((c) => (
-                      <th key={c}>{columnLabel(c)}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {(showAllHits ? filtered : filtered.slice(0, 500)).map((r, i) => {
-                    const lig = String(r.Ligand_ID || r.ligand_id || r.Ligand || "");
-                    const target = String(r.Target || r.target || "");
-                    const key = `${lig}@@${target}`;
-                    return (
-                      <tr
-                        key={i}
-                        className={detailKey === key ? "row-selected" : undefined}
-                        style={{ cursor: "pointer" }}
-                        onClick={() => setDetailKey(key)}
-                      >
-                        {hitColumns.map((c) => (
-                          <td key={c} className={c.includes("Band") ? bandClass(r[c]) : undefined}>
-                            {cell(r[c])}
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
-                  {!filtered.length && (
-                    <tr>
-                      <td colSpan={Math.max(hitColumns.length, 1)} className="muted">
-                        {emptyHitsText}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            {sizeBias.note && (
+              <div className="warn-banner" data-testid="hits-size-bias-banner" style={{ marginTop: "0.75rem" }}>
+                {sizeBias.note}{" "}
+                <button type="button" className="linkish" onClick={sortByLigandEfficiency}>
+                  Sort by ligand efficiency
+                </button>
+                {hitSort && (
+                  <>
+                    {" · "}
+                    <button type="button" className="linkish" onClick={() => setHitSort(null)}>
+                      Back to score order
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {hitSort && !sizeBias.note && (
+              <p className="muted" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+                Sorted by {columnLabel(hitSort.column)}.{" "}
+                <button type="button" className="linkish" onClick={() => setHitSort(null)}>
+                  Back to score order
+                </button>
+              </p>
+            )}
+            <HitsTable
+              rows={visibleHits}
+              columns={hitColumns}
+              sort={hitSort}
+              onSortChange={setHitSort}
+              selectedKey={detailKey}
+              onSelect={setDetailKey}
+              emptyText={emptyHitsText}
+            />
           </div>
 
           <LigandDetailDrawer
             stationId={stationId}
-            rows={showAllHits ? filtered : filtered.slice(0, 500)}
+            rows={visibleHits}
             selectedKey={detailKey}
             onSelect={setDetailKey}
           />
@@ -1617,6 +1624,8 @@ export function ResultsPage() {
 
       {tab === "analysis" && (
         <ResultsAnalyticsPanel
+          rows={rows}
+          onSortByEfficiency={sortByLigandEfficiency}
           stationId={stationId}
           isProPlus={isProPlus}
           benchmarkEnabled={Boolean(caps?.features.benchmark_pack)}
