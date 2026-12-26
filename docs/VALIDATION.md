@@ -192,6 +192,7 @@ failure.
 | Box | From the receptor's co-crystal ligand, 6.0 Å padding |
 | Engine | AutoDock Vina 1.2.x, exhaustiveness 16, 9 modes, 20 conformers, seed 42 |
 | Ranking | `best_affinity`, lower is better. Resolved **by column name**, so any engine or a consensus column can be measured with `--score-column` |
+| Threads | App default — **not** pinned to one, unlike the redocking gate |
 | Metrics | ROC-AUC, EF@1 %, EF@5 %, BEDROC (α = 20) — all from `docking_pro.chemistry.vs_metrics`, the same code the product's Benchmark pack runs |
 | Reported | **Per target.** A mean across targets can hide a target at chance |
 
@@ -200,46 +201,68 @@ Two deliberate departures from a normal run, both of which change the number:
 - **The pre-dock PAINS and synthetic-accessibility filters are off.** With them
   on, the shipped defaults would silently remove compounds and quietly change
   the denominator of every metric. Off, every compound reaches the engine.
-- **The library is sent to the pipeline in chunks of 50.** Not a choice: a
-  single run of roughly 500 ligands fails outright — see
-  [A 500-compound run does not work](#a-500-compound-run-does-not-work-yet)
-  below.
+- **The library is sent to the pipeline in chunks of 50.** When these numbers
+  were measured this was not a choice: a single run of roughly 500 ligands
+  failed outright — see
+  [A 500-compound run used to fail](#a-500-compound-run-used-to-fail) below.
+  That defect is fixed; the benchmark still chunks, for the reasons given
+  there.
 
 There is deliberately **no pooled across-target AUC**. Docking scores from
 different receptors are not on a common scale, so pooling them measures the
 receptors rather than the method.
 
-## A 500-compound run does not work (yet)
+Two qualifications on these numbers that the redocking results do not carry:
+
+- **The screening scores are not bit-reproducible.** The redocking gate pins
+  `--n-cpu 1` precisely because Vina is only bit-reproducible single-threaded;
+  this run used the app's default thread count, because a 1 400-compound run at
+  one thread is not something we can afford to repeat. So a re-run can move a
+  score in its last decimals, and that can reorder compounds that were already
+  near-ties. It will not move a 0.9 AUC to 0.6, but do not expect the AUCs
+  below to repeat to three decimals the way the RMSDs do.
+- **The seconds reported here are VM-active seconds, not elapsed time.** The
+  harness times with `time.monotonic()`, which does not advance while the
+  Docker VM is suspended. The host slept partway through this run, so the
+  figures exclude that sleep — they are genuine compute time, but a field named
+  `wall_clock_seconds` in the results file is wall clock only if nothing
+  suspended the machine.
+
+## A 500-compound run used to fail
 
 Found while building this benchmark, in the shipped code, on the path a
 customer uses. It is not a benchmark problem and it is recorded here because
-this page is where we write down what we found out by measuring.
+this page is where we write down what we found out by measuring. **It is
+fixed.** The account stays because the numbers on this page were measured
+before the fix landed, and because the shape of the bug is worth remembering.
 
-Send more than roughly 480 ligands to `run_pipeline()` in one call — a Setup
-tab run with a big SDF, or one POST to the REST API — and the whole run fails
-with:
+Until the fix, sending more than roughly 480 ligands to `run_pipeline()` in one
+call — a Setup tab run with a big SDF, or one POST to the REST API — failed the
+whole run with:
 
 ```
 [Errno 7] Argument list too long: '/opt/venv/bin/python'
 ```
 
-Nothing docks. The cause is in `src/docking_pro/pipeline/docking_engine.py`:
-the entire job list is serialised into a single `argv` entry for the worker
+Nothing docked. The cause was in `src/docking_pro/pipeline/docking_engine.py`:
+the entire job list was serialised into a single `argv` entry for the worker
 process, and Linux caps one argument at `MAX_ARG_STRLEN`, 128 KiB. At roughly
-270 bytes a job that is a little under 500 ligands. The failure is abrupt and
-the message says nothing about library size.
+270 bytes a job that is a little under 500 ligands. The failure was abrupt and
+the message said nothing about library size.
 
-The Batch tab never hits it, because the batch queue already splits work at
-`BATCH_CHUNK_SIZE = 50`. That is why it has gone unnoticed: the one screen
-built for large libraries is the one screen that avoids the bug.
+The Batch tab never hit it, because the batch queue already splits work at
+`BATCH_CHUNK_SIZE = 50`. That is why it went unnoticed: the one screen built
+for large libraries was the one screen that avoided the bug.
 
-This benchmark works around it by chunking at the product's own
-`BATCH_CHUNK_SIZE`, which is why the protocol above says chunks of 50 rather
-than one call per target. The real fix — hand the worker its payload on stdin
-or in a temporary file instead of on the command line — belongs in the
-pipeline and is tracked separately.
+The fix hands the worker its payload in a temporary file instead of on the
+command line, and a test asserts that no worker reads its payload from `argv`.
+**If you are running a large library on a build from before that fix, use the
+Batch tab.**
 
-**If you are running a large library today, use the Batch tab.**
+The benchmark still sends each library in chunks of 50, now by choice. Two
+reasons, neither of them the bug: a chunk boundary is the only point at which a
+run of several hours reports progress, and a failure costs one chunk rather
+than a whole target.
 
 <!-- RESULTS:BEGIN -->
 
@@ -494,7 +517,7 @@ be quoted as a published number.
 | `screening.<engine>.worst_roc_auc` | Any single target falls below the floor — a mean must not hide a target at chance |
 | `screening.<engine>.mean_ef_1pct` | Below the committed floor |
 | `screening.<engine>.scored_fraction` | More than a tenth of the library never produced a score |
-| `screening.performance.seconds_per_compound` | Above 5× the measured baseline |
+| `screening.performance.seconds_per_compound` | **Not set.** The only screening run we have was made on a machine that was doing other work, and its per-chunk throughput varies several-fold; a floor off that would be a number we invented. The gate reports this as *skipped*, never as passed |
 
 The gate is itself tested, including that it fails: `tests/test_release_gate.py`
 feeds it below-floor results and injected RMSD drift and asserts a non-zero

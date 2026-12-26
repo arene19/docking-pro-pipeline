@@ -510,7 +510,12 @@ def test_a_library_is_split_into_chunks_no_larger_than_the_limit(isolated_root, 
     assert (isolated_root / "config" / "default.yaml").is_file(), (
         "the harness must seed its own config template, not require one"
     )
-    assert "Argument list too long" in payload["settings"]["chunk_size_note"]
+    note = payload["settings"]["chunk_size_note"]
+    # The note has to say where the size came from and why chunking is there,
+    # so a reader of the results file does not have to guess at either.
+    assert "BATCH_CHUNK_SIZE" in note
+    assert "progress" in note
+    assert "argv" in note
 
     summary = payload["summary"]["per_target"][0]
     assert summary["n_scored"] == 500

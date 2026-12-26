@@ -69,16 +69,20 @@ EF_FRACTIONS: tuple[float, ...] = (0.01, 0.05)
 
 #: Compounds sent to the pipeline in one ``run_pipeline`` call.
 #:
-#: Not a tuning knob — a hard limit of the product. The Vina batch path hands
-#: its whole job list to a worker subprocess as a single argv string, and Linux
-#: caps one argument at 128 KiB (``MAX_ARG_STRLEN``), so a single run of roughly
-#: 500 ligands dies with ``[Errno 7] Argument list too long`` before docking
-#: starts. The app's own Batch queue never meets this because it chunks at
-#: ``docking_pro.batch.queue_runner.BATCH_CHUNK_SIZE``; a Setup-tab run with a
-#: large library does meet it. The benchmark therefore chunks the same way and
-#: at the same size, so it measures the engine rather than that limit — and
-#: ``docs/VALIDATION.md`` records the defect rather than hiding behind the
-#: workaround.
+#: Chunking began as a workaround. Until the argv fix landed, the Vina batch
+#: path handed its whole job list to a worker subprocess as a single argv
+#: string, Linux capped one argument at 128 KiB (``MAX_ARG_STRLEN``), and a
+#: single run of roughly 500 ligands died with ``[Errno 7] Argument list too
+#: long`` before docking started. That is fixed; the payload now goes in a
+#: file. ``docs/VALIDATION.md`` keeps the account, because the published
+#: numbers were measured before the fix.
+#:
+#: The benchmark still chunks, now for two reasons of its own. A chunk
+#: boundary is the only point at which a run of several hours reports
+#: progress, and a failure costs one chunk rather than a whole target. The
+#: size is taken from ``docking_pro.batch.queue_runner.BATCH_CHUNK_SIZE`` so
+#: that the benchmark divides work the way the product's own Batch queue
+#: does, rather than inventing a figure.
 def _default_chunk_size() -> int:
     try:
         from docking_pro.batch.queue_runner import BATCH_CHUNK_SIZE
@@ -975,11 +979,13 @@ def run_screening_benchmark(
             "compounds_per_target_limit": limit,
             "chunk_size": chunk,
             "chunk_size_note": (
-                "Compounds are sent to run_pipeline in chunks. The Vina batch path "
-                "passes its whole job list to a worker subprocess as one argv string "
-                "and Linux caps that at 128 KiB, so a single run of roughly 500 "
-                "ligands fails with [Errno 7] Argument list too long. The app's own "
-                "Batch queue chunks at the same size for the same reason."
+                "Compounds are sent to run_pipeline in chunks, at the size the "
+                "app's own Batch queue uses (BATCH_CHUNK_SIZE). A chunk boundary "
+                "is where a multi-hour run reports progress and is the blast "
+                "radius of a failure. Chunking originally worked around an argv "
+                "size limit that made a single ~500-ligand run fail outright; "
+                "that defect is fixed, and these numbers were measured before "
+                "the fix. See docs/VALIDATION.md."
             ),
             "target_keys": [t.key for t in targets],
             "docking_params": {**DEFAULT_DOCKING_PARAMS, **(dock_overrides or {})},
