@@ -25,7 +25,7 @@ export interface DerivedColumnMeta {
 export const DERIVED_COLUMNS_TITLE = "Derived ranking columns";
 
 export const DERIVED_COLUMNS_SUMMARY =
-  "Derived columns are computed from the docking score, not measured. Size-normalised scores correct for the heavy-atom bias in raw docking scores; they do not make a score an affinity.";
+  "Derived columns are computed from the docking score and from the exported structures, never measured. Size-normalised scores correct for the heavy-atom bias in raw docking scores; they do not make a score an affinity.";
 
 export const DERIVED_COLUMNS: DerivedColumnMeta[] = [
   {
@@ -77,6 +77,46 @@ export const DERIVED_COLUMNS: DerivedColumnMeta[] = [
     caption:
       "Efficiency_Basis names the scoring engine the efficiency columns on this row were computed from. Vina, Vinardo and GNINA scores sit on different scales, so efficiency values from different engines are not comparable; blank efficiency cells mean the row's engine produces no kcal/mol docking score.",
     numeric: false,
+  },
+  {
+    name: "Murcko_Scaffold",
+    label: "Murcko scaffold",
+    shortLabel: "Scaffold",
+    units: "",
+    sort: "none",
+    caption:
+      "Murcko_Scaffold is the Bemis-Murcko scaffold (ring systems plus the linkers between them, side chains removed) computed by RDKit from the compound's parent SMILES, so protomers, tautomers and stereoisomers inherit the parent's scaffold. It is a STRUCTURAL GROUPING, not a medicinal-chemistry series definition: compounds a chemist would call one series can carry different scaffolds, and unrelated compounds can share one. 'ACYCLIC (no ring system)' means the ligand has no ring at all; a blank cell means the SMILES could not be read.",
+    numeric: false,
+  },
+  {
+    name: "Scaffold_Cluster_ID",
+    label: "Scaffold cluster",
+    shortLabel: "Cluster",
+    units: "",
+    sort: "none",
+    caption:
+      "Scaffold_Cluster_ID groups the exported rows by Butina clustering of Morgan fingerprints (radius 2, 2048 bits) at Tanimoto 0.6. That cutoff is a CONVENTION, not a threshold of biological meaning, and Tanimoto similarity is fingerprint-dependent: a different fingerprint or radius gives different clusters. Cluster 1 is the largest, and IDs are assigned by size then canonical SMILES so re-exporting the same compounds gives the same IDs. Blank when the SMILES could not be read, when the row is not part of an exported list, or when the library exceeds the clustering size cap.",
+    numeric: true,
+  },
+  {
+    name: "Cluster_Size",
+    label: "Cluster size",
+    shortLabel: "Cl. size",
+    units: "rows",
+    sort: "none",
+    caption:
+      "Cluster_Size is how many of THE EXPORTED ROWS share this row's fingerprint cluster - a property of the list in front of you, not of the compound. A large value means the hit list is repeating one chemotype, so it changes when the export scope or the filters change. Blank wherever Scaffold_Cluster_ID is blank.",
+    numeric: true,
+  },
+  {
+    name: "Tanimoto_To_Reference",
+    label: "Tanimoto to reference ligand",
+    shortLabel: "Tc ref",
+    units: "Tanimoto (0-1)",
+    sort: "none",
+    caption:
+      "Tanimoto_To_Reference is Morgan (radius 2, 2048 bits) Tanimoto similarity to the target's reference / co-crystal ligand: 1.0 is that ligand itself, so a high value means the hit rediscovers the known binder rather than finding a novel chemotype. Neither direction is 'better' - it is a novelty readout, not a ranking metric. Similarity is fingerprint-dependent and says nothing about shared activity. Blank when no reference ligand is configured for the target (receptors.<target>.reference_ligand_smiles, or a native_ligand_resname this app ships a structure for).",
+    numeric: true,
   },
 ];
 

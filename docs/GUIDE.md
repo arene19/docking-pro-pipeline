@@ -52,6 +52,45 @@ compared with published LE/LipE/BEI values. They are computed only for kcal/mol
 engines (Vina, Vinardo) and never across engines; GNINA rows leave them blank
 and say so in `Efficiency_Basis`.
 
+### Do not order five compounds that are one idea
+
+A 5,000-compound screen ranked on score routinely returns a top-50 that is
+twenty analogues of one chemotype. Every export and the Results table carry two
+grouping columns beside the score, in all tiers:
+
+| Column | Definition | Read it as |
+| --- | --- | --- |
+| `Murcko_Scaffold` | RDKit Bemis–Murcko scaffold of the **parent** SMILES | a structural grouping, not a series |
+| `Scaffold_Cluster_ID` | Butina cluster of Morgan r2/2048 fingerprints at Tanimoto 0.6 | cluster 1 is the largest; IDs are stable across re-exports |
+| `Cluster_Size` | how many **exported rows** share that cluster | changes with the export scope |
+| `Tanimoto_To_Reference` | similarity to the target's reference / co-crystal ligand | 1.0 is that ligand itself — a novelty readout, not a score |
+
+**Results → Overview** opens with the chemotype diversity card: distinct
+scaffolds overall and in the top 1% and 5%, the size of the largest cluster,
+and — when the top 10 collapses to three scaffolds or fewer — the line "your
+top 10 is really N ideas", with a button that switches the Hits tab to the
+diverse top-N view.
+
+**Results → Hits → Chemotype diversity** sets what the table shows: every
+ranked row, or a diverse top-N taking at most N rows per scaffold (or per
+cluster) before a second comes from any. It re-selects and never re-ranks, so
+the order you sorted on is kept inside each group. The same panel lists the
+chemotypes themselves, biggest group first, with the best-scoring member of
+each.
+
+Pro adds the **cluster-aware export**: the same selection as a CSV, so the
+purchasing list is diversified before it reaches a spreadsheet. The file's
+comment header says how many rows the selection left out; the full ranking is
+the ordinary results CSV. The columns and the summary are not gated — a hit
+list that is secretly three ideas is a correctness problem with the ranking,
+not a premium view of it.
+
+A ligand with no ring system reads `ACYCLIC (no ring system)` rather than a
+blank, and an unparseable SMILES is the only thing that leaves these cells
+empty. Above 5,000 distinct compounds the clustering layer is skipped (the
+pairwise distance matrix is O(n²)) and the scaffold column carries the grouping
+on its own.
+
 **Results → Analysis** plots docking score against heavy-atom count with a
 fitted trend and the run's Pearson r. When score tracks size strongly (r ≤
 −0.5) the Hits tab shows a banner with a one-click **Sort by ligand

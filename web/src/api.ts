@@ -1286,9 +1286,25 @@ export const api = {
 
   downloadBlob,
 
-  downloadReportCsv: (stationId: string, viewScope = "all", runId?: string | null) => {
+  /**
+   * The results CSV. `diversity` asks the server for the cluster-aware
+   * selection instead of the full list: at most `perGroup` rows per Murcko
+   * scaffold or per fingerprint cluster, capped at `topN` (0 = no cap). Pro+;
+   * the file's comment header states how many rows the selection left out.
+   */
+  downloadReportCsv: (
+    stationId: string,
+    viewScope = "all",
+    runId?: string | null,
+    diversity?: { mode: "per_scaffold" | "per_cluster"; perGroup?: number; topN?: number },
+  ) => {
     const q = withTimezone(new URLSearchParams({ view_scope: viewScope }));
     if (runId) q.set("selected_run_id", runId);
+    if (diversity) {
+      q.set("diversity_mode", diversity.mode);
+      q.set("diversity_per_group", String(diversity.perGroup ?? 1));
+      q.set("diversity_top_n", String(diversity.topN ?? 0));
+    }
     return downloadBlob(
       `/stations/${stationId}/exports/report.csv?${q}`,
       `${stationId}_results.csv`,
@@ -1662,6 +1678,8 @@ export type ResultsCapabilities = {
     chimerax_export?: boolean;
     eln_connectors?: boolean;
     station_zip?: boolean;
+    /** Cluster-aware (diverse top-N) export. The columns it reads are untiered. */
+    diversity_export?: boolean;
   };
   /** What this caller may do (export_data, station ZIP export/import). */
   permissions?: {

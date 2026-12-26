@@ -96,6 +96,7 @@ Optional: install [ChimeraX](https://www.cgl.ucsf.edu/chimerax/) on the host for
 - **PLIP + ADMET** — interaction profiling, physicochemical flags, ADMET dashboard (Pro)
 - **Post-dock suite** — publication figures, ChimeraX export, affinity plots, 3D viewer (py3Dmol)
 - **Size-normalised ranking (all tiers)** — ligand efficiency, LipE and BEI computed from the docking score, plus a score-vs-heavy-atom figure, so a hit list is not ranked by molecular weight ([derived columns](src/docking_pro/export/derived_columns.py))
+- **Chemotype diversity (all tiers)** — Murcko scaffold and fingerprint-cluster columns, a run-level "your top 10 is really 2 ideas" summary, a diverse top-N results view, and similarity to the target's reference ligand so a hit reads as novel chemotype or rediscovery ([scaffolds](src/docking_pro/chemistry/scaffolds.py), [diversity](src/docking_pro/chemistry/diversity.py)). Cluster-aware export is Pro
 - **Export** — CSV, Excel, PDF; run comparison (Pro)
 - **Enterprise cloud** — Slurm `sbatch`, AWS Batch via S3, audit certificate PDF
 
