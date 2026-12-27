@@ -41,15 +41,28 @@ logger = get_logger(__name__)
 
 STORE_NAME = "update_source.json"
 MAX_URL_LENGTH = 400
-# The public key a release build trusts. Empty in the repository: the key is
-# generated once (scripts/update_signing.py keygen) and the public half is
-# written into the build, or into config/product.yaml as update_public_key.
-# While it is empty an install cannot verify anything, so it is neither
-# redirected (check_for_update in docking_pro.api.product_routes) nor updated
-# (docking_pro.updates.client): both refuse outright rather than trust an
-# unverifiable manifest. The signpost here used to name a verification_policy()
-# that has never existed in this module.
-SHIPPED_PUBLIC_KEY = ""
+# The public key a release build trusts: the public half of the update signing
+# key generated on 2026-12-27 (scripts/update_signing.py keygen). The private
+# half is DOCKING_PRO_UPDATE_PRIVATE_KEY in vendor.env and never ships. It has
+# to be in the build before the first customer install: an install with no key
+# verifies no manifest, so it can neither be updated
+# (docking_pro.updates.client) nor follow a signed change of update host
+# (check_for_update in docking_pro.api.product_routes), and nothing can add the
+# key to it later except a manual reinstall. config/product.yaml's
+# update_public_key still overrides it, to try a manifest signed with a
+# development key. Changing this value strands every install that carries the
+# old one, so it changes only together with a signed rotation.
+SHIPPED_PUBLIC_KEY = "Lksp9uxTGhcpr/MZbxgpL114N6PeVU1h/oqo27fgO8w="
+
+# Where an install asks for updates when nothing is configured: the stable
+# channel's manifest on GitHub Releases (decision 4 in
+# docs/INSTALL_ROUTE_B_PLAN.md; scripts/release.sh publishes it at exactly this
+# address). Asked only when the user clicks "Check for updates". Shipping it is
+# what makes the signed manifest_url redirect reachable at all: an install with
+# no address never fetches the manifest that would move it to our own host.
+# Enterprise installs get no default (decision 5: off or pinned unless the lab
+# configures one), which product_routes applies.
+SHIPPED_MANIFEST_URL = "https://github.com/arene19/arene-docking-releases/releases/download/stable/latest.json"
 
 
 def store_path() -> Path:

@@ -56,6 +56,7 @@ from docking_pro.logging_config import get_logger
 from docking_pro.paths import get_project_root
 from docking_pro.updates.signing import verify_manifest
 from docking_pro.updates.source import (
+    SHIPPED_MANIFEST_URL,
     SHIPPED_PUBLIC_KEY,
     record_redirect,
     redirect_in,
@@ -99,7 +100,32 @@ def _config() -> dict[str, Any]:
         env = os.environ.get(f"DOCKING_PRO_{key.upper()}")
         if env is not None and env.strip():
             data[key] = env.strip()
+    if not str(data.get("update_manifest_url") or "").strip():
+        shipped = _shipped_manifest_url()
+        if shipped:
+            data["update_manifest_url"] = shipped
     return data
+
+
+def _shipped_manifest_url() -> str:
+    """The update address an install asks when nothing is configured.
+
+    The build's stable-channel address for Academic and Pro, and nothing for
+    Enterprise, whose labs approve each version and configure an address (or
+    pin) themselves (decision 5 in docs/INSTALL_ROUTE_B_PLAN.md). Read at call
+    time from this module, so a test can blank it.
+    """
+    if not SHIPPED_MANIFEST_URL:
+        return ""
+    try:
+        from docking_pro.licensing.tier_manager import ProductTier, get_tier_manager
+
+        if get_tier_manager().tier == ProductTier.ENTERPRISE:
+            return ""
+    except Exception as exc:  # the tier must not decide whether Settings loads
+        logger.warning("Could not read the tier for the default update address: %s", exc)
+        return ""
+    return SHIPPED_MANIFEST_URL
 
 
 def _http_url(value: Any) -> str | None:

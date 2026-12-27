@@ -31,6 +31,13 @@ def client(monkeypatch, tmp_path):
         "SUPPORT_URL",
     ):
         monkeypatch.delenv(f"DOCKING_PRO_{key}", raising=False)
+    # A build ships a real update key and a GitHub Releases address. These tests
+    # are about an install that has neither unless the test configures one, and
+    # must never reach the network; the shipped values have tests of their own.
+    from docking_pro.api import product_routes
+
+    monkeypatch.setattr(product_routes, "SHIPPED_MANIFEST_URL", "")
+    monkeypatch.setattr(product_routes, "SHIPPED_PUBLIC_KEY", "")
     (tmp_path / "VERSION").write_text("1.0.2\n", encoding="utf-8")
     from docking_pro.paths import clear_paths_cache
 
@@ -391,3 +398,72 @@ def test_product_info_drops_bad_urls(client, monkeypatch) -> None:
     assert info["help_url"] is None
     assert info["support_email"] == "support@example.com"
     assert info["version"] == "1.0.2"
+
+
+# ----------------------------------------------------- what a build ships with
+
+
+def test_the_build_ships_a_usable_update_public_key() -> None:
+    """An install without a key can never be updated or moved to another host.
+
+    Nothing can add the key to an install after it is in the field, so a build
+    that blanks or garbles it strands every lab that installs it.
+    """
+    import base64
+
+    from docking_pro.updates import signing, source
+
+    raw = base64.b64decode(source.SHIPPED_PUBLIC_KEY, validate=True)
+    assert len(raw) == 32, "an Ed25519 public key is 32 bytes"
+    ok, reason = signing.verify_manifest({"latest_version": "1.0.0"}, source.SHIPPED_PUBLIC_KEY)
+    assert not ok and "no update public key" not in reason, "the key is present and loads"
+
+
+def test_the_shipped_address_is_the_one_release_sh_publishes() -> None:
+    from pathlib import Path
+
+    from docking_pro.updates import source
+
+    release_sh = (Path(__file__).resolve().parents[1] / "scripts" / "release.sh").read_text(encoding="utf-8")
+    assert 'RELEASES_REPO="${ARENE_RELEASES_REPO:-arene19/arene-docking-releases}"' in release_sh
+    assert 'MANIFEST_URL="https://github.com/${RELEASES_REPO}/releases/download/${CHANNEL_TAG}/latest.json"' in release_sh
+    assert source.SHIPPED_MANIFEST_URL == (
+        "https://github.com/arene19/arene-docking-releases/releases/download/stable/latest.json"
+    )
+    assert source.SHIPPED_MANIFEST_URL.startswith("https://"), "a redirect target must be HTTPS"
+
+
+def test_an_unconfigured_install_asks_the_shipped_address(client, monkeypatch) -> None:
+    from docking_pro.api import product_routes
+
+    server = _Server(json.dumps({"latest_version": "1.0.2"}).encode())
+    try:
+        monkeypatch.setattr(product_routes, "SHIPPED_MANIFEST_URL", f"{server.url}/latest.json")
+        body = client.post("/ui/product/update-check", headers=HEADERS).json()
+        info = client.get("/ui/product/info", headers=HEADERS).json()
+    finally:
+        server.close()
+    assert server.gets == ["/latest.json"], "one GET, to the shipped address"
+    assert body["status"] == "ok"
+    assert info["update_manifest_url"] == f"{server.url}/latest.json"
+
+
+def test_a_configured_address_wins_over_the_shipped_one(client, monkeypatch) -> None:
+    from docking_pro.api import product_routes
+
+    monkeypatch.setattr(product_routes, "SHIPPED_MANIFEST_URL", "https://shipped.example/latest.json")
+    monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", "https://mirror.example/latest.json")
+    info = client.get("/ui/product/info", headers=HEADERS).json()
+    assert info["update_manifest_url"] == "https://mirror.example/latest.json"
+
+
+def test_an_enterprise_install_gets_no_default_address(client, monkeypatch) -> None:
+    """Decision 5: Enterprise labs approve each version, so nothing is asked unless they configure it."""
+    from docking_pro.api import product_routes
+    from docking_pro.licensing.tier_manager import ProductTier, get_tier_manager
+
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    assert get_tier_manager().tier == ProductTier.ENTERPRISE, "precondition: the test runs as Enterprise"
+    monkeypatch.setattr(product_routes, "SHIPPED_MANIFEST_URL", "https://shipped.example/latest.json")
+    body = client.post("/ui/product/update-check", headers=HEADERS).json()
+    assert body["status"] == "not_configured"
