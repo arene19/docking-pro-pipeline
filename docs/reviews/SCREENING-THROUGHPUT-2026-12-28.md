@@ -1,10 +1,29 @@
 # Screening throughput: fan-out measured, and it loses at 8 cores
 
 **Conclusion: at 8 container cores, running several compounds at once cannot pay.
-Unproven at 16.** A working implementation exists on branch
+Unproven at 16, and not provable from inside this container.** A working implementation exists on branch
 `claude/bold-greider-915b1b` (commit `6469980`, deliberately unmerged). Nothing in
 this document changes any docking parameter, so no recorded release floor is
 affected by it.
+
+## Scope: this is a container result, and the host is untouched
+
+**The finding below is measured at 8 CPU cores. Nothing in this investigation could
+reproduce or refute the 16-core host figure that motivated the work, and a later
+reader must not read "fan-out cannot pay" as settled for the host.**
+
+The 281-799% CPU that started this was measured **outside the container**, on the
+16-core host. Docker Desktop's WSL2 VM exposes **8** cores to the container, so
+`multiprocessing.cpu_count()` is 8 in every arm here and the idle capacity the
+defect describes — roughly half of a 16-core machine — simply cannot appear in
+these measurements. The two are different machines. Confirming or killing the
+host case needs a host-side run or Docker's CPU limit raised; neither was
+attempted, by decision, and both remain open.
+
+What the arms do settle: at 8 cores, fan-out loses, and it loses for reasons
+(inter-process contention on a resource that is not cores) that *might or might not*
+have slack on a 16-core box. The contention penalty is the part that would have to
+be re-measured there, not the fixed per-worker cost.
 
 ## The defect this started from
 
@@ -109,9 +128,11 @@ rather than shipped unmeasured.
 ## What would have to be true for fan-out to win
 
 - **More cores than Vina can use.** The original 281-799% of 1600% is idle capacity
-  an 8-core container cannot reproduce. A 2 x 8 split on 16 cores might consume it,
-  if the contention above has slack there. **Untested.** Needs a host-side run or a
-  raised Docker CPU limit; neither was attempted.
+  an 8-core container cannot reproduce — the figure was taken on the host, and no
+  arm here could either confirm or contradict it. A 2 x 8 split on 16 cores might
+  consume it, if the contention measured above has slack there. **Untested and
+  untestable from inside this container.** Needs a host-side run or a raised Docker
+  CPU limit; neither was attempted, by decision.
 - **Much larger batches.** The ~27 s/worker is fixed and amortises — 12% of wall
   time at 24 compounds, ~1.2% at 240. The contention penalty is proportional and
   does **not** amortise. At infinite batch size the ceilings are
