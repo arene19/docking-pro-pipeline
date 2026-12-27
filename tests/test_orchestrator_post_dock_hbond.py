@@ -55,19 +55,32 @@ def _hbond_test_config_empty_residues() -> dict:
     return config
 
 
-@pytest.fixture
-def hbond_station(tmp_path, monkeypatch):
+def _station_on_tier(tmp_path, monkeypatch, tier: str, name: str):
+    """Build a throwaway station rooted at ``tmp_path`` on the given product tier."""
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
-    monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
+    monkeypatch.setenv("DOCKING_PRO_TIER", tier)
     clear_paths_cache()
     template = Path(__file__).resolve().parents[1] / "config" / "default.yaml"
     (tmp_path / "config").mkdir(parents=True)
     (tmp_path / "config" / "default.yaml").write_text(template.read_text(encoding="utf-8"))
-    station_id = create_station("HbondTest")
+    station_id = create_station(name)
     set_active_station(station_id)
-    yield station_id, tmp_path
-    set_active_station(None)
-    delete_station(station_id)
+    try:
+        yield station_id, tmp_path
+    finally:
+        set_active_station(None)
+        delete_station(station_id)
+
+
+@pytest.fixture
+def hbond_station(tmp_path, monkeypatch):
+    yield from _station_on_tier(tmp_path, monkeypatch, "pro", "HbondTest")
+
+
+@pytest.fixture
+def academic_hbond_station(tmp_path, monkeypatch):
+    """A station on Academic, where ``Feature.PLIP`` is not licensed (D7)."""
+    yield from _station_on_tier(tmp_path, monkeypatch, "academic", "HbondAcademic")
 
 
 def _seed_station_artifacts(station_id: str, tmp_path: Path) -> Path:
@@ -292,3 +305,138 @@ def test_enforcement_noop_when_residues_empty(hbond_station) -> None:
     run_dirs = sorted((tmp_path / "workspaces" / station_id / "runs").glob("run_*"))
     manifest = json.loads((run_dirs[-1] / "manifest.json").read_text(encoding="utf-8"))
     assert manifest.get("workflow", {}).get("post_dock_hbond_skips", []) == []
+
+
+# --- D7: a tier downgrade of the H-bond filter must reach the artefact ---------
+#
+# Academic does not license ``Feature.PLIP``, so a run that asked for post-dock
+# H-bond enforcement silently gets none. Before this record existed the run
+# exited 0 with the filter never applied and the only trace a ``logger.warning``
+# on stderr, which does not survive the process. A customer reading the exported
+# report months later had no way to know the pharmacophore they specified was
+# never evaluated. The audit's reproduction (D7, VERIFICATION-2026-12-27.md)
+# used ``ASP25,ASP29``; these tests use the same residues.
+
+
+def _hbond_test_config_two_residues() -> dict:
+    config = _hbond_test_config()
+    config["workflow"]["required_hbond_residues"] = "ASP25,ASP29"
+    return config
+
+
+def _downgrade_warnings(texts) -> list[str]:
+    """Entries that disclose the PLIP/H-bond tier downgrade, by content.
+
+    Keyed on what the line says, not on where it came from: it has to name the
+    residues the user asked for, name PLIP as the missing capability, and say
+    the filter did not run. A line missing any of the three is not a disclosure.
+    """
+    found = []
+    for text in texts:
+        blob = str(text)
+        low = blob.lower()
+        if (
+            "ASP25" in blob
+            and "ASP29" in blob
+            and "plip" in low
+            and "did not run" in low
+        ):
+            found.append(blob)
+    return found
+
+
+def test_academic_run_records_the_plip_hbond_downgrade_on_the_artefact(
+    academic_hbond_station,
+) -> None:
+    """D7: manifest warnings, run caveats and the PDF all carry the downgrade."""
+    station_id, tmp_path = academic_hbond_station
+    config = _hbond_test_config_two_residues()
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, config)
+
+    station_root = tmp_path / "workspaces" / station_id
+    _run_with_mocks(config_path, station_root, enable_plip=False)
+
+    run_dirs = sorted((station_root / "runs").glob("run_*"))
+    assert run_dirs, "expected run folder"
+    run_id = run_dirs[-1].name
+    manifest = json.loads((run_dirs[-1] / "manifest.json").read_text(encoding="utf-8"))
+
+    # The filter really did not run, so there is something to disclose: no pose
+    # was excluded by it. (If this ever fails, Academic gained PLIP and D7's
+    # premise is gone — the disclosure below would then be the false claim.)
+    assert manifest.get("workflow", {}).get("post_dock_hbond_skips", []) == []
+
+    manifest_hits = _downgrade_warnings(manifest.get("warnings") or [])
+    assert manifest_hits, (
+        "manifest.json records no PLIP/H-bond tier downgrade; warnings were "
+        f"{manifest.get('warnings') or []!r}"
+    )
+
+    from docking_pro.export.report_export import build_run_caveats, run_caveats_lines
+
+    caveat_lines = run_caveats_lines(build_run_caveats(run_id))
+    assert _downgrade_warnings(caveat_lines), (
+        f"the downgrade is not in the export Run Caveats; lines were {caveat_lines!r}"
+    )
+
+    # A caveat the customer cannot see in the report they are handed is not a
+    # fix, so assert on the rendered PDF, not on the helper that feeds it.
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from docking_pro.export.pdf_export import build_pdf_report
+
+    with patch("docking_pro.export.pdf_export.build_export_dataframe") as mock_df, patch(
+        "docking_pro.export.pdf_export.get_tier_manager"
+    ) as mock_tier:
+        mock_tier.return_value.is_feature_enabled.return_value = False
+        mock_df.return_value = pd.DataFrame(
+            [
+                {
+                    "Ligand_ID": "pass_lig",
+                    "Target": "TargetA",
+                    "Docking_Score_kcal_mol": -8.0,
+                    "Heuristic_Binder_Band": "Medium",
+                    "Key_Interactions_PLIP": "",
+                    "run_id": run_id,
+                }
+            ]
+        )
+        pdf_bytes = build_pdf_report(
+            station_id, view_scope="selected", selected_run_id=run_id
+        )
+
+    pdf_text = "\n".join(
+        page.extract_text() or "" for page in PdfReader(BytesIO(pdf_bytes)).pages
+    )
+    assert "ASP25" in pdf_text and "ASP29" in pdf_text, (
+        "the delivered PDF does not name the residues whose enforcement was dropped"
+    )
+    assert "did not run" in pdf_text.lower()
+
+
+def test_pro_run_gains_no_tier_downgrade_caveat(hbond_station) -> None:
+    """The regression this fix could cause: Pro licenses PLIP, the filter runs,
+    and the report must not claim anything was dropped."""
+    station_id, tmp_path = hbond_station
+    config = _hbond_test_config_two_residues()
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, config)
+
+    station_root = tmp_path / "workspaces" / station_id
+    _run_with_mocks(config_path, station_root, enable_plip=True)
+
+    run_dirs = sorted((station_root / "runs").glob("run_*"))
+    run_id = run_dirs[-1].name
+    manifest = json.loads((run_dirs[-1] / "manifest.json").read_text(encoding="utf-8"))
+
+    from docking_pro.export.report_export import build_run_caveats, run_caveats_lines
+
+    assert not _downgrade_warnings(manifest.get("warnings") or [])
+    assert not _downgrade_warnings(run_caveats_lines(build_run_caveats(run_id)))
+    # No warning mentioning the tier gate at all, however worded.
+    joined = " ".join(str(w) for w in (manifest.get("warnings") or [])).lower()
+    assert "not included in the" not in joined
+    assert "pharmacophore enforcement" not in joined

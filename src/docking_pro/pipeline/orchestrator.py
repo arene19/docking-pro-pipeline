@@ -679,7 +679,10 @@ def _run_pipeline_locked(
     allow_flexible_rigid_fallback = bool(workflow_cfg.get("allow_flexible_rigid_fallback", False))
 
     if post_dock_enforce_hbond and required_hbond_residues and not enable_plip:
-        from docking_pro.pipeline.run_defaults import effective_enable_plip
+        from docking_pro.pipeline.run_defaults import (
+            effective_enable_plip,
+            plip_hbond_tier_downgrade_warning,
+        )
 
         enable_plip = effective_enable_plip(
             False,
@@ -691,10 +694,14 @@ def _run_pipeline_locked(
                 "Post-dock H-bond pharmacophore enforcement requires PLIP — enabling PLIP for this run"
             )
         else:
-            logger.warning(
-                "Post-dock H-bond pharmacophore enforcement requested PLIP, but PLIP is not "
-                "enabled for this tier — continuing without PLIP / H-bond enforcement"
-            )
+            # D7: the tier policy is correct, but dropping a filter the user
+            # specified has to reach the artefact, not just stderr. add_run_warning
+            # puts it in manifest.json's ``warnings``, which build_run_caveats
+            # reads back into the Run Caveats of the PDF, CSV and methods text.
+            # This is the only record that survives the process.
+            downgrade = plip_hbond_tier_downgrade_warning(required_hbond_residues)
+            logger.warning(downgrade)
+            add_run_warning(downgrade)
             post_dock_enforce_hbond = False
 
     allow_desalt = bool(workflow_cfg.get("allow_desalt", True))
