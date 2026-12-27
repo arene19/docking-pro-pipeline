@@ -68,10 +68,21 @@ Anything editing `src/docking_pro/pipeline/` or `src/docking_pro/viz/` must run 
 **Opus 5**. Opus 5.5 and 5.6 are both stopped by the bio safety classifier on those
 files. If flagged, switch model — never narrow the task.
 
-**Opus 5 always runs at high effort, never medium** (owner rule, 2026-12-27, standing
-forever). Every session started or switched onto Opus 5 — workers, owner/main chats,
-and any session a handover creates — gets `effort: high` set explicitly, not
-inherited. Every handover or new-chat prompt must restate this rule.
+**Opus 5 always runs at extra high effort, never high and never medium** (owner rule,
+2026-12-28, standing forever; raised from `high`, which held for one day). Every
+session started or switched onto Opus 5 — workers, owner/main chats, and any session
+a handover creates — gets `effort: xhigh` set explicitly, not inherited. The app's
+menu calls that level **Extra**. Every handover or new-chat prompt must restate this.
+
+**If Opus 5.5 (or 5.6) is flagged by the safety classifier in any chat, switch that
+chat to Opus 5 at extra high immediately — do not ask first** (owner rule, 2026-12-28).
+Re-brief the session rather than rebuilding its worktree, and never narrow the task to
+get past a flag.
+
+The app applies an effort level only where it can tell the level is available and not
+above the asking session's own, so a worker started from a lower-effort session may not
+get `xhigh` at start. Set it explicitly and check; if it is refused, say so rather than
+assuming it applied.
 
 ## Running the suite
 
