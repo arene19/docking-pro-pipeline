@@ -54,10 +54,15 @@ docker run --rm --network none -e EXPECT_VERSION="${VERSION}" "${IMAGE}" sh -c '
 # says (10#5), so the license and tier modules neutralise it in an autouse
 # fixture and choose the deploy mode per test, as in the dev-image CI run; the
 # real marker is covered by check 1 and the boot in check 3.
+# DOCKING_PRO_TESTS_AGAINST_CUSTOMER_IMAGE=1 is the one opt-in past the
+# tests/conftest.py session guard, which otherwise refuses to run the suite when
+# is_production_deploy() is True (the usual cause: a tree mounted outside /app).
+# Here production mode is the point, so only this docker run sets it.
 info "${IMAGE}: running the pytest smoke suite inside the image (no source mounts)..."
 docker run --rm --network none \
   -v "$(pwd)/tests:/app/tests:ro" \
   -e HOME=/tmp -e DOCKING_PRO_ROOT=/tmp/smoke-root -e PYTHONDONTWRITEBYTECODE=1 \
+  -e DOCKING_PRO_TESTS_AGAINST_CUSTOMER_IMAGE=1 \
   "${IMAGE}" sh -c 'mkdir -p /tmp/smoke-root && cd /app && exec python -m pytest -q --tb=short -p no:cacheprovider "$@"' \
   smoke "${SMOKE_TESTS[@]}" \
   || fail "${IMAGE}: pytest smoke suite failed (see above)"
