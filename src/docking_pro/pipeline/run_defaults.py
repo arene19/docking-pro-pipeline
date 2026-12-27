@@ -82,6 +82,16 @@ class PipelineRunOptions:
     """Runtime flags shared by UI subprocess, API jobs, and batch queue."""
 
     enable_plip: bool = False
+    #: What the caller asked for, before :func:`effective_enable_plip` was
+    #: applied to it. The orchestrator applies the tier gate again -- it is the
+    #: one gate every caller passes through -- and discloses a refusal in the
+    #: run manifest, which it can only do if it knows PLIP was asked for.
+    #: Resolving the gate here and handing the orchestrator the result alone
+    #: left ``enable_plip=False`` indistinguishable from "never wanted", so the
+    #: disclosure added for ``run_pipeline(enable_plip=True)`` never fired for
+    #: an API, SDK or batch-queue job. ``None`` means "same as ``enable_plip``",
+    #: which is right for a caller that did not pre-resolve the gate.
+    plip_requested: bool | None = None
     enable_flexible: bool = True
     force_reprotonation: bool = False
     report_all: bool = False
@@ -190,6 +200,7 @@ def pipeline_options_from_workflow(
         if report_current_only is not None
         else bool(wf.get("run_report_current_only", True))
     )
+    plip_requested = bool(plip)
     plip = effective_enable_plip(
         plip,
         bool(wf.get("post_dock_enforce_hbond", False)),
@@ -197,6 +208,7 @@ def pipeline_options_from_workflow(
     )
     return PipelineRunOptions(
         enable_plip=plip,
+        plip_requested=plip_requested,
         enable_flexible=flexible,
         force_reprotonation=reprotonate,
         report_all=not report_only,
