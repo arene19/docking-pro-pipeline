@@ -89,7 +89,7 @@ Optional: install [ChimeraX](https://www.cgl.ucsf.edu/chimerax/) on the host for
 - **Docking Stations** — isolated workspaces per project (`workspaces/{name}/`)
 - **Receptor & ligand libraries** — editable tables, R/S enantiomer pairs, validation wizard
 - **AutoDock Vina** — full parameter control, flex residues, batch CSV docking
-- **Vinardo + consensus ranking (Pro, no GPU)** — a second physics-based scoring function, plus a rank consensus across both (`Consensus_Rank`, `Consensus_Engines`, `Rank_Disagreement`). Ranks are aggregated, never scores. Off by default; roughly doubles dock time. What it has and has not been measured to do: [docs/VALIDATION.md](docs/VALIDATION.md)
+- **Vinardo + consensus ranking (Pro, no GPU)** — a second physics-based scoring function, plus a rank consensus across both (`Consensus_Rank`, `Consensus_Engines`, `Rank_Disagreement`). Ranks are aggregated, never scores. Off by default; roughly doubles dock time. Where the consensus columns live: the run's `*_screening_results.csv` and the Python API — they are not in the exported CSV/Excel/PDF or the results table, see [docs/decisions/DERIVED_COLUMN_SURFACES.md](docs/decisions/DERIVED_COLUMN_SURFACES.md). What it has and has not been measured to do: [docs/VALIDATION.md](docs/VALIDATION.md)
 - **GNINA AI rescoring (Pro)** — Classic Vina vs GNINA; CNN affinity rescoring; CPU or GPU
 - **Pocket detection (Pro)** — fpocket + P2Rank binding site suggestions
 - **Scientific filters** — Dimorphite protonation (pH 7.4), tautomer enumeration (Pro), PAINS + Ertl SA pre-dock filter, pharmacophore H-bond filter (Results + optional post-dock enforcement)

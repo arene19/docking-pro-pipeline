@@ -668,7 +668,18 @@ for every other ligand. Vina was right. A chemist reading the consensus
 column alone would have seen ritonavir at rank 6 with nothing to flag it; the
 disagreement column is what says "these two functions do not agree about this
 compound, look at it yourself". That is the honest value on offer here, and it
-is why the column is reported next to the rank rather than in a sidecar.
+is why the column sits next to the rank rather than in a sidecar.
+
+Where the consensus columns live: `Consensus_Rank`, `Consensus_Engines`,
+`Rank_Disagreement`, `Consensus_Score` and `Consensus_Method` are written to the
+run's `results/docked_poses/<target>/<target>_screening_results.csv` and are
+reachable through the Python API. They are **not** in the exported CSV, the Excel
+workbook, the PDF report, the `/results/export` payload or the results table.
+An earlier version of this page implied they were. Consensus is off by default
+and every exported column is filled on every row, so exporting them would ship
+five permanently-empty columns to nearly every run; the reasoning, and what would
+earn them a surface, is in
+[decisions/DERIVED_COLUMN_SURFACES.md](decisions/DERIVED_COLUMN_SURFACES.md).
 
 ### What this does and does not license
 

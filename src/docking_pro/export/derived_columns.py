@@ -33,6 +33,18 @@ all that is needed to make a column appear in:
   ``web/src/derivedColumns.ts``, which ``tests/test_derived_columns.py``
   asserts stays in sync).
 
+Which of those surfaces a column reaches is **declared on the entry itself**,
+in :class:`ColumnSurfaces`, and nowhere else.  Before that declaration existed,
+a column's existence lived here and the surfaces it was supposed to reach lived
+in three further hand-maintained lists (``EXPORT_COLUMNS``, the PDF's own
+derived-table tuple, the limitations bullets), which could and did drift apart
+in silence: four scaffold columns printed a caption in the PDF and never a
+value, and five consensus columns were promised by six documents and reached
+no surface at all.  ``tests/test_column_surface_conformance.py`` now walks
+every declaration against every surface and fails in both directions.  A column
+may declare that it reaches *no* customer surface — see
+:data:`DECLARED_ONLY_COLUMNS` — but it must say why.
+
 Two insertion anchors are marked in the registry list below so that parallel
 workstreams do not collide:
 
@@ -115,6 +127,13 @@ ENGINE_COLUMN = "Scoring_Engine"
 #: GNINA's CNN affinity, as ``report_export`` also writes it into
 #: ``Docking_Score_kcal_mol`` when that is what the run ranks on.  Comparing the
 #: two is how a row says which of the two scores it is carrying.
+#:
+#: RECORDED, NOT FIXED: the name says kcal/mol and the value is a predicted pK,
+#: which is the same contradiction #108 fixed in the Streamlit header — except
+#: this one is in the exported schema, as is ``GNINA_Ranking_Score_kcal_mol``
+#: beside it in ``EXPORT_COLUMNS``.  Renaming either is a schema change across
+#: eleven sites including the ``web/src`` TypeScript mirror, so it is recorded
+#: in ``docs/decisions/DERIVED_COLUMN_SURFACES.md`` and left alone here.
 CNN_AFFINITY_COLUMN = "CNN_Affinity_kcal_mol"
 
 # Pose-validity column names and the strain caption live in the pipeline
@@ -129,6 +148,159 @@ from docking_pro.pipeline.pose_validity import (  # noqa: E402
     POSE_VALIDITY_CHECKS_COLUMN,
     POSE_VALIDITY_FAILURES_COLUMN,
 )
+
+# Consensus column names, imported rather than respelled: the surface
+# declarations below state, in this one place, that they reach no customer
+# surface. See docs/decisions/DERIVED_COLUMN_SURFACES.md.
+from docking_pro.pipeline.consensus import (  # noqa: E402
+    CONSENSUS_ENGINES_COLUMN,
+    CONSENSUS_METHOD_COLUMN,
+    CONSENSUS_RANK_COLUMN,
+    CONSENSUS_SCORE_COLUMN,
+    RANK_DISAGREEMENT_COLUMN,
+)
+
+#: Where a column's *value* is printed in the PDF report, or ``"none"``.
+#:
+#: Each name is a table the PDF builds **from these declarations** rather than
+#: from a hand-kept list — ``pdf_export`` asks
+#: :func:`columns_on_pdf` for the table's body.  ``"none"`` is a deliberate
+#: absence and must come with a ``withheld`` reason: the defect this whole
+#: mechanism exists for (D3) was four columns that printed a caption in the PDF
+#: and never a value, which no list-vs-list check could see.
+PdfPlacement = Literal[
+    "metrics_table",
+    "pose_validity_table",
+    "diversity_table",
+    "none",
+]
+
+#: The boolean surface fields of :class:`ColumnSurfaces`, in audit order.
+#: ``pdf`` is not here: it is a placement, not a boolean, and is checked
+#: separately (a caption is not a value).
+SURFACE_NAMES: tuple[str, ...] = (
+    "derived_registry",
+    "export_columns",
+    "csv",
+    "excel",
+    "api_payload",
+    "react_table",
+)
+
+
+@dataclass(frozen=True)
+class ColumnSurfaces:
+    """Which surfaces a column must reach, declared once beside the column.
+
+    The point of this type is that a column's *existence* and the set of
+    surfaces it is supposed to reach stop being two hand-maintained lists that
+    can drift apart in silence.  ``tests/test_column_surface_conformance.py``
+    walks every declaration against every surface and fails in both
+    directions: a declared column missing from a surface it claims, and a
+    column present on a surface it never claimed.
+
+    Every surface is stated explicitly — ``False`` is a declaration, not an
+    omission — and any ``False`` (or ``pdf="none"``) requires ``withheld`` to
+    say why, so "not on this surface" is visible and argued rather than
+    forgotten.
+
+    Attributes:
+        derived_registry: In :data:`DERIVED_COLUMNS`, so
+            ``apply_derived_columns`` computes it and ``derived_column_names``
+            splices it into ``EXPORT_COLUMNS``.
+        export_columns: Named in ``report_export.EXPORT_COLUMNS``. Everything
+            downstream of the export frame (CSV, Excel, the API payload)
+            follows from this, because ``build_export_dataframe`` materialises
+            every export column — blank when the run produced no value.
+        csv: Reaches the customer CSV export.
+        excel: Reaches the customer Excel workbook.
+        api_payload: Reaches the ``/results/export`` records.
+        react_table: Has an entry in ``web/src/derivedColumns.ts``, which is
+            what gives the React hit table its label and caption.
+        pdf: Which PDF table prints the value; ``"none"`` for no value.
+        withheld: Why the ``False``/``"none"`` entries above are deliberate.
+            Required when any surface is off, and printed by the conformance
+            test, so a retraction is readable at the declaration.
+    """
+
+    derived_registry: bool
+    export_columns: bool
+    csv: bool
+    excel: bool
+    api_payload: bool
+    react_table: bool
+    pdf: PdfPlacement
+    withheld: str = ""
+
+    def __post_init__(self) -> None:
+        if self.withheld:
+            return
+        missing = [name for name in SURFACE_NAMES if not getattr(self, name)]
+        if self.pdf == "none":
+            missing.append("pdf")
+        if missing:
+            raise ValueError(
+                "a column that does not reach "
+                + ", ".join(missing)
+                + " must say why in ColumnSurfaces.withheld"
+            )
+
+    @property
+    def pdf_value(self) -> bool:
+        """True when the PDF prints this column's value, not merely its caption."""
+        return self.pdf != "none"
+
+    def reaches(self, surface: str) -> bool:
+        """Whether this column declares *surface*; ``"pdf"`` means a value."""
+        if surface == "pdf":
+            return self.pdf_value
+        return bool(getattr(self, surface))
+
+
+def _exported_everywhere(pdf: PdfPlacement) -> ColumnSurfaces:
+    """The ordinary case: a registry column that reaches every surface."""
+    return ColumnSurfaces(
+        derived_registry=True,
+        export_columns=True,
+        csv=True,
+        excel=True,
+        api_payload=True,
+        react_table=True,
+        pdf=pdf,
+    )
+
+
+def _no_customer_surface(withheld: str) -> ColumnSurfaces:
+    """A column that is computed and reachable in Python, and exported nowhere.
+
+    Declared rather than omitted on purpose.  A column absent from the registry
+    is indistinguishable from a column nobody got round to wiring up; a column
+    declared with every surface off, and a reason, is a decision on the record.
+    """
+    return ColumnSurfaces(
+        derived_registry=False,
+        export_columns=False,
+        csv=False,
+        excel=False,
+        api_payload=False,
+        react_table=False,
+        pdf="none",
+        withheld=withheld,
+    )
+
+
+def _produced_by_the_pipeline(record: Mapping[str, Any]) -> Any:
+    """``compute`` for a declaration whose values the pipeline writes.
+
+    Raises rather than returning ``None``: these declarations exist to state
+    surfaces, and nothing should ever ask them for a value.  They are not in
+    :data:`DERIVED_COLUMNS`, so ``apply_derived_columns`` never reaches them —
+    a conformance test asserts exactly that.
+    """
+    raise RuntimeError(
+        "this column is written by the pipeline, not computed here; its registry "
+        "entry declares surfaces only"
+    )
 
 
 @dataclass(frozen=True)
@@ -145,9 +317,15 @@ class DerivedColumn:
             Printed in CSV comment lines, the Excel "Derived Columns" sheet,
             the PDF caption block, and as the React column tooltip.
         compute: ``record -> value``; returns ``None`` when undefined.
+        surfaces: Which export surfaces this column must reach — the single
+            source of truth for that, checked by
+            ``tests/test_column_surface_conformance.py``.
         numeric: False for text columns (they are never sorted numerically).
         decimals: Rounding applied to numeric results, so exports are readable
             and tests are exact.
+        pdf_width: Column width in mm for the PDF table named by
+            ``surfaces.pdf``. The PDF builds its tables from these, so a new
+            registry entry needs no edit in ``pdf_export``.
     """
 
     name: str
@@ -157,8 +335,10 @@ class DerivedColumn:
     sort: SortDirection
     caption: str
     compute: Callable[[Mapping[str, Any]], Any]
+    surfaces: ColumnSurfaces
     numeric: bool = True
     decimals: int = 3
+    pdf_width: float = 20.0
 
 
 def _number(value: Any) -> float | None:
@@ -474,6 +654,8 @@ def _carry_whole_list_value(column: str) -> Callable[[Mapping[str, Any]], Any]:
 DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     DerivedColumn(
         name=HEAVY_ATOM_COLUMN,
+        surfaces=_exported_everywhere("metrics_table"),
+        pdf_width=10,
         label="Heavy atoms",
         short_label="HA",
         units="atoms",
@@ -489,6 +671,8 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     ),
     DerivedColumn(
         name=LIGAND_EFFICIENCY_COLUMN,
+        surfaces=_exported_everywhere("metrics_table"),
+        pdf_width=20,
         label="Ligand efficiency (score-derived)",
         short_label="LE (score)",
         units="kcal/mol per heavy atom",
@@ -519,6 +703,8 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     # ---------------------------------------------------------------------------
     DerivedColumn(
         name=POSE_VALID_COLUMN,
+        surfaces=_exported_everywhere("pose_validity_table"),
+        pdf_width=18,
         label="Pose physically valid",
         short_label="Pose OK",
         units="",
@@ -537,6 +723,8 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     ),
     DerivedColumn(
         name=POSE_VALIDITY_FAILURES_COLUMN,
+        surfaces=_exported_everywhere("pose_validity_table"),
+        pdf_width=70,
         label="Pose validity failures",
         short_label="Pose fails",
         units="",
@@ -552,6 +740,8 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     ),
     DerivedColumn(
         name=POSE_STRAIN_COLUMN,
+        surfaces=_exported_everywhere("pose_validity_table"),
+        pdf_width=22,
         label="Pose strain (heuristic)",
         short_label="Strain",
         units="kcal/mol (heuristic)",
@@ -562,6 +752,8 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     ),
     DerivedColumn(
         name=LIPE_COLUMN,
+        surfaces=_exported_everywhere("metrics_table"),
+        pdf_width=20,
         label="LipE / LLE (score-derived)",
         short_label="LipE (score)",
         units="log units (score-derived)",
@@ -579,6 +771,8 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     ),
     DerivedColumn(
         name=BEI_COLUMN,
+        surfaces=_exported_everywhere("metrics_table"),
+        pdf_width=20,
         label="BEI (score-derived)",
         short_label="BEI (score)",
         units="per kDa (score-derived)",
@@ -597,6 +791,8 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     ),
     DerivedColumn(
         name=EFFICIENCY_BASIS_COLUMN,
+        surfaces=_exported_everywhere("metrics_table"),
+        pdf_width=36,
         label="Efficiency basis",
         short_label="Basis",
         units="",
@@ -619,6 +815,8 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     # ---------------------------------------------------------------------------
     DerivedColumn(
         name=SCAFFOLD_COLUMN,
+        surfaces=_exported_everywhere("diversity_table"),
+        pdf_width=76,
         label="Murcko scaffold",
         short_label="Scaffold",
         units="",
@@ -637,6 +835,8 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     ),
     DerivedColumn(
         name=CLUSTER_ID_COLUMN,
+        surfaces=_exported_everywhere("diversity_table"),
+        pdf_width=18,
         label="Scaffold cluster",
         short_label="Cluster",
         units="",
@@ -656,6 +856,8 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     ),
     DerivedColumn(
         name=CLUSTER_SIZE_COLUMN,
+        surfaces=_exported_everywhere("diversity_table"),
+        pdf_width=20,
         label="Cluster size",
         short_label="Cl. size",
         units="rows",
@@ -671,6 +873,8 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     ),
     DerivedColumn(
         name=TANIMOTO_REFERENCE_COLUMN,
+        surfaces=_exported_everywhere("diversity_table"),
+        pdf_width=20,
         label="Tanimoto to reference ligand",
         short_label="Tc ref",
         units="Tanimoto (0-1)",
@@ -690,7 +894,100 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
     ),
 )
 
+#: Why the consensus columns reach no customer surface, stated once and
+#: printed by the conformance test when it reports a declaration.
+#:
+#: ``build_export_dataframe`` materialises every name in ``EXPORT_COLUMNS``,
+#: blank when the run produced no value, and the only conditional mechanism is
+#: tier-based rather than run-based (``_active_export_columns``). Consensus
+#: requires Vinardo, which ships off by default, so adding these to
+#: ``EXPORT_COLUMNS`` would put permanently-blank columns in front of nearly
+#: every customer. Consensus also measured no better than Vina alone on the one
+#: target probed (``docs/VALIDATION.md``) and its screening power is not yet
+#: measured. Promoting a column later is additive; removing a shipped one is
+#: breaking. See ``docs/decisions/DERIVED_COLUMN_SURFACES.md``.
+_CONSENSUS_WITHHELD = (
+    "Computed by docking_pro.pipeline.consensus and written to the run's "
+    "results/docked_poses/<target>/<target>_screening_results.csv; reachable "
+    "through the Python API. Deliberately not in the customer export: "
+    "EXPORT_COLUMNS materialises every declared column blank when the run did "
+    "not produce it, and consensus is off by default, so exporting these would "
+    "ship permanently-empty columns to nearly every customer. Promote them "
+    "once consensus has earned a surface - see "
+    "docs/decisions/DERIVED_COLUMN_SURFACES.md."
+)
+
+
+def _consensus_declaration(name: str, label: str, caption: str) -> DerivedColumn:
+    """A surfaces-only declaration for a column the consensus pipeline writes."""
+    return DerivedColumn(
+        name=name,
+        label=label,
+        short_label=label,
+        units="",
+        sort="none",
+        caption=caption,
+        compute=_produced_by_the_pipeline,
+        surfaces=_no_customer_surface(_CONSENSUS_WITHHELD),
+        numeric=False,
+    )
+
+
+#: Columns that exist, are computed, and reach no export surface — declared
+#: here so that "not exported" is a statement on the record rather than an
+#: absence indistinguishable from an oversight.
+#:
+#: These are NOT in :data:`DERIVED_COLUMNS`: ``apply_derived_columns`` must not
+#: try to compute them (the pipeline writes them) and ``derived_column_names``
+#: must not splice them into ``EXPORT_COLUMNS``.
+DECLARED_ONLY_COLUMNS: tuple[DerivedColumn, ...] = (
+    _consensus_declaration(
+        CONSENSUS_RANK_COLUMN,
+        "Consensus rank",
+        "Consensus_Rank aggregates the per-engine ranks (mean rank / Borda by default, "
+        "or reciprocal rank), never the scores, because Vina and Vinardo kcal/mol are "
+        "different scales. It is not an affinity and a rank of 1 is not a Kd.",
+    ),
+    _consensus_declaration(
+        CONSENSUS_ENGINES_COLUMN,
+        "Consensus engines",
+        "Consensus_Engines names, per ligand, the scoring functions that contributed a "
+        "rank — a ligand only one engine scored (prep failure, timeout) is aggregated "
+        "over that one engine.",
+    ),
+    _consensus_declaration(
+        RANK_DISAGREEMENT_COLUMN,
+        "Rank disagreement",
+        "Rank_Disagreement is the spread of a ligand's per-engine ranks: a ligand both "
+        "functions place 3rd is a different proposition from one they rank 1st and 40th. "
+        "It is empty, not 0, when only one engine contributed — one engine cannot agree "
+        "with itself.",
+    ),
+    _consensus_declaration(
+        CONSENSUS_SCORE_COLUMN,
+        "Consensus score",
+        "Consensus_Score is the rank aggregate itself (mean rank, or the reciprocal-rank "
+        "sum), not a docking score and not in kcal/mol. It exists to order the rows; "
+        "comparing its magnitude between runs is meaningless.",
+    ),
+    _consensus_declaration(
+        CONSENSUS_METHOD_COLUMN,
+        "Consensus method",
+        "Consensus_Method records which aggregator produced Consensus_Rank — mean rank "
+        "(Borda) or reciprocal rank (RRF) — because the two can order the same ligands "
+        "differently.",
+    ),
+)
+
+#: Every column whose surfaces are declared: the exported registry plus the
+#: declared-only ones.  The conformance test walks this.
+DECLARED_COLUMNS: tuple[DerivedColumn, ...] = (*DERIVED_COLUMNS, *DECLARED_ONLY_COLUMNS)
+
 DERIVED_COLUMNS_BY_NAME: dict[str, DerivedColumn] = {column.name: column for column in DERIVED_COLUMNS}
+
+DECLARED_COLUMNS_BY_NAME: dict[str, DerivedColumn] = {
+    column.name: column for column in DECLARED_COLUMNS
+}
 
 DERIVED_COLUMNS_TITLE = "Derived ranking columns"
 
@@ -710,6 +1007,33 @@ def derived_column_names() -> list[str]:
 def numeric_derived_column_names() -> list[str]:
     """Registry columns that hold numbers (the sortable efficiency columns)."""
     return [column.name for column in DERIVED_COLUMNS if column.numeric]
+
+
+def columns_on_pdf(placement: PdfPlacement) -> tuple[DerivedColumn, ...]:
+    """The declared columns whose value belongs in one PDF table, in registry order.
+
+    ``pdf_export`` builds its derived tables from this instead of its own
+    hand-kept list — the second list that D3 (four scaffold columns captioned
+    in the PDF and never valued) hid in.
+    """
+    if placement == "none":
+        raise ValueError('"none" is the absence of a PDF table, not a table')
+    return tuple(c for c in DECLARED_COLUMNS if c.surfaces.pdf == placement)
+
+
+def columns_for_surface(surface: str) -> tuple[DerivedColumn, ...]:
+    """Every declared column that claims *surface* (``"pdf"`` means a value)."""
+    return tuple(c for c in DECLARED_COLUMNS if c.surfaces.reaches(surface))
+
+
+def withheld_columns() -> tuple[DerivedColumn, ...]:
+    """Declared columns that are deliberately absent from some surface."""
+    return tuple(c for c in DECLARED_COLUMNS if c.surfaces.withheld)
+
+
+def get_declared_column(name: str) -> DerivedColumn | None:
+    """Surface declaration for *name*, exported or not."""
+    return DECLARED_COLUMNS_BY_NAME.get(name)
 
 
 def get_derived_column(name: str) -> DerivedColumn | None:

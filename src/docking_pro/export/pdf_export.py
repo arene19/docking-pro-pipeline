@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -13,12 +14,9 @@ from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
 from docking_pro.export.derived_columns import (
-    BEI_COLUMN,
     DERIVED_COLUMNS_SUMMARY,
-    EFFICIENCY_BASIS_COLUMN,
-    HEAVY_ATOM_COLUMN,
     LIGAND_EFFICIENCY_COLUMN,
-    LIPE_COLUMN,
+    columns_on_pdf,
     derived_columns_block,
     score_size_bias_note,
 )
@@ -99,18 +97,63 @@ def _admet_dataframe_has_values(df: pd.DataFrame) -> bool:
     return False
 
 
-_DERIVED_TABLE_COLUMNS: tuple[tuple[str, str], ...] = (
-    ("Ligand", "Ligand_ID"),
-    ("Target", "Target"),
-    ("Score", "Docking_Score_kcal_mol"),
-    ("HA", HEAVY_ATOM_COLUMN),
-    ("LE (score)", LIGAND_EFFICIENCY_COLUMN),
-    ("LipE (score)", LIPE_COLUMN),
-    ("BEI (score)", BEI_COLUMN),
-    ("Basis", EFFICIENCY_BASIS_COLUMN),
-)
+#: The identifying columns each derived table leads with, and their widths in
+#: mm. These are PDF layout, so they live here; which *derived* columns follow
+#: them does not — that comes from the registry declarations, which is the
+#: whole point. ``_DERIVED_TABLE_COLUMNS`` used to be a second hand-maintained
+#: list here, and D3 (four scaffold columns captioned in the PDF and never
+#: valued) is what a second list costs.
+_TABLE_LEAD: dict[str, tuple[tuple[tuple[str, str], float], ...]] = {
+    "metrics_table": (
+        (("Ligand", "Ligand_ID"), 32),
+        (("Target", "Target"), 26),
+        (("Score", "Docking_Score_kcal_mol"), 16),
+    ),
+    "pose_validity_table": (
+        (("Ligand", "Ligand_ID"), 40),
+        (("Target", "Target"), 30),
+    ),
+    "diversity_table": ((("Ligand", "Ligand_ID"), 40),),
+}
 
-_DERIVED_TABLE_WIDTHS: tuple[float, ...] = (32, 26, 16, 10, 20, 20, 20, 36)
+
+@dataclass(frozen=True)
+class PdfTableSpec:
+    """A derived-column table, assembled from the registry declarations.
+
+    ``derived_cells`` is exactly ``columns_on_pdf(placement)`` in registry
+    order, so adding a registry entry adds a column to the PDF and removing one
+    removes it, with no edit in this module.
+    """
+
+    placement: str
+    lead_cells: tuple[tuple[str, str], ...]
+    derived_cells: tuple[tuple[str, str], ...]
+    widths: tuple[float, ...]
+
+    @property
+    def cells(self) -> tuple[tuple[str, str], ...]:
+        return (*self.lead_cells, *self.derived_cells)
+
+    @property
+    def headers(self) -> tuple[str, ...]:
+        return tuple(header for header, _ in self.cells)
+
+    @property
+    def columns(self) -> tuple[str, ...]:
+        return tuple(column for _, column in self.cells)
+
+
+def derived_table_spec(placement: str) -> PdfTableSpec:
+    """Build the column/width spec for one PDF derived table."""
+    lead = _TABLE_LEAD[placement]
+    declared = columns_on_pdf(placement)  # type: ignore[arg-type]
+    return PdfTableSpec(
+        placement=placement,
+        lead_cells=tuple(cell for cell, _ in lead),
+        derived_cells=tuple((c.short_label, c.name) for c in declared),
+        widths=(*(width for _, width in lead), *(c.pdf_width for c in declared)),
+    )
 
 
 def _derived_cell(value: object) -> str:
@@ -119,6 +162,52 @@ def _derived_cell(value: object) -> str:
     if isinstance(value, float):
         return f"{value:.3f}".rstrip("0").rstrip(".")
     return str(value)
+
+
+_TABLE_ROW_CAP = 25
+
+
+def _render_declared_table(
+    pdf: FPDF, spec: PdfTableSpec, rows: pd.DataFrame, *, cap: int = _TABLE_ROW_CAP
+) -> None:
+    """Render one registry-declared table: header, up to *cap* rows, overflow note.
+
+    Shared by every derived table so that the only thing distinguishing them is
+    the declarations they are built from.
+    """
+
+    def _header() -> None:
+        pdf.set_font("Helvetica", "B", 8)
+        for header, width in zip(spec.headers, spec.widths):
+            pdf.cell(width, 6, _fit_text(pdf, _pdf_safe(header), width), border="B")
+        pdf.ln()
+        pdf.set_font("Helvetica", "", 8)
+
+    # Break before the header, not after it: without this the per-row check
+    # below fires on the very first row and prints the header twice, once at
+    # the foot of one page and again at the head of the next.
+    if pdf.get_y() > pdf.h - 32:
+        pdf.add_page()
+    _header()
+    for _, row in rows.head(cap).iterrows():
+        if pdf.get_y() > pdf.h - 25:
+            pdf.add_page()
+            _header()
+        for column, width in zip(spec.columns, spec.widths):
+            pdf.cell(
+                width,
+                6,
+                _fit_text(pdf, _pdf_safe(_derived_cell(row.get(column))), width),
+                border="B",
+            )
+        pdf.ln()
+        pdf.set_x(pdf.l_margin)
+    if len(rows) > cap:
+        pdf.set_font("Helvetica", "I", 8)
+        pdf.cell(
+            0, 5, f"... and {len(rows) - cap} more row(s)", new_x=XPos.LMARGIN, new_y=YPos.NEXT
+        )
+    pdf.ln(2)
 
 
 def _render_derived_metrics_section(pdf: FPDF, df: pd.DataFrame) -> None:
@@ -148,27 +237,7 @@ def _render_derived_metrics_section(pdf: FPDF, df: pd.DataFrame) -> None:
     pdf.ln(1)
 
     ranked = df.assign(_le=efficiency).sort_values("_le", ascending=False, na_position="last")
-    pdf.set_font("Helvetica", "B", 8)
-    for (header, _), width in zip(_DERIVED_TABLE_COLUMNS, _DERIVED_TABLE_WIDTHS):
-        pdf.cell(width, 6, header, border="B")
-    pdf.ln()
-    pdf.set_font("Helvetica", "", 8)
-    for _, row in ranked.head(25).iterrows():
-        if pdf.get_y() > pdf.h - 25:
-            pdf.add_page()
-            pdf.set_font("Helvetica", "B", 8)
-            for (header, _), width in zip(_DERIVED_TABLE_COLUMNS, _DERIVED_TABLE_WIDTHS):
-                pdf.cell(width, 6, header, border="B")
-            pdf.ln()
-            pdf.set_font("Helvetica", "", 8)
-        for (_, column), width in zip(_DERIVED_TABLE_COLUMNS, _DERIVED_TABLE_WIDTHS):
-            pdf.cell(width, 6, _fit_text(pdf, _pdf_safe(_derived_cell(row.get(column))), width), border="B")
-        pdf.ln()
-        pdf.set_x(pdf.l_margin)
-    if len(ranked) > 25:
-        pdf.set_font("Helvetica", "I", 8)
-        pdf.cell(0, 5, f"... and {len(ranked) - 25} more row(s)", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    pdf.ln(2)
+    _render_declared_table(pdf, derived_table_spec("metrics_table"), ranked)
 
 
 def _render_pose_validity_section(pdf: FPDF, df: pd.DataFrame) -> None:
@@ -213,6 +282,33 @@ def _render_pose_validity_section(pdf: FPDF, df: pd.DataFrame) -> None:
             new_y=YPos.NEXT,
         )
 
+    # The per-row verdict, as a table built from the registry declarations.
+    # The prose above says how many failed and the glyph marks them in the hit
+    # table, but neither prints what each row actually holds: before this, the
+    # PDF explained what Pose_Validity_Failures and Pose_Strain_kcal_mol mean
+    # and never showed either, nor Pose_Valid (D3 - and the audit's matrix
+    # recorded all three as present, which is why the conformance test probes
+    # for values and not for column names).
+    spec = derived_table_spec("pose_validity_table")
+    valued = [column for _, column in spec.derived_cells if column in df.columns]
+    if valued:
+        rows = df[df[valued].notna().any(axis=1)]
+        if not rows.empty:
+            pdf.ln(1)
+            pdf.set_font("Helvetica", "I", 8)
+            pdf.multi_cell(
+                pdf.epw,
+                4,
+                _pdf_safe(
+                    "Per-pose verdict. A blank Pose OK means the pose was not checked, "
+                    "which is not a pass; strain is a heuristic estimate and is "
+                    "deliberately not part of the verdict."
+                ),
+                new_x=XPos.LMARGIN,
+                new_y=YPos.NEXT,
+            )
+            _render_declared_table(pdf, spec, rows)
+
     flagged = failures_by_ligand(df, ligand_column="Ligand_ID")
     if not flagged:
         return
@@ -247,6 +343,50 @@ def _pose_validity_glyph(row: pd.Series) -> str:
     if not checks:
         return ""
     return POSE_INVALID_FIGURE_GLYPH if PoseValidity(checks=checks).valid is False else ""
+
+
+def _render_diversity_section(pdf: FPDF, df: pd.DataFrame) -> None:
+    """Show the scaffold and cluster values, not only what they mean.
+
+    D3: the PDF printed a caption for every scaffold-diversity column -
+    including the sentence explaining that "Cluster 1 is the largest, and IDs
+    are assigned by size then canonical SMILES" - and never showed one. The
+    columns had values in the CSV, the Excel sheet and the API payload
+    throughout; the PDF was the single surface that defined a column and then
+    showed nothing.
+
+    The table is a readout of the hit list in front of the reader, not a
+    ranking: ``Cluster_Size`` counts the exported rows, so it changes with the
+    export scope, and a high ``Tanimoto_To_Reference`` means the hit
+    rediscovers the known binder rather than that it is better.
+    """
+    spec = derived_table_spec("diversity_table")
+    present = [column for _, column in spec.derived_cells if column in df.columns]
+    if df.empty or not present:
+        return
+    rows = df[df[present].notna().any(axis=1)]
+    if rows.empty:
+        return
+
+    pdf.ln(3)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "Scaffold diversity", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "I", 8)
+    pdf.multi_cell(
+        pdf.epw,
+        4,
+        _pdf_safe(
+            "Structural grouping of the rows in this report, not a ranking and not a "
+            "medicinal-chemistry series definition. Cluster sizes count the exported "
+            "rows and change with the export scope; similarity to the reference ligand "
+            "is a novelty readout, in which neither direction is better. Full values, "
+            "untruncated, are in the CSV and Excel exports."
+        ),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
+    pdf.ln(1)
+    _render_declared_table(pdf, spec, rows)
 
 
 def _render_derived_definitions_section(pdf: FPDF) -> None:
@@ -811,6 +951,8 @@ def build_pdf_report(
     _render_pose_validity_section(pdf, sorted_df if not df.empty else df)
 
     _render_derived_metrics_section(pdf, sorted_df if not df.empty else df)
+
+    _render_diversity_section(pdf, sorted_df if not df.empty else df)
 
     _render_admet_section(pdf, df)
 
