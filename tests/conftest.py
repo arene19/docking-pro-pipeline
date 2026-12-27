@@ -56,9 +56,20 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     It runs once, against the real environment, before collection. Tests that
     simulate a production deploy do so with ``monkeypatch`` inside the test and
     are unaffected.
+
+    One opt-in, and only one: ``DOCKING_PRO_TESTS_AGAINST_CUSTOMER_IMAGE=1``,
+    set by ``scripts/smoke-test-image.sh`` alone. That release gate runs a
+    pytest subset inside a customer image with only ``tests/`` mounted, where
+    ``is_production_deploy()`` is legitimately True (the image's own marker);
+    those modules neutralise the marker per test. A mis-mount never sets the
+    variable, so the fault this guard exists for is still caught.
     """
+    import os
+
     from docking_pro.licensing.license_manager import is_production_deploy
 
+    if os.environ.get("DOCKING_PRO_TESTS_AGAINST_CUSTOMER_IMAGE", "").strip() == "1":
+        return
     if is_production_deploy():
         raise pytest.UsageError(
             "test suite is running as a customer production deployment "
