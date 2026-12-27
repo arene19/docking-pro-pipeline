@@ -2040,7 +2040,17 @@ def _render_main_workspace(ctx: dict[str, Any]) -> None:
 
             with st.expander("Methods paragraph export"):
 
-                methods_text = build_methods_paragraph(_get_master(active_station))
+                # The collapse claim is about the table exported beside this
+                # paragraph, so read the very checkbox that drove it
+                # (``render_export_ranking_options``). Absent -- the control has
+                # not been rendered this session -- stays None: no claim.
+                methods_collapse = st.session_state.get(
+                    station_key(active_station, "collapse_by_parent")
+                )
+
+                methods_text = build_methods_paragraph(
+                    _get_master(active_station), collapse_by_parent=methods_collapse
+                )
 
                 st.text_area("Methods", value=methods_text, height=160, label_visibility="collapsed")
 
@@ -2048,7 +2058,9 @@ def _render_main_workspace(ctx: dict[str, Any]) -> None:
 
                     "Download methods paragraph (.txt)",
 
-                    data=export_methods_bytes(_get_master(active_station)),
+                    data=export_methods_bytes(
+                        _get_master(active_station), collapse_by_parent=methods_collapse
+                    ),
 
                     file_name="docking_methods.txt",
 
