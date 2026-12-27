@@ -85,6 +85,15 @@ COPY web/dist ./web/dist
 
 RUN python -m pip install --no-cache-dir -e . --no-deps
 
+# Prove PoseBusters works, not merely that pip said it installed. No "|| true":
+# a pose-validity checker that silently degrades to "nothing was checked" is
+# the GNINA failure again (docs/VALIDATION.md), and worse, because an
+# unchecked pose must never be mistakable for a valid one.
+# Must stay in parity with Dockerfile. The GPU edition is the one sold *with*
+# GNINA, so it is the edition where an unproven pose checker matters most.
+COPY docker/verify_posebusters.py /tmp/verify_posebusters.py
+RUN python /tmp/verify_posebusters.py && rm /tmp/verify_posebusters.py
+
 # Release safety: fail the build if a secret-bearing file reached the image
 # (dev .env, .env backups, vendor signing key). See scripts/check_release_secrets.py.
 RUN bad="$(find /app -xdev \( -name '.env' -o -name '.env.backup*' -o -name '.env.pre-upgrade*' \
