@@ -74,7 +74,7 @@ ALL_SURFACES: tuple[str, ...] = (*SURFACE_NAMES, "pdf")
 SENTINELS: dict[str, object] = {
     "Heavy_Atom_Count": 41,
     "Score_Derived_LE_kcal_per_HA": 0.8271,
-    "Pose_Valid": "SENTINELPOSE",
+    "Pose_Valid": "PZQVALID",
     "Pose_Validity_Failures": "SENTINELFAILS",
     "Pose_Strain_kcal_mol": 77.77,
     "Score_Derived_LipE": 6.8319,

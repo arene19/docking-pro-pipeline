@@ -277,6 +277,32 @@ def _render_pose_validity_section(pdf: FPDF, df: pd.DataFrame) -> None:
             new_y=YPos.NEXT,
         )
 
+    # The per-row verdict, as a table built from the registry declarations.
+    # The prose above says how many failed and the glyph marks them in the hit
+    # table, but neither prints what each row actually holds: before this, the
+    # PDF explained what Pose_Validity_Failures and Pose_Strain_kcal_mol mean
+    # and never showed either (D3 - and the audit's matrix recorded these two
+    # as present, which is why the conformance test probes for values).
+    spec = derived_table_spec("pose_validity_table")
+    valued = [column for _, column in spec.derived_cells if column in df.columns]
+    if valued:
+        rows = df[df[valued].notna().any(axis=1)]
+        if not rows.empty:
+            pdf.ln(1)
+            pdf.set_font("Helvetica", "I", 8)
+            pdf.multi_cell(
+                pdf.epw,
+                4,
+                _pdf_safe(
+                    "Per-pose verdict. A blank Pose OK means the pose was not checked, "
+                    "which is not a pass; strain is a heuristic estimate and is "
+                    "deliberately not part of the verdict."
+                ),
+                new_x=XPos.LMARGIN,
+                new_y=YPos.NEXT,
+            )
+            _render_declared_table(pdf, spec, rows)
+
     flagged = failures_by_ligand(df, ligand_column="Ligand_ID")
     if not flagged:
         return
@@ -311,6 +337,50 @@ def _pose_validity_glyph(row: pd.Series) -> str:
     if not checks:
         return ""
     return POSE_INVALID_FIGURE_GLYPH if PoseValidity(checks=checks).valid is False else ""
+
+
+def _render_diversity_section(pdf: FPDF, df: pd.DataFrame) -> None:
+    """Show the scaffold and cluster values, not only what they mean.
+
+    D3: the PDF printed a caption for every scaffold-diversity column -
+    including the sentence explaining that "Cluster 1 is the largest, and IDs
+    are assigned by size then canonical SMILES" - and never showed one. The
+    columns had values in the CSV, the Excel sheet and the API payload
+    throughout; the PDF was the single surface that defined a column and then
+    showed nothing.
+
+    The table is a readout of the hit list in front of the reader, not a
+    ranking: ``Cluster_Size`` counts the exported rows, so it changes with the
+    export scope, and a high ``Tanimoto_To_Reference`` means the hit
+    rediscovers the known binder rather than that it is better.
+    """
+    spec = derived_table_spec("diversity_table")
+    present = [column for _, column in spec.derived_cells if column in df.columns]
+    if df.empty or not present:
+        return
+    rows = df[df[present].notna().any(axis=1)]
+    if rows.empty:
+        return
+
+    pdf.ln(3)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "Scaffold diversity", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "I", 8)
+    pdf.multi_cell(
+        pdf.epw,
+        4,
+        _pdf_safe(
+            "Structural grouping of the rows in this report, not a ranking and not a "
+            "medicinal-chemistry series definition. Cluster sizes count the exported "
+            "rows and change with the export scope; similarity to the reference ligand "
+            "is a novelty readout, in which neither direction is better. Full values, "
+            "untruncated, are in the CSV and Excel exports."
+        ),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
+    pdf.ln(1)
+    _render_declared_table(pdf, spec, rows)
 
 
 def _render_derived_definitions_section(pdf: FPDF) -> None:
@@ -875,6 +945,8 @@ def build_pdf_report(
     _render_pose_validity_section(pdf, sorted_df if not df.empty else df)
 
     _render_derived_metrics_section(pdf, sorted_df if not df.empty else df)
+
+    _render_diversity_section(pdf, sorted_df if not df.empty else df)
 
     _render_admet_section(pdf, df)
 

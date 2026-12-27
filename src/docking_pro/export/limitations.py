@@ -1,8 +1,20 @@
 """Standard scientific-limitations disclaimer, shared across export artifacts.
 
 Mirrors ``docs/SCIENTIFIC_LIMITATIONS.md`` so the methods paragraph, PDF
-report, and CSV/Excel exports all carry the same disclaimer language. Keep
-this list in sync with that document (see P7-005 in ``AUDIT_BACKLOG.md``).
+report, and CSV/Excel exports all carry the same disclaimer language.
+
+Keeping the two in step is **not** left to whoever edits them (that was defect
+D8 of the 2026-12-27 verification audit: the only mechanical link compared six
+hand-chosen substrings, which could not see a column neither text mentioned).
+``tests/test_column_surface_conformance.py`` generates the check from the
+column declarations in ``docking_pro.export.derived_columns`` instead: every
+declared column must be *named* in this list and in that document, so adding a
+column to the registry fails the suite until both texts cover it. Verbatim
+bullet-for-paragraph matching was never the contract - the document is prose
+with markdown emphasis - and a false claim is still a human judgement; what is
+now mechanical is that a column cannot go unmentioned.
+
+See also P7-005 in ``AUDIT_BACKLOG.md``.
 """
 
 from __future__ import annotations
@@ -77,6 +89,7 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "app's own single-target probe did not improve on Vina alone (docs/VALIDATION.md). "
     "Rank_Disagreement — the spread of the per-engine ranks — is the uncertainty signal; "
     "it is empty, not 0, when only one engine contributed.",
+    WITHHELD_COLUMN_SCOPE_NOTE,
     "Ensemble docking reports the mean across receptor frames by default "
     "(docking_params.ensemble_scoring: best | mean | worst). Best-of-N is optimistic: it "
     "improves as frames are added whether or not the ligand binds better. "

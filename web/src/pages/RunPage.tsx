@@ -926,7 +926,11 @@ export function RunPage() {
             <p className="muted" style={{ gridColumn: "1 / -1", margin: 0 }}>
               {SCORE_SCALE_MESSAGE} Rank_Disagreement reports the spread of the per-engine ranks —
               a ligand both functions put 3rd is a different proposition from one they rank 1st and
-              40th. Consensus improves enrichment on average; it does not calibrate affinity.
+              40th. Consensus improves enrichment on average; it does not calibrate affinity. Where
+              the consensus columns live: the run’s screening_results.csv file and the Python API.
+              They are not in this app’s results table or its CSV, Excel and PDF exports, because
+              consensus is off by default and an exported column is filled on every row — see
+              docs/decisions/DERIVED_COLUMN_SURFACES.md.
             </p>
           )}
           {consensusOn && preflight?.complexity?.scoring_engine_multiplier != null &&
