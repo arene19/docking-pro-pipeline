@@ -49,6 +49,17 @@ one. One chat decides for all of them.
   first merge lands on the main each was verified against.
 - Review and merge in file-disjoint batches, never one PR per conversation cycle.
   The test runs are cheap; the per-turn context is what costs.
+- **Take a PR's branch from the PR, never from a chat's session row:**
+  `gh pr view <n> --json headRefName`. A chat can hold several worktrees, and the branch
+  the app displays against it need not be the one its PR points at. `gh pr list --head
+  <branch> --state all` returning nothing is a cheap check that a branch is not
+  merge-bound at all. On 2026-12-28 a verification tree was built from a session's
+  displayed branch and so contained a mechanism that had just been ruled out for merge;
+  it cost ten minutes of machine time and was caught only before merging, not after.
+- **Report a PR's content as numbers — files changed and insertions.** That same error
+  surfaced because two stated counts for the same PR disagreed (6 files/563 vs 3/264).
+  Stating the counts is cheaper than re-deriving the tree, and it is what makes a
+  mismatch visible at all.
 - `mergedBy` always reports `arene19` (gh authenticates as the account), so it can
   never show who merged. Read the time window, not the actor field.
 - There is no branch protection on this repo: failing checks never block a merge.
