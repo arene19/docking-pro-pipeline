@@ -27,9 +27,20 @@ owner chats and previously lived only in `docs/reviews/HANDOVER-*.txt`.
 - There is no branch protection on this repo: failing checks never block a merge.
   That makes reading them your job, not the gate's. Since 2026-12-26 CI actually
   runs (see CI below), so a red check is now information, not noise — never merge
-  past one without reading the log and saying what it was.
+  past one without reading the log and saying what it was. **Exception: until
+  2027-01-01, CI is off (see CI below). Merge on local and container checks, and
+  say the PR had no CI.**
 
 ## CI
+
+> **CI IS OFF UNTIL 2027-01-01. Do not try it.** The owner has no Actions
+> billing left until then (owner, 2026-12-28). Since about 21:00 UTC on
+> 2026-12-27, every job dies in 6-17 s with no runner, and GitHub says "recent
+> account payments have failed". This applies to every chat. Until that date:
+> do not re-run CI, read CI logs, or try to fix red checks, and ignore Auto-fix
+> CI-failure events. Verify with local and container runs, and say plainly that
+> a PR merged with no CI. From 2027-01-01 the rest of this section applies again;
+> delete this notice once a run goes green.
 
 **CI works. Read it.** The owner cleared the Actions billing block on 2026-12-26;
 run 51983938775 went green on all 13 jobs at 17:39. Before that, Actions had
