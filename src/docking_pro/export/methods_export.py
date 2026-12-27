@@ -79,10 +79,16 @@ def _tautomer_record(manifest: dict[str, Any]) -> dict[str, Any]:
 
     ``None`` for every key when the manifest predates the record, which the
     clause reports as unrecorded rather than guessing either way.
+
+    Before PR #112, ``policy.tautomers`` held the config *request*, not the
+    outcome, under the same key -- an Academic run with ``tautomer_enum: true``
+    wrote ``True`` there without enumerating anything. ``tautomers_requested``
+    arrived in the same change, so its presence is what marks ``tautomers`` as
+    an outcome; without it the key is treated as unrecorded.
     """
     policy = ((manifest.get("ligand_prep") or {}).get("policy")) or {}
-    ran = policy.get("tautomers")
     requested = policy.get("tautomers_requested")
+    ran = policy.get("tautomers") if "tautomers_requested" in policy else None
     return {
         "tautomers_enumerated": None if ran is None else bool(ran),
         "tautomers_requested": None if requested is None else bool(requested),

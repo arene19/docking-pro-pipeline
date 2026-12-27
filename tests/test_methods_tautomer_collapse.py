@@ -117,6 +117,37 @@ def test_clause_says_unrecorded_when_the_manifest_predates_the_record(monkeypatc
     assert "whether it ran was not recorded for this run" in text
 
 
+# What ``LigandPrepPolicy.as_dict()`` wrote before PR #112: ``tautomers`` was
+# the config request, and there was no ``tautomers_requested`` key at all.
+PRE_112_REQUESTED = {"tautomers": True, "tautomer_engine": "rdkit-MolStandardize", "max_tautomers": 3}
+
+
+def test_pre_112_manifest_request_is_not_read_as_the_outcome(monkeypatch, tmp_path) -> None:
+    """An old Academic run with ``tautomer_enum: true`` did not enumerate, yet its
+    manifest says ``tautomers: true``; the paragraph must not claim it ran."""
+    root = _station(monkeypatch, tmp_path, "TautPre112")
+    _write_run(
+        root,
+        "run_taut_pre112",
+        ligand_prep={"policy": dict(PRE_112_REQUESTED)},
+        workflow={"tautomer_enum": True},
+    )
+    text = _methods(build_methods_paragraph(None, run_id="run_taut_pre112"))
+    assert CLAIM not in text
+    assert "tautomer enumeration was configured; whether it ran was not recorded for this run" in text
+
+
+def test_pre_112_manifest_without_a_request_stays_silent(monkeypatch, tmp_path) -> None:
+    root = _station(monkeypatch, tmp_path, "TautPre112Off")
+    _write_run(
+        root,
+        "run_taut_pre112_off",
+        ligand_prep={"policy": {"tautomers": False, "tautomer_engine": None, "max_tautomers": 3}},
+        workflow={"tautomer_enum": False},
+    )
+    assert "tautomer" not in _methods(build_methods_paragraph(None, run_id="run_taut_pre112_off"))
+
+
 def test_clause_is_silent_when_nothing_was_asked_for(monkeypatch, tmp_path) -> None:
     root = _station(monkeypatch, tmp_path, "TautOff")
     _write_run(
