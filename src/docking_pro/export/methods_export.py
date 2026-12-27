@@ -304,7 +304,10 @@ def _ligand_prep_clause(
     # were never written, so the paragraph omitted covalent docking entirely.
     if str(dock_params.get("docking_mode", "")).lower().strip() == "covalent":
         bits.append("covalent docking restraints were applied")
-    pharm = workflow.get("required_hbond_residues")
+    # ``pharmacophore_residues`` is read by no filter code, but is kept on
+    # purpose (PR #111): a run configured with it alone is told plainly that no
+    # pharmacophore filter was applied, rather than getting silence.
+    pharm = workflow.get("required_hbond_residues") or workflow.get("pharmacophore_residues")
     if pharm:
         if hbond_enforced is True:
             bits.append("poses were filtered for required hydrogen-bond residues")
