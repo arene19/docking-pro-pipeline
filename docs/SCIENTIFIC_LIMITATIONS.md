@@ -236,7 +236,10 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
   whose input SMILES the run did not record (bond orders cannot be recovered
   from a PDB file, and without them ring planarity and bond orders are
   meaningless), and when a pose file could not be read. An unchecked pose is
-  reported as unchecked, never as valid.
+  reported as unchecked, never as valid. `Pose_Validity_Failures` names the
+  checks a pose failed, and lists a check that could not be run as
+  `not checked: <name>` rather than omitting it, so a gap in what was verified
+  shows on the row instead of reading as a clean bill of health.
 - `Pose_Strain_kcal_mol` is a **heuristic**, not a measurement: the MMFF94s (or
   UFF) energy of the docked conformer minus the energy of the same conformer
   after local relaxation. The relaxed reference is the nearest local minimum,
