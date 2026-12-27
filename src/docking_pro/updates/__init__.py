@@ -35,6 +35,7 @@ from docking_pro.updates.signing import (
     verify_manifest,
 )
 from docking_pro.updates.source import (
+    SHIPPED_MANIFEST_URL,
     SHIPPED_PUBLIC_KEY,
     forget_redirect,
     record_redirect,
@@ -62,6 +63,7 @@ __all__ = [
     "PRIVATE_ENV",
     "PUBLIC_ENV",
     "SIGNATURE_FIELDS",
+    "SHIPPED_MANIFEST_URL",
     "SHIPPED_PUBLIC_KEY",
     "canonical_bytes",
     "forget_redirect",
