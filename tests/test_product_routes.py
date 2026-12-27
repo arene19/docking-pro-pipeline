@@ -38,6 +38,7 @@ def client(monkeypatch, tmp_path):
 
     monkeypatch.setattr(product_routes, "SHIPPED_MANIFEST_URL", "")
     monkeypatch.setattr(product_routes, "SHIPPED_PUBLIC_KEY", "")
+    monkeypatch.setattr(product_routes, "SHIPPED_SUPPORT_EMAIL", "")
     (tmp_path / "VERSION").write_text("1.0.2\n", encoding="utf-8")
     from docking_pro.paths import clear_paths_cache
 
@@ -467,6 +468,28 @@ def test_an_enterprise_install_gets_no_default_address(client, monkeypatch) -> N
     monkeypatch.setattr(product_routes, "SHIPPED_MANIFEST_URL", "https://shipped.example/latest.json")
     body = client.post("/ui/product/update-check", headers=HEADERS).json()
     assert body["status"] == "not_configured"
+
+
+def test_an_unconfigured_install_names_the_shipped_support_address(client, monkeypatch) -> None:
+    """With no report endpoint deployed, the address is the only way a report reaches us."""
+    from docking_pro.api import product_routes
+
+    monkeypatch.setattr(product_routes, "SHIPPED_SUPPORT_EMAIL", "help@shipped.example")
+    assert client.get("/ui/product/info", headers=HEADERS).json()["support_email"] == "help@shipped.example"
+    monkeypatch.setenv("DOCKING_PRO_SUPPORT_EMAIL", "it@lab.example")
+    assert client.get("/ui/product/info", headers=HEADERS).json()["support_email"] == "it@lab.example", (
+        "a lab's own address wins"
+    )
+
+
+def test_the_build_ships_a_valid_support_address() -> None:
+    import re
+
+    from docking_pro.api import product_routes
+
+    assert re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", product_routes.SHIPPED_SUPPORT_EMAIL), (
+        "an install with no endpoint and no address can only save a report, never send it"
+    )
 
 
 # ------------------- the tier decides the default address, not the redirect
