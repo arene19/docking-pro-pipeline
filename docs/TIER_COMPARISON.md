@@ -114,7 +114,7 @@ Free or low-cost for verified students (`.edu` email). Vina-only scoring for cou
 
 ### Pro
 
-Annual lab subscription for active research groups. GNINA CNN rescoring, ADMET, ensemble docking, REST API, and extended analysis. The Benchmark / enrichment pack (AUC, EF, optional redock summary — see `docs/BENCHMARK_PACK.md`) helps labs show that a docking setup recovers known actives in demos and POCs. The Medchem / investor pack (see `docs/MEDCHEM_PACK.md`) gives chemists one ZIP of top poses + methods for tomorrow’s slide deck — distinct from Benchmark. Library screening presets (see `docs/LIBRARY_PRESETS.md`) give chemists one-click demo mini-libraries for first screens and sales POCs. Upsell the API for automation and integration with lab LIMS or custom pipelines. License key required; vendor generates per-customer keys.
+Annual lab subscription for active research groups. Vinardo scoring and the cross-engine consensus rank, GNINA CNN rescoring (GPU edition only — see the note under the feature table), ADMET, ensemble docking, REST API, and extended analysis. The Benchmark / enrichment pack (AUC, EF, optional redock summary — see `docs/BENCHMARK_PACK.md`) helps labs show that a docking setup recovers known actives in demos and POCs. The Medchem / investor pack (see `docs/MEDCHEM_PACK.md`) gives chemists one ZIP of top poses + methods for tomorrow’s slide deck — distinct from Benchmark. Library screening presets (see `docs/LIBRARY_PRESETS.md`) give chemists one-click demo mini-libraries for first screens and sales POCs. Upsell the API for automation and integration with lab LIMS or custom pipelines. License key required; vendor generates per-customer keys.
 
 ### Enterprise
 
