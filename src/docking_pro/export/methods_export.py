@@ -285,8 +285,11 @@ def _ligand_prep_clause(
         bits.append("tautomers were enumerated within configured limits")
     elif requested:
         if tautomers_enumerated is False:
-            detail = f" ({tautomer_note})" if tautomer_note else ""
-            bits.append(f"tautomer enumeration was requested but did not run{detail}")
+            # The manifest keeps the validator's exact wording in
+            # ``tautomer_note``; this paragraph is pasted into papers, so it
+            # states the fact plainly instead of quoting a tier/env-var message.
+            reason = " because it is not licensed on this tier" if tautomer_note else ""
+            bits.append(f"tautomer enumeration was requested but not performed{reason}")
         else:
             bits.append(
                 "tautomer enumeration was configured; whether it ran was not "

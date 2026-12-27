@@ -101,8 +101,12 @@ def test_clause_reports_requested_but_unlicensed(monkeypatch, tmp_path) -> None:
     )
     text = _methods(build_methods_paragraph(None, run_id="run_taut_dropped"))
     assert CLAIM not in text
-    assert "tautomer enumeration was requested but did not run" in text
-    assert TAUTOMER_ENUM_TIER_MESSAGE.lower() in text
+    assert (
+        "tautomer enumeration was requested but not performed because it is not "
+        "licensed on this tier"
+    ) in text
+    # The paper-ready paragraph must not quote the tier/env-var message itself.
+    assert "docking_pro_tier" not in text.lower()
 
 
 def test_clause_says_unrecorded_when_the_manifest_predates_the_record(monkeypatch, tmp_path) -> None:
