@@ -160,3 +160,12 @@ def test_the_script_and_the_app_sign_the_same_bytes() -> None:
     manifest = a_manifest(manifest_url=NEW)
     assert update_signing.canonical_bytes(manifest) == signing.canonical_bytes(manifest)
     assert update_signing.ALGORITHM == signing.ALGORITHM
+
+
+def test_no_configured_address_asks_nothing_but_keeps_a_recorded_redirect(install) -> None:
+    """Enterprise with nothing configured, or a failed tier read: not an edit, so not a reason to forget."""
+    source.record_redirect(asked=OLD, new_url=NEW, configured=OLD)
+    assert source.resolve_manifest_url(None) == (None, None)
+    assert source.resolve_manifest_url("") == ("", None)
+    assert source.store_path().is_file()
+    assert source.resolve_manifest_url(OLD)[0] == NEW

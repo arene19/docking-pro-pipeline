@@ -490,3 +490,57 @@ def test_the_build_ships_a_valid_support_address() -> None:
     assert re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", product_routes.SHIPPED_SUPPORT_EMAIL), (
         "an install with no endpoint and no address can only save a report, never send it"
     )
+
+
+# ------------------- the tier decides the default address, not the redirect
+
+
+def _record_shipped_redirect(monkeypatch):
+    from docking_pro.api import product_routes
+    from docking_pro.updates import source
+
+    monkeypatch.setattr(product_routes, "SHIPPED_MANIFEST_URL", "https://shipped.example/latest.json")
+    source.record_redirect(
+        asked="https://shipped.example/latest.json",
+        new_url="https://updates.ours.example/latest.json",
+        configured="https://shipped.example/latest.json",
+    )
+    return source
+
+
+def test_a_failed_tier_read_does_not_clear_a_recorded_redirect(client, monkeypatch) -> None:
+    """One bad tier read on a Settings load must not strand an install after a host move."""
+    source = _record_shipped_redirect(monkeypatch)
+    info = client.get("/ui/product/info", headers=HEADERS).json()
+    assert info["update_manifest_url_in_use"] == "https://updates.ours.example/latest.json", "precondition"
+
+    def broken():
+        raise RuntimeError("licence file briefly unreadable")
+
+    with monkeypatch.context() as m:
+        m.setattr("docking_pro.licensing.tier_manager.get_tier_manager", broken)
+        client.get("/ui/product/info", headers=HEADERS)
+    assert source.store_path().is_file(), "the redirect record survived the failed tier read"
+    info = client.get("/ui/product/info", headers=HEADERS).json()
+    assert info["update_manifest_url_in_use"] == "https://updates.ours.example/latest.json"
+
+
+def test_a_spell_as_enterprise_does_not_clear_a_recorded_redirect(client, monkeypatch) -> None:
+    source = _record_shipped_redirect(monkeypatch)
+    with monkeypatch.context() as m:
+        m.setenv("DOCKING_PRO_TIER", "enterprise")
+        info = client.get("/ui/product/info", headers=HEADERS).json()
+        # Decision 5 still holds: an Enterprise install with no address asks nothing.
+        assert info["update_manifest_url_in_use"] is None
+        assert client.post("/ui/product/update-check", headers=HEADERS).json()["status"] == "not_configured"
+    assert source.store_path().is_file()
+    info = client.get("/ui/product/info", headers=HEADERS).json()
+    assert info["update_manifest_url_in_use"] == "https://updates.ours.example/latest.json"
+
+
+def test_a_deliberately_edited_address_still_drops_the_redirect(client, monkeypatch) -> None:
+    source = _record_shipped_redirect(monkeypatch)
+    monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", "https://mirror.example/latest.json")
+    info = client.get("/ui/product/info", headers=HEADERS).json()
+    assert info["update_manifest_url_in_use"] == "https://mirror.example/latest.json"
+    assert not source.store_path().is_file()

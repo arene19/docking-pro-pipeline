@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import multiprocessing
 import os
 import platform
 import secrets
@@ -199,6 +200,7 @@ def build_run_manifest(
         "user": resolve_run_user(),
         "random_seed": dock_params.get("random_seed"),
         "environment": snapshot_environment_versions(),
+        "execution": _manifest_execution(config),
         "inputs": {
             "active_ligands": manifest_ligands,
             "active_receptors": [
@@ -232,6 +234,43 @@ def build_run_manifest(
     if not manifest.get("user"):
         manifest.pop("user", None)
     return manifest
+
+
+def _manifest_execution(config: dict[str, Any]) -> dict[str, Any]:
+    """How the run was spread over the machine, for the manifest.
+
+    A run that took four hours and a run that took one can be the same science
+    on different hardware, and until this block existed the manifest could not
+    tell them apart: it recorded every docking parameter and nothing at all
+    about how the work was executed. A wall-clock number that cannot say how
+    many CPU threads it had is hard to compare against a later one.
+
+    ``cpu_threads`` is the thread count Vina is actually given, resolved by the
+    same :func:`resolve_cpu_count` the engines call, so a pinned ``n_cpu`` and
+    an unpinned one are both reported as what they came out as rather than as
+    what was asked for. ``concurrent_dockings`` is 1 because that is what this
+    pipeline does: one docking at a time, per target, with every thread it has.
+    It is recorded explicitly, rather than left to be assumed by a later
+    reader, so that a run made under some other arrangement cannot be mistaken
+    for one of these.
+
+    One case this cannot speak for is a run dispatched to another machine (the
+    AWS Batch backend), whose manifest is written by whatever cut it: the core
+    count then belongs to the writer, not the executor.
+    """
+    from docking_pro.pipeline.pipeline_utils import resolve_cpu_count
+
+    dock_params = config.get("docking_params") or {}
+    requested = dock_params.get("n_cpu")
+    try:
+        return {
+            "cpu_cores": multiprocessing.cpu_count(),
+            "cpu_threads": resolve_cpu_count(requested),
+            "concurrent_dockings": 1,
+            "cpu_source": "docking_params.n_cpu" if requested else "all_cores",
+        }
+    except Exception:  # noqa: BLE001 - never fail a run over a manifest field
+        return {}
 
 
 def _manifest_score_column(screening_results: dict[str, Any], scoring_engine: Any) -> str:
