@@ -286,8 +286,9 @@ def _render_pose_validity_section(pdf: FPDF, df: pd.DataFrame) -> None:
     # The prose above says how many failed and the glyph marks them in the hit
     # table, but neither prints what each row actually holds: before this, the
     # PDF explained what Pose_Validity_Failures and Pose_Strain_kcal_mol mean
-    # and never showed either (D3 - and the audit's matrix recorded these two
-    # as present, which is why the conformance test probes for values).
+    # and never showed either, nor Pose_Valid (D3 - and the audit's matrix
+    # recorded all three as present, which is why the conformance test probes
+    # for values and not for column names).
     spec = derived_table_spec("pose_validity_table")
     valued = [column for _, column in spec.derived_cells if column in df.columns]
     if valued:

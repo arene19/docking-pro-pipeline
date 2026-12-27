@@ -13,9 +13,9 @@ exactly that:
 * **D3** — four scaffold-diversity columns printed their *caption* in the PDF
   and never a value, because ``_DERIVED_TABLE_COLUMNS`` was a second list that
   the scaffold workstream never touched.  (Measured on main at ``cddf650``,
-  it was six columns, not four: ``Pose_Validity_Failures`` and
-  ``Pose_Strain_kcal_mol`` were caption-only too, which the audit's section-5
-  matrix recorded as present.)
+  it was **seven** columns, not four: all three pose columns were caption-only
+  too, which the audit's section-5 matrix recorded as present.  So of the twelve
+  failures this file reports at ``0e45b75``, seven are ``-pdf`` cases.)
 * **D2** — five consensus columns were promised by six customer-facing texts
   and reached no export surface at all.
 

@@ -164,30 +164,108 @@ as never raising. `Feature.DIVERSITY_EXPORT` gates the cluster-aware export
 every tier and the PDF was simply the one surface that defined a column and then
 showed nothing.
 
-### It was six columns, not four
+### It was seven columns, not four
 
-Measured on main at `cddf650`, with a frame carrying a sentinel value for each
-of the twelve registry columns and the rendered PDF's text extracted:
+**Corrected 2026-12-27**, after review. An earlier version of this section said
+six and omitted `Pose_Valid`. It was wrong, and it was wrong for the exact
+reason the paragraph below it warned about — see "How this record got it wrong".
+
+Measured on main at `cddf650` in a detached worktree, with a frame carrying a
+sentinel value for each of the twelve registry columns, every sentinel chosen so
+that it cannot occur in a caption and is short enough to survive a narrow table
+cell, and the rendered PDF's text extracted:
 
 ```
-Pose_Validity_Failures           value=NO
-Pose_Strain_kcal_mol             value=NO
-Murcko_Scaffold                  value=NO
-Scaffold_Cluster_ID              value=NO
-Cluster_Size                     value=NO
-Tanimoto_To_Reference            value=NO
+$ git rev-parse --short HEAD
+cddf650
+$ python -I probe_cddf650.py
+tree: cddf650 | PDF chars: 13983
+  Heavy_Atom_Count               caption=YES  value=YES  hit=['41']
+  Score_Derived_LE_kcal_per_HA   caption=YES  value=YES  hit=['0.827']
+  Pose_Valid                     caption=YES  value=NO   hit=[]
+  Pose_Validity_Failures         caption=YES  value=NO   hit=[]
+  Pose_Strain_kcal_mol           caption=YES  value=NO   hit=[]
+  Score_Derived_LipE             caption=YES  value=YES  hit=['6.83', '6.832']
+  Score_Derived_BEI              caption=YES  value=YES  hit=['29.37', '29.372']
+  Efficiency_Basis               caption=YES  value=YES  hit=['SENTBASIS']
+  Murcko_Scaffold                caption=YES  value=NO   hit=[]
+  Scaffold_Cluster_ID            caption=YES  value=NO   hit=[]
+  Cluster_Size                   caption=YES  value=NO   hit=[]
+  Tanimoto_To_Reference          caption=YES  value=NO   hit=[]
+
+CAPTION-ONLY (7):
+   - Pose_Valid                  - Scaffold_Cluster_ID
+   - Pose_Validity_Failures      - Cluster_Size
+   - Pose_Strain_kcal_mol        - Tanimoto_To_Reference
+   - Murcko_Scaffold
 ```
 
-The audit's section-5 matrix records `Pose_Validity_Failures` and
-`Pose_Strain_kcal_mol` as "✓ (own section)". `grep -n POSE_STRAIN
-src/docking_pro/export/pdf_export.py` on `cddf650` returns nothing, and the
-section prints a count, the marker and `failure_labels(...)` — never the cell
-values. Both are fixed here along with the four.
+**Seven of the twelve registry columns printed a caption in the PDF and no
+value.** That is the number the conformance test reports at `0e45b75`: of its
+twelve failures, **seven** are `-pdf` cases, one is the withheld-claim check and
+four are the limitations lockstep.
 
-A first probe reported the opposite for `Pose_Valid` and `Scaffold_Cluster_ID`,
-because sentinels of `False`, `7` and `3` match text anywhere in a 14 000-character
-PDF — including, for `Pose_Valid`, the word "False" in its own caption. That is
-why the committed test uses sentinels improbable enough to mean something.
+The audit's section-5 matrix records all three pose columns as "✓ (own
+section)". None of the three reached the PDF as a value. At `cddf650`,
+`src/docking_pro/export/pdf_export.py` names only `POSE_VALIDITY_CHECKS_COLUMN`
+— never `POSE_VALID_COLUMN` or `POSE_STRAIN_COLUMN` — and the pose section
+prints a count, the marker and `failure_labels(...)`, which are derived from the
+encoded check map rather than read off the cells. All three are fixed here along
+with the four scaffold columns.
+
+### It was a declaration reason, not a rendering one
+
+Worth stating because the red list invites the opposite conclusion. A
+conformance case *can* go red for a rendering reason rather than a declaration
+reason, and two did during this work: `Efficiency_Basis` and `Pose_Valid` each
+failed once with a sentinel too long for its column, because `_fit_text`
+truncates a cell to its width. Both were fixed by shortening the sentinel, not
+by changing the product — which is why the committed sentinels are short as well
+as improbable, and why the test's docstring says so.
+
+The red at `0e45b75` is not of that kind, and neither is it the pagination bug
+that `f04d49c` later fixed:
+
+- `f04d49c` is five added lines in `_render_declared_table` that break the page
+  *before* a header instead of after it. It can move a header; it cannot make a
+  value appear or disappear, and the conformance test was already green when it
+  landed.
+- At `cddf650` there was no pose-validity table and no diversity table to
+  paginate: `git show cddf650:src/docking_pro/export/pdf_export.py | grep -c
+  -E "_render_declared_table|derived_table_spec|_render_diversity_section"`
+  returns `0`.
+
+So the seven columns had nowhere in the PDF to be printed, and the probe above
+confirms none of them was.
+
+### How this record got it wrong
+
+The first probe used realistic sentinels — `False` for `Pose_Valid`, `7` and `3`
+for the cluster columns — and reported all three as reaching the PDF. `False`
+appears in `Pose_Valid`'s own caption ("Pose_Valid is False when…"), and `7` and
+`3` match somewhere in any 14 000-character document. That collision is already
+described above.
+
+The second probe fixed the cluster sentinels and **left `Pose_Valid` as
+`False`**, so that one column stayed a false positive, and the six-column list
+in the first version of this section was built from it. The warning and the
+error were written from the same measurement.
+
+Two commit messages on this branch carry the wrong count and cannot be amended
+(this repository does not force-push): `0e45b75` says "Eight of the twelve are
+PDF-value failures - six columns", and `f68a5e5` says "six columns printed a
+caption and no value". Both should read **seven**, in cases and in columns.
+`0e45b75`'s "eight" is older still — it is the count from the run before the
+over-long `Efficiency_Basis` sentinel was shortened, which is to say from a
+thirteen-failure run that no commit contains. This section is the correction of
+record.
+
+The lesson is narrower than "use good sentinels", which was already known here:
+a probe that was corrected in part is more dangerous than one that was never
+corrected, because the correction is taken as evidence the whole output is now
+sound. The committed test now has no collision-prone sentinel left, and a
+re-measurement on `cddf650` from a clean worktree — not a re-reading of the old
+output — is what settled this.
 
 ## 4. D8: the lockstep is generated
 
