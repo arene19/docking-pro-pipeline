@@ -145,6 +145,28 @@ def plip_hbond_tier_downgrade_warning(
     )
 
 
+def plip_tier_downgrade_warning() -> str:
+    """The user-facing line for PLIP asked for directly and refused by the tier.
+
+    :func:`effective_enable_plip` has always applied the tier gate, but
+    ``run_pipeline(enable_plip=True)`` reached the run without passing through
+    it: the orchestrator consulted it only when post-dock H-bond enforcement
+    had asked for PLIP implicitly. A caller that set the flag itself -- the
+    only way being a hand-edited config on a self-hosted install -- therefore
+    kept PLIP on whatever the tier said. Routing every caller through the gate
+    closes that, and this is the line that discloses the result, in the same
+    place as :func:`plip_hbond_tier_downgrade_warning`: the run manifest's
+    ``warnings``, which ``report_export.build_run_caveats`` carries into the
+    Run Caveats of every export surface.
+    """
+    return (
+        "PLIP interaction profiling was requested for this run, but it is not "
+        f"included in the {get_tier_manager().display_name()} tier. No interaction "
+        "profile was generated: no pose in this report has recorded "
+        "protein-ligand contacts."
+    )
+
+
 def pipeline_options_from_workflow(
     workflow: dict[str, Any] | None,
     *,
