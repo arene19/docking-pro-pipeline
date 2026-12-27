@@ -584,21 +584,68 @@ CI, and no Actions run was triggered from this audit. See §4.
 
 ## 2. Ranked defects, worst first
 
-### D1 — the methods paragraph claims CNN rescoring that did not happen
+### D1 — the methods paragraph asserts CNN rescoring on every GNINA path
 
-`src/docking_pro/export/methods_export.py:102-106`
+`src/docking_pro/export/methods_export.py:101-109`
+
+The full input matrix, on a tier where GNINA is licensed:
 
 ```
-$ python -c "from docking_pro.export.methods_export import _engine_clause; print(_engine_clause({'scoring_engine':'gnina','cnn_scoring':'none'}))"
-Molecular docking used GNINA with CNN scoring mode 'none' (AI-augmented rescoring of Vina-generated poses).
+$ DOCKING_PRO_TIER=enterprise python d1matrix.py
+GNINA enabled: True
+cnn_scoring='none'     claims_rescoring=True   …GNINA with CNN scoring mode 'none' (AI-augmented rescoring of Vina-generated poses).
+cnn_scoring=None       claims_rescoring=True   …GNINA (AI-augmented rescoring of Vina-generated poses).
+cnn_scoring absent     claims_rescoring=True   …GNINA (AI-augmented rescoring of Vina-generated poses).
+cnn_scoring=''         claims_rescoring=True   …GNINA (AI-augmented rescoring of Vina-generated poses).
+cnn_scoring='rescore'  claims_rescoring=True   …GNINA with CNN scoring mode 'rescore' (AI-augmented rescoring of Vina-generated poses).
+cnn_scoring='all'      claims_rescoring=True   …GNINA with CNN scoring mode 'all' (AI-augmented rescoring of Vina-generated poses).
+engine=vina            claims_rescoring=False  Molecular docking was performed with AutoDock Vina using the Arene Docking pipeline.
+no engine key          claims_rescoring=False  Molecular docking was performed with the Arene Docking pipeline.
+GNINA inputs asserting AI-augmented rescoring: 6 of 6
 ```
+
+**The cause is the parenthetical, not the truthy test.** `"(AI-augmented
+rescoring of Vina-generated poses)"` is written twice — once in the `if cnn_mode`
+branch at `:105-106` and once in the bare return at `:109` — and neither
+occurrence is conditional on anything. `None`, an absent key and `""` are falsy,
+so they fall through to `:109` and assert it anyway. A repair that merely
+excludes the string `"none"` from the truthy test would still leave **four of the
+six** claiming rescoring that did not happen. Whoever writes the fix should aim
+at the parenthetical.
 
 With CNN scoring off there is no AI-augmented rescoring: the pose and the score
-are Vina's, which `row_has_kcal_score` already knows (§#102 above). The clause is
-keyed on the engine **label** and treats `cnn_scoring: "none"` as a truthy
-string. This is #102's bug in the one place it matters most — the methods
-paragraph is written to be pasted into a paper. Worst of the three because it is
-a false positive claim, not a withheld number.
+are Vina's, which `row_has_kcal_score` already knows (§#102 above).
+
+**Exposure is the GPU edition only, and it is narrower than the other three
+label defects.** `methods_export.py:100-101` rewrites `gnina` to `vina` when
+`Feature.GNINA` is off, so on a tier without it the clause is correct —
+confirmed by re-running the same matrix:
+
+```
+$ DOCKING_PRO_TIER=academic python d1matrix.py
+GNINA enabled: False
+cnn_scoring='none'  claims_rescoring=False  Molecular docking was performed with AutoDock Vina using the Arene Docking pipeline.
+```
+
+And `docs/VALIDATION.md:321-326` makes GNINA a GPU-edition feature outright: the
+CPU image no longer ships the binary, the app hides GNINA and defaults to Vina
+on CPU, and a CPU run asking for GNINA is rejected at validation. So this fires
+on GPU-edition deployments, **not on every paid tier**.
+
+**Why it is still the worst of the eight.** `docs/VALIDATION.md:299-319` is the
+product's own published finding: *"Every GNINA run failed"*, *"GNINA is
+non-functional in any CPU-only deployment"*, *"There is therefore no GNINA
+accuracy number for this app."* The project has never shown GNINA working here
+and says so in print — while this paragraph, built to be pasted into a paper,
+states that it performed AI-augmented rescoring. A false positive claim in the
+methods section is worse than a withheld number, and it contradicts the
+document the project is proudest of.
+
+**Limit of this evidence.** Verified at the function, on a GNINA-enabled tier,
+not in a real GPU run: no CUDA image was built for this audit (§4.1), and the
+CPU image ships no `gnina` binary, so no end-to-end GPU run stands behind this.
+The clause is reached on the shipped path and the inputs are the ones a real run
+supplies, but nobody has yet watched a GPU-edition run emit it.
 
 Secondary, same function: Vinardo falls through to the generic
 `"Molecular docking was performed with scoring engine 'vinardo'."`, and the
@@ -875,7 +922,7 @@ still fire, so the opt-out costs seconds, not hours.
 
 | Site | Keys off | Verdict |
 |---|---|---|
-| `methods_export.py:102` | engine label + truthy `cnn_scoring` | **D1 — live, false claim** |
+| `methods_export.py:101-109` | engine label; the rescoring parenthetical is then unconditional on **both** GNINA returns | **D1 — live, false claim on 6 of 6 GNINA inputs.** Correctly tier-rewritten to Vina at `:100-101` when `Feature.GNINA` is off, so GPU-edition only |
 | `report_export.py:410` `_binder_band` | engine label only | **D4 — live, false explanation** |
 | `report_export.py:329` `docking_score_column_label` | set of engine labels in the frame | **D5 — live, false label (Streamlit only)** |
 | `derived_columns.py:254` `row_has_kcal_score` | the row's score and CNN affinity | correct — this is the fixed reference |
@@ -1068,7 +1115,7 @@ not quietly redesign those:
 
 | | what | why not here |
 |---|---|---|
-| D1 | `_engine_clause` must gate on `cnn_scoring != "none"`, and should describe Vinardo, consensus, pose validity and scaffolds | changes published methods text |
+| D1 | make the rescoring parenthetical conditional on CNN scoring having actually run — at **both** returns, `:106` and `:109`, since excluding `"none"` from the truthy test alone fixes only 2 of the 6 failing inputs; and describe Vinardo, consensus, pose validity and scaffolds | changes published methods text |
 | D2 | splice the consensus columns into `EXPORT_COLUMNS` (or retract the four claims that they are there) | changes the export schema on six surfaces |
 | D3 | add the four Q6 columns to the PDF, or a diversity section | changes a shipped report's layout |
 | D4 | migrate `_binder_band` to `row_has_kcal_score(record)`; widen the documented suppression scope | a band appears where one did not — a behaviour change |
