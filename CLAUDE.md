@@ -25,19 +25,42 @@ owner chats and previously lived only in `docs/reviews/HANDOVER-*.txt`.
 - `mergedBy` always reports `arene19` (gh authenticates as the account), so it can
   never show who merged. Read the time window, not the actor field.
 - There is no branch protection on this repo: failing checks never block a merge.
+  That makes reading them your job, not the gate's. Since 2026-12-26 CI actually
+  runs (see CI below), so a red check is now information, not noise — never merge
+  past one without reading the log and saying what it was.
 
 ## CI
 
-**GitHub Actions has been billing-blocked since 2026-12-14** ("recent account
-payments have failed or your spending limit needs to be increased"). Every PR from
-#79 onward merged with no CI. This is the owner's billing problem and **only** the
-owner's. Never try to "fix" it, never debug it, never work around it.
+**CI works. Read it.** The owner cleared the Actions billing block on 2026-12-26;
+run 51983938775 went green on all 13 jobs at 17:39. Before that, Actions had
+refused every job since 2026-12-14 ("recent account payments have failed or your
+spending limit needs to be increased"), which is why **PRs #79 to #103 merged with
+no CI at all**. #104 was main plus two lines and went green, so that history is
+retroactively covered — but no individual PR in that range was ever checked.
+
+If Actions stops again for billing, that is the owner's problem and **only** the
+owner's: say so and carry on, do not debug it, do not work around it. Any other
+CI failure is yours to read and act on. The two are told apart by whether a runner
+was assigned: a billing-blocked job dies in 6-8 seconds with an empty `runner_name`,
+while a real failure has a runner and a log.
+
+A green CI run is not a substitute for the checks under "How to report" below, and
+a red one is not automatically your branch's fault. The first failure after the
+block was `web-build`, and it was neither: `undici` requires Node >=22.19.0 while
+the workflow pinned Node 20. Every local run had used Node 24 and could not
+reproduce it. **CI and your machine are two different toolchains, and where they
+disagree the disagreement is the finding.** Both `node-version` pins are 24 now.
 
 ## Models
 
 Anything editing `src/docking_pro/pipeline/` or `src/docking_pro/viz/` must run on
 **Opus 5**. Opus 5.5 and 5.6 are both stopped by the bio safety classifier on those
 files. If flagged, switch model — never narrow the task.
+
+**Opus 5 always runs at high effort, never medium** (owner rule, 2026-12-27, standing
+forever). Every session started or switched onto Opus 5 — workers, owner/main chats,
+and any session a handover creates — gets `effort: high` set explicitly, not
+inherited. Every handover or new-chat prompt must restate this rule.
 
 ## Running the suite
 
