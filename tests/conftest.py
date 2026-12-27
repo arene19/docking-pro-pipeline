@@ -20,6 +20,54 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "integration: broader integration / smoke tests")
 
 
+def _production_deploy_cause() -> str:
+    """Name what made ``is_production_deploy()`` True, for the guard's message."""
+    import os
+
+    from docking_pro.licensing import license_manager
+
+    for marker in license_manager._build_mode_marker_paths():
+        try:
+            if marker.is_file() and marker.read_text(encoding="utf-8").strip().lower() == "customer":
+                return f"build marker {marker}"
+        except OSError:
+            continue
+    for var in ("DOCKING_PRO_DEPLOY", "DOCKING_PRO_USE_PREBUILT"):
+        if os.environ.get(var, "").strip():
+            return f"{var}={os.environ[var].strip()}"
+    return "unknown"
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Refuse to run the suite as a customer production deployment.
+
+    Run in the image with the tree mounted anywhere but ``/app`` and the image's
+    own build marker stays visible, so ``is_production_deploy()`` is True for
+    every test: the tier env var is refused without a signed key and the API
+    fixtures raise ``ProductionDeployError``. That produced a fictitious ~382
+    failures on main that stood for a day and was used as a baseline.
+
+    This checks ``is_production_deploy()`` itself, deliberately not the project
+    root or the tier: with ``DOCKING_PRO_ROOT`` pointed at the mount the marker
+    is still found (its lookup ignores the env var by design, see
+    ``_build_mode_marker_paths``), so a root assertion passes during exactly the
+    fault it exists to catch, and the mis-mount sets the marker, not the tier.
+
+    It runs once, against the real environment, before collection. Tests that
+    simulate a production deploy do so with ``monkeypatch`` inside the test and
+    are unaffected.
+    """
+    from docking_pro.licensing.license_manager import is_production_deploy
+
+    if is_production_deploy():
+        raise pytest.UsageError(
+            "test suite is running as a customer production deployment "
+            f"(is_production_deploy() is True: {_production_deploy_cause()}); the usual cause "
+            "is mounting the tree somewhere other than /app in the container — "
+            "mount it with -v <tree>:/app -w /app"
+        )
+
+
 @pytest.fixture(autouse=True)
 def _reset_cancel_flag():
     """A cancel requested by one test must not leak into the next.
