@@ -120,8 +120,23 @@ def test_oversized_box_blocked_without_forced_grid() -> None:
 
 
 def test_binder_band_is_not_applied_to_gnina_cnn_score() -> None:
+    """Unchanged intent, now asked of the row rather than of the label.
+
+    This asserted ``"n/a" in _binder_band(-9.0, "gnina")``, which withheld the
+    band from every GNINA row — including the ones carrying a genuine Vina
+    kcal/mol score, which is defect D4 of the 2026-12-27 verification audit.
+    A row says it is ranked on the CNN affinity by holding that affinity in
+    its score column, so that is what is asked here. The test's own subject —
+    a CNN score never gets a Vina band — is untouched; see
+    tests/test_label_vs_contents.py for the full matrix.
+    """
     assert _binder_band(-9.0, "vina") == "Strong"
-    assert "n/a" in _binder_band(-9.0, "gnina")
+    cnn_ranked = {
+        "Scoring_Engine": "gnina",
+        "Docking_Score_kcal_mol": 7.4,
+        "CNN_Affinity_kcal_mol": 7.4,
+    }
+    assert "n/a" in _binder_band(7.4, "gnina", record=cnn_ranked)
 
 
 def test_comparable_is_the_default_and_all_is_inspection() -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import glob
 import json
+from collections.abc import Mapping
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -16,10 +17,16 @@ from docking_pro.pipeline.pose_validity import (
     POSE_VALIDITY_CHECKS_COLUMN,
 )
 from docking_pro.export.derived_columns import (
+    CNN_AFFINITY_COLUMN,
+    ENGINE_COLUMN,
+    GNINA_ENGINE,
+    SCORE_COLUMN,
     annotate_diversity,
     apply_derived_columns,
     derived_column_names,
     derived_columns_csv_comment_lines,
+    ranks_on_cnn_affinity,
+    row_has_kcal_score,
     score_size_bias_note,
 )
 from docking_pro.export.ligand_provenance import (
@@ -327,13 +334,39 @@ def _row_primary_score(row: pd.Series, *, gnina_enabled: bool) -> float | None:
 
 
 def docking_score_column_label(df: pd.DataFrame) -> str:
-    """Human-readable docking score column title reflecting the active scoring engine(s)."""
-    if df.empty or "Scoring_Engine" not in df.columns:
+    """Header for the docking score column, named from what the column holds.
+
+    Used by the Streamlit results table and its filters.  Keyed off the set of
+    engine *labels* this called a GNINA-labelled frame "GNINA CNN affinity
+    (kcal/mol)" whatever was in it — which is wrong twice over on the rows
+    where it matters.  A ``cnn_scoring: none`` run, and GNINA results read on
+    a tier without ``Feature.GNINA``, both hold a genuine Vina kcal/mol score
+    under a ``gnina`` label; and CNN affinity is a predicted pK, never
+    kcal/mol (``shared/score_direction.py``, ``limitations.py``), so the old
+    string named two different quantities at once.
+
+    The question is per row — ``ranks_on_cnn_affinity`` — and the header is
+    only allowed to name a quantity that is true of every row under it.
+    """
+    if df.empty or ENGINE_COLUMN not in df.columns:
         return "Docking score (kcal/mol)"
-    engines = {str(value).lower().strip() for value in df["Scoring_Engine"].dropna().unique()}
-    if engines == {"gnina"}:
-        return "Docking score — GNINA CNN affinity (kcal/mol)"
-    if "gnina" in engines:
+    engines = {str(value).lower().strip() for value in df[ENGINE_COLUMN].dropna().unique()}
+    engines.discard("")
+    if GNINA_ENGINE in engines:
+        # Only a GNINA row can be ranked on a CNN affinity, so only then is
+        # the per-row pass worth its cost on a screening-sized frame.
+        cnn_ranked = [ranks_on_cnn_affinity(record) for record in df.to_dict("records")]
+        if all(cnn_ranked):
+            return "Docking score — GNINA CNN affinity (predicted pK)"
+        if any(cnn_ranked):
+            return "Docking score — see Scoring_Engine column"
+    if engines == {"vinardo"}:
+        return "Docking score — Vinardo (kcal/mol)"
+    if engines == {GNINA_ENGINE}:
+        # Labelled GNINA, holding the Vina affinity GNINA still reports. The
+        # same sentence Efficiency_Basis puts on these rows.
+        return "Docking score — Vina (kcal/mol) from a GNINA run"
+    if (engines - {"vina", GNINA_ENGINE}) or len(engines) > 1:
         return "Docking score (kcal/mol) — see Scoring_Engine column"
     return "Docking score — Vina (kcal/mol)"
 
@@ -407,10 +440,57 @@ def _collapse_export_by_parent(df: pd.DataFrame) -> pd.DataFrame:
     return working.drop_duplicates(subset=subset, keep="first").reset_index(drop=True)
 
 
-def _binder_band(score: float | None, scoring_engine: str | None = None) -> str:
-    engine = str(scoring_engine or "vina").lower().strip()
-    if engine not in {"", "vina"}:
-        return "n/a — heuristic Vina band only"
+#: The band is withheld, never guessed, when the row is not on the Vina scale.
+BINDER_BAND_WITHHELD = "n/a — heuristic Vina band only"
+
+
+def _row_is_on_the_vina_band_scale(record: Mapping[str, Any]) -> bool:
+    """True when this row's score is the quantity the -8.0 / -6.0 cuts describe.
+
+    Decided from what the row *contains*, not from what its run calls itself —
+    the bug class PR #102 named.  Three cases, and they are not the same test:
+
+    - Vina (or an unlabelled row, which the export defaults to Vina): yes.
+    - Vinardo: **no, deliberately.** ``row_has_kcal_score`` says yes, and is
+      right to for the efficiency metrics, but Vinardo re-weights Vina's terms
+      and scored every ligand 0.86-3.22 kcal/mol less negative on this app's
+      own probe (docs/VALIDATION.md).  The thresholds have never been
+      re-derived for that scale, so reusing them would relabel the molecule.
+      This suppression is documented in docs/SCIENTIFIC_LIMITATIONS.md.
+    - GNINA: per row.  ``cnn_scoring: none``, and GNINA results read on a tier
+      without ``Feature.GNINA``, both leave a genuine Vina affinity in the
+      score column with no CNN affinity beside it — those rows are on the Vina
+      scale and get a band.  A row ranked on the CNN affinity, a predicted pK,
+      does not.  That is exactly ``row_has_kcal_score``.
+
+    Anything else fails closed.
+    """
+    engine = str(record.get(ENGINE_COLUMN) or "vina").lower().strip()
+    if engine == "vinardo":
+        return False
+    if engine in {"", "vina"}:
+        return True
+    if engine == GNINA_ENGINE:
+        return row_has_kcal_score(record)
+    return False
+
+
+def _binder_band(
+    score: float | None,
+    scoring_engine: str | None = None,
+    record: Mapping[str, Any] | None = None,
+) -> str:
+    """Strong / Medium / Weak, or the withheld string.
+
+    *record* is the whole row where the caller has one; both shipped callers
+    do.  Without it the engine label and the score are all there is, which for
+    a GNINA row means no CNN affinity is visible — the same reading
+    ``row_has_kcal_score`` gives such a row.
+    """
+    if record is None:
+        record = {ENGINE_COLUMN: scoring_engine, SCORE_COLUMN: score}
+    if not _row_is_on_the_vina_band_scale(record):
+        return BINDER_BAND_WITHHELD
     if score is None or pd.isna(score):
         return "Unknown"
     if score <= -8.0:
@@ -570,7 +650,21 @@ def build_export_dataframe(
             "Parent_Ligand_ID": parent_id,
             "Enum_Type": enum_type,
             "Docking_Score_kcal_mol": score,
-            "Heuristic_Binder_Band": _binder_band(score, engine),
+            # Banded from what the row holds, not from the engine label: a
+            # GNINA run with the CNN off, or read on a tier without
+            # Feature.GNINA, carries a genuine Vina score. See
+            # _row_is_on_the_vina_band_scale.
+            "Heuristic_Binder_Band": _binder_band(
+                score,
+                engine,
+                record={
+                    ENGINE_COLUMN: engine,
+                    SCORE_COLUMN: score,
+                    CNN_AFFINITY_COLUMN: (
+                        row.get("best_cnn_affinity") if gnina_enabled else None
+                    ),
+                },
+            ),
             "Target": target_name,
             "Status": _row_status(row, run_status_cache),
             "Scoring_Engine": engine,
