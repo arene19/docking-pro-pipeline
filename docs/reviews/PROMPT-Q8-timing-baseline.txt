@@ -1,0 +1,61 @@
+PROMPT Q8 — A DEFENSIBLE PERFORMANCE BASELINE
+
+Run this on a quiet machine, alone. It exists because the screening-power
+benchmark (Q2) had to write off its own wall-clock figures.
+
+WHY THIS EXISTS
+
+Q2 measured 2.8x variance in per-compound throughput across chunks of a single
+identical run -- 19.0, 13.3, 24.5, 11.5 and 32.2 s/compound -- caused by nothing
+but other work on the same machine. Its release gate wanted to fail a regression
+at 5x. A gate whose noise floor is half its threshold cannot distinguish a real
+regression from a busy afternoon, so Q2 correctly refused to publish a mean and
+left the performance floor null. A null floor reports as "skip", never as "pass",
+so right now nothing is being gated at all.
+
+Your job is to produce the one number Q2 would not invent.
+
+WHAT TO DO
+
+1. Establish quiet. Before measuring, confirm no other docking container, test
+   suite or benchmark is running, and that the host is not mid-sleep. Note what
+   you checked. `time.monotonic()` does not advance while the Docker Desktop VM
+   is suspended, which has already corrupted one set of elapsed figures -- so
+   record wall-clock start and end times too, and reconcile them against the
+   monotonic delta. If they disagree, the machine slept and the run is void.
+
+2. Measure a small, fixed, committed ligand set -- enough compounds for the
+   median to mean something, few enough to finish in one sitting. Reuse Q2's
+   benchmark set rather than inventing one; it is already licence-clean.
+
+3. Repeat the whole run at least three times. One run gives you a number with no
+   way to tell whether it is the 11.5 or the 32.2.
+
+4. Publish median and spread, never a mean. State the number of repeats, the
+   machine, the core count, and whether anything else was running. If the spread
+   is still wide on a quiet machine, say so plainly and recommend against a
+   performance gate rather than shipping one that will cry wolf.
+
+5. Set the floor from the median with explicit headroom, and write down the
+   reasoning where the next person will find it -- a decision record under
+   docs/decisions/, in the style of the ones already there. Say what the gate
+   will and will not catch.
+
+HOUSE RULES
+
+- Merge commits only. No rebase, no force-push, no stash. Work in a worktree.
+- Tests: `-q -rf`, no `-x`. The image has no pytest-timeout, so `--timeout` fails
+  instantly. The suite has a large pre-existing failure set; a branch is clean
+  when its failure IDs match main's, not when the count is zero.
+- Do not touch docs/VALIDATION.md's existing measured results. Add to it; never
+  restate someone else's figure as though you had measured it.
+- If the honest answer is "this cannot be gated reliably on this hardware", that
+  is an acceptable deliverable. Say it, with the evidence. Do not manufacture a
+  threshold to fill the slot.
+
+CONTEXT
+
+docs/reviews/HANDOVER-2026-12-26-feature-wave.md has the state of the wave this
+belongs to. GitHub Actions has been refusing jobs since 2026-12-14 over billing,
+so CI cannot run your gate even once it exists -- write it to be correct when CI
+returns, and verify locally meanwhile.

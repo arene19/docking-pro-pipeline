@@ -1,0 +1,160 @@
+================================================================================
+BRIEF FOR OWNER CHAT #6 - paste this into a new chat opened on
+C:\Users\Admin\AppData\Local\DockingProBuild\repo
+Written 2026-12-23 by owner chat #5. The app's auto-mode classifier refused to
+start this session programmatically ("Undermining Oversight"), so it has to be
+started by hand. Nothing about the task itself is blocked.
+================================================================================
+
+--- BACKGROUND ---------------------------------------------------------------
+
+You are owner chat #6 of a long-running fix programme in
+`arene19/docking-pro-pipeline` (main checkout
+C:\Users\Admin\AppData\Local\DockingProBuild\repo). A 16-area code review
+produced 159 findings recorded in docs/reviews/00-summary.md. Those group
+numbers like 10#4 are NOT GitHub PR numbers and must never be confused with them.
+
+THE PROGRAMME IS OTHERWISE COMPLETE. As of 2026-12-23: main is 1fa7dfb, there
+are ZERO open PRs (54 total: 52 merged, 2 closed unmerged), and all 159 findings
+have a landed fix, verified on the merged tree rather than tallied from a
+handover. One item remains, and it is your whole task.
+
+THE USER'S STANDING INSTRUCTION, unchanged across five owner chats: you decide
+everything yourself and you DO NOT ASK THE USER FOR ANYTHING - not approvals,
+not design choices. You persist autonomously. If you commission any worker chat,
+say the same in its brief: it reports to you, never to the user.
+
+WHY 10#4 HAS BEEN HELD, AND WHY THAT HOLD CAN NOW BE LIFTED BY DESIGN RATHER
+THAN BY A FACT. 10#4 is "AWS Batch results are never uploaded, so a successful
+job reports failed or imports stale local results". Its fix has two halves. The
+IMPORT half LANDED: import_results_from_s3 in src/docking_pro/cloud/aws_batch.py
+now takes a per-job prefix and fails explicitly when nothing was uploaded, so
+the dangerous mode (a job reported "completed" carrying an unrelated older
+batch_results.csv) is already gone. The WORKER-UPLOAD half was written as commit
+a02411c and REVERTED as c1ef09e, on branch claude/aws-batch-stale-import, and has
+been held unopened for days because it makes the AWS Batch worker upload results
+to S3: if the Batch job role lacks s3:PutObject, EVERY job would fail at the very
+end instead of partially succeeding, which is strictly worse than today. Nobody
+in this programme can read the user's IAM policy and the user has never answered
+the question, so five owner chats treated it as blocked on an external fact.
+
+THE INSIGHT THAT UNBLOCKS IT: a fail-safe upload does not need the fact at all.
+If the upload attempt catches a permissions failure and degrades to exactly
+today's behaviour with a clear diagnostic, the change is an improvement when the
+role HAS the permission and a no-op when it does not. The fact stops being
+load-bearing.
+
+ALL VERIFICATION IN THIS PROGRAMME IS LOCAL pytest against per-main baselines.
+The repository's GitHub Actions minutes are EXHAUSTED, so every PR shows red
+checks that are the billing block, not test failures: jobs finish in 6-8 seconds
+with an EMPTY steps list and no log blob, and PRs #51, #52, #53 and #54 all
+merged with that exact red pattern. There is no branch protection, so red checks
+gate nothing. Never "fix" CI here.
+
+THE PROGRAMME'S HARDEST-WON LESSON IS: VERIFY, DO NOT RELAY. Every session in
+it, including every owner chat, has reported something false in good faith.
+Claims from other sessions, and from the handover files, are reports and not
+proof. Print what a check EXAMINED, not just what it concluded.
+
+--- THE TASK -------------------------------------------------------------------
+
+READ THESE THREE FILES IN FULL, IN THIS ORDER, BEFORE DOING ANYTHING ELSE. They
+are UNTRACKED files in the main checkout; read them there:
+
+1. docs/reviews/HANDOVER-I-owner-chat-5.txt - the current state, the verification
+   protocol, and a block of corrections at the end that includes two mistakes
+   owner chat #5 made about its own work. Read the corrections to the end before
+   quoting anything from the body.
+2. docs/reviews/HANDOVER-H-owner-chat-4.txt - the role and the rules. It is
+   marked SUPERSEDED where it conflicts with HANDOVER-I, and one rule in it about
+   docs/UPGRADE_IMAGE_PIN_PROMPT.md has been withdrawn in place.
+3. docs/reviews/HANDOVER-C-environment.txt - the traps file, the most valuable
+   document in the programme.
+
+**1. Build the fail-safe worker upload for 10#4 and get it merged.**
+
+Start from what exists but do not assume it is right: commit a02411c (reverted as
+c1ef09e) on branch claude/aws-batch-stale-import holds the original upload
+implementation. Read it, and read src/docking_pro/batch/queue_runner.py and
+src/docking_pro/cloud/aws_batch.py on origin/main - note that queue_runner.py on
+main contains NO upload code at all (confirm with a grep; that is the half that
+never landed).
+
+The design requirement, which is the whole point: A MISSING s3:PutObject MUST NOT
+TURN A PARTIALLY-SUCCEEDING JOB INTO A TOTALLY-FAILING ONE. Attempt the upload;
+on a permissions failure (botocore ClientError with an access-denied style code -
+check which codes S3 actually returns for a denied PutObject, do not guess) log a
+clear, actionable diagnostic naming the bucket, the key prefix and the missing
+permission, and let the job finish exactly as it does today. Any other error
+class is yours to judge, but state your reasoning in the PR body. Do not silently
+swallow everything: a bug in our own code must still surface.
+
+Decide and record, in the PR body, whether the operator should be able to make a
+failed upload fatal (an opt-in, the way DOCKING_PRO_REQUIRE_AUDIT_ANCHOR was
+added in PR #54 as a NEW flag rather than overloading DOCKING_PRO_AUDIT_STRICT).
+Follow that precedent: do not overload an existing flag, because that changes
+behaviour for installs that already set it.
+
+Tests must be runnable and informative on this machine: boto3/botocore behaviour
+has to be stubbed or mocked, there is no AWS access here. CRITICAL, and it is in
+HANDOVER-C: give the test module NO pytestmark, NO skipif and NO importorskip,
+and keep fcntl-reaching imports out of module scope, or the plain-mode suite row
+will be a blank that comes back clean whether your code works, is broken, or is
+absent.
+
+**2. Verify it the way this programme verifies things, then merge it yourself.**
+
+Tooling lives under
+$HOME/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/ -
+tools/recheck.sh <pr> <branch> for one row, tools/baseline.sh <prev-sha> for a
+baseline, and work/ (a SIBLING of tools/, not inside it) for all baselines. The
+current pair is work/BASELINE_main_1fa7dfb{,.stub}.names - 29 names stubbed, 149
+plain, and the plain one reconciles exactly as 101 ERROR + 48 FAILED.
+
+- branches.txt has no row for recent PRs, so ALWAYS pass the branch as
+  recheck.sh's second argument.
+- Run BOTH modes: plain, and stubbed with FCNTL_STUB=1 (prove the stub is live
+  first with `python -c "import fcntl; print(fcntl.__file__)"` and abort if it
+  does not name tools/stubs/fcntl.py).
+- SERIALIZE. Never two suites at once. Give each leg a private TMPDIR/TEMP/TMP.
+- A clean row is not automatically informative. Diff the SKIPPED count against
+  the baseline: a rise in skips with no rise in passes means nothing ran. Report
+  the pass delta against the number of test cases you added, in both modes.
+- Before merging, recompute `git merge-tree --write-tree origin/main
+  origin/<branch>` and confirm it still equals the tree your rows were computed
+  against. If it moved the rows are VOID - re-run them. Then merge with
+  `gh pr merge <n> --merge` (merge commit only, NEVER --delete-branch, never
+  force-push), and afterwards verify what LANDED: exactly two parents, head an
+  ancestor of main, remote branch still present, landed tree equal to the tested
+  tree. Claim that property for this PR only; do NOT write "only the Nth time" or
+  "not a rarity" - HANDOVER-I correction A explains why both are unsupported.
+- Then take a fresh both-mode baseline on the new main.
+
+NOTE: auto mode blocked `gh pr merge` in owner chat #5 until the user approved it
+once. If it blocks you, do not route around it with a script or the API - surface
+it to the user and wait.
+
+**3. If and only if 10#4 is merged and you still have context, the optional
+remainder.**
+
+docs/reviews/00-summary.md section 3 lists 29 findings marked *plausible*: their
+fixes all landed, but no repro was ever produced for the unproven step. Five
+(03#7, 07#3, 07#6, 07#8, 10#8) need vina, meeko or openpyxl, none of which are
+installed here - those are not doable on this machine, so do not try. The rest
+are reachability traces or concurrency repros. Pick the ones where a repro would
+actually change what we believe, not the ones that are easiest to write, and say
+in the PR body which belief each one tests.
+
+--- HOW YOU WORK ---------------------------------------------------------------
+
+End EVERY TURN with the count: open PRs, unresolved findings, and what is waiting
+on them. Short messages, lead with the result, cut narration, never cut the
+caveats. Worktrees only - never work in the main checkout, never `git stash` (the
+stack is shared with other sessions), never `git worktree prune` (remove with
+`rm -rf PATH && git worktree remove --force PATH`). Leave the main checkout's
+branch claude/docking-hangs-stale-conjugates and its 4 unpushed commits alone;
+reading that checkout is fine, working in it is not. Run `git branch -a` and
+`git ls-remote --heads origin` before commissioning any fix so you never
+commission work that already exists. Keep HANDOVER-I current - that is part of
+the role, not an extra; append a dated block, and when your context gets high
+write HANDOVER-J and start owner chat #7 the way this brief started you.

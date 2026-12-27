@@ -1,0 +1,37 @@
+=== RUN ORDER — 7 chats, one prompt each ===
+
+WAVE 1 — start these three at the same time, three separate chats.
+  PROMPT-Q1-consensus-scoring.txt        Opus 5 / high      pipeline engines, RunPage (no Dockerfile: Vinardo confirmed free)
+  PROMPT-Q2-screening-power-benchmark.txt Opus 5.5 / medium  benchmark, scripts, ci.yml, VALIDATION.md
+  PROMPT-Q3-compound-registry.txt        Opus 5.5 / medium  db, api, new React page
+  No shared files. Q1 and Q3 both add a Feature enum member but at different,
+  named anchors, so the merge is clean.
+
+WAVE 2 — start when Q1's argv-limit fix merges; runs alongside Q1/Q2/Q3.
+  PROMPT-Q4-ligand-efficiency.txt        Opus 5 / high
+  Scoped to `export/` and `web/src/` only, so it cannot collide with the open
+  Wave 1 branches. It still precedes Q5/Q6, which need its extension point.
+
+WAVE 3 — only after Q4 is merged. Start these two at the same time.
+  PROMPT-Q5-pose-validity.txt            Opus 5 / high
+  PROMPT-Q6-scaffold-diversity.txt       Opus 5.5 / medium
+  Both append to Q4's registry. Q5 inserts after the ligand-efficiency entry,
+  Q6 appends at the end — different anchor lines, no conflict.
+
+WAVE 4 — only after all six are merged to main.
+  PROMPT-Q7-verification.txt             Opus 5 / high
+  Checks the work is real, that the three results-column chats did not clobber
+  each other, that docs and LIMITATIONS_BULLETS stayed in sync, and that the
+  Q2 benchmark gate still holds on merged main.
+
+MODEL NOTE
+Anything editing src/docking_pro/pipeline/ or src/docking_pro/viz/ is pinned to
+Opus 5 (high): 5.5 and 5.6 get safety-flagged on this project's pipeline and
+visualisation code. The 5.5/medium chats carry a fallback line telling them to
+switch to Opus 5 high rather than narrow the task if they get flagged.
+
+WHY THIS ORDER
+Q4/Q5/Q6 all write to the derived-column registry, EXPORT_COLUMNS in
+src/docking_pro/export/report_export.py (~line 183), web/src/pages/ResultsPage.tsx
+and src/docking_pro/export/pdf_export.py. Running them in parallel would mean three
+worktrees editing the same four files. Everything else is genuinely disjoint.

@@ -1,0 +1,58 @@
+Continue the Docker-free Windows install (option B) for Arene Docking. Goal: make
+shipping to customers, their setup, updates, bug reports and my support work as easy
+as possible for me in the future.
+
+READ FIRST, in this order:
+1. docs/INSTALL_ROUTE_B_PLAN.md — the full plan (bundled WSL distro, one installer for
+   every customer, licence on first launch, code-only and full updates with a signed
+   manifest, error codes + refs, "Report this problem", our own report endpoint on AWS,
+   scripts/release.sh, the lead-time list). Decisions 1–6 are already taken; do not
+   reopen them unless a test proves one wrong, and then say so plainly.
+2. docs/INSTALL_ROUTE_B_SPIKE.md — what was tested on 2026-12-24 on my dev machine
+   (all passed) and the "Findings that change the plan" and "Still open" lists.
+3. docs/INSTALL_OPTIONS.md and docs/decisions/PLIP_AND_INSTALL_ROUTE.md for background.
+The spike distro AreneDocking-spike and C:\Users\Admin\AreneSpike\ (setup.sh, the
+spike serve script, rootfs.tar/.tar.gz, parity\) still exist; reuse them.
+
+PART 1 — finish testing. For each "Still open" item, either run it here or, when it needs
+a machine I must provide, write a self-contained script I can copy to that machine and
+run as a normal user, which prints a results block I paste back to you:
+- Clean Windows 11 PC where our distro is the only one: first-run WSL enable, import,
+  serve, Leave running lifetime (WSL idle shutdown) with no other distros running.
+- Locked-down corporate image: WSL disabled by policy, AppLocker/WDAC on wsl.exe,
+  standard user without admin, antivirus scanning ext4.vhdx, proxy.
+- Mirrored networking and a VPN client. Changing C:\Users\Admin\.wslconfig affects all
+  my WSL distros and Docker Desktop: ask me before touching it, and restore it after.
+- Full validation benchmark (scripts/run_validation_benchmark.py), Docker vs the WSL
+  distro, scores must be identical. Long: run it in the background.
+- GPU edition: GNINA on the WSL NVIDIA driver, if this machine has an NVIDIA GPU.
+Record every result in docs/INSTALL_ROUTE_B_SPIKE.md, and fold anything that changes the
+design back into the plan (mark settled items "(spike: pass)").
+
+PART 2 — plan, change, fix. Re-read the plan against these goals and fix anything that
+makes them harder than needed:
+- me: one command to release, one command to read a report, error code -> fix ->
+  update reaching the lab with no manual packaging;
+- labs: one download, one installer, licence on first launch, it just opens like a
+  normal app, updates in one click (or from a file offline), errors that show a code
+  and a ref and a Report button, nothing proprietary leaves the PC by default.
+Then write docs/SHIPPING_RUNBOOK.md: one page for future me — onboarding a customer
+(licence key, what to send), cutting a release, promoting beta -> stable, pulling a bad
+release, answering a report by ticket/code/ref, what to tell IT about WSL.
+
+PART 3 — start building, in the plan's order, after Part 1's results allow it. Steps 13–15
+(error catalogue, Report a problem, report endpoint) do not depend on WSL and help
+today's Docker customers too, so they may go first. One PR per plan step.
+
+RULES:
+- Repo rules from memory apply: worktrees only, one branch per PR off main, no stash, no
+  force-push, merge commits, and nothing is merged without my explicit say-so per PR.
+- docs/INSTALL_ROUTE_B_PLAN.md and docs/INSTALL_ROUTE_B_SPIKE.md are currently untracked
+  in the main checkout; commit them first on their own docs branch.
+- Never stop or remove my Docker containers or images, or WSL distros other than
+  AreneDocking-spike* ones you create. Cleanup commands are in the spike log.
+- Use Opus 5 for code in the docking pipeline or visualisation (5.5/5.6 get flagged there).
+- Lab structures, SMILES and results must never leave a PC by default.
+- My weekly usage is limited: batch work, keep messages short, and before stopping write
+  where you are into docs/INSTALL_ROUTE_B_SPIKE.md so the next chat can pick it up.
+- Report plainly what passed, what failed and what you could not test.

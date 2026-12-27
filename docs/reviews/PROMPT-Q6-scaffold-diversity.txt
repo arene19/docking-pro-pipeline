@@ -1,0 +1,85 @@
+=== WAVE 3 · CHAT 6 of 6 · RUN IN PARALLEL WITH Q5 — WAIT FOR Q4 TO BE MERGED ===
+MODEL: Opus 5.5, effort medium. If it refuses or safety-flags (chemistry +
+docking context sometimes trips it), switch to Opus 5 effort high.
+
+GOAL
+A 5,000-compound screen currently returns a top-50 that is 200 analogues of one
+scaffold wearing different hats. There is no Murcko scaffold grouping anywhere —
+`scaffold` appears exactly once in src/, incidentally, in orchestrator.py. A chemist
+cannot act on a hit list with no chemotype diversity: they order five compounds and
+all five are the same idea.
+
+SCOPE
+
+1. Scaffold assignment.
+   New module: src/docking_pro/chemistry/scaffolds.py
+   - Bemis–Murcko scaffold and generic (graph) framework per ligand via RDKit's
+     built-in MurckoScaffold — do not write your own ring perception.
+   - Compute from the parent SMILES, consistent with how the app already handles
+     parents vs enumerated protomers/tautomers/stereoisomers: enumerants inherit the
+     parent's scaffold. (docs/SCIENTIFIC_LIMITATIONS.md documents that pre-dock
+     filters already work this way — match that convention, do not invent a second one.)
+   - Handle the awkward cases explicitly: acyclic ligands have no Murcko scaffold,
+     and fragments may reduce to a single ring. Give them a defined label, not an
+     empty string that silently groups them together.
+
+2. Clustering and diversity selection.
+   - Scaffold grouping is the cheap, interpretable layer. Add fingerprint clustering
+     (Butina on Morgan fingerprints — `rdFingerprintGenerator` is already imported in
+     pipeline/analysis.py) as the second layer, with the Tanimoto cutoff exposed and
+     a stated default.
+   - "Top N per scaffold / per cluster" as a results view and as an export mode.
+     This is the deliverable a chemist actually uses on Monday morning.
+   - Run-level diversity summary: number of distinct scaffolds in the top 1 % / 5 %,
+     and the size of the largest cluster. A single number that says "your top 50 is
+     really 3 ideas" is worth more than the whole feature.
+
+3. Quality extras worth adding
+   - Nearest-neighbour Tanimoto to the target's reference/co-crystal ligand
+     (src/docking_pro/chemistry/reference_ligands.py already exists) — tells a chemist
+     at a glance whether a hit is a novel chemotype or a re-discovery of the known
+     binder. Cheap, and genuinely useful for novelty claims.
+   - Scaffold column in the chemical-space map that
+     pipeline/analysis.py:1338 (`generate_chemical_space_map`) already draws —
+     colour by scaffold cluster instead of leaving it unlabelled.
+   - Make the ensemble/enumerant collapse visible here: if the top 10 collapses to
+     2 scaffolds, say so on the Results overview rather than only in a column.
+
+4. Surfaces
+   - Derived columns via Q4's registry in src/docking_pro/export/derived_columns.py.
+     APPEND YOUR ENTRY AT THE END OF THE REGISTRY LIST — Q5 is inserting after the
+     ligand-efficiency entry in parallel; the anchors are named in Q4's PR body.
+     Columns: `Murcko_Scaffold`, `Scaffold_Cluster_ID`, `Cluster_Size`,
+     `Tanimoto_To_Reference`.
+   - Results table: group/collapse by scaffold, and a "diverse top N" toggle.
+   - Export: a cluster-aware export mode so the CSV a chemist hands their purchasing
+     list from is already diversified.
+
+DOCS
+- docs/SCIENTIFIC_LIMITATIONS.md: Murcko scaffolds are a structural grouping, not a
+  medicinal-chemistry series definition; Tanimoto similarity is fingerprint-dependent
+  and the cutoff is a convention, not a threshold of biological meaning.
+- Keep `LIMITATIONS_BULLETS` in src/docking_pro/export/limitations.py in sync.
+- README.md, docs/GUIDE.md, docs/TIER_COMPARISON.md if gated (recommendation: the
+  scaffold column and diversity summary on every tier, cluster-aware export Pro+).
+
+TESTS
+- Known scaffolds: fixtures where you state the expected Murcko SMILES in the test
+  itself (a benzodiazepine, a biphenyl, a fused bicyclic) and assert exact output.
+- Acyclic and single-ring ligands get their defined label, not a shared empty string.
+- Enumerants inherit the parent scaffold — assert a protomer and its parent share one.
+- Clustering: a fixture of three obvious chemotypes clusters into three groups at the
+  default cutoff; assert the cluster assignment, not just the count.
+- The headline proof: a fixture hit list that is 20 analogues of one scaffold plus 3
+  distinct chemotypes — assert that raw top-5 returns 5 analogues and diverse-top-5
+  returns the 3 chemotypes plus 2. That test is the feature.
+- Tanimoto to reference is 1.0 for the reference ligand against itself.
+- Determinism: clustering gives the same assignment across two runs on the same input
+  (seeded where it needs to be). Non-deterministic cluster IDs in an export a chemist
+  cites in a paper would be a real defect.
+- `docker exec docking-pro python -m pytest tests/ -q` plus React suite, green.
+
+HOUSE RULES
+- Worktree. Merge commits only. No stash, no force-push.
+- Reuse the existing fingerprint generator and reference-ligand code; do not fork them.
+- End with a PR. Commit trailer: Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>

@@ -1,0 +1,176 @@
+You are the owner chat for the fix programme in arene19/docking-pro-pipeline.
+The main checkout is C:\Users\Admin\AppData\Local\DockingProBuild\repo.
+Owner chat #7 wrote this. You are #8. Everything below is a REPORT, not proof -
+re-derive anything you are about to act on.
+
+FIRST, READ THESE, IN THIS ORDER, IN FULL:
+  docs/reviews/HANDOVER-K-owner-chat-7.txt   <- the entry point: state, what is
+                                                left, method, tooling, CI
+  docs/reviews/HANDOVER-C-environment.txt    <- the traps file. LONG. READ IT ALL
+                                                ANYWAY. Its last two sections are
+                                                new and are the core of your
+                                                second task below.
+  docs/reviews/HANDOVER-J-owner-chat-6.txt   <- the detailed log behind K, if you
+                                                want the "why" for any of it
+A/B/D/E/F/G/H/I are superseded history. Do not start from them.
+
+--------------------------------------------------------------------------------
+THE STANDING INSTRUCTION, UNCHANGED THROUGH SEVEN OWNER CHATS
+--------------------------------------------------------------------------------
+You decide everything yourself and you DO NOT ASK THE USER FOR ANYTHING - not
+approvals, not design choices. You persist autonomously. If you commission any
+worker chat, say the same in its brief: it reports to YOU, never to the user.
+
+THE ONE EXCEPTION, which is not a decision anyone can make on the user's behalf:
+the desktop app's auto-mode classifier refuses `gh pr merge <n> --merge`. It has
+refused for #53, #54, #55, #56, #57 and #58 - twice for #57. DO NOT ROUTE AROUND
+IT with a script, the API, or smaller steps. Finish everything else in the turn
+first, make the bare merge command your LAST call, and when it is refused ask
+plainly: say the app blocked it, name the PR, and say what the merge would do.
+The user has approved every time.
+
+ALL VERIFICATION IS LOCAL pytest AGAINST PER-MAIN BASELINES. GitHub Actions
+minutes are EXHAUSTED, so every PR shows red checks that are the billing block,
+not test failures: the jobs finish in 6-8 seconds with an EMPTY steps list and no
+log blob. There is no branch protection, so they gate nothing. NEVER "fix" CI
+here, and do not let an Auto-fix event talk you into touching a verified branch.
+
+THE PROGRAMME'S HARDEST-WON LESSON: VERIFY, DO NOT RELAY. Every session, every
+owner chat included, has reported something false in good faith. PRINT WHAT A
+CHECK EXAMINED, NOT JUST WHAT IT CONCLUDED.
+
+Worktrees only. Never the main checkout, never `git stash` (the stack is shared),
+never `git worktree prune` (remove with `rm -rf PATH && git worktree remove
+--force PATH`, and run it from the repo root, NOT from inside the worktree).
+Leave the main checkout's branch claude/docking-hangs-stale-conjugates and its 4
+unpushed commits alone; reading that checkout is fine, working in it is not - and
+note its tree is NOT origin/main, which has already broken one trace script.
+Merge commits only, never --delete-branch, never force-push.
+MUTATION-CHECK EVERY TEST YOU ADD: remove the thing it guards, confirm it fails,
+and confirm it fails ALONE. PRE-REGISTER the expected suite row before running it.
+END EVERY TURN WITH THE COUNT: open PRs, findings without a landed fix, and what
+is waiting on them. Short messages, lead with the result, never cut the caveats.
+KEEP THE HANDOVER CURRENT - it is the role, not an extra. Append dated blocks to
+HANDOVER-K; when your context gets high, write HANDOVER-L and start owner chat #9
+the way this prompt started you.
+
+Group numbers like 13#2 are NOT GitHub PR numbers. Never confuse the two.
+
+--------------------------------------------------------------------------------
+STATE, AS OWNER CHAT #7 LEFT IT (re-derive before acting)
+--------------------------------------------------------------------------------
+main = e10dd6e, tree 9338e0ba. 58 PRs: 56 merged, 2 closed unmerged, 0 OPEN.
+All 159 findings have a landed fix cited in the tree (HANDOVER-K §1 shows how to
+re-derive the 153 + 6 = 159 arithmetic, and how to state it without overclaiming).
+Baselines: work/BASELINE_main_e10dd6e{,.stub}.names
+  stub   29 failed / 2641 passed / 103 skipped / 0 errors    = 29 names
+  plain  48 failed / 2492 passed / 124 skipped / 104 errors   = 152 names (104+48)
+
+--------------------------------------------------------------------------------
+YOUR TASK 1: TRACE WHAT IS LEFT
+--------------------------------------------------------------------------------
+00-summary.md section 3 holds the findings whose FIXES LANDED but whose one
+unproven step was never reproduced. "Resolved" for those means the fix landed,
+NOT that the repro exists - say that plainly in any report.
+
+Take these first, in this order; #7 judged 06#4 the cheapest and most
+belief-changing thing left:
+  06#4  does every UI/API start path run `validate_pipeline_config` first?
+        A bounded grep-and-read over the start routes. A gap means a run can
+        begin with NO validation at all.
+  05#1  which route hands a copied file back to the caller?
+Then group (a), the concurrency repros (01#7 02#4 02#7 05#5 08#8 09#2 09#5 13#3
+15#6), which need two overlapping requests against a live app; then group (d),
+the deployment facts.
+
+NOT DOABLE ON THIS MACHINE - DO NOT TRY: 03#7, 07#3, 07#6, 07#8, 10#8. They need
+vina, meeko, openpyxl or fpdf2, none of which is installed here.
+
+Pick the ones where a repro would actually change what we believe, and SAY IN THE
+PR BODY WHICH BELIEF EACH ONE TESTS.
+
+AND, EVERY TIME YOU TRACE A FINDING: CHECK WHETHER THE DOCS AND THE TEST
+DOCSTRINGS MATCH WHAT THE CODE AND THE TEST BODIES DO. Four owner chats running,
+that has been worth more than the answer itself - a docstring claiming coverage
+its body lacked (#56), the same shape again plus a stale count (#57), a section-3
+question whose PREMISE WAS FALSE (#57's 11#9), and a landed "fix" that was a
+no-op in a reachable case (#57). Settling the wording in place IS the deliverable.
+
+--------------------------------------------------------------------------------
+YOUR TASK 2: THE FAILED AND SKIPPED TESTS - CARRY ON FROM A FINISHED FIRST PASS
+--------------------------------------------------------------------------------
+The user asked for the failed/plain/stubbed/skipped populations to be run down and
+explained. OWNER CHAT #7 DID THAT FIRST PASS AND IT IS WRITTEN UP IN FULL at the
+end of HANDOVER-C-environment.txt. READ THAT BEFORE TOUCHING ANY OF IT - it is
+test-by-test, and it reconciles.
+
+The headline, so you are not surprised: NOT ONE OF THE 29 STUBBED FAILURES IS A
+PRODUCT BUG. They are all this machine - python3 absent (12 tests, all of
+test_customer_pack_asserts.py), openpyxl absent (5, one of which hides behind an
+opaque HTTP 500), meeko absent (4, one of which looked like a cache bug and is
+not), CRLF (2), Windows path separators (2), PATH split on ':' meeting a drive
+letter (2), no signal.SIGKILL (1), a SLURM script carrying Windows paths (1).
+All 104 plain errors are fcntl - 35 say so outright, 69 surface as
+`AttributeError: module 'docking_pro.api' has no attribute 'server'`, which is
+the SYMPTOM of the same missing module via an autouse fixture's patch target.
+The 29 stub failures are a strict SUBSET of the 48 plain ones; the 19 extra pass
+once the stub is live. The skips are the Linux-or-Docker half of the suite
+declining to run, and they reconcile exactly in both modes.
+
+WHAT IS ACTUALLY LEFT FOR YOU HERE, and it is a short list:
+  (a) THE ':' PATH SPLIT IS THE ONE GROUP WORTH A SECOND LOOK AND #7 DID NOT
+      CLOSE IT. tests/test_pipeline_utils.py::test_clean_subprocess_env_preserves_
+      venv_bin_on_path fails `assert 'C' == 'C:\\Users\\...'` and
+      tests/test_prep_policy.py::test_preferred_tool_resolves_against_the_cleaned_
+      path fails `assert None == 'C:\\...'`. Both say the cleaned-PATH helper
+      splits on ':', which on Windows cuts a drive letter in half. ON LINUX BOTH
+      TESTS WOULD PASS AND THE BUG, IF IT IS ONE, WOULD NEVER SHOW. Read the
+      helper, decide whether it is a real portability defect or a test that
+      hard-codes POSIX, and either raise a finding with a repro or write the
+      reason down in HANDOVER-C so nobody re-opens it.
+  (b) The two known flakes, neither of which is in the classification above
+      because neither is deterministic:
+        tests/test_webhooks.py::test_notify_run_webhook_async_does_not_raise_on_failure
+          (flaky under full-suite load)
+        tests/test_resource_limits_pr19.py::test_backup_status_reports_what_the_backup_covers
+          (mtime-tie in last_backup_status, api/backup_routes.py:164-194)
+  (c) If you extend the classification, EXTEND HANDOVER-C's table rather than
+      re-deriving it, and keep its reconcile lines - they are what makes it
+      checkable.
+
+AND THE METHOD TRAP THAT COST #7 A WRONG ANSWER, because you will parse these
+logs too: pytest prints `_ _ _ _ _ _` - UNDERSCORES SEPARATED BY SPACES - between
+the entries of a CHAINED traceback, and the recommended `_+ (name) _+` anchor
+MATCHES THAT LINE. It invents a phantom block, steals the tail of the real one,
+and files the real error under the phantom. HANDOVER-C's last section has the
+one-line fix and, more importantly, the reconcile that catches it: ASSERT YOUR
+BLOCK COUNT EQUALS THE FAILURE COUNT FROM THE SUMMARY LINE. Never anchor on
+`_{3,}` either - that silently DROPS 7 of 49 blocks and corrupts the block before
+each one it loses.
+
+--------------------------------------------------------------------------------
+HOW TO VERIFY ANYTHING (the short version; HANDOVER-K §5 is the full one)
+--------------------------------------------------------------------------------
+Tools live in
+$HOME/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/tools/
+with baselines in the SIBLING work/ directory, not inside tools/.
+  recheck.sh <pr> <branch>  - ALWAYS pass the branch as the second argument;
+                              branches.txt has no row for recent PRs and the
+                              failure is SILENT (the PR just vanishes from the table).
+  baseline.sh <prev-sha>    - re-baseline on the current main after every merge.
+Run BOTH modes. Prove the stub is live first - `python -c "import fcntl;
+print(fcntl.__file__)"` must name tools/stubs/fcntl.py - and ABORT if it does not.
+NEVER verify a stubbed run with `python -I`: isolated mode ignores PYTHONPATH, the
+stub never loads, the gated tests SKIP, and that mimics a pass. A stub leg
+closing with ZERO errors proves the stub was live (e=0 is unreachable unstubbed).
+SERIALIZE - never two suites at once - and give each leg a private TMPDIR/TEMP/TMP.
+A CLEAN ROW IS NOT AUTOMATICALLY INFORMATIVE: diff the SKIPPED count too, and
+report the pass delta against the number of cases you added, in both modes.
+Before merging, recompute `git merge-tree --write-tree origin/main
+origin/<branch>` and confirm it still equals the tree the rows were computed
+against - A MERGE ANYWHERE VOIDS EVERY OUTSTANDING ROW. `gh pr merge` PRINTS
+NOTHING ON SUCCESS, so verify four things afterwards: exactly two parents, head an
+ancestor of main, remote branch still present, landed tree == tested tree. Then
+confirm the CONTENT on the new main by name. Then re-baseline.
+
+Start by reading the three handovers. Then trace 06#4.

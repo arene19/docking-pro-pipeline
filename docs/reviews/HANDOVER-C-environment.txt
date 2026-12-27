@@ -1,0 +1,1052 @@
+Environment notes for the docking-pro-pipeline review work. Read this before running
+anything; it is the same for every chat (merge queue = handover A, open findings = B).
+
+WHERE THINGS LIVE - canonical, and scratchpads get cleared
+  ~/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/
+    tools/STATE.md              read first: current main, what is merged, the groups
+    tools/recheck.sh <pr>       one PR: main merged in, whole suite, web/cargo, one TSV row
+    tools/batch.sh <group>      a whole group in one run, one table
+    tools/baseline.sh           re-establish the baseline on current main
+    tools/verify_merge.sh       after merging, confirm main holds the tested tree
+    tools/webcheck.sh           local web-build + desktop-cargo-check, exactly as CI runs
+    tools/FINDINGS_COVERAGE.md  which findings each PR actually covers
+    work/BASELINE_main_<sha>.names   the baseline per main SHA
+    work/reverify_0986934.tsv        the 2026-12-22 all-branch verification
+    work/reports_from_repo/          earlier sweep + web/desktop results
+Do not create a second copy of this inside the repo - that mistake was made once and
+cleaned up.
+
+RUNNING THE SUITE
+  python -m pytest -q -p no:cacheprovider --continue-on-collection-errors --timeout=180 tests -rfE
+~3.5 minutes. ~149 failures and errors is NORMAL (about 100 are API tests needing fcntl,
+absent on Windows). Compare by name set:
+  grep -aE "^(FAILED|ERROR) tests/" log | sed -E 's/ - .*//' | sort -u
+
+TRAPS, EACH OF WHICH HAS ALREADY COST REAL TIME
+- An EMPTY failure list is what a KILLED run looks like, not a perfect one. One such run
+  printed "zero new failures, 163 gone" and nearly got reported as a triumph. ALWAYS
+  confirm the log reached its "N passed, N failed" summary line before comparing anything.
+- A run that appears to take hours is the laptop sleeping. A run killed at ~20% was the
+  WSL bash problem below. Neither is a slow suite.
+- Three full-suite runs were lost to tests that HANG rather than fail: Windows ships
+  C:\Windows\System32\bash.exe (the WSL launcher) and CreateProcess searches the system
+  directory before PATH, so a bare "bash" ran the launcher even though shutil.which found
+  Git's bash. Fixed in merged #29 (tests/_bash.py resolves the real bash). If you check
+  out a branch that predates #29, merge main in first or those tests will hang the run.
+- pytest-timeout is installed. On Windows it can only abort the whole run, not step past a
+  hung test.
+- PYTHONPATH separator on Windows is ';' not ':' - a "src:stubs" value silently fails.
+- `tests/test_webhooks.py::test_notify_run_webhook_async_does_not_raise_on_failure` is
+  flaky under full-suite load. It passes in isolation and on main. Do not attribute it to
+  a branch without re-running it in isolation first.
+- On Windows a killed child process still answers os.kill(pid, 0) while Popen holds its
+  handle, so it reads as alive. This bites tests that check whether a process died.
+- Removing a worktree: `rm -rf PATH && git worktree remove --force PATH`. Never
+  `git worktree prune` - on Windows git follows links in it and can delete real files.
+- Do not edit or delete a shell script while a run of it is in flight; bash reads a script
+  as it executes.
+- There are ~40 registered worktrees from parallel sessions. Some may still be in use.
+  Do not clear them without asking.
+
+NOT INSTALLED HERE: vina, meeko, openpyxl, fcntl, ruff. Docker is unresponsive; WSL bash
+times out. node 24 (CI pins 20), npm 11, cargo 1.96. `npm ci` works in web/.
+
+ADDED 2026-12-22, AFTER THE MERGE QUEUE RAN IN PARALLEL WITH FIX SESSIONS
+- NEVER run two full suites at the same time. They collide on
+  %TEMP%\docking_pro_job_store\.api_jobs.json.tmp with WinError 32 and the loser takes a
+  spurious error (seen in test_thin_client_e2e). A row produced while another suite was
+  running is not evidence and must be re-run.
+  THE FIX IS TMPDIR, NOT WAITING. Set TMPDIR to a private folder per run - that isolates
+  %TEMP%\docking_pro_job_store and actually prevents the collision. Waiting for other pytest
+  processes is only a mitigation and it is not sufficient: two queues can still start
+  together, which happened to the api-findings session a second time after it began waiting.
+- The per-PR rc_<pr>.{log,names,new,gone} files are SHARED across sessions AND across modes.
+  A rc_<pr>.names sitting on disk may be from a different session, a different mode, or a
+  run from hours ago - rc_34.names was a stale 149-name file from 14:23 while rc_34 was
+  still mid-run. This is the killed-run trap wearing a different hat: before trusting any
+  names file, confirm it belongs to the run you mean, and that that run reached its
+  "N passed, N failed" summary line.
+- A PRIVATE WORK DIRECTORY MUST HOLD EVERY BASELINE_main_*, NOT JUST THE CURRENT PAIR.
+  Isolating WORK is the right answer to the collision hazard above, but recheck.sh resolves
+  `baseline_for "$(git rev-parse --short origin/main)"` AT RUN TIME, so a private WORK seeded
+  with only today's pair breaks the moment main moves. The viz-findings session seeded
+  01947fd, main became 2c9326c, and its next run would have exited "ERR ... no baseline for
+  2c9326c". Note the failure direction is the good one - it refuses to run rather than
+  comparing against the wrong main - but the run is lost either way. Copy all of them.
+- Keep a superseded row as keep_<pr>_<mode>_<sha>.* so rows cut against different mains
+  cannot be confused for each other. Verified working: keep_41_plain_01947fd.* carries its
+  summary line, 0 new / 0 gone, 149 names, and is unmistakably an 01947fd row rather than
+  being passed off as current.
+- Collisions only ADD failures, they never remove them. So a row with NEW = 0 cannot have
+  been rescued by a concurrent suite, and only NEW > 0 rows need an isolated re-run. Tested
+  live: a foreign pytest overlapped PR 41's window at 16:39-16:40 and that row still came
+  back NEW = 0 with accounted equal to collected. Check the baseline side too - an inflated
+  baseline is the dangerous direction, because it can mask a real new failure in a PR row.
+- NEVER verify a stubbed run with `python -I -m pytest`. Isolated mode implies -E and so
+  IGNORES PYTHONPATH, which is how the stub is put on the path - so the stub never loads and
+  the API tests report SKIPPED, exactly mimicking the blind spot the stub exists to defeat.
+  Confirmed here: `python -I -c "import sys; print(sys.flags.ignore_environment)"` prints 1.
+  PROVE THE STUB IS LIVE BEFORE TRUSTING A STUBBED RESULT:
+    python -c "import fcntl; print(fcntl.__file__)"
+  must name tools/stubs/fcntl.py. And remember that a SKIPPED test and a PASSING test both
+  leave a names file equally clean, so "clean" alone never shows a gated test ran.
+- THE PLAIN RUN IS INCAPABLE OF REPORTING AN API REGRESSION, NOT MERELY SILENT ON ONE.
+  The loose version of this - "about 100 API tests are never collected" - is wrong and
+  comforting. Measured from two #41 rows, stubbing moves base collected only 2580 -> 2587:
+  just ~7 tests are truly never collected. The other ~113 ARE collected; they ERROR at setup
+  and therefore already sit inside the 149-name floor, as the 101 errors and 19 of the 48
+  failures. An already-erroring test cannot report a NEW regression, because its name is in
+  the baseline either way. So a genuine break in an API route would not change the plain name
+  set at all. This is the inflated-floor masking problem applied to the stub gap itself.
+- SCOPE A PR BY WHAT api/ IMPORTS, NOT BY WHICH FILES LIVE UNDER api/. This is what made
+  four PRs look checked when they were not: #43 viz/pose_interactions.py, #44
+  pipeline/dry_run.py (a MODULE-LEVEL import at api/server.py:54), #45 viz/publication_plots.py
+  and #46 pipeline/protein_prep.py are all consumed by api/ routes while living outside it.
+  Use `git grep <symbol> origin/main -- 'src/docking_pro/api/*'` to decide, never a path prefix
+  and never a working-tree grep (see the stale-worktree trap above).
+- A MERGE ANYWHERE VOIDS EVERY OUTSTANDING ROW, not just rows for PRs sharing files with what
+  landed. File disjointness decides what can be BATCHED; it does not preserve a row across a
+  change of main, because the merge tree changes. Seen three times in one day. Recompute the
+  trees after every merge and re-verify anything still open.
+- WALL-CLOCK TIME IS NOT EVIDENCE OF ANYTHING ON THIS MACHINE, and neither is a results file
+  being absent. The plain 0573caa baseline took 6332s (1h45m) against ~200s for every other
+  plain run in the queue - the laptop slept mid-run. It still reached its terminal summary
+  line and its name set was byte-identical. Judge a run ONLY by its terminal summary line and
+  its name set. A file that is not there yet may be a run still in flight: two sessions read
+  that baseline as missing and nearly re-ran it, which would have cost two hours and changed
+  nothing.
+- branches.txt IS CHRONICALLY INCOMPLETE. Missing rows have now been found three times in one
+  queue: 6/7/9/11/12, then 43-46, then 47-50 (backups .bak through .bak4). Each gap makes
+  recheck.sh emit `ERR ... no such branch`, and batch.sh swallows stderr - so a batch over
+  those numbers yields rows with NO SUITE BEHIND THEM that look like results. Check the row
+  exists before trusting any table that covers a PR, or pass the branch explicitly as
+  recheck.sh's second argument, which skips the lookup entirely.
+- BEFORE RAISING AN ALARM ABOUT A MOVED PR HEAD, DATE THE COMMIT. A head you have no earlier
+  record of looks like a fresh push and usually is not. #24's head ae86e2c was read as "someone
+  has pushed to that PR"; `git log --format='%h %ad %an' --date=iso` dates it 2026-12-21 01:04,
+  a day before the activity it was blamed on. The real reason its row is void is the tree
+  change from main moving, which is reason enough on its own.
+
+
+ADDED 2026-12-22 ~20:40 - THE TMPDIR FIX IS NOT IN THE TOOLING. VERIFIED BY GREP, NOT ASSUMED.
+The entry above says "THE FIX IS TMPDIR, NOT WAITING". That describes what a SESSION must do
+for itself. recheck.sh, batch.sh, baseline.sh and lib.sh contain NO TMPDIR or TEMP handling of
+any kind - the only export in recheck.sh is CARGO_TARGET_DIR at line 37. So every row produced
+by batch.sh shares %TEMP%\docking_pro_job_store, and a session that isolates its own run
+protects only itself. This was live on 2026-12-22 at ~20:36: a coordinator suite with a private
+TMPDIR overlapped the merge queue's rc_49, which had none.
+  What bounds it, and the reasoning to apply rather than panic: collisions only ADD failures.
+  So a NEW=0 row cannot have been rescued by an overlap and stands; only a NEW>0 row needs an
+  isolated re-run. Check the baseline side too, but once both baselines for a main are complete
+  the inflated-baseline direction is out of play.
+  If you want isolation for a batch, set TMPDIR in the environment you invoke batch.sh from, or
+  patch recheck.sh - do not assume a previous session's note means the scripts do it.
+  PRECISELY: serializing is the only protection AVAILABLE RIGHT NOW, not the only protection
+  possible. The real fix is two lines in recheck.sh. Do NOT make that edit while runs are in
+  flight - bash reads a script as it executes, which is already a trap in this file, and the
+  batch.sh clobber bug was found that way. Do it before the next queue starts.
+  AND IT CUTS BOTH WAYS: an isolated TMPDIR protects the ISOLATED run's own output. It does
+  nothing to stop that run's processes contending for the files an UNISOLATED run is using, so
+  a session with a private TMPDIR running beside batch.sh still endangers the batch's rows.
+  Serializing is the only protection that works in both directions.
+
+ADDED 2026-12-22 - batch.sh WRITES ROWS AS EACH PR FINISHES, AND SWALLOWS recheck.sh's stderr.
+Read from the script: it prints the header, then appends each `recheck.sh $pr` row in a loop
+with `2>/dev/null`. Two consequences. A completed row is readable before the batch exits, so
+"the table is empty" early in a batch means not-yet, not nothing - one session reported no rows
+existing while a finished row sat on disk. And because stderr is discarded, an ERR from
+recheck.sh (a missing branches.txt row, a missing baseline) produces NO row at all rather than
+a visible error - so a PR silently absent from a table is the signature to look for, not a
+clean one.
+  A row is safe to read when its log's terminal summary line, its TSV row and its .new file
+  all carry the same minute and the same merged tree.
+
+ADDED 2026-12-22 - AUDITING WHAT THE USER ACTUALLY SAID: TWO KINDS OF REAL INPUT ARE NOT
+`type: "user"` ENTRIES. This cost a false accusation that two sessions had invented user
+instructions; both instructions were real. In the transcript JSONL:
+  1. AN AskUserQuestion ANSWER IS A tool_result. The answer is in the tool_result content and
+     in `toolUseResult.answers`. A filter that keeps only plain-text user turns discards it.
+     But a wrap_up button click DOES land as a plain user turn - so some clicks look like user
+     turns and some do not, which is what makes the wrong filter look self-consistent.
+  2. A MESSAGE TYPED WHILE A TURN IS RUNNING is a `queue-operation` enqueue plus an
+     `attachment` of type `queued_command` with `origin.kind: "human"` and `humanTurn: true`,
+     often removed again with reason `absorbed_mid_turn`. It is never a `type: "user"` entry.
+Grep the whole JSON for the phrase across every entry type and read toolUseResult,
+attachment.prompt and queue-operation content. A narrow filter here does not merely miss input,
+it manufactures a confident false negative about consent.
+
+ADDED 2026-12-22 ~20:45 - THE STUB IS NOT IN THE REPO, AND ITS PATH MUST BE cygpath -w'd.
+A session hand-rolled PYTHONPATH as `repo/tools/stubs` and lost a run to it. Verified here:
+  - repo/tools/stubs DOES NOT EXIST. The stub is at
+    ~/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/tools/stubs/fcntl.py
+  - lib.sh does `export PYTHONPATH="$(cygpath -w $TOOLS/stubs)${PYTHONPATH:+;$PYTHONPATH}"`.
+    The cygpath -w is load-bearing - a Git Bash path handed to Windows python is mangled, and
+    the separator is ';' not ':' (already noted above).
+  SO: set FCNTL_STUB=1 and let lib.sh do it. If you must build the environment yourself, read
+  lib.sh first and copy it, including the cygpath.
+ALWAYS PROVE THE STUB LIVE AND ABORT IF IT IS NOT. This is what turned that mistake into a
+loud failure instead of a fake CLEAN:
+    python -c "import fcntl; print('STUB_LIVE:',fcntl.__file__)" > stubcheck.txt 2>&1
+    grep -q "stubs" stubcheck.txt || { echo "ABORT: stub not live" >> stubcheck.txt; exit 1; }
+Without the abort, an unstubbed run SKIPS the gated tests and produces a clean name set -
+indistinguishable from a pass. Belongs beside the `python -I` trap, which is the same failure
+reached by a different route.
+
+ADDED 2026-12-22 - A PRESENCE MARKER THAT ALSO MATCHES THE UNMERGED TREE IS NOT A CHECK.
+Verifying that a combination worktree really contains both branches, a session cited
+"_needs_api_server appears five times, so #47 is present". That symbol appears five times in
+tests/test_run_lock_cancel_d4_d5.py on MAIN too - checked both refs - so an unmerged tree
+satisfies it identically. The #24 marker beside it WAS sound: _prune_jobs_in_memory appears
+twice on #24 and zero times on main.
+  THE TEST FOR A MARKER: would it be false if the thing were absent? Pick the CHANGE, not a
+  symbol near it - for #47 that is `timedelta(hours=1)` in that file, which main does not have.
+  This is the third cheap-check error in one day, after "is the file under api/" for
+  reachability and "search the user's turns" for consent. The shape recurs: a proxy that is
+  easy to grep, correlated with the truth, and silent when wrong. Prefer a check that fails.
+
+ADDED 2026-12-22 ~21:15 - A CLEAN PLAIN ROW IS BLIND BY TWO ROUTES, NOT ONE. The handovers
+named only the skipif. #47 is the clean example and both routes are live in its two changed
+tests, verified here from the branch and the baseline files, not relayed:
+  1. SKIPPED. tests/test_run_lock_cancel_d4_d5.py:45-47 defines
+     _needs_api_server = pytest.mark.skipif(not _HAS_FCNTL, ...) and it decorates
+     test_cancel_of_a_job_that_finished_after_the_snapshot_keeps_it_finished at :781. In plain
+     mode that test never runs.
+  2. ALREADY IN THE ERROR FLOOR. tests/test_api_server.py::test_job_poll_lifecycle has NO
+     guard, but it is line 26 of BASELINE_main_0573caa.names as
+     "ERROR tests/test_api_server.py::test_job_poll_lifecycle" - the module errors at
+     collection in plain mode, so the name is inside the 149-name floor and cannot register a
+     change in EITHER direction. test_api_server appears 46 times in the plain baseline and 0
+     times in the stub baseline.
+  SO: #47's plain row is not a weak gate, it is a BLANK - it comes back clean whether the fix
+  works, is broken, or is absent. Its verdict rests wholly on the stubbed row.
+  THE GENERAL FORM, which is what will catch the next session: a clean plain row says nothing
+  about a test that is SKIPPED, and equally nothing about a test already sitting in the error
+  floor. Two routes to the same false comfort. When judging whether a plain row informs you
+  about a specific change, check BOTH - grep the baseline for the test's name, and read the
+  branch for a skipif - before calling the row evidence.
+
+ADDED 2026-12-22 ~21:30 - "A NEW NAME IN THE PR'S OWN NEW TEST FILE = COLLECTION GAP" IS NOT A
+SOUND RULE. It was offered as a way to wave through plain-mode REGRESSED rows for api-touching
+PRs, and it would have licensed waving through the ONE row in tonight's batch that can carry
+real information. The fix is to read the file, not the newness of the name.
+  A new test file produces a plain-mode NEW name ONLY if it fails at COLLECTION, which requires
+  a MODULE-SCOPE import of something that transitively reaches fcntl. Three cases, all live in
+  the #48/#49/#50 batch and all checked from the branches rather than inferred:
+  1. GUARDED AT MODULE SCOPE -> collects, SKIPS, no new name. #48's new
+     tests/test_api_error_handling.py does `fastapi = pytest.importorskip("fastapi")` and
+     carries at line 22
+       pytestmark = pytest.mark.skipif(importlib.util.find_spec("fcntl") is None, ...)
+     with the api.server import INSIDE the `server` fixture. So it is clean-and-blank in plain
+     mode, like #47 - not REGRESSED. A REGRESSED row for #48 would be a real signal.
+  2. UNGUARDED BUT FCNTL-FREE -> collects AND RUNS, so the row is MEANINGFUL. #49's new
+     tests/test_audit_trail_binding.py imports only compliance/audit_trail and paths.
+  3. A NEW TEST ADDED TO A PRE-EXISTING UNGUARDED FILE -> runs. #50's
+     test_push_audit_event_names_the_api_caller goes into tests/test_eln_chemist_push.py, which
+     EXISTS on main, is 0 times in the plain floor, and has no pytestmark/skipif/importorskip
+     and no module-scope api import at all. So #50's plain row is the one that can actually
+     report something, and a REGRESSED naming that test would be a REAL failure.
+  HOW TO DECIDE IT, and it is cheap: read the file's module-scope imports and its pytestmark,
+  then TEST the chain rather than guess. With a private TMPDIR on 0573caa,
+  importing docking_pro.api.workspace_routes, api.auth, api.eln_station_routes,
+  integrations.eln.dispatch and compliance.audit_trail all succeed and `'fcntl' in sys.modules`
+  is False afterwards - so "it is under api/" does not imply "it needs fcntl" either. That is
+  the reachability trap of this file's earlier entry pointing the other way.
+ALSO: THE PLAIN FLOOR RECONCILES EXACTLY - 101 ERROR + 48 FAILED = 149 in
+BASELINE_main_0573caa.names. A cheap integrity check on any future plain baseline. The floor
+holds BOTH error shapes, per-test (ERROR tests/x.py::test_y) and file-level (ERROR tests/x.py),
+so a new collection failure can land in either form depending on whether the failing import is
+at module scope or inside a fixture.
+  TWO CORRECTIONS TO THE ENTRY ABOVE, both accepted from peer review and checked here:
+  - #49's new tests/test_audit_trail_binding.py imports docking_pro.paths at :21 as well as
+    compliance.audit_trail. Still fcntl-free, so the verdict stands, but "imports only X" was
+    wrong and that is the phrasing that stops the next reader checking.
+  - #50 touches TWO test files, not one. Besides the pre-existing test_eln_chemist_push.py it
+    adds a brand-new tests/test_eln_push_audit.py, absent from main, with NO pytestmark, NO
+    importorskip and only integrations.eln.dispatch/.base at module scope. So #50 is
+    informative in plain mode by BOTH routes of case 2 and case 3 above.
+  SO THE PRE-REGISTERED READING FOR THE 0573caa PLAIN BATCH IS: #49 and #50 informative, where
+  a REGRESSED verdict is REAL; #47 and #48 vacuous, where a CLEAN verdict proves nothing AND a
+  REGRESSED verdict is UNEXPECTED and must be stopped for, since neither can produce a new name
+  by the collection route at all.
+  HOW THE "only #50" ERROR PROPAGATED, which is the method note worth keeping: the owner chat's
+  own summary table marked #49 informative in one row and then described #50 as "the only row
+  that can report something" in the next. The two cells contradicted each other inside a single
+  artefact, and a reader propagated the stronger-sounding line without noticing the table
+  disagreed with itself. A summary line can contradict its own rows and still read as
+  confident - so when a table and its prose conflict, the prose is the one to distrust, and the
+  author should re-read the rows before anyone quotes the summary.
+
+ADDED 2026-12-22 ~23:30 - THE SKIPPED COUNT IS THE CHEAPEST PROOF THAT A CLEAN ROW IS VACUOUS.
+Measured from the five plain rc logs against main 0573caa, and this is the most compact
+evidence produced today that a CLEAN row and an INFORMATIVE row are different things:
+    baseline / #47 / #49 / #50 : 115 skipped
+    #48                        : 121 skipped (+6)   passed +0
+    #24                        : 118 skipped (+3)   passed +17
+  #48 added six new test CASES and skipped all six - its fcntl pytestmark firing - so its
+  CLEAN plain row is vacuous as a MEASURED FACT, not merely as an argument. #49 (+7 passed)
+  and #50 (+5 passed) at unchanged 115 skips show both their new suites ran in full.
+  #24 IS THE TRAP: plain CLEAN 0/0, stub REGRESSED 1/0. The TTL test is gated by
+  @_needs_api_server and SKIPS in plain mode, which is the +3. Anyone reading the plain table
+  alone concludes #24 is sound; the truth is #24 alone regresses that test and #24+#47 fixes it.
+  SO: when a plain row comes back CLEAN, diff the SKIPPED count against the baseline before
+  believing it. A rise in skips with no rise in passes means nothing ran.
+ALSO, A FILE HAZARD THAT BIT TODAY: the per-PR rc_<pr>.{names,new,gone} files are reused ACROSS
+MODES as well as across sessions. The plain batch overwrote the stub batch's files, so rc_24.new
+now reads EMPTY even though the stubbed NEW=1 is real. Read verdicts from the two TSVs
+(batch_adhoc_<main>.tsv and .stub.tsv), never from the per-PR files.
+AND: #49's plain run logged 7410.30s (2:03:30) against 320-380s for the others. Sleeping laptop
+again, not a hang - it reached its terminal summary line and its name set is exact.
+
+ADDED 2026-12-22 ~23:35 - A FOURTH CONSENT SHAPE: `last-prompt` / `lastPrompt`. THIS ONE IS THE
+RECORD OF WHAT THE USER TYPED, AND NO HANDOVER DOCUMENTED IT. I nearly reported that the
+merge-queue session had no user consent for #24 - which would have repeated today's worst error,
+the false accusation that two sessions invented user instructions - because my filter covered
+only the three shapes this file already listed.
+  THE ENTRY: {"type":"last-prompt","lastPrompt":"Merge #24","leafUuid":...,"sessionId":...}
+  It carries NO timestamp, so date it from the neighbouring entries (the #24 one sits beside
+  assistant entries at 2026-12-22T20:27:18-25Z). It is REWRITTEN repeatedly as the conversation
+  advances - ten copies with different leafUuids for one prompt - so count distinct values, not
+  occurrences.
+  WHY IT IS THE BEST CONSENT EVIDENCE AVAILABLE, not merely another shape: the deduped sequence
+  of lastPrompt values IS the user's typed-prompt history in that window. For merge-queue it
+  reads: "Merge batch 1" -> "continue everything" -> "Merge #38" -> "Merge all eight" ->
+  "Merge #24". The first four match independently-recorded programme history exactly, which is
+  what validates the fifth. One command:
+    python -c "import json;[print(json.loads(l).get('lastPrompt')) for l in open(F) if '\"last-prompt\"' in l]"
+  THE FULL LIST OF SHAPES REAL USER INPUT TAKES, now four, and a filter must cover ALL of them:
+    1. a plain `type:"user"` text turn - but BEWARE, in a side session most of these are
+       <task-notification> automated events, NOT the user; check the content, not the type
+    2. an AskUserQuestion answer - a tool_result, with the answer in toolUseResult.answers
+    3. a message typed mid-turn - a queue-operation enqueue plus an attachment of type
+       queued_command with origin.kind "human"
+    4. last-prompt / lastPuprompt - the typed prompt itself, timestampless
+  A wrap_up button click lands as (1); so some clicks look like user turns and some do not.
+  NOTE THE DIAGNOSTIC THAT SHOULD HAVE WARNED ME EARLIER: merge-queue's session had FIVE
+  "plain user text" entries and all five were <task-notification>, plus ZERO AskUserQuestion
+  answers. A session that has demonstrably acted on user lines all day cannot have no user
+  input - so "I found none" was evidence my filter was wrong, not that the input was absent.
+  WHEN A SEARCH RETURNS NO CONSENT, TREAT THAT AS A HYPOTHESIS ABOUT YOUR FILTER FIRST.
+ALSO, A TIMEZONE TRAP THAT COST ME A SECOND FALSE ALARM: transcript timestamps are UTC ("Z")
+and this machine's local time is UTC+3 (printed as "AST", Arabian Standard Time, NOT Atlantic).
+So a transcript whose last entry reads 20:31Z is current at 23:31 local. I briefly concluded a
+live session's transcript had been dead for three hours. Convert before alarming.
+
+ADDED 2026-12-22 ~23:55 - A PATH IN THIS FILE'S OWN "WHERE THINGS LIVE" SECTION IS WRONG.
+work/ IS NOT UNDER tools/. They are SIBLINGS:
+  ~/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/tools/   scripts, stubs
+  ~/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/work/    ALL baselines
+lib.sh sets WORK=$HOME/.claude/projects/C--...-repo/work. This file's "tools/work/BASELINE_main_<sha>.names"
+does not exist and `ls tools/work` fails outright, which reads as "the baselines are gone".
+THE DIRECTION OF THE FAILURE IS BAD: an absent-looking baseline invites a re-run, and this file
+already warns that a baseline that looks missing may be a run in flight. Two mistakes point the
+same way. Check the sibling before concluding anything is absent.
+
+ADDED 2026-12-22 ~23:55 - branches.txt STILL HAS NO ROW FOR 51, THE FOURTH GAP IN ONE QUEUE.
+Grepped: 24 is present, 51 is not, and .bak through .bak4 show the pattern repeating. Any
+recheck/batch covering #51 MUST pass claude/audit-log-tail-integrity-0fcdac as recheck.sh's
+second argument, which skips the lookup. Otherwise: ERR "no such branch", stderr swallowed by
+batch.sh, and #51 is SILENTLY ABSENT from the table rather than visibly failed.
+
+ADDED 2026-12-22 ~23:55 - WHERE A ROW'S PRIMARY EVIDENCE ACTUALLY LIVES, which settles the
+clobbered-log problem this file raises under the rc_* hazard.
+The TSV and any PROVENANCE note are both READINGS. recheck.sh prints its row to STDOUT, and a
+background job captures that in its own output file:
+  /c/Users/Admin/AppData/Local/Temp/claude/<host>/<session-uuid>/tasks/<id>.output
+Find it with: grep -rls "accounted=<N>" /c/Users/Admin/AppData/Local/Temp/claude
+That file is the script's own words and survives the rc_* files being overwritten by the next
+mode. Look for it BEFORE accepting a hand-written row or re-running a leg.
+AND READ THE SCRIPT ONCE, because it answers the question the clobber raises: recheck.sh does
+SUM=$(tail -1 rc_$PR.log) and emits TRUNCATED unless that line matches "[0-9]+ (passed|failed)".
+So CLEAN IS UNREACHABLE FROM A KILLED RUN, and ACCOUNTED (f+p+s+e-MODERR) must equal COLLECTED
+from a separate --collect-only run or the verdict becomes UNACCOUNTED. A CLEAN row with
+accounted==collected and missing=0 therefore self-verifies even with no log on disk. That is a
+property of the script, not a courtesy of the reader - which is why it is worth reading once.
+
+ADDED 2026-12-22 ~23:55 - THE CHEAPEST PROOF THE STUB WAS LIVE IS THE ERROR COUNT, and unlike
+grepping the stub path it is recoverable from a row alone, after the fact.
+A stubbed summary on this repo closes with e=0: 29 failed + 2577 passed + 103 skipped = 2709,
+no errors term. A PLAIN run on the same tree carries 101 errors. Zero errors is NOT REACHABLE
+unstubbed. So if a row's arithmetic closes with no error term, the stub was live for it.
+This is the "would the check be false if the thing were absent" test applied to the stub - and
+it beats the pre-run `python -c "import fcntl"` probe in one respect only: the probe must be
+run BEFORE the suite and can be lost, while this is derivable from the row itself months later.
+Keep doing the probe with its abort; this is the forensic fallback, not a replacement.
+
+ADDED 2026-12-23 (owner chat #6) - A SECOND FULL-SUITE FLAKE, BESIDES test_webhooks. IT
+COST ONE STUB LEG AND IT NAMES A TEST THE PR DID NOT TOUCH, WHICH IS THE DANGEROUS SHAPE.
+  tests/test_resource_limits_pr19.py::test_backup_status_reports_what_the_backup_covers
+Seen once as a REGRESSED 1/0 on PR #55's first stub leg; absent from the second stub leg,
+from the plain leg, from both 1fa7dfb baselines, and from a FULL STUBBED CONTROL SUITE run
+on unmodified origin/main (29 failed, 2615 passed, 103 skipped, 29 names).
+  THE MECHANISM, so nobody has to re-derive it: last_backup_status
+  (src/docking_pro/api/backup_routes.py:164-194) picks the newest backup with a STRICT
+  `path.stat().st_mtime > latest.stat().st_mtime`, and create_projects_backup names each
+  zip `arene-projects-<stamp>-<uuid4[:8]>.zip`, so the test's two successive backups are
+  always two distinct FILES. If they land on an EQUAL mtime, the strict `>` leaves the
+  FIRST-globbed (station-scoped) file as `latest`; the sidecar last_backup.json then names
+  the OTHER file, describes_latest is False, and `scope` comes back None instead of "all" -
+  exactly the assertion that fails. Timing-dependent, and it passes in isolation, as a file
+  (20/20) and paired with test_aws_batch.py.
+  THE METHOD POINT, which is the reusable part: a REGRESSED row naming a test outside the
+  PR's diff is NEITHER automatically a flake NOR automatically real, and isolation alone
+  does not settle it - this file already warns that a clean isolated pass proves little.
+  WHAT SETTLES IT is a FULL control suite on unmodified origin/main in the same mode. That
+  is four minutes and it is the only check that distinguishes "my branch did this" from
+  "this tree does this under load". Do that before either attributing it or dismissing it.
+
+================================================================================
+TRAP: SPLITTING A PYTEST LOG ON THE `ERROR at setup of` BANNER SILENTLY LOSES
+BLOCKS, AND CORRUPTS THE BLOCK BEFORE EACH ONE IT LOSES.
+Found 2026-12-23 by owner chats #5 and #4, each having made the mistake.
+================================================================================
+
+WHO THIS AFFECTS: ad-hoc analysis scripts only. THE PROGRAMME'S TOOLING IS SAFE
+and no row or baseline needs re-cutting - baseline.sh takes names from the SHORT
+TEST SUMMARY INFO section with `grep -aE "^(FAILED|ERROR) tests/"`, which is a
+different and robust shape, and recheck.sh reads counts off the terminal summary
+line. Neither touches the banners. Verified by reading both scripts.
+
+THE TRAP. To classify per-test errors you have to split the log on pytest's
+banner:
+    ____________ ERROR at setup of test_some_name ____________
+An anchor of `_{3,}` on either side LOOKS right and is wrong.
+
+MEASURED over all 102 `ERROR at setup of` banners in base_0c6d3d1.log:
+    trailing run = 1 underscore   :  5 banners
+    trailing run = 2 underscores  :  2 banners
+    trailing run >= 3             : 95 banners
+    trailing run = 0              :  0 banners   <- NEVER happens
+    (leading runs behave the same: 7 ones, 2 twos, rest longer, no zeros)
+So `_{3,}` drops exactly 5 + 2 = 7 of 49 in-file blocks. That is not a guess:
+owner chat #5's first pass reported "42 of 49" and 49 - 7 = 42 to the block.
+
+WHY, AND IT IS NOT WHAT IT LOOKS LIKE. The banner is not "losing" its
+underscores. Pytest pads the line to a FIXED WIDTH - 79 columns here, 99 of the
+102 banners are exactly 79 wide - and the underscore run shrinks as the test
+name grows, BOTTOMING OUT AT ONE ON EACH SIDE and never zero, because pytest
+always writes at least one as a separator. A name long enough overflows the
+width instead: the 4 non-79 banners are 83, 88 and 97 wide. The widest is
+    _ ERROR at setup of test_cancelling_another_users_job_is_refused_before_its_state_is_considered _
+one underscore each side - and note that is one of #56's own test names, so a PR
+that adds descriptive long names is exactly what walks into this.
+
+THE RULE: anchor on `_+` (one or more) or on the literal phrase
+`ERROR at setup of`. NEVER on a fixed-length or minimum-N run. `_+` is safe BY
+CONSTRUCTION, not by luck, because the measured floor is 1 and `_+` requires 1.
+
+WHY IT IS WORSE THAN A SIMPLE UNDERCOUNT. With `re.split` on a capturing
+pattern, a banner that fails to match does not vanish on its own - it stays
+inside the PREVIOUS block's body. So one bad anchor loses a block AND gives the
+preceding block a second traceback, after which any "classify by which exception
+appears in this block" logic misreads that block too. Two blocks wrong per miss,
+and the total still looks plausible. Owner chat #5 was one step from reporting
+41/1 as a complete 49-block classification.
+
+GENERAL FORM, and the reason this is in this file: a claim about N things
+verified against one of them is not verified. Both chats here grepped a single
+traceback, or trusted a single count, and wrote the conclusion as if it covered
+the set. Examine N, or say which one you examined.
+
+ADDED 2026-12-23 (owner chat #7) - THE MAIN CHECKOUT'S WORKING TREE IS NOT origin/main, AND
+AN AD-HOC TRACE SCRIPT RUN THERE SILENTLY ANSWERS ABOUT THE WRONG TREE.
+This file already says "never a working-tree grep". Here is the same trap reached by
+IMPORTING rather than grepping, which no entry covered:
+  PYTHONPATH=src python trace.py  in  C:\Users\Admin\AppData\Local\DockingProBuild\repo
+  -> ImportError: cannot import name 'is_safe_path_component' from docking_pro.paths
+That symbol EXISTS on origin/main. The main checkout sits on
+claude/docking-hangs-stale-conjugates with 4 unpushed commits, so its src/ is a different
+tree. The import failed loudly only because the symbol is missing outright.
+  WHY IT IS WORSE THAN THE GREP VERSION: a trace that happened to touch only symbols both
+  trees share - which is most of them - would have run to completion and produced a
+  CONFIDENT WRONG ANSWER about origin/main, with no error to warn anybody. A reachability
+  trace is exactly the kind of work that touches many shared symbols and one changed one.
+  THE RULE: run every trace, script and import-based experiment inside a worktree cut from
+  origin/main, not in the main checkout - the same rule as for tests, for the same reason.
+  Reading files in the main checkout with `git show origin/main:<path>` is still fine, and
+  is what to use when you only need the text.
+
+ADDED 2026-12-23 (owner chat #7) - `rm -rf PATH && git worktree remove --force PATH` FAILS
+WITH "Device or resource busy" IF YOUR SHELL IS STILL INSIDE PATH.
+Seen removing owner-chat-7-b2c4: the command ran from within the worktree and the rm failed,
+so the `&&` short-circuited and the registration survived. `cd` to the main checkout first,
+then remove. Check the result (`git worktree list | grep <name>` and `ls -d PATH`) rather
+than trusting the exit status of a compound command - the failure is quiet and leaves a
+registered worktree that a later session will find and may hesitate to touch, because this
+file also says not to clear other sessions' worktrees without asking.
+
+================================================================================
+ADDED 2026-12-23 (owner chat #7) - THE FAILURE FLOOR, CHARACTERISED TEST BY TEST
+ON main e10dd6e. NOBODY HAD DONE THIS, AND THE HEADLINE IS: NOT ONE OF THE 29
+STUBBED FAILURES IS A PRODUCT BUG. THEY ARE ALL THIS MACHINE.
+================================================================================
+
+WHY IT MATTERS: for the whole programme "29 failed / 48 failed + 104 errors" has
+been accepted as an opaque floor, and every row is judged by DIFFERENCE from it.
+That is sound, but it left nobody able to say whether the floor hid a real defect.
+It does not. Each number below was derived from the baseline logs, and the four
+that resisted classification were each run down individually.
+
+THE SHAPE OF THE FLOOR (both baselines on e10dd6e, reconciled exactly):
+  plain 152 names = 104 ERROR + 48 FAILED
+  stub   29 names =   0 ERROR + 29 FAILED
+  The 29 stub failures are a STRICT SUBSET of the 48 plain failures; there are
+  ZERO stub-only failures. The 19 plain-only failures all pass once the stub is
+  live (API key/auth, SCIM x6, OAuth x2, laptop audit x2, thin client, desktop
+  launch, job status, tier A/B...). This independently CONFIRMS this file's older
+  "19 of the 48 failures" claim, which until now had been asserted and not shown.
+
+ALL 104 PLAIN ERRORS ARE fcntl, AND IN TWO SHAPES. Parsed 104 error blocks out
+of 104:
+    69  AttributeError: module 'docking_pro.api' has no attribute 'server'
+    35  ModuleNotFoundError: No module named 'fcntl'
+  The 69 are the SYMPTOM, not a second cause: an autouse fixture resolves a patch
+  target on api.server, which never imported because fcntl is missing. This is
+  why grepping the plain log for "fcntl" finds only 54 hits while 104 tests
+  error - DO NOT read that gap as "some errors are something else".
+  By file: test_api_server 49, test_api_station_access 20,
+  test_desktop_auth_endpoint 17, test_scim_api 7, test_job_status_screen 4,
+  test_thin_client_e2e 3, then 1 each for tier_backlog_fixes, tier_ab_fixes,
+  job_store_corrupt, audit_regressions. 102 are per-test (`::`) and 2 are
+  file-level (job_store_corrupt, tier_backlog_fixes) - both shapes, as predicted.
+  test_api_server is 49 and not the 46 this file used to say: #56 added three.
+
+THE 29 STUBBED FAILURES, EVERY ONE ACCOUNTED FOR:
+  12  python3 absent. tests/test_customer_pack_asserts.py - the pack's assert
+      script runs under Git bash and calls `python3`, which does not exist on
+      this box ("python3: command not found" x24, two per test). ALL TWELVE
+      failures in that file are this one cause.
+   5  openpyxl absent. 4 fail with an explicit ModuleNotFoundError
+      (test_export_page_consistency x3, test_report_export x1). THE FIFTH IS THE
+      ONE THAT MISLEADS: test_results_export_routes::test_methods_and_report_
+      exports_empty fails as `assert 500 == 200`, with NO dependency named
+      anywhere in its output - because the route catches `Exception` and returns
+      HTTPException(500, detail=str(exc)), or a bare "Excel export unavailable".
+      A missing optional dependency reaches the API client as an opaque 500.
+      (Read from results_export_routes.py:2056-2077, not inferred.)
+   4  meeko absent. 3 are tests/test_orchestrator_post_dock_hbond.py, where
+      ligand prep fails ("Meeko failed for ...") so TargetA never reaches the
+      results and the assertions read KeyError 'TargetA' / 'TargetA' in {}.
+      THE FOURTH IS SUBTLE AND WAS MIS-DIAGNOSED TWICE BEFORE BEING RUN DOWN:
+      test_orchestrator_cache::test_orchestrator_keeps_ligand_cache_without_
+      admet_csv seeds a cache fingerprint containing prep_tool="meeko", but
+      `preferred_ligand_prep_tool()` returns "openbabel" here, so the identity
+      MISMATCHES, the orchestrator unlinks the cached .sdf/.pdbqt as stale, and
+      `assert sdf.exists()` fails. Nothing to do with ADMET or with the cache
+      logic being wrong - the test pins a tool this machine does not have.
+   2  CRLF vs LF. test_live_log x2: 'alpha\r\nbeta\r\n' == 'alpha\nbeta\n'.
+   2  Windows path separators. test_chimerax_export (expects '../../proteins/..')
+      and test_ensemble_io::test_extract_ensemble_zip_writes_members (asserts
+      every member startswith "proteins/ensemble/EGFR/", while the code returns
+      str(path.relative_to(workspace)) = backslashes).
+      *** THAT SECOND ONE CLOSES A LOOP FROM PR #58: it was the collateral
+      failure in all three of that PR's mutation runs, and it fails on
+      unmodified main for this reason - separators - with nothing whatever to do
+      with the ensemble containment guards it appeared to be reporting on. ***
+   2  PATH split on ':' meets a drive letter. test_pipeline_utils
+      (assert 'C' == 'C:\\Users\\...') and test_prep_policy (assert None == 'C:\\...').
+      *** CLOSED 2026-12-23 BY OWNER CHAT #8 - BOTH ARE TESTS HARD-CODING POSIX,
+      AND THE REAL DEFECT BEHIND THEM IS NOT THE SEPARATOR. See the last section
+      of this file. TWO STEPS, SO MIND WHICH FLOOR YOU ARE READING:
+        PR #59 marked both POSIX-only, so they SKIPPED rather than failed, and
+          the floor dropped by 2 in each mode: stub 29 -> 27 failed / 29 -> 27
+          names; plain 48 -> 46 failed / 152 -> 150 names (104 + 46 = 150).
+        PR #60 then FIXED the helper, so both tests are un-marked and PASS on
+          this box. Failures and names are unchanged at 27 and 150/27 - a skip
+          and a pass are indistinguishable in a names file - but stub skipped
+          goes 105 -> 103 and passes +4. ***
+   1  signal.SIGKILL absent on Windows. test_dock_timeout_kill.
+   1  SLURM script carries Windows paths. test_cloud_batch.
+  = 29.
+
+THE 103 STUBBED SKIPS ALSO RECONCILE EXACTLY, from a `-rs` run:
+    61  needs POSIX / bash / process groups / POSIX permissions
+    30  missing scientific dependency (rdkit+meeko 15, dimorphite_dl 6,
+        obabel/meeko/rdkit 3, then openpyxl, openmm, prody, rdkit, Meeko-in-image)
+    12  release artefact not on disk (packs, .env.customer.* templates, a PLIP
+        smoke-test output)
+  SO A SKIP HERE IS NEVER A SIGNAL ABOUT THE CODE. It is the Linux-or-Docker
+  half of the suite declining to run. That is also why the skip count is the
+  cheapest vacuity check on a CLEAN row, as this file already says.
+
+AND THE 124 PLAIN SKIPS RECONCILE AGAINST THEM EXACTLY, WHICH IS THE PART THAT
+MATTERS: 124 - 103 = 21, and EXACTLY 21 plain skips name fcntl in their reason
+("api.server needs fcntl (POSIX)", "the API job store needs POSIX fcntl",
+"could not import 'fcntl'", "API routes need fcntl (Unix) and rdkit", "...imports
+api/job_store.py, which needs fcntl"). ZERO stub skips name it, and there is NO
+skip reason present under the stub that is absent in plain. So the entire
+plain-vs-stub skip delta is fcntl, with nothing else mixed in.
+  THIS IS WHY THE SKIP DELTA IS A REAL CHECK AND NOT A FORMALITY: in plain mode
+  the fcntl population splits THREE ways - 104 ERROR, 19 FAILED, 21 SKIPPED - and
+  all three move together. A stubbed leg that shows plain-like skip numbers has a
+  dead stub. Both -rs runs reproduced their baselines to the test
+  (stub 29/2641/103/0, plain 48/2492/124/104), so these groupings are measured on
+  the same tree the baselines were cut from, not on a drifting one.
+
+HOW TO REDO THIS IN FIVE MINUTES RATHER THAN AN HOUR: parse the log's failure
+blocks and group them by their first `E <Exception>` line. AND MIND THE BANNER,
+BECAUSE THERE IS A SECOND VARIANT OF THIS FILE'S OWN TRAP - SEE BELOW.
+
+================================================================================
+ADDED 2026-12-23 (owner chat #7) - A SECOND BANNER VARIANT: `_ _ _ _ _` WITH
+SPACES IS A TRACEBACK SEPARATOR, AND IT INVENTS A BLOCK RATHER THAN LOSING ONE.
+================================================================================
+This file already warns that anchoring on `_{3,}` LOSES blocks. The opposite
+failure is live in the same logs and nobody had hit it: pytest prints
+    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+between the entries of a CHAINED traceback (seen at base_e10dd6e.stub.log lines
+407 and 410, inside test_dock_with_timeout_kills_stuck_process). The recommended
+safe anchor `_+ (name) _+` MATCHES THAT LINE: `_+` takes the first underscore,
+the capture takes `_ _ _ ... _`, and ` _+` takes the last.
+  THE DAMAGE: a PHANTOM block appears whose "name" is underscores and spaces, it
+  STEALS THE TAIL of the real block it sits inside, and the real test then shows
+  "(no E line)" while its actual error - here
+  `AttributeError: module 'signal' has no attribute 'SIGKILL'` - is filed under
+  the phantom. My first pass reported 30 blocks for 29 failures and attributed
+  SIGKILL to nothing at all.
+  THE FIX, and it is one line: after splitting, DROP any captured name matching
+  `^[_\s]+$` and append its body to the previous real block. Then assert the
+  block count equals the failure count from the summary line - that reconcile is
+  what catches both variants, and it is cheaper than reasoning about the regex.
+
+================================================================================
+ADDED 2026-12-23 (owner chat #8) - THE ':' PATH SPLIT IS CLOSED. BOTH TESTS
+HARD-CODE POSIX. THE REAL DEFECT BEHIND THEM IS NOT THE SEPARATOR, AND SWAPPING
+THE SEPARATOR WOULD FIX NOTHING - MEASURED, NOT ARGUED.
+================================================================================
+#7 left this as the one group worth a second look. Here is the answer, the
+measurement it rests on, and the reason nobody should re-open the two tests.
+
+THE HELPER, read from origin/main (pipeline/pipeline_utils.py:50-62):
+    env["PATH"] = ":".join(path_prefixes + ["/usr/local/bin", "/usr/bin", "/bin"])
+with path_prefixes = [str(Path(sys.executable).resolve().parent)] and, if the
+directory exists, "/opt/venv/bin".
+
+MEASURED ON THIS BOX (PYTHONPATH=src, inside a worktree cut from origin/main,
+NOT the main checkout - this file's own rule):
+    os.pathsep                 ';'
+    cleaned PATH               C:\Users\...\Python312:/usr/local/bin:/usr/bin:/bin
+    split on os.pathsep        ONE entry
+    entries that are dirs      []        <- not even the venv bin survives
+So off POSIX the cleaned PATH has ZERO usable entries, because the ':' join glued
+the drive letter onto /usr/local/bin.
+
+WHY THE TWO FAILURES ARE NOT PRODUCT BUGS - test by test, because "a claim about
+N things verified against one of them is not verified":
+  test_pipeline_utils::test_clean_subprocess_env_preserves_venv_bin_on_path does
+    `env["PATH"].split(":")` ITSELF and asserts entries[0] == venv_bin. The
+    TEST's own separator cuts 'C:' in half. It asserts a POSIX property of a
+    POSIX-only helper.
+  test_prep_policy::test_preferred_tool_resolves_against_the_cleaned_path
+    MONKEYPATCHES clean_subprocess_env away entirely, replacing it with
+    `lambda: {"PATH": f"{tool_dir}:/usr/bin:/bin"}`. It never touches the
+    production separator at all - it hard-codes its own, and shutil.which then
+    splits that on ';' and finds nothing.
+  BOTH ARE NOW skipif(os.name != "posix"), with the reason spelled out in place
+  and pointing at the two new tests below. On Linux they still run and still
+  guard. That is scoping, not suppression: coverage went UP, because the
+  off-POSIX behaviour had no test at all before.
+
+THE REAL DEFECT, AND IT IS A REPORTING ONE RATHER THAN A RUN-BREAKING ONE.
+`resolve_tool_path(name)` is
+`shutil.which(name, path=clean_subprocess_env()["PATH"])`, so off POSIX it
+returns None for EVERY tool. Its callers split two ways:
+  WITH a real-PATH fallback: workflow/run_manager.py:51
+      `resolve_tool_path(binary) or shutil.which(binary)`
+  WITHOUT one - and these are the PREFERENCE functions: protein_prep.py:110
+      and :112, inside preferred_receptor_prep_tool().
+  AND THE EXEC SITES FALL BACK TO THE BARE NAME: ligand_prep.py:247,
+      protein_prep.py:494, :859, :889 - `resolve_tool_path(x) or "x"` - which the
+      OS then resolves against the PARENT process's real PATH.
+MEASURED, with a fake mk_prepare_receptor.py and prepare_receptor.exe planted on
+the real PATH only:
+    shutil.which("mk_prepare_receptor.py")   -> the planted file
+    shutil.which("prepare_receptor")         -> the planted file
+    resolve_tool_path(both)                  -> None
+    preferred_receptor_prep_tool()           -> "openbabel"
+    what _try_meeko would exec               -> 'mk_prepare_receptor.py' (bare)
+AND protein_to_pdbqt DOES NOT DISPATCH ON THE PREFERENCE - read it, do not assume
+it: _try_meeko runs unconditionally and, on success, returns
+ReceptorPrepResult(..., "meeko"). So the reported preference and the tool that
+actually ran CAN DISAGREE, which is exactly what resolve_tool_path's own
+docstring says it exists to prevent. preferred_receptor_prep_tool's docstring
+claimed outright that "the reported preference cannot disagree with what
+protein_to_pdbqt manages to run". That sentence is FALSE off POSIX and has been
+corrected in place - the fourth docstring in four owner chats to claim coverage
+its code does not have.
+
+THE PROOF THAT THE SEPARATOR IS NOT THE DEFECT, which would otherwise be an
+opinion: MUTATION - join with os.pathsep instead of ':' - fails
+test_cleaned_path_is_joined_with_a_literal_colon AND NOTHING ELSE. The
+under-reporting test still PASSES, because with os.pathsep the venv bin becomes a
+real entry but the tools are still not inside it, so resolve_tool_path still
+returns None and the preference still says "openbabel". A separator-only change
+fixes nothing. That is why this is written up as a defect in the FALLBACK
+structure, not in the join.
+
+THE FIX - LANDED IN PR #60, AND IT IS NOT THE FIX THIS PARAGRAPH ORIGINALLY
+NAMED. #59 proposed "POSIX entries only on POSIX, AND resolve_tool_path falls
+back to shutil.which(name) otherwise". The second half turned out to be
+unnecessary and would have WEAKENED the thing resolve_tool_path exists for: once
+clean_subprocess_env's PATH off POSIX is `venv bin` + the inherited PATH, joined
+with os.pathsep, resolve_tool_path already resolves correctly against it and
+returns an ABSOLUTE path. Adding a separate fallback would have reintroduced a
+second resolution route for the exec sites to disagree about. One branch, one
+place. #59's mutation 5 (which DID apply the two-part version) still did its job:
+it proved the repro would go red when a fix landed, and it did.
+  WHAT #60 ACTUALLY CHANGES, and why it is not a loosening: off POSIX the
+  bare-name fallback at the exec sites was ALREADY resolving against the real
+  PATH, so the same binary is selected either way. What changes is that it is now
+  named as an absolute path, so what gets REPORTED and what gets EXECUTED are the
+  same thing. And the venv now takes precedence over an inherited conda entry,
+  which the bare-name route never did. POSIX is byte-for-byte unchanged.
+  THE REFACTOR AND THE REASON FOR IT: the branch lives in a new
+  `_cleaned_path(prefixes, *, posix, inherited, sep)` because os.name CANNOT BE
+  PATCHED to simulate POSIX - pathlib reads the same attribute and raises
+  `NotImplementedError: cannot instantiate 'PosixPath' on your system`. Found by
+  trying it. Passing the three values in makes BOTH branches measurable from
+  either host, instead of the POSIX one resting on an argument about what
+  os.pathsep equals.
+  AND THE TWO TESTS #59 MARKED POSIX-ONLY ARE UN-MARKED AND RUN EVERYWHERE AGAIN.
+  Both ends were wrong: the helper hard-coded ':' AND the tests did. So the
+  floor goes the other way this time - stub skipped 105 -> 103, back to the
+  figure it held for the whole programme before #59, with passes +4.
+  NOT CLAIMED, BECAUSE IT WAS NOT MEASURED: whether the broken PATH in env= also
+  breaks resolution for the six subprocess call sites that pass it
+  (covalent_prep:241, docking_engine:460, gnina_engine:141, ligand_prep:248,
+  pocket_detection:227 and :388, protein_prep:132). On Windows CreateProcess
+  searches the CALLING process's PATH for a bare name, so it probably does not -
+  but that is reasoning, not a measurement, and this file's rule is to say which.
+
+NEW TESTS (tests/test_pipeline_utils.py, both collect and RUN in BOTH modes):
+  test_cleaned_path_is_joined_with_a_literal_colon
+  test_off_posix_the_preference_under_reports_a_tool_that_is_on_the_real_path
+    (skipif POSIX)
+
+================================================================================
+ADDED 2026-12-23 (owner chat #8) - THE HANDOVER FILES ARE NOT IN THE REPO. THEY
+ARE UNTRACKED FILES IN THE MAIN CHECKOUT ONLY, AND NO HANDOVER SAID SO.
+================================================================================
+`git ls-tree --name-only origin/main docs/reviews/` lists ONLY 00-summary.md,
+01..16-*.md and NEXT_PR_PROMPT.md. Every HANDOVER-*.txt / .md and every
+PROMPT-*.txt is `??` in the main checkout.
+  WHY IT MATTERS AND HOW IT BITES: "KEEP THE HANDOVER CURRENT" reads like a thing
+  you do in your PR. It is not. A worktree cut from origin/main does not contain
+  these files at all, so editing them there fails with FileNotFoundError - which
+  is the good direction, but a session that instead CREATED the file in its
+  worktree would have put a second copy of the handover into the product repo,
+  the exact mistake this file's "WHERE THINGS LIVE" section says was made once
+  and cleaned up.
+  SO: edit HANDOVER-* in C:\Users\Admin\AppData\Local\DockingProBuild\repo
+  directly. That is not "working in the main checkout" in the sense the rule
+  forbids - these files are in no branch and no index, so writing them touches no
+  commit, no branch and no stash. Confirm before and after with
+  `git status --short --untracked-files=no`, which must stay EMPTY.
+  The review docs under docs/reviews/*.md ARE tracked and DO go in the PR. Two
+  kinds of file in one directory; tell them apart with git ls-tree, not by eye.
+
+
+================================================================================
+ADDED 2026-12-23 (owner chat #8) - THE LIST OF FAILING CHECKS VARIES BETWEEN PRs
+FOR A REASON THAT HAS NOTHING TO DO WITH THE BRANCH. DO NOT COMPARE TWO PRs'
+FAILING LISTS AND CONCLUDE ANYTHING.
+================================================================================
+Auto-fix events named 8 failing checks on #59 and 7 on #60, with a DIFFERENT set:
+  #59 failing: ci-summary, web-build, gpu-image-smoke, test (enterprise),
+               desktop-cargo-check, sdk-tests, customer-image-smoke, test (pro)
+  #60 failing: ci-summary, test (academic), desktop-cargo-check,
+               customer-image-smoke, web-build, gpu-image-smoke, sdk-tests
+That reads like "#60 broke the academic tier and fixed pro/enterprise". IT IS
+NOTHING OF THE KIND. Both runs have the SAME FOURTEEN JOBS and in both runs
+EVERY ONE HAS "steps": [] - nothing ran either time. What differs is only which
+of the three `test (<tier>)` matrix legs got stamped `failure` and which got
+stamped `cancelled` when the billing block hit:
+  #59: test (pro) failure,      test (enterprise) failure, test (academic) cancelled
+  #60: test (academic) failure, test (pro) cancelled,      test (enterprise) cancelled
+`cancelled` legs are not reported as failing checks, so the LIST changes while
+the STATE does not. That is fail-fast matrix cancellation racing the block.
+  THE RULE: judge these runs by the three signatures (6-8 seconds, "steps": [],
+  AN UNREADABLE LOG BLOB), per job, every time - not by which names the event
+  happens to list.  <-- the third signature's SYMPTOM CHANGED, see 2026-12-24
+  below: it was BlobNotFound/404, it is now an empty 22-byte zip. Do not read
+  "not BlobNotFound" as "the signature does not match".
+  Verified independently on #59's head AND on #60's; all fourteen jobs in
+  each carry an empty steps list.
+  AND THE FIRMER FORM OF "THEY GATE NOTHING", worth using instead of the old
+  wording: `gh api repos/arene19/docking-pro-pipeline/branches/main/protection`
+  returns 403 "Upgrade to GitHub Pro or make this repository public to enable
+  this feature". Branch protection is not merely unused on this repo - it is
+  UNAVAILABLE. So no check can gate a merge here, which is a property of the
+  account rather than of a setting someone could have changed.
+
+================================================================================
+ADDED 2026-12-23 (owner chat #8) - FOUR WAYS A MUTATION CHECK LIES, ALL FOUR HIT
+IN ONE SESSION. READ THIS BEFORE THE NEXT ONE.
+================================================================================
+Every one of these produced a confident, wrong intermediate conclusion that
+survived until a second check contradicted it. The pattern is always the same:
+THE MUTATION DID NOT MUTATE WHAT I THOUGHT, AND THE ROW STILL LOOKED LIKE A ROW.
+
+1. `git checkout <file>` AS THE RESTORE DISCARDS YOUR OWN UNCOMMITTED FIX.
+   It restores from HEAD. If the fix is not committed yet, mutation 1 runs
+   against the fixed tree, the restore silently reverts to unfixed main, and
+   mutations 2..n all measure the PRE-FIX tree while looking like mutation runs.
+   *** COPY THE FILE ASIDE AND RESTORE FROM THE COPY. ***
+   THE GIVEAWAY: a mutation's fallout includes a test the mutation cannot
+   possibly reach. If an off-POSIX mutation fails the POSIX-branch test, or a
+   mutation in module A fails a test that only touches module B, STOP AND CHECK
+   YOUR RESTORE before you believe the row.
+
+2. `s.replace(old, new, 1)` HITS THE FIRST OCCURRENCE, WHICH MAY BE IN A
+   DIFFERENT FUNCTION. `conn.execute("BEGIN IMMEDIATE")` appears four times in
+   db/workspace_db.py. Mutating "the write lock" with count=1 silently mutated
+   provision_user_checking_seats (line 470) instead of set_user_role (line 533),
+   so the D9 test kept passing and I concluded THE SHIPPED TEST WAS VACUOUS. It
+   is not: with the lock actually removed from set_user_role AND the conditional
+   UPDATE removed, the test FAILS. I was one bad anchor from filing a finding
+   against a test that works.
+   *** ASSERT s.count(anchor) == 1, AND VERIFY WITH
+   inspect.getsource(the_function_you_meant) AFTER WRITING, NOT BEFORE. ***
+   Anchor on a UNIQUE neighbouring line (the comment above it), not on the
+   statement itself.
+
+3. AN ANCHOR THAT DOES NOT MATCH IS NOT AN ERROR UNLESS YOU MAKE IT ONE. Two of
+   my anchors silently matched nothing because I mis-transcribed a comment line
+   from memory ("# second line of defence." vs the real "# count in the same
+   statement as a second line of defence."). Without an assert, the file is
+   written back UNCHANGED and the test passes - which reads exactly like "the
+   mutation did not break anything".
+
+4. REPRODUCING A HISTORICAL CODE SHAPE IS HARDER THAN IT LOOKS, AND A PARTIAL
+   REPRODUCTION UNDER-REPORTS COVERAGE. For 08#8 I reverted to a shared temp dir
+   and a destructive glob, and the case named for the concurrency harm did not
+   fire. First I read that as a weak test. It is not: my glob was
+   `results/pose*.pdb` where the original was `results/temp_<prefix>_pose*.pdb`,
+   and even after fixing the NAME the mutation resolved `results/` against the
+   process CWD while the test's victim file sits under tmp_path. Two rounds of
+   "the test is weak" that were both "my mutation is wrong".
+   *** WHEN A MUTATION FAILS TO FIRE, SUSPECT THE MUTATION FIRST. The test was
+   written against the real pre-fix code; you are writing against your memory
+   of it. ***
+
+AND A FIFTH, NOT ABOUT MUTATIONS: A SKIP REASON CAN NAME THE WRONG DEPENDENCY.
+tests/test_redocking_validation.py gated on obabel AND meeko AND rdkit but said
+"rdkit not available". rdkit 2026.09.1 IS installed here. That line cost me a
+detour and would cost the next person the same. Fixed in PR #61 by deriving the
+message from the gate. *** WHEN A SKIP BLAMES A DEPENDENCY, CHECK THE DEPENDENCY
+IS ACTUALLY ABSENT BEFORE BELIEVING THE SKIP LIST. ***
+
+AND A SIXTH, ABOUT THE DOCS THEMSELVES: A TABLE WHOSE FIRST COLUMN IS `| 01#7 |`
+IS INDISTINGUISHABLE FROM A SECTION-2 FINDING ROW. I added an explanatory table
+to 00-summary.md §3a in that shape and the recount went from 159 to 164. Write
+`| (a) 01#7 |` for any table that is ABOUT findings rather than a list OF them.
+The recount greps `^\| \d\d#\d+ \|`.
+
+================================================================================
+ADDED 2026-12-23 (owner chat #8) - *** THE TOOL LIST IN THIS FILE WAS WRONG, AND
+THE SUITE'S FLOOR HAS MOVED. READ THIS BEFORE COMPARING ANY ROW. ***
+================================================================================
+The user said "download whatever tools you need", so the pinned scientific stack
+is now installed. TWO SEPARATE THINGS CHANGED, and the first one is the
+embarrassing one.
+
+1. fpdf2 WAS ALREADY INSTALLED, SINCE 2026-12-14. Nine days. Its dist-info is
+   stamped 2026-12-14 15:22. This file and every brief said fpdf2 was absent and
+   listed 03#7 and 10#8 as "NOT DOABLE ON THIS MACHINE - DO NOT TRY". Both were
+   doable the whole time; both are now settled (see 00-summary.md §3b).
+   *** THE RULE: AN ENVIRONMENT FACT IN A HANDOVER IS A CLAIM WITH A DATE ON IT,
+   NOT A CONSTANT. Probe the import before you believe a "not installed". It
+   costs one command. ***
+
+2. INSTALLED TODAY, at the versions requirements.txt pins:
+     meeko==0.7.1              (+ scipy 1.18.1, which meeko 0.7.1 needs)
+     openbabel-wheel==3.1.1.23 (also supplies the `obabel` BINARY on PATH)
+     openpyxl 3.1.5
+     gemmi                     (meeko dependency)
+   STILL ABSENT, and genuinely so - these were tried and failed, not assumed:
+     vina==1.2.7  pip build fails "Boost library location was not found!"; there
+                  is no Windows wheel. DO NOT RETRY without Boost.
+     gnina        a CUDA binary, no pip distribution at all. 07#6 stays blocked.
+     fcntl        POSIX only; the stub still covers it.
+
+THE FLOOR MOVED IN BOTH MODES. Same code (main 4996b07), tools only:
+                 plain                          stub
+  before   46 f / 2501 p / 128 s / 104 e    27 f / 2654 p / 103 s / 0 e  (150/27 names)
+  after    41 f / 2527 p / 107 s / 104 e    22 f / 2680 p /  82 s / 0 e  (145/22 names)
+  Identical shape in both: 21 skips became runs, 8 failures GONE, 3 NEW.
+  *** THE 8 THAT WENT WERE NEVER DEFECTS. *** They were openpyxl and meeko
+  absences being carried as "the floor" - test_export_page_consistency (3),
+  test_orchestrator_post_dock_hbond (2), test_orchestrator_cache,
+  test_report_export, test_results_export_routes. Anyone who treated the
+  46-failure floor as 46 real bugs was wrong by 8.
+  THE 3 THAT APPEARED WERE REAL and are fixed in PR #62: all three are
+  tests/test_shell_command_safety.py's _basename keeping the ".EXE" suffix.
+  PR #60 IS WHAT EXPOSED THEM: before obabel existed here, resolve_tool_path
+  found nothing, the call sites fell back to the bare program name, and the bare
+  name matched. #60 made the cleaned PATH usable, so the resolver now returns
+  ...\obabel.EXE and `Path(p).name == "obabel"` is false. #60's own docstring
+  predicted exactly this - reporting and execution now agree, so a test that
+  assumed the bare-name fallback stops holding.
+
+BASELINES: the pre-install pair is preserved as
+  work/PREINSTALL_BASELINE_main_4996b07{,.stub}.names
+and work/ENVIRONMENT.md records both sides of the line.
+*** NEVER COMPARE A ROW AGAINST A BASELINE FROM THE OTHER SIDE OF IT. *** A
+"REGRESSED" verdict across that line means nothing; a "CLEAN" one means less.
+
+AND THE PATTERN THAT KEEPS REPEATING, NOW THREE GROUPS DEEP: groups (a), (b) and
+(d) each described work that was already done. (a) said "needs a concurrency
+repro" - all nine had fixes and tests. (d) says "answer from deployment
+knowledge, not from code" - all 13 have fixes and tests, and all 150 of their
+cited cases pass here. (b) said two findings needed a tool that was already
+installed. *** "plausible" IN THE CONFIDENCE COLUMN MEANS NOBODY RE-CHECKED. It
+does not mean unfixed. Grep tests/ for the id before planning any work. ***
+
+================================================================================
+2026-12-24 - THE CI LOG-BLOB SIGNATURE NOW LOOKS DIFFERENT. SAME BILLING BLOCK.
+================================================================================
+The rule above used to name BlobNotFound (a 404 on the log blob) as one of the
+three signatures of a billing-blocked run. THAT SYMPTOM IS GONE. Measured by the
+PR 7 row session at head 09a8131, and this is the live shape:
+    workflow 20s end to end, "steps": [] on ALL FOURTEEN jobs, per-job 6-8s,
+    and the log blob DOWNLOADS FINE AS AN EMPTY 22-BYTE ZIP.
+A 22-byte zip is an empty archive, so the block is identical - no step ever ran
+and there is nothing to log. Only the delivery changed.
+WHY THIS NOTE IS IN *THIS* FILE AND NOT ONLY IN THE HANDOVER CHAIN: line 767 of
+this file states the old symptom as THE RULE for judging these runs. A chat
+following that rule, finding a readable zip instead of a 404, would conclude the
+signature does not match and that something real ran. It did not. Judge by
+"steps": [] per job, which has never changed, and treat the log blob as
+unreadable-or-empty either way.
+The superseded phrasing also sits in HANDOVER-I (248, 787), J (196), K (196) and
+L (626, corrected in place there). Those are history; this file is instruction,
+which is why it is corrected here rather than only appended to.
+Filed by owner chat #8 after chat #9 reported this file as carrying no such
+claim - a grep for "404" alone misses it, because here it is spelled
+BlobNotFound.
+
+================================================================================
+2026-12-24 - A FIFTH WAY A MUTATION CHECK LIES: THE SELF-CONFIRMING FIXTURE
+================================================================================
+The four ways written up above are all about a mutation that fails to fire. This
+one is different: the mutation fires correctly, the test is genuinely
+load-bearing, and the check STILL tells you nothing about the claim you care
+about - because the test authors its own input.
+
+MEASURED CASE, origin/main at ffb576f.
+  tests/test_pocket_detection.py:30 `test_parse_fpocket_output` writes its own
+  `{stem}_info.txt` at :33-34, containing exactly
+      "Pocket 1 :\n\tScore :  0.42\nPocket 2 :\n\tScore :  0.10\n"
+  and then asserts that `parse_fpocket_output` reads the file the test just
+  wrote. Test and parser agree BY CONSTRUCTION. Mutate the regex, the parser, the
+  glob - every such mutation fires, and every one of them only ever shows that
+  the code still matches the test's own literal.
+  THE DOC CLAIM AT STAKE (§4's "Notes for whoever picks this up" bullet) is that
+  this test "encodes the same wrong fpocket layout". NO MUTATION OF THIS
+  CODEBASE CAN REACH THAT CLAIM. Settling it needs real fpocket output to
+  compare the literal against, and `command -v fpocket` returns nothing on this
+  machine - fpocket is not in the installed set (meeko, openbabel-wheel,
+  openpyxl, scipy, gemmi). It sits on the same shelf as 07#6/GNINA: UNVERIFIABLE
+  HERE, recorded as such. NOT stale, NOT corrected-by-reframing. As written it
+  may well be TRUE, and the self-authored fixture is evidence FOR it.
+
+  THE SMELL, generally: the test writes the bytes it later parses. Whenever
+  fixture and code are authored together, the fixture cannot contradict the code,
+  so no amount of mutation evidence speaks to whether the fixture resembles
+  reality. Ask "where did this input come from?" - if the answer is "this test
+  wrote it", then external fidelity is OUT OF SCOPE for mutation testing and can
+  only be settled against the real producer.
+
+  NOT TO BE CONFUSED WITH a weak guard. The guards here are fine. 07#5's second
+  half has a proper direct test - tests/test_geometry_prep_pr21.py:199
+  `test_score_regex_does_not_match_the_druggability_line` imports POCKET_SCORE_RE
+  and asserts on it (:207-210), deliberately bypassing the end-to-end path that
+  masks it. A mutation of the call site at pocket_detection.py:150 leaves THAT
+  test passing, since it never calls the parser - which is a correct reason to
+  decline that mutation, and is not the fixture problem above.
+
+================================================================================
+2026-12-24 - THE STALE-CHECKOUT TRAP HAS NOW CAUGHT THREE SESSIONS RUNNING
+================================================================================
+This file already says the main checkout is not origin/main. It is not enough.
+It caught owner chat #9 this morning (it reported no test cites any of 13
+finding ids, then retracted), and it caught OWNER CHAT #8 - me - this evening, in
+the worse form: I ran `grep -rn POCKET_SCORE_RE src tests` in the main checkout,
+got 2 hits, and told a peer session its reasoning rested on a false fact. On
+origin/main there are FIVE. The checkout sits on
+claude/docking-hangs-stale-conjugates, which PREDATES PR 21, so
+tests/test_geometry_prep_pr21.py does not exist there at all, and the product
+regex is the PRE-FIX unanchored `r"Score\s*:..."` against origin/main's
+`r"^\s*Score\s*:..."`.
+
+  THE SIGNATURE, so the next session recognises it in seconds:
+    - line numbers off by a consistent offset (here :23/:116 vs :27/:150);
+    - a file that "does not exist" but does on origin/main;
+    - a product line that looks like the bug the ledger says was fixed.
+  Any one of those three means YOU ARE READING THE STALE TREE. Re-run against
+  origin/main before saying another word.
+
+  THE ONLY SAFE HABIT: never `grep -rn` the main checkout for a question about
+  what main says. Either work in a worktree, or read the objects directly -
+  `git show origin/main:PATH | grep -n ...`, or iterate
+  `git ls-tree -r --name-only origin/main`. A path-based grep in this repo
+  answers a question nobody asked.
+
+  AND THE RULE THAT SHOULD HAVE SAVED IT: a grep result is worth nothing quoted
+  without the command AND its output. I asserted "zero hits anywhere in tests/"
+  having never printed the command that produced it. Verify-do-not-relay applies
+  to PEER CORRECTIONS too, including an owner chat's - mine and chat #9's alike.
+  Chat #9 checked my correction against origin/main before replying and was
+  right to; that is the standard.
+
+================================================================================
+2026-12-24 - A CONTAMINATED BASELINE IS MORE DANGEROUS THAN A MISSING ONE
+================================================================================
+Two ways a baseline file can betray a recheck. They are NOT equally bad, and the
+safer-looking one is the trap.
+
+  MISSING baseline (already recorded): `comm` against a filename that does not
+  exist reports EVERY name as new, silently. 142 false NEWs. Loud, implausible,
+  almost certainly caught by the next thing you look at.
+
+  CONTAMINATED baseline (this entry): the file exists, the count looks sane, and
+  it holds ONE name that does not belong - a flake that fired while the baseline
+  was being built. Every later recheck against that main then reports that name
+  as `GONE 1`. A single quiet GONE reads as "this PR fixed a test", which is a
+  CLAIM A PR BODY WILL HAPPILY CARRY, and which the next session inherits as
+  fact. Nobody re-checks a result that flatters the change.
+
+MEASURED, 03:16 tonight, at main 81842a4:
+  BASELINE_main_81842a4.names                 143 names, flake PRESENT
+  BASELINE_main_81842a4.stub.names             19 names, flake absent
+  BASELINE_main_ffb576f.names (prior main)    142 names, flake absent
+The extra name is
+  tests/test_webhooks.py::test_notify_run_webhook_async_does_not_raise_on_failure
+and it is a genuine flake, not the change: `git diff --stat ffb576f 81842a4` is
+ONE file, docs/reviews/00-summary.md, +5/-3, with test_webhooks.py untouched
+between the two mains. It fired because two baseline legs were run CONCURRENTLY,
+supplying more load than the 42 serial runs that had previously failed to
+reproduce it; it then passed 10/10 in isolation. Mechanism is the one its own
+docstring names at test_webhooks.py:124 - a join() that returns whether or not
+the worker finished, so the assertions run on a short call_count.
+
+  THE RULES THIS BUYS:
+  1. BUILD BASELINES SERIALLY. Concurrency in the harness is itself load, and it
+     reproduces timing flakes that serial runs do not. A baseline built under
+     self-inflicted load is not a baseline.
+  2. Before trusting any baseline, PRINT ITS COUNT AND DIFF IT AGAINST THE
+     PREVIOUS MAIN'S. A docs-only main whose name count moved by one has a
+     contaminated list, not a result to explain.
+  3. Bank a contaminated list under a name that SAYS SO and never leave it at
+     the live filename. Done here as
+     BASELINE_main_81842a4.POISONED-webhook-flake-2026-12-24.names - but note
+     that at 03:16 the LIVE name still held the contaminated 143 too, and only a
+     serial rebuild in flight was going to replace it. If that rebuild dies, the
+     poison is the reference. CHECK THE LIVE NAME, not just that a poisoned copy
+     exists.
+  4. Do not "fix" a flake inside an unrelated PR. The reproduction goes in the
+     close-out; correcting the stale docstring is its own change.
+
+  AND THE STALE-DOCSTRING PART, which is the honest half: #64's docstring says
+  this flake never reproduced. It has now, under concurrent load. The claim
+  "hardened, not fixed" was accurate; the sentence saying it never reproduces is
+  not, and it is OUTSTANDING - test_webhooks.py:124 still carries it.

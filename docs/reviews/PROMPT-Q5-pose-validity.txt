@@ -1,0 +1,97 @@
+=== WAVE 3 · CHAT 5 of 6 · RUN IN PARALLEL WITH Q6 — WAIT FOR Q4 TO BE MERGED ===
+MODEL: Opus 5, effort high.
+(Not 5.5/5.6 — this edits src/docking_pro/pipeline/ and src/docking_pro/viz/.)
+
+GOAL
+Nothing in this app checks whether the pose it is about to show a chemist is
+physically possible. Grep confirms zero hits for posebusters / strain_energy /
+clash checking in src/. AutoDock Vina will happily return a pose with internal
+clashes, distorted geometry, broken aromatic planarity, or a ligand sitting half
+outside the grid box — with a perfectly respectable score. The 3D viewer
+(web/src/components/StructureViewer.tsx), the publication figures
+(src/docking_pro/viz/publication_plots.py), the ChimeraX export and the PDF report
+will all render it without comment.
+
+One bad pose spotted by a customer in a report discredits the whole run. This is the
+cheapest insurance in the codebase against the most embarrassing failure mode.
+
+SCOPE
+
+1. Pose validity checks.
+   New module: src/docking_pro/pipeline/pose_validity.py
+   - Use `posebusters` (pip-installable, PoseBusters is the de-facto standard for
+     this and citing it is itself a credibility win). Add it to requirements-docker.txt
+     and verify the install actually works in the image — do NOT use `|| true` on the
+     check; that is exactly how the broken GNINA binary shipped silently
+     (see docs/VALIDATION.md).
+   - If posebusters cannot be used (licence, size, dependency conflict — check
+     before assuming), implement the core checks directly: internal ligand clash,
+     ligand-receptor steric clash, bond lengths/angles within tolerance, aromatic
+     ring planarity, correct stereochemistry preserved from input, and
+     ligand-inside-grid-box. Record the decision in docs/decisions/.
+   - Feed it the PDBQT→PDB conversion that already exists: `_pdbqt_model_to_pdb` in
+     src/docking_pro/pipeline/analysis.py:267. Do not write a second converter.
+
+2. Torsional strain.
+   - Report the internal strain of the docked conformer relative to a relaxed
+     conformer of the same ligand (RDKit force-field energy difference). High strain
+     is the quiet reason a beautifully-scored pose is nonsense.
+   - This is a heuristic, not a measurement — caption it like every other heuristic
+     in this app.
+
+3. Metal and cofactor awareness — do this or the checks will be wrong.
+   docs/SCIENTIFIC_LIMITATIONS.md states receptor prep removes heterogens (metals,
+   cofactors) by default. A genuine metal-coordinating pose has contacts that a naive
+   clash check calls a violation, and a metalloprotein docked without its metal is
+   wrong in the first place.
+   - Make the validity checks metal-aware (coordination distances are not clashes).
+   - Promote the benchmark script's existing `--keep-ions` behaviour to a first-class
+     receptor-prep option in src/docking_pro/pipeline/protein_prep.py and the Setup
+     UI: "keep metals and cofactors". Metalloproteins are a large slice of real
+     targets and today they silently get the wrong receptor.
+
+4. Surfaces — gate the outputs, do not just add a column.
+   - Derived column via Q4's registry in src/docking_pro/export/derived_columns.py.
+     INSERT YOUR ENTRY IMMEDIATELY AFTER THE LIGAND-EFFICIENCY ENTRY — Q6 is
+     appending at the end of the same list in parallel; the anchors are named in
+     Q4's PR body. Columns: `Pose_Valid`, `Pose_Validity_Failures` (which checks
+     failed), `Pose_Strain_kcal_mol`.
+   - A badge on the results row and in the ligand detail drawer
+     (web/src/components/LigandDetailDrawer.tsx).
+   - This is the important part: a pose that FAILS validity must be marked wherever
+     it is rendered — the 3D viewer, publication figures, ChimeraX export, and the
+     PDF report. Do not silently exclude it (the user may want to see why it failed);
+     mark it clearly. A failed pose quietly appearing in a customer's slide deck is
+     the outcome this whole task exists to prevent.
+   - Run-level summary: "3 of 50 top poses fail physical validity" on the Results
+     overview.
+
+DOCS
+- docs/SCIENTIFIC_LIMITATIONS.md: a new section on pose validity — what is checked,
+  what passing does and does not mean (a physically valid pose can still be the wrong
+  pose), and that strain is heuristic.
+- Keep `LIMITATIONS_BULLETS` in src/docking_pro/export/limitations.py in sync.
+- docs/VALIDATION_CHECKLIST.md: pose validity belongs in the
+  "trust it / re-prep it / assay it" decision guide.
+- README.md, docs/GUIDE.md.
+
+TESTS — the whole point is catching bad poses, so test with bad poses
+- Hand-constructed INVALID fixtures, each failing exactly one check: a self-clashing
+  conformer, a ligand overlapping receptor atoms, a non-planar aromatic ring, a
+  broken bond length, a ligand outside the grid box. Assert each is caught AND that
+  `Pose_Validity_Failures` names the right check. A test suite that only feeds valid
+  poses proves nothing.
+- A known-good crystal pose passes every check (use one from the existing redocking
+  benchmark set — a validity checker that fails real crystal structures is broken).
+- Metal case: a genuine coordination contact does NOT register as a clash.
+- Strain: a deliberately strained conformer scores higher strain than its relaxed form.
+- Gating: a failing pose is marked in the PDF, the figure caption and the ChimeraX
+  export — assert the marker text in each output, not just the column value.
+- `--keep-ions` prep retains metals; default prep still removes them (no behaviour
+  change for existing users unless they opt in).
+- `docker exec docking-pro python -m pytest tests/ -q` plus React suite, green.
+
+HOUSE RULES
+- Worktree. Merge commits only. No stash, no force-push.
+- Never silently drop or reorder results because of a validity failure — mark, do not hide.
+- End with a PR. Commit trailer: Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>

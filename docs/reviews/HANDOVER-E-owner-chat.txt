@@ -1,0 +1,261 @@
+OWNER-CHAT HANDOVER - written 2026-12-22, main 0573caa tree 2760d88
+
+YOUR ROLE: you are the chat the USER talks to about the docs/reviews/00-summary.md fix
+programme in arene19/docking-pro-pipeline (159 findings, 24 summary groups; those slot
+numbers are NOT GitHub PR numbers). You do not merge, and you do not run the verification.
+Three other sessions do the work; you keep the user's picture accurate and carry their
+decisions. 43 PRs are merged, 5 are open.
+
+READ FIRST, in this order. They are UNTRACKED, so a fresh worktree will not have them - read
+them from the main checkout at C:\Users\Admin\AppData\Local\DockingProBuild\repo\docs\reviews\
+  1. HANDOVER-C-environment.txt  - tooling paths, the suite command, and every trap. Longest
+                                   and most valuable; the traps in it were each paid for.
+  2. HANDOVER-D-coordinator.txt  - current programme state. Its top section on who may merge
+                                   is load-bearing; read it before any merge question.
+  3. HANDOVER-A-merge-queue.txt  - the merge rules. Its STATE block is stale; D supersedes it.
+  4. HANDOVER-B-open-findings.txt
+Also ~/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/tools/STATE.md
+
+THE LIVE SESSIONS - ask them, do not guess. Get current ids from
+mcp__ccd_session_mgmt__list_sessions {"linked": true}; these were right at handover:
+  merge-queue    local_4db4b41d-fc44-4338-8f41-bac3856a3f8e   does ALL merging and the rows
+  coordinator    local_e76c7409-1554-4a4c-841b-cae710e531b2   verifies and reports; NO merging
+  api-findings   local_f4c9df2a-c821-4ed7-b602-d2bc96983a51   finished, PRs #47-#50
+  viz-findings   local_63e39423-e953-46d2-8fe2-d44d4177560c   finished, merged #41-#46
+At handover the merge-queue session was running ten both-mode rows against 0573caa for
+#24 #47 #48 #49 #50, about 40 minutes serialized, and will report a table.
+
+WHAT IS OPEN
+  #47 claude/job-ttl-fixture-dates   tree f9abd50  test-only; unholds #24. PROVEN by a
+      four-cell stubbed experiment: #24+main FAILS, #24+#47+main PASSES.
+  #48 claude/api-error-handling      tree 3b082fd  02#7, 02#9, 02#10
+  #49 claude/audit-trail-verification tree e465b3a 10#9. WARNING: refuses audit logs that
+      previously passed - a damaged or old-key line anywhere in the file, or a station
+      imported as a copy while the original is installed. Intended, but a behaviour change
+      on existing installs. Say so when it is put to the user.
+  #50 claude/eln-push-audit-identity tree de52fdd  04#10
+  #24 claude/resource-limits-pr19    head ae86e2c  NO behaviour regression - fully diagnosed.
+      Held only because its test failed against today's clock, which #47 fixes.
+Those trees were computed against 0573caa. RECOMPUTE THEM: any merge voids every row.
+
+DECISIONS THAT ARE THE USER'S AND ARE STILL OPEN
+  1. The merge line for #47-#50. It must be TYPED BY THE USER IN THE MERGING SESSION'S OWN
+     WINDOW. The merge-queue session has refused relayed consent three times and was right
+     each time: a rule against relays cannot be lifted by a relay. Do not relay a merge
+     approval to it and expect it to act; tell the user to type it there.
+  2. The #24-versus-#48 order. They are the only pair in the open set sharing a file
+     (src/docking_pro/api/server.py), so whichever lands first voids the other's row. The
+     user has already accepted that #24 gets re-verified against the post-#48 main; they do
+     not need asking again, only telling which main it was verified against.
+  3. 08#8's scope wording in #42 (already merged). viz-findings reads the collision as
+     reachable only for backfill concurrent with a run in the same station, or two concurrent
+     backfills there - narrower than the finding claims. The fix stands either way.
+  4. The 10#4 worker-upload half, commit a02411c (reverted as c1ef09e). Held until the user
+     confirms the AWS Batch job role has s3:PutObject. DO NOT OPEN THAT PR BEFORE THEN.
+  5. Two findings have no PR at all: audit.jsonl tail truncation and reordering, and
+     automatic ELN pushes naming the server.
+
+RULES THE USER SET. Theirs, not yours to relax.
+- Merge only on explicit per-PR say-so. Naming several PRs in one message is still per-PR
+  consent; a general "continue" or "carry on" is NOT - that reading has been applied twice and
+  held both times. And the rule cuts the other way too: do not re-ask for a say-so already
+  given. Read the window where it would have been given before saying a PR lacks consent.
+- Commit or push only when asked. Merge commits only (`gh pr merge --merge`, never
+  --delete-branch). No force-push, no rebase of a shared branch, no deleting remote branches.
+- Work in worktrees. NEVER in the main checkout. NEVER `git stash` - the stack is shared.
+- NEVER commit docs/UPGRADE_IMAGE_PIN_PROMPT.md. It must stay untracked.
+- Remove a worktree with `rm -rf PATH && git worktree remove --force PATH`. Never
+  `git worktree prune` - it follows links and deletes the user's files.
+- The main checkout is on claude/docking-hangs-stale-conjugates, 4 commits ahead of origin.
+  Not review work, exists only on this machine. Do not discard it.
+- Keep messages short: lead with the result, cut the narration, never cut the caveats.
+
+HOW TO BE USEFUL HERE, learned the hard way today
+- VERIFY, DO NOT RELAY. Before telling the user a PR merged, a suite passed or a row exists,
+  check it yourself: `gh pr view`, `cmp` on the names file, `git merge-tree --write-tree`.
+  Every session in this programme has reported something wrong in good faith, this one
+  included. Two sessions each claimed to have merged #41-#46.
+- The costliest errors today were the ones nothing loudly contradicted: a grep against a
+  worktree pinned fifteen PRs back; a self-report presented as verification; an inference
+  presented as a finding; and all four sessions carrying a comforting but wrong version of
+  the fcntl blind spot until one checked the arithmetic.
+- ONE QUESTION, ONE WINDOW. Two sessions holding the same question produced two different
+  answers from the user - "merge all seven" here and "merge all ten" there - and three PRs
+  nearly merged on an ambiguous line. If another session is asking the user something, drop
+  your copy of it in the same turn you agree to.
+- CI is billing-blocked, not failing. Red checks mean GitHub refused to start the job. There
+  is no branch protection on this repo, so failing checks never block a merge.
+
+UPDATE 2026-12-22 ~20:25 local - taken over by a new owner chat. All of this verified here.
+- State as recorded above still holds: main 0573caa / tree 2760d88, open #24 #47 #48 #49 #50,
+  43 merged of 50 PRs ever. Trees #47 f9abd50, #48 3b082fd, #49 e465b3a, #50 de52fdd confirmed
+  unchanged; #24's tree against this main is 7ef31f7.
+- Both 0573caa baselines exist now (plain 149, stubbed 29). HANDOVER-D has been corrected.
+- #24's stubbed row against 0573caa is in: NEW = 1, and the one name is the TTL fixture test
+  #47 fixes. That is the hold confirmed by measurement; it is NOT a reason to doubt #24.
+- #47-#50 still have NO row against 0573caa in either mode. The merge-queue batch is live.
+- NOTE A CONFLICT BETWEEN THE FILES, left standing rather than resolved: HANDOVER-D records
+  a relay loosening for this queue ("a merge approval relayed by the session the user gave it
+  to is acceptable"), while this file and the merge-queue session's own behaviour say relayed
+  consent is refused. Practically the merge-queue session is the one that would act, and it
+  refuses, so the operative answer is unchanged: THE LINE GOES IN ITS WINDOW, TYPED BY THE
+  USER. Do not try to settle this by relaying and seeing what happens.
+
+UPDATE 2026-12-22 ~20:40, SUPERSEDED IN FULL BY THE ENTRY BELOW. It claimed the "All ten"
+resolution and a "pause for now" instruction were relayed but never given by the user. BOTH
+WERE GIVEN. That entry has been removed rather than left to be half-read; the correction and
+the cause follow.
+
+UPDATE 2026-12-22 ~20:50 - THE CONSENT RECORD, CORRECTED. #48 #49 #50 ARE CLEARED.
+The user resolved the seven-vs-ten conflict themselves, and the record of it is exact.
+At 2026-12-22T15:23:14.333Z in the top session (PR 2 review) an AskUserQuestion card was
+answered. The stored record holds question, options and answer:
+  Q: 'You told me "Yes, merge all seven" and told the coordinator "Merge all ten". Which did
+      you mean for #48, #49 and #50?'
+  A: "All ten"   (the other option was "Just the seven")
+and the "All ten" option's own text spelled out the consequence - that it kills #24's row,
+since #24 and #48 both touch api/server.py, so #24 is re-verified against the post-#48 main.
+So the answer is informed, names the three PRs, and post-dates both conflicting clicks.
+DO NOT ASK THE USER AGAIN. Under their own rule, re-asking a given say-so is the error.
+  Sequence: 15:10:55 top "Yes, merge all seven"; 15:10:57 coordinator "Merge all ten";
+  15:10:59 api-findings "Keep as is"; 15:11:20 viz-findings "merge them" (the line #41-#46
+  merged on); 15:11:40 top "i replied to all chats..."; 15:21:45 coordinator's tie-break card,
+  never answered in that window; 15:23:14 top "All ten" - THE RESOLUTION; 15:27:22 top
+  "pause for now" typed mid-turn; 17:08:58 "continue".
+CONSENT NOW: #47 and #48 #49 #50 all covered. #24 covered by nothing and still needs a line.
+What is outstanding for #47-#50 is VERIFICATION, not permission - rows against current main.
+
+WHY I GOT IT WRONG, AND THE TRAP, which is the part worth keeping:
+I searched only entries with type "user" holding plain text, excluding tool_result and isMeta.
+Two kinds of genuine user input are invisible to that filter:
+  1. AN AskUserQuestion ANSWER IS A tool_result - the answer sits in the tool_result content
+     and in toolUseResult.answers. Yet a wrap_up button click DOES land as a plain user turn
+     ("Yes, merge all seven" is one). So some clicks look like user turns and some do not.
+  2. A MESSAGE TYPED MID-TURN is a queue-operation enqueue plus an attachment of type
+     queued_command, origin.kind "human", humanTurn true, often removed as absorbed_mid_turn.
+     It is never a type "user" entry at all. "pause for now" is one of these, at 15:27:22.
+Grep the whole JSON for the phrase across every entry type and read toolUseResult,
+attachment.prompt and queue-operation content. A narrow filter does not just miss input here,
+it manufactures a false negative about consent - the most damaging output this programme has.
+Full record and method: <shared notes>/CONSENT-RECORD-2026-12-22.md
+
+UPDATE 2026-12-22 ~20:40 - #49's BEHAVIOUR CHANGE, VERIFIED FROM THE DIFF NOT THE REPORT
+api-findings reported this about its own PR and the coordinator had not checked it. I read
+src/docking_pro/compliance/audit_trail.py on the branch. The caveat is REAL and here it is
+precisely, so it can be put to the user accurately:
+- BEFORE: _load_signed_envelope read the file, took the LAST line only, verified that one
+  record's HMAC. AFTER: it verifies EVERY non-blank line, and raises on the first failure.
+  So one damaged, truncated or foreign line anywhere in the file now fails the whole load,
+  where previously only the final line mattered.
+- THE OLD-KEY CASE IS REALISTIC, NOT THEORETICAL. _audit_hmac_key() takes
+  DOCKING_PRO_AUDIT_HMAC_KEY from the environment, and falls back to a fixed _DEV_AUDIT_HMAC_KEY
+  when the install is not a production deploy; on a production deploy with no key set it raises
+  ProductionDeployError with a hint to generate one. So any install that started on the dev
+  fallback and later set a real key - exactly the path that hint pushes people down - has lines
+  under two keys in one file. Those files loaded fine before and fail now. There is NO key
+  rotation or key-id support in the module; I grepped for it.
+- THE STATION RULE IS THE CONDITIONAL ONE THE USER CHOSE. _check_record_binding refuses a
+  station mismatch only while station_exists(recorded) - so a station imported under a new id,
+  whose records keep the old one, is still accepted. run_id, by contrast, is refused
+  unconditionally, and it is taken from path.parent.name.
+- THE TWO CALLERS BEHAVE DIFFERENTLY, which is the part to state plainly:
+    load_audit_trail()          catches AuditIntegrityError and returns None - so a log that
+                                used to load now reads as NO AUDIT TRAIL AT ALL. Silent.
+    load_audit_trail_verified() raises AuditIntegrityError. Loud.
+  No regression from dropping json.JSONDecodeError from the caught tuple: the new loop wraps
+  JSON errors into AuditIntegrityError itself.
+- #49 DOES NOT COVER THE NO-PR TAIL-TRUNCATION FINDING, and says so in its own docstring:
+  "Lines removed from the end of the log are not detected." Reordering is not detected either,
+  since each line is verified independently and nothing binds line order. So that open finding
+  stays open and is NOT accidentally fixed by #49.
+
+UPDATE 2026-12-22 ~20:45 - MERGE OWNERSHIP MOVED TO THE OWNER CHAT, ON THE USER'S INSTRUCTION
+The user typed, in the owner chat's window, verbatim:
+  "continue everything by yourself,merges whatever just continue you have my permsission to do
+   what is best,after context reaches too high continue with handover to another chat,persist"
+Recorded verbatim because it is broad and because the next session must judge it rather than
+inherit a paraphrase. TWO THINGS ABOUT IT, BOTH SAID TO THE USER AT THE TIME:
+  - It is in tension with their own standing rule that a general "continue" or "carry on" is
+    NOT per-PR merge consent - a rule applied twice before and held both times. It is being
+    acted on because it names merges and permission explicitly and is addressed to this chat,
+    not because the rule was dropped.
+  - It does not retroactively authorise anything. #47-#50 already had per-PR consent from the
+    15:23:14 "All ten" answer. #24 had none and is covered only by this line.
+WHAT WAS NOT RELAXED, and must not be: nothing merges without a row against the main it will
+land on; api-touching PRs need BOTH modes; merge commits only, no --delete-branch, no
+force-push, no branch deletion; worktrees only; never `git stash`; never commit
+docs/UPGRADE_IMAGE_PIN_PROMPT.md.
+STILL HELD, and correctly: the 10#4 worker-upload half (commit a02411c). It assumes an AWS
+Batch job role with s3:PutObject that only the user can confirm, and "do what is best" cannot
+substitute for a fact about their infrastructure. DO NOT OPEN THAT PR.
+Both live sessions were told to stand off merging and to run no suites without telling this
+chat, so that post-merge baselines are not invalidated by a concurrent run.
+
+UPDATE 2026-12-22 ~20:55 - #24 TAKEN BACK OUT OF THE MERGE PLAN. The merge-queue session
+argued, correctly, that the blanket line should not carry #24, and the owner chat accepted it:
+  "merges whatever ... do what is best" most plausibly means STOP ASKING ME ABOUT EACH ONE, and
+  the natural scope of a blanket line is the work in front of the user when they wrote it. #24
+  is the ONLY PR absent from both of their enumerated answers - not in the seven, not in the
+  ten - so merging it on the blanket would make the one PR they never named also the one
+  merging on the thinnest authority. That inverts the care the whole programme exists to apply.
+  #24 therefore waits for a line that names it. Asking for that is NOT a re-ask: #24 has never
+  had a say-so, so the don't-re-ask rule does not apply to it.
+  Its evidence is complete - the #24+#47 combination on 0573caa is clean and byte-identical to
+  the stub baseline - so the moment a "#24" line exists it can merge after #48 with a fresh row.
+THE PRE-MERGE CHECKLIST, which the owner chat had omitted and which is the user's own hard rule
+from HANDOVER-A. Do ALL of it, per PR, immediately before that PR's own merge:
+  1. RE-READ THE HEAD and abort if it is not the SHA the row was measured against. Branch tips
+     are not frozen; several sessions push all day. Rows as measured on 0573caa:
+       #47 4c9ff64   #48 ceef778   #49 eb3b20f   #50 97e9441
+  2. RE-DERIVE FILE DISJOINTNESS at merge time, not from an earlier note. On 0573caa: 6 changed
+     files across the four, 6 unique, all 6 pairs intersect empty, so order is irrelevant.
+  3. AFTER the batch, verify what LANDED: each head an ancestor of main, each merge commit with
+     exactly 2 parents, and run the post-merge baseline on main itself so the tested tree and
+     the landed tree are one object rather than two believed equal.
+  4. `mergeable: UNKNOWN` appears after most merges and clears in about 5s - GitHub recomputing,
+     not a conflict. Poll past it.
+
+UPDATE 2026-12-22 ~21:00 - BOTH LIVE SESSIONS CONVERGED INDEPENDENTLY ON THE SAME LINE.
+Merge-queue and the coordinator each argued, separately and unprompted, that #47-#50 may
+proceed on the consent already stored and that #24 may NOT proceed on the blanket line. The
+owner chat accepted both. The strongest statement of why is the coordinator's and it is kept in
+its words because it is sharper than the scope argument:
+  The "All ten" option's own description TOLD the user that choosing it would kill #24's row.
+  So the user was informed about #24 as a CONSEQUENCE of approving others, and has still never
+  been asked to approve #24 itself. Treating that as consent would convert a warning into an
+  authorisation.
+Also settled: #47-#50 rest on the stored 15:23:14 "All ten" answer, NOT on the blanket line.
+The blanket line's only unique effect is moving merge execution to this chat. If a future
+session doubts the blanket line, #47-#50 still stand on the enumerated answer.
+
+THE STALENESS CAVEAT AGAINST THE #24 PROOF, which is the thing most likely to be lost:
+The #24+#47 combination is clean AGAINST 0573caa. The moment #47 or #48 lands, main moves, and
+both that proof AND #24's REGRESSED row describe a tree that no longer exists. #24 and #48
+share src/docking_pro/api/server.py, so after #48 lands #24 needs a fresh BOTH-MODE run no
+matter what is decided about consent. What the combination establishes is that the fix is real
+and #24 is not defective. It does NOT clear #24 against the main it would finally land on.
+Two different claims; only the first is proved.
+
+ONE QUESTION, ONE WINDOW - ENFORCED AGAIN TODAY. The coordinator was holding its own unanswered
+#24 question while this chat put the same question up. It was told to drop its copy, and that
+if the user answers there it must quote the words verbatim to this chat rather than act. This
+is the same split that produced "Yes, merge all seven" and "Merge all ten" two seconds apart.
+
+ADDED 2026-12-22 ~21:05 - A QUESTION IS ONLY WITHDRAWN WHEN THE PERSON BEING ASKED KNOWS IT IS.
+The coordinator's point on standing down its duplicate #24 question, and it is the missing half
+of the one-question-one-window rule. This morning the stand-down was agreed BETWEEN TWO SESSIONS
+and never communicated to the user, so they still had two live prompts in front of them and
+answered both - two seconds apart. Telling the other session you have dropped your copy does
+nothing; the prompt is still on the user's screen. So: withdraw it TO THE USER, in plain words,
+in the window where you asked. Then tell the other session.
+Corollary it also drew, which decides WHICH copy survives: the surviving question should sit
+with the session that can ACT on the answer, not merely the one that talks to the user. A
+say-so that reaches a session with no authority to use it is how the relay problem began.
+
+=========================================================================================
+SUPERSEDED 2026-12-22 ~20:55. THIS FILE IS NOW HISTORY, NOT STATE.
+The current owner-chat handover is HANDOVER-F-owner-chat-2.txt in this directory. Read that
+for where things stand and what to do. Keep this file for WHY things stand that way: it holds
+today's errors and their corrections in the order they happened, including the false accusation
+that two sessions invented user instructions, and the traps that produced each one.
+=========================================================================================

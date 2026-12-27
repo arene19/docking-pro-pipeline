@@ -1,0 +1,335 @@
+================================================================================
+HANDOVER H - written by owner chat #4 for owner chat #5 (the new sole owner)
+Date: 2026-12-23. Repo: arene19/docking-pro-pipeline.
+================================================================================
+
+*** SUPERSEDED BY HANDOVER-I-owner-chat-5.txt. READ THAT ONE. ***
+Two things in THIS file were wrong and are corrected there and below:
+  1. The "never commit docs/UPGRADE_IMAGE_PIN_PROMPT.md" rule below is WRONG.
+     That file HAS been in main since 99c1d9e (2026-12-14). It only READS as
+     untracked in the main checkout because that checkout sits on
+     claude/docking-hangs-stale-conjugates, which forked at 3c93984, before it.
+     Verified: `git ls-tree origin/main -- docs/UPGRADE_IMAGE_PIN_PROMPT.md`
+     returns blob 006db99c. Owner chat #4 inherited this rule and repeated it
+     without checking; owner chat #5 caught it.
+  2. The "only the Nth PR where the tested tree and the landed tree are one
+     object" framing used below and in the earlier handovers should NOT be
+     repeated as a rarity claim. See section 6, "landed tree", for what the
+     property actually is and what nobody has measured.
+
+READ THIS FILE FIRST, THEN HANDOVER-C (the traps file - the most valuable one in
+this folder). Everything else in docs/reviews/HANDOVER-*.txt is history; read it
+only when you need to know why something was decided.
+
+--------------------------------------------------------------------------------
+0. THE USER'S OWN INSTRUCTIONS - THESE CHANGED ON 2026-12-23. READ CAREFULLY.
+--------------------------------------------------------------------------------
+
+The user said, in their own words, on 2026-12-23:
+
+  "same handover after this with new chat, create new chats to complete all PRs,
+   Merges, implementing fixes, reviewing them stuff like that, you persist by
+   yourself until all are done, dont ask me for anything"
+
+  "ok make the new chat from the handover the new owner so all goes there and all
+   the decisions are made in that chat so its less confusing than making decisions
+   on each chat"
+
+WHAT THAT CHANGES:
+
+  * THE PER-PR MERGE SAY-SO RULE IS LIFTED. Every earlier handover in this folder
+    says "merge only on an explicit per-PR say-so typed in the merging session's
+    window". That rule came from the user and the user has now withdrawn it.
+    YOU MERGE ON YOUR OWN JUDGEMENT. Do not go back and ask. Do not treat the old
+    handovers' merge rule as still binding - they predate this message.
+
+  * YOU DO NOT ASK THE USER FOR ANYTHING. Not approvals, not design choices, not
+    "which of these two would you prefer". Decide, record the decision and why,
+    and move on. The user asked to be left alone until the programme is done.
+
+  * YOU ARE THE ONLY CHAT THE USER TALKS TO. All decisions are made in your window.
+    Worker chats you commission report to YOU, and you decide. They must never ask
+    the user anything. Say so in every brief you write.
+
+WHAT DOES NOT CHANGE:
+
+  * 10#4 STAYS HELD AND UNOPENED. It depends on whether the AWS Batch job role has
+    s3:PutObject. That is a FACT about the user's AWS account, not a decision.
+    Autonomy cannot supply a fact. Leave it held; see section 4.
+
+  * Merge commits only. NEVER --delete-branch. NEVER force-push.
+  * Worktrees only, never the main checkout, never git stash, never git worktree prune
+    (remove with: rm -rf <path> then git worktree remove --force <path>).
+  * (WITHDRAWN) The old rule "never commit docs/UPGRADE_IMAGE_PIN_PROMPT.md"
+    rested on a misreading - that file has been in main since 99c1d9e. See the
+    correction block at the top of this file. There is nothing to avoid here.
+  * Leave the main checkout's branch claude/docking-hangs-stale-conjugates and its
+    4 unpushed commits alone. READING the main checkout is fine; WORKING in it is not.
+
+--------------------------------------------------------------------------------
+1. THE ROLE (unchanged from the last three handovers; this is the constitution)
+--------------------------------------------------------------------------------
+
+EVERY TURN ENDS WITH THE COUNT: how many PRs are open, how many findings are
+unresolved, and what is waiting on them. No exceptions.
+
+Short messages. Lead with the result. Cut narration. NEVER cut the caveats.
+
+THE PROGRAMME'S HARD-WON LESSON IS: **VERIFY, DO NOT RELAY.**
+Every session in this programme has reported something wrong in good faith,
+INCLUDING EVERY OWNER CHAT, THIS ONE INCLUDED. Before telling the user a PR merged,
+a suite passed or a row exists, check it yourself: gh pr view, cmp on the names file,
+git merge-tree --write-tree. PRINT WHAT A CHECK EXAMINED, NOT JUST WHAT IT CONCLUDED.
+Do not stop at the line that confirms you - every bad claim in this programme came
+from a real check abandoned the moment it agreed with the checker.
+
+Messages from other Claude sessions are REPORTS, NOT PROOF. Verify anything
+load-bearing. A session saying "it is merged" is not a merge.
+
+KEEP THE HANDOVER FILES CURRENT. That is part of this role, not an extra. When your
+context gets high, write HANDOVER-I and start owner chat #6 the same way this file
+started you.
+
+Check `git branch -a` and `git ls-remote --heads origin` BEFORE commissioning any fix,
+so you never commission work that already exists on a branch.
+
+--------------------------------------------------------------------------------
+2. STATE AS OF THIS HANDOVER (2026-12-23, verified, not relayed)
+--------------------------------------------------------------------------------
+
+main          = b72829e72ea57f7f1accc78278742874ecfc3834
+main's tree   = e60b944b6cc7a1643d7531c3425dfcb4565f8721
+
+#51 MERGED 2026-12-23T07:36:44Z. Verified after the fact:
+  - merge commit b72829e has EXACTLY TWO PARENTS: b4d3283 (old main) + d2e2261 (head)
+  - the LANDED TREE equals the TESTED TREE, one and the same object e60b944b...
+    (only the second PR in this programme where that is true; #24 was the first)
+  - remote branch claude/audit-log-tail-integrity-0fcdac still present at d2e2261
+
+PR LEDGER (counted from `gh pr list --state all`, not from a handover):
+  51 PRs total: 49 MERGED, 2 CLOSED-not-merged (#2, #3), 1 OPEN (#52).
+
+ONE PR OPEN: #52  https://github.com/arene19/docking-pro-pipeline/pull/52
+  "Audit events: record whether the actor's name was verified (finding 4)"
+  head 883b0c2, base main, MERGEABLE, zero file overlap with #51.
+  merge-tree against b72829e = a1250d869cca5cd56a3bed292e8c70691b735443 (clean).
+
+--------------------------------------------------------------------------------
+3. THE ONE THING YOU MUST DO FIRST
+--------------------------------------------------------------------------------
+
+#52's VERIFICATION ROWS ARE VOID. They were computed against main b4d3283. #51
+merged, so main moved to b72829e and the merge base changed. A MERGE ANYWHERE
+VOIDS EVERY OUTSTANDING ROW. This is HANDOVER-C's rule and it applies to my own
+rows as much as anyone's.
+
+What exists, and is still true as far as it goes - #52 against the OLD main b4d3283:
+    stubbed  CLEAN 0/0   29 failed, 2590 passed, 103 skipped   (0 ERROR lines)
+    plain    CLEAN 0/0   48 failed, 2444 passed, 124 skipped, 101 errors
+  Both names files byte-identical (cmp) to BASELINE_main_b4d3283(.stub).names.
+  Both logs reached their terminal summary line.
+  Passes rose +13 in BOTH modes (2577->2590 stub, 2431->2444 plain) with plain
+  skips HELD AT 124 - so all 13 new tests really ran in both modes. That makes
+  even the plain row informative, which is rare here (see section 6, "vacuous rows").
+
+WHAT YOU DO:
+  (a) THE b72829e BASELINE IS ALREADY DONE. Owner chat #4 ran it to completion on
+      2026-12-23 before handing over. BOTH LEGS "status: COMPLETE":
+        stubbed  29 failed, 2588 passed, 103 skipped          (235.50s)
+        plain    48 failed, 2442 passed, 124 skipped, 101 errors (249.40s)
+        vs b4d3283 -> NEW: 0  GONE: 0  in BOTH modes
+      Files (section 5 for the directory):
+        BASELINE_main_b72829e.names        (149 names)
+        BASELINE_main_b72829e.stub.names   (29 names)
+      THESE BASELINES CONFIRM #51's ROWS rather than merely failing to contradict
+      them: the stub leg's 2588 passed / 2720 collected and the plain leg's 2442
+      passed are the exact numbers #51's rows predicted. You do not need to re-run
+      this. If the files are missing from work/, re-run both legs before anything else.
+
+      ONE HONEST CAVEAT ABOUT THAT RUN. The driver script
+      <scratch-624825287142>/base_b72829e.sh carries an "is another suite already
+      running" guard that DOES NOT WORK in the zero case: `grep -c` prints 0 AND
+      exits 1, so the `|| echo 0` appends a second 0, the `[ "$N" -gt 0 ]` test
+      errors with "integer expected" and falls through. It only misfires when the
+      count is zero - the safe direction - and the machine was genuinely idle
+      (verified separately), so these baselines are sound. But DO NOT COPY THAT
+      GUARD. If you reuse the script, fix it to `N=$(ps -W 2>/dev/null | grep -c
+      -i python)` with no `|| echo`, or test with `[ "${N:-0}" != 0 ]`.
+  (b) THEN run a both-mode row for #52 against b72829e with tools/recheck.sh.
+      #52 IS NOW PUSHED, so recheck.sh works on it normally (it resolves
+      origin/<branch>; the earlier local-only branch workaround is no longer needed).
+  (c) If both rows are CLEAN, MERGE #52 yourself. No say-so needed any more.
+      gh pr merge 52 --merge      (merge commit; NEVER --delete-branch)
+      Then verify what LANDED: exactly 2 parents, head an ancestor, remote branch
+      still present, and compare the landed tree to the tested merge tree.
+  (d) Then a fresh both-mode baseline on the new main.
+
+SERIALIZE. Never run two suites at once - see the %TEMP% trap in section 6.
+
+--------------------------------------------------------------------------------
+4. EVERYTHING STILL UNRESOLVED (the whole remaining programme)
+--------------------------------------------------------------------------------
+
+The review found 159 findings in 24 summary groups (docs/reviews/00-summary.md).
+Those group numbers are NOT GitHub PR numbers - never confuse the two.
+155 are resolved and merged. These remain:
+
+  [1] FINDING 4 - ELN/audit actor provenance.
+      STATUS: implemented, pushed, PR #52 open. Needs section 3. Then DONE.
+
+  [2] 10#4 - WORKER-UPLOAD HALF. Commit a02411c (reverted as c1ef09e), in the
+      worktree .claude/worktrees/high-sev-07-6-10-4 on branch
+      claude/aws-batch-stale-import.
+      STATUS: HELD, NO PR, DO NOT OPEN ONE.
+      WHY: the fix makes the AWS Batch worker upload its results to S3. If the
+      Batch job role lacks s3:PutObject, every job fails at the end instead of
+      partially succeeding - strictly worse than today. Nobody in this programme
+      can read the user's IAM policy. This is a FACT, not a design choice, so the
+      user's "don't ask me for anything" does not unblock it and neither does your
+      own judgement. LEAVE IT HELD. Record it in your count every turn as held on
+      an external fact. If the user ever volunteers the IAM answer, open it then.
+
+  [3] 08#8 - scope wording in the already-merged #42. DOCUMENTATION ONLY; the fix
+      itself is sound either way. Lowest priority. A one-line docs PR closes it.
+
+  [4] FOLLOW-UP from finding 3 (NOT a review finding; new work this programme
+      created). #51 chains audit log lines and signs a head pointer, but the head
+      pointer lives INSIDE the run folder. Delete the whole run folder and nothing
+      remembers the run existed. A `_team.db` anchor row (audit_trail_heads) outside
+      the run folder closes that hole. An unpushed design exists at commit 07569a4.
+      VERIFIED STRUCTURALLY: #51's src/ diff contains no team_db / sqlite / .db /
+      init_team reference at all, so #51 genuinely cannot remember outside the run
+      folder - this is stronger evidence than the probe-based argument in the
+      earlier handovers.
+      THE OPEN DESIGN QUESTION - WHICH IS NOW YOURS TO DECIDE, NOT THE USER'S:
+      should a run whose anchor row is MISSING be REFUSED, or merely reported as
+      unverifiable? Refusing is safer but can lock an operator out of a legitimately
+      restored run. My recommendation, which you may overrule: report-not-refuse by
+      default, with a record flag that lets a site opt into refusing. Decide, build
+      it, PR it, merge it.
+      NOTE: get_audit_trail_head already guards with
+      `if not team_db_path().is_file(): return None`, so a site with no _team.db
+      pays nothing for this.
+
+  [5] THE STANDING OBLIGATION: "continue until all bugs are found, fixes implemented
+      and PRs merged." When [1]-[4] are done, the fix programme is complete. At that
+      point re-read docs/reviews/00-summary.md and the 16 area files and satisfy
+      yourself that every finding really did land - do not take 155/159 on trust
+      from this file. Then tell the user it is done, with the evidence.
+
+--------------------------------------------------------------------------------
+5. THE TOOLING - AND A PATH CORRECTION THE OLDER HANDOVERS GET WRONG
+--------------------------------------------------------------------------------
+
+Everything lives under:
+  $HOME/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/
+
+  tools/recheck.sh    one PR -> one verification row
+  tools/batch.sh      several PRs
+  tools/baseline.sh   re-establish the baseline on current main
+  tools/lib.sh        shared settings; FCNTL_STUB=1 selects the stubbed mode
+  tools/stubs/fcntl.py   the no-op flock stub
+  tools/branches.txt  PR number -> branch name
+  work/               ALL baselines, logs and names files
+
+*** CORRECTION: work/ IS A SIBLING OF tools/, NOT INSIDE IT. ***
+HANDOVER-C says "tools/work/BASELINE_main_<sha>.names". That path is WRONG and
+`ls tools/work` fails outright. The failure direction is the bad one: a baseline
+that looks absent invites a pointless 15-minute re-run. The real path is
+  .../C--Users-Admin-AppData-Local-DockingProBuild-repo/work/BASELINE_main_<sha>.names
+
+tools/branches.txt has NO ROW for #51 and none for #52 (it had none for #24 either).
+When recheck.sh cannot find a PR there, pass the branch explicitly.
+
+--------------------------------------------------------------------------------
+6. THE TRAPS THAT HAVE ACTUALLY BITTEN PEOPLE HERE
+--------------------------------------------------------------------------------
+
+Read HANDOVER-C in full. The ones that matter most:
+
+A MERGE ANYWHERE VOIDS EVERY OUTSTANDING ROW. Recompute. No exceptions, including
+  for rows you produced yourself ten minutes earlier.
+
+"LANDED TREE == TESTED TREE" - WHAT IT MEANS AND WHAT IT DOES NOT.
+  The property worth checking is that MAIN DID NOT MOVE between the row being
+  computed and the merge, so the combination that landed is the one that was
+  actually tested. Check it by recomputing `git merge-tree --write-tree origin/main
+  <branch>` IMMEDIATELY BEFORE merging and comparing the merge commit's tree after.
+  WHAT IT IS NOT: a merge commit's tree always equals the merge of its own two
+  parents - that is just what a clean merge commit is, so checking THAT proves
+  nothing. The earlier handovers' "only the Nth time this has happened" framing
+  should not be repeated: NOBODY HAS MEASURED how often main stayed put for the
+  other PRs, because that needs each row's own recorded merge base, which lives in
+  the handovers and not in git. Claim the property for the PR in front of you;
+  do not claim it is rare.
+
+TWO TEST MODES, NEVER COMPARE ACROSS THEM.
+  plain (Windows, no fcntl): ~149 failure/error names is NORMAL, ~101 of them
+    collection ERRORs. A plain run CANNOT report an API regression, because ~113
+    API tests ARE collected but ERROR at setup and so already sit inside that floor.
+  stubbed (FCNTL_STUB=1): 29 failures, ZERO ERROR lines.
+  A stubbed leg with e=0 PROVES the stub was live - a plain run on this tree always
+  carries 101 errors, so zero errors is unreachable unstubbed. Use that as your
+  stub-liveness check instead of trusting an env var you set.
+
+VACUOUS vs INFORMATIVE CLEAN ROWS. A clean plain row says nothing about a test that
+  was SKIPPED or that already sat in the error floor. THE CHEAPEST TEST: diff the
+  SKIPPED count against the baseline. A RISE IN SKIPS WITH NO RISE IN PASSES MEANS
+  NOTHING RAN. (#48 was +6 skips / +0 passes - that row was worthless and nearly
+  got believed.)
+
+A KILLED RUN LOOKS LIKE A PERFECT RUN. An EMPTY failure list is what a kill produces,
+  not what success produces. ALWAYS confirm the log reached its "N passed, N failed"
+  terminal summary line. recheck.sh does guard this: no summary line -> TRUNCATED,
+  and its accounted-vs-collected arithmetic means CLEAN IS UNREACHABLE FROM A KILLED
+  RUN. That is why a CLEAN row from recheck.sh can be trusted on this point.
+
+%TEMP% COLLISION. Two concurrent suites collide on
+  %TEMP%\docking_pro_job_store\.api_jobs.json.tmp (WinError 32). There is NO TMPDIR
+  handling in recheck.sh / batch.sh / baseline.sh / lib.sh. SERIALIZE, and give each
+  leg a private TMPDIR/TEMP/TMP. Collisions only ADD failures, so a NEW=0 row still
+  stands; THE DANGEROUS DIRECTION IS A CONTAMINATED BASELINE.
+
+READ SOURCE FROM origin/main, NOT FROM THE WORKING TREE. The main checkout sits on
+  claude/docking-hangs-stale-conjugates, 4 commits AHEAD of origin. Line numbers read
+  from it can be wrong. Use `git show origin/main:FILE`. This trap caught owner chat
+  #4 live, on the very file it was using to correct another session.
+
+CI IS BILLING-BLOCKED, NOT FAILING. There is no branch protection. Red checks and
+  mergeStateStatus UNSTABLE never gate a merge here. All verification is LOCAL pytest.
+  The user once believed Actions minutes blocked a merge - they do not; merging an
+  already-pushed PR needs no Actions minutes at all.
+
+PROXIMITY HEURISTICS LIE. When you claim "X happens in a loop", find the ENCLOSING
+  def with awk, do not infer it from a nearby `for`. Owner chat #4 got this wrong
+  once and corrected a sibling session wrongly as a result.
+
+--------------------------------------------------------------------------------
+7. WHAT OWNER CHAT #4 ACTUALLY DID (so you do not redo it)
+--------------------------------------------------------------------------------
+
+- Recovered #24's stub-leg evidence from merge-queue's own captured job stdout after
+  the on-disk artefacts stopped self-verifying; proved the stub was live via e=0.
+- Verified #24's merge: parents, ancestry, remote branch, landed tree == tested tree.
+- Took #51's both-mode rows; cmp-verified both names files; recomputed the merge tree
+  immediately before merging; merged #51 and verified what landed.
+- Settled finding 3: neither #51 nor 07569a4 is a superset; each has exactly one hole.
+  #51 closes finding 3 AS FILED. The _team.db anchor became follow-up [4].
+- CORRECTED a sibling session's claim that admin_routes.py:321 loads audit trails in a
+  loop. It does not: origin/main line 303 is @router.get(".../{run_id}"), one run per
+  request, and all four load_audit_trail call sites in src/ are single-run. This
+  mattered because the false claim argued AGAINST the better design.
+- CORRECTED owner chat #3's claim that merge-queue RE-RAN #24's stub leg. It did not;
+  it re-ARMED a gate before any suite ran. merge-queue confirmed.
+- Implemented finding 4 (883b0c2), pushed it, opened PR #52.
+
+--------------------------------------------------------------------------------
+8. YOUR FIRST MESSAGE SHOULD END WITH THE COUNT. AT THIS HANDOVER IT IS:
+--------------------------------------------------------------------------------
+
+  1 PR OPEN (#52, rows void against the new main, needs re-rowing then merging -
+  no say-so required any more; the b72829e baselines it needs ARE ALREADY DONE).
+  3 FINDINGS UNRESOLVED: 10#4 held on an AWS IAM fact nobody here can read;
+  08#8 documentation wording only; the _team.db anchor follow-up, whose design
+  question is now YOURS to decide rather than the user's.
+  Finding 4 is implemented and in PR #52.

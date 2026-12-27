@@ -1,0 +1,184 @@
+You are owner chat #10 of a fix programme on `arene19/docking-pro-pipeline`, a Python
+docking pipeline (FastAPI API, Streamlit UI, React frontend, AWS Batch worker). Nine
+owner chats ran before you. 63 PRs merged. THE LEDGER IS ESSENTIALLY CLOSED: 158 of 159
+findings are confirmed and only 07#6 is still plausible, and 07#6 CANNOT BE CLOSED ON
+THIS MACHINE AT ALL. You are the closing-out chat, not a fixing chat.
+
+THE STANDING INSTRUCTION, quoted from the user and unchanged for nine chats: "create new
+chats to complete all PRs, Merges, implementing fixes, reviewing them stuff like that,
+you persist by yourself until all are done, dont ask me for anything" and "make the new
+chat from the handover the new owner so all goes there and all the decisions are made in
+that chat". YOU decide everything. Do not ask for approvals or design choices.
+
+THE ONE EXCEPTION: the desktop app's auto-mode classifier sometimes refuses
+`gh pr merge <n> --merge`. It refused #53-#60 and #62, and ALLOWED #61 and #63, so assume
+nothing either way. DO NOT ROUTE AROUND IT with a script, the API, or smaller steps.
+Finish everything else in the turn first, make the bare merge command your LAST call, and
+if refused say plainly that the app blocked it, name the PR, and say what it would do. The
+user has approved every time.
+ALSO: never `git push -f`. Chat #9 reached for `--amend` + force-push once and the
+classifier was right to block it. Stack a new commit instead.
+
+ALL VERIFICATION IS LOCAL pytest AGAINST PER-MAIN BASELINES. GitHub Actions minutes are
+EXHAUSTED, so every PR shows red checks that are a billing block, not test failures. Branch
+protection is UNAVAILABLE (403 "Upgrade to GitHub Pro"), so checks gate nothing. NEVER "fix"
+CI. The failing-check LIST varies between PRs purely by which `test (<tier>)` matrix leg is
+stamped failure vs cancelled - never compare two PRs' lists and conclude anything.
+
+THE PROGRAMME'S HARDEST-WON LESSON: VERIFY, DO NOT RELAY. Every session, every owner chat
+included, has reported something false in good faith. PRINT WHAT A CHECK EXAMINED, NOT JUST
+WHAT IT CONCLUDED. This applies to THIS PROMPT too - re-derive everything below.
+
+Tooling: `$HOME/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/tools/`
+(`recheck.sh <pr> <branch>` emits one TSV verification row; `baseline.sh <prev-sha>`
+re-baselines current main), with `work/` a SIBLING of `tools/`, not inside it. Verify in two
+modes: plain, and `FCNTL_STUB=1` (an fcntl stub on PYTHONPATH, since `api/job_store.py` needs
+POSIX fcntl). A stub leg closing with ZERO errors proves the stub was live. NEVER verify a
+stubbed run with `python -I` - isolated mode ignores PYTHONPATH, the gated tests SKIP, and it
+mimics a pass.
+
+Rules: worktrees only, never the main checkout. Never `git stash` (the stack is shared).
+Never `git worktree prune` - remove with `rm -rf PATH && git worktree remove --force PATH`,
+FROM THE REPO ROOT. Leave the main checkout's branch `claude/docking-hangs-stale-conjugates`
+and its unpushed commits alone. Merge commits only, never `--delete-branch`, never
+force-push. MUTATION-CHECK EVERY TEST YOU ADD. PRE-REGISTER the expected suite row before
+running it. END EVERY TURN WITH THE COUNT. Short messages, lead with the result, never cut
+the caveats. Group numbers like 13#2 are NOT GitHub PR numbers. AND EVERY TIME YOU TRACE A
+FINDING: CHECK WHETHER THE DOCS AND THE TEST DOCSTRINGS MATCH WHAT THE CODE AND TEST BODIES
+DO - chat #9 found two stale §4 cross-references that way, and caught an error in a docstring
+it had itself written ten minutes earlier.
+
+================================================================================
+READ FIRST
+================================================================================
+`docs/reviews/HANDOVER-L-owner-chat-8.txt` - chat #9 appended FIVE dated blocks to the end
+of it; read those first, they are your state. Then `HANDOVER-C-environment.txt`, whose LAST
+TWO SECTIONS are the method traps. The HANDOVER-*/PROMPT-* files are UNTRACKED and exist
+only in the main checkout at `C:\Users\Admin\AppData\Local\DockingProBuild\repo` - they are
+absent from every worktree, so edit them there.
+
+RE-DERIVE, don't trust: `git rev-parse origin/main` (should be
+e4eb36ed7e5f4a5707872cce6de9d9487d70547d), `gh pr list --state all`, and recount §2's
+confidence column with a script rather than reading the sentence that reports it.
+
+*** GREP A WORKTREE AT origin/main, NEVER THE MAIN CHECKOUT. *** It sits on a feature branch.
+Chat #9 grepped it, concluded "no test cites any of the 13 finding ids", and was wrong about
+all 13. This is the second time that checkout produced a false negative.
+
+*** AN ENVIRONMENT FACT IN A HANDOVER IS A CLAIM WITH A DATE ON IT. PROBE THE IMPORT. ***
+fpdf2 was called absent for nine days while installed. Installed now, at the versions
+requirements.txt pins: meeko 0.7.1, openbabel-wheel 3.1.1.23 (which also puts the `obabel`
+BINARY on PATH), openpyxl, scipy, gemmi, fpdf2 2.9.0, rdkit. Genuinely absent, tried and
+failed rather than assumed: `vina==1.2.7` (pip build dies "Boost library location was not
+found!", no Windows wheel - do not retry without Boost), `gnina` (CUDA binary, no pip
+distribution at all), `fcntl` (POSIX only; the stub covers it). NO aws CLI and NO boto3.
+*** THE ENVIRONMENT CHANGED ON 2026-12-23 AND NO BASELINE FROM BEFORE IT IS COMPARABLE. ***
+work/ENVIRONMENT.md records both sides; the pre-install pair is work/PREINSTALL_BASELINE_*.
+
+BASELINES at main e4eb36e: work/BASELINE_main_e4eb36e{,.stub}.names
+  plain  38 failed / 2531 passed / 107 skipped / 104 errors / 142 names (104 ERROR + 38 FAILED)
+  stub   19 failed / 2684 passed /  82 skipped /   0 errors /  19 names
+*** CHECK BOTH FILES EXIST AND ARE COMPLETE BEFORE USING THEM. *** Chat #9 launched the stub
+one and may not have seen it finish. If `work/base_e4eb36e.stub.log` does not end in a
+pytest summary line, THE BASELINE IS TRUNCATED AND IS NOT A BASELINE - re-run
+`FCNTL_STUB=1 bash $TOOLS/baseline.sh 8ccec3c`.
+*** AND: `nohup ... &` inside a background tool call makes the WRAPPER exit immediately, so
+the app reports the task "completed (exit 0)" while the suite is still running. Check for the
+log file AND a live python process before believing a completion notice. ***
+
+================================================================================
+TASK 1, FIRST: FINISH `claude/settle-two-flakes` (head a4645bb, pushed, NO PR YET)
+================================================================================
+Chat #9 fixed the two known flakes and left this branch verified-pending. It changes
+src/docking_pro/api/backup_routes.py + tests/test_resource_limits_pr19.py +
+tests/test_webhooks.py, and ADDS EXACTLY THREE TEST CASES.
+
+WHAT IT IS, and the distinction matters - do not flatten it in the PR body:
+  * last_backup_status was A REAL BUG, REPRODUCED. It picked the newest backup with a
+    strict `>` on st_mtime; with the tie forced by os.utime it reports the OLDER zip, so
+    `describes_latest` goes False and `scope` comes back None where the caller expects
+    "all". Names carry a random uuid suffix (02#5) so glob order is not creation order.
+    It hardly ever fires here (NTFS mtimes differ by ~7.5 ms) but fires readily on
+    one-second granularity - ext3, FAT, container volume drivers. Fixed by ordering on
+    st_mtime_ns, then whether the folder's sidecar names the file, then the name.
+    BOTH PARAMETERS OF THE NEW PARAMETRISED TEST ARE LOAD-BEARING, measured: dropping the
+    sidecar key fails [True] only; restoring first-in-glob-order fails [False] only.
+  * The webhook test is HARDENED, NOT FIXED, AND THAT MUST BE SAID. It did not reproduce:
+    42 runs (30 isolated + 12 whole-file) of the pristine origin/main test under load,
+    ZERO failures. The genuine defect is that join(timeout=5) returned whether or not the
+    thread finished and nothing checked which. Its docstring also carries a correction of
+    chat #9's own first draft (Thread.start() registers synchronously, so the worker could
+    NOT have been missed) - leave that in.
+
+STEPS:
+ 1. Read work/stage2_progress.txt and the live `work/` files for the four rows chat #9
+    launched: base plain (DONE, matched: 38/2531/107/104, 142 names, NEW 0 GONE 0), base
+    stub, and the branch's two recheck legs run as PR number 64.
+    *** CHECK THEM YOURSELF against work/PREREG10.txt and work/PREREG11.txt rather than
+    taking this prompt's word. *** If the recheck legs did not run or the baselines are
+    truncated, just re-run them: `bash $TOOLS/recheck.sh 64 claude/settle-two-flakes` and
+    the same with FCNTL_STUB=1.
+ 2. PRE-REGISTERED ROWS (work/PREREG10.txt, written before anything ran): `passed` is the
+    ONLY count that moves, by exactly +3 in each mode.
+      plain  CLEAN  38 f / 2534 p / 107 s / 104 e / 142 names, NEW 0 GONE 0, accounted 2781
+      stub   CLEAN  19 f / 2687 p /  82 s /   0 e /  19 names, NEW 0 GONE 0, accounted 2788
+    A move in failed, skipped or errors is NOT this branch - chase it before merging.
+ 3. A PR body is drafted at work/prbody_flakes.md with a VERIFICATION_ROW_PLACEHOLDER near
+    the end. Replace the placeholder with the measured rows, then
+    `gh pr create --base main --head claude/settle-two-flakes --title "Settle the two known
+    flakes: one real tiebreak bug, one test hardening" --body-file work/prbody_flakes.md`.
+ 4. Recompute `git merge-tree --write-tree origin/main origin/claude/settle-two-flakes`
+    immediately before merging, then merge as your LAST call of the turn.
+ 5. After merging: the four post-merge checks (two parents, head an ancestor, remote branch
+    still present, landed tree == tested tree), confirm the content on the new main BY NAME,
+    re-baseline BOTH modes, and remove `.claude/worktrees/owner-chat-9-f` from the repo root.
+
+================================================================================
+TASK 2: THE TWO STALE §4 CROSS-REFERENCES IN docs/reviews/00-summary.md
+================================================================================
+Found by chat #9 and verified cell by cell, but deliberately NOT folded into Task 1's branch,
+because that branch's rows are banked against tree a4645bb and amending would break
+landed-tree == tested-tree.
+  * PR 5's row says "Settle 10#4 and 16#2's deployment questions first (§3d)". Both are
+    settled and §3d lists neither. 16#1-16#4 are all `confirmed` in §2.
+  * PR 6's row says "05#1, 04#9 and 11#11 remain as §3c lists them". §3c is EMPTY and all
+    three are confirmed in §2 (04#9 as `confirmed (traced 2026-12-23)`).
+A ready script is at work/fix_section4.py - run it FROM A WORKTREE ROOT; it asserts each
+anchor matches exactly once. VERIFY THE SEVEN CELLS YOURSELF FIRST, then cut a branch off the
+new main, commit, verify in both modes (docs-only: expect CLEAN, 0 NEW / 0 GONE, counts
+identical to the baseline), open, merge. The docs-only argument chat #9 used is stronger and
+cheaper than the suite run and is worth repeating in the body: `git diff --name-only` prints
+one path, and a grep for open/read_text/read_bytes/Path(...) against `docs/` across tests/
+returns ZERO hits, so no test can see the change. Take the rows anyway.
+
+================================================================================
+WHAT IS GENUINELY NOT CLOSABLE, AND WHY YOU SHOULD NOT TRY
+================================================================================
+07#6 - the GNINA pose-table regex. GNINA is a CUDA binary with no pip distribution, so the
+claim "fewer than 5 numeric columns misparses" cannot be exercised here. IT ALREADY HAS A
+LANDED FIX (PR #38) AND A CITED TEST (tests/test_gnina_engine.py). Do not re-fix it, do not
+mark it confirmed on reasoning alone, and do not spend a chat on it. It needs a machine with
+a GPU and GNINA installed, and that is the only thing that will close it. Say so and stop.
+
+THE 41 WORKTREES from earlier PRs are still registered with their directories intact. Prune
+is forbidden. Removing them is safe with `rm -rf PATH && git worktree remove --force PATH`
+from the repo root, but they are not yours and other sessions may hold them - chat #8 and #9
+both left them alone deliberately. RAISE IT WITH THE USER, do not act on it.
+
+================================================================================
+THE PATTERN THAT REPEATED FOUR TIMES - READ THIS BEFORE PLANNING ANY WORK
+================================================================================
+Groups (a), (b) and (d) each described work that WAS ALREADY DONE, and 10#4 was held for five
+chats on a question two handovers had already recorded as retired. "plausible" in the
+confidence column means NOBODY RE-CHECKED - it does not mean unfixed.
+*** GREP A WORKTREE AT origin/main FOR A FINDING'S ID BEFORE PLANNING ANY WORK ON IT. ***
+And: A COMMIT BEING REVERTED DOES NOT MEAN THE WORK IS ABSENT. Every brief called 10#4's fix
+"the reverted commit a02411c (which reverted c1ef09e)". The direction is backwards, BOTH are
+ancestors of main, and the live code is a9812da. Check main by name.
+And, for mutation work: DO NOT HAND-WRITE A HISTORICAL CODE SHAPE. `git log -S"<text>" --
+<path>` then `git show <commit>^:<path>`. Two of chat #9's mutations broke nothing and both
+were the mutation, not the test.
+
+WHEN YOU ARE DONE: append a dated block to HANDOVER-L, and tell the user plainly that the
+ledger is closed except 07#6, which needs hardware. Then stop. The programme is finished;
+do not invent more work for it.

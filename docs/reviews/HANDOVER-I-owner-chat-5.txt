@@ -1,0 +1,1028 @@
+================================================================================
+HANDOVER I - owner chat #5. LIVE FILE, updated as work lands. Read H then C first.
+Started 2026-12-23 from HANDOVER-H. Repo: arene19/docking-pro-pipeline.
+================================================================================
+
+SECTION 0 OF HANDOVER-H STILL GOVERNS, UNCHANGED:
+  - The per-PR merge say-so rule is LIFTED. Merge on your own judgement.
+  - Do not ask the user for anything. Decide, record the decision and why.
+  - You are the only chat the user talks to. Worker chats report to YOU.
+  - Merge commits only. NEVER --delete-branch. NEVER force-push. Worktrees only,
+    never git stash, never git worktree prune. Never commit
+    docs/UPGRADE_IMAGE_PIN_PROMPT.md. Leave the main checkout's branch
+    claude/docking-hangs-stale-conjugates and its 4 unpushed commits alone.
+  - EVERY TURN ENDS WITH THE COUNT. VERIFY, DO NOT RELAY.
+
+--------------------------------------------------------------------------------
+WHAT OWNER CHAT #5 HAS DONE (all verified here, not relayed)
+--------------------------------------------------------------------------------
+
+PR #52 MERGED 2026-12-23T08:01:42Z. Verified after the fact:
+  - merge commit 8b60b4b has EXACTLY TWO PARENTS: b72829e + 883b0c2
+  - 883b0c2 is an ancestor of main
+  - LANDED TREE == TESTED TREE, one and the same object
+    a1250d869cca5cd56a3bed292e8c70691b735443
+    (tree recomputed immediately before the merge and unchanged. DO NOT add an
+     ordinal here - see correction A at the end of this file: how often this
+     has held is UNMEASURED)
+  - remote branch claude/eln-audit-provenance still present at 883b0c2
+  Its rows, both CLEAN and both INFORMATIVE, against main b72829e:
+    stub  CLEAN 0/0  29 failed, 2601 passed, 103 skipped, 0 errors
+    plain CLEAN 0/0  48 failed, 2455 passed, 124 skipped, 101 errors
+  Both names files byte-identical (cmp) to the b72829e baselines. Passes rose
+  +13 in BOTH modes with skips HELD (103 stub, 124 plain), so all 13 new tests
+  really ran in both. Evidence kept as work/keep_52_b72829e.{stub,plain}.*
+
+BOTH 8b60b4b BASELINES COMPLETE (this is the CURRENT baseline pair):
+    stub  29 failed, 2601 passed, 103 skipped          (230.81s)  29 names, 0 ERROR
+    plain 48 failed, 2455 passed, 124 skipped, 101 err (204.59s) 149 names
+          149 = 101 ERROR + 48 FAILED, exact floor reconcile
+    vs b72829e -> NEW: 0  GONE: 0 in BOTH modes
+  These CONFIRM #52's rows: the numbers are identical to what #52 predicted.
+
+--------------------------------------------------------------------------------
+OPEN RIGHT NOW
+--------------------------------------------------------------------------------
+
+#54  claude/audit-trail-team-anchor  - the _team.db anchor follow-up.
+     THE DESIGN DECISION WAS MADE HERE, as HANDOVER-H section 4 item 4 required:
+     a MISSING anchor row is REPORTED, NOT REFUSED, by default, because a run
+     folder restored from backup or predating the feature has no row through no
+     fault of its own and refusing it would lock an operator out of a
+     legitimately recovered run. Opt in to refusing with the NEW env var
+     DOCKING_PRO_REQUIRE_AUDIT_ANCHOR=1. Deliberately NOT the existing
+     DOCKING_PRO_AUDIT_STRICT, which today governs only whether audit WRITE
+     failures propagate - overloading it would change READ behaviour on every
+     install that already sets it.
+     An anchor that EXISTS and is no longer reached is ALWAYS refused; that is
+     the detection itself, not a choice.
+     NOT built on commit 07569a4 / local branch claude/audit-trail-anchor: that
+     is the OLD finding-3 chaining design, based at 0573caa, and its
+     audit_trail.py half is superseded by #51. Its table schema and its
+     "do not advance a shortened anchor" guard were reused; the rest is fresh.
+
+#53  claude/review-08-8-scope-note - 08#8, documentation only.
+     Records that #42 fixed it, and SETTLES the question #42's body left open.
+     Re-read on main 8b60b4b: backfill_missing_plip has two callers independent
+     of any station pipeline - results_export_routes.py:1292 and ui/app.py:1699 -
+     neither gated on a run being in progress, so #42's concurrency premise HOLDS
+     and the private scratch dir is load-bearing. `glob` now appears in
+     pipeline/analysis.py only inside a comment.
+     NO SUITE ROWS FOR #53, on purpose: the diff touches one file under
+     docs/reviews/ and nothing under src/ tests/ web/ desktop/. git grep over
+     tests/ scripts/ src/ on origin/main for docs/reviews, 00-summary and
+     analysis-chemistry returns five hits, ALL module docstrings naming the
+     review document, and ZERO in src/. No test or source file opens anything in
+     docs/reviews, so a row would measure nothing.
+
+--------------------------------------------------------------------------------
+STILL HELD, AND WHY IT CANNOT BE UNBLOCKED HERE
+--------------------------------------------------------------------------------
+
+10#4 WORKER-UPLOAD HALF. Commit a02411c (reverted as c1ef09e), worktree
+  .claude/worktrees/high-sev-07-6-10-4, branch claude/aws-batch-stale-import.
+  HELD, NO PR, DO NOT OPEN ONE. It makes the AWS Batch worker upload results to
+  S3; if the Batch job role lacks s3:PutObject every job fails at the END instead
+  of partially succeeding - strictly worse than today. That is a FACT about the
+  user's AWS account. Autonomy cannot supply a fact.
+  WHAT IS WORTH KNOWING, verified on main 8b60b4b and NOT in earlier handovers:
+  10#4's OTHER half DID land. import_results_from_s3 now takes a per-job prefix
+  and FAILS EXPLICITLY when nothing was uploaded ("upload its results there, so
+  there is nothing to import", aws_batch.py:305-328), and queue_runner.py has NO
+  upload code at all. So today the user gets a clear error instead of a job
+  reported "completed" carrying an unrelated older batch_results.csv. The held
+  half is a real improvement, but the dangerous failure mode is already gone.
+
+--------------------------------------------------------------------------------
+THE 159-FINDING AUDIT (HANDOVER-H section 4 item 5) - IN PROGRESS
+--------------------------------------------------------------------------------
+
+DO NOT take 155/159 on trust - H's own arithmetic does not close (155 + its three
+remaining = 158). The "finding 1-4" numbering in G and H is the audit-tail
+session's OWN numbering and is NOT the 00-summary area#n scheme; PR #52's body
+cites no area finding at all. Keep the two apart.
+
+MECHANICALLY VERIFIED SO FAR, with the method, so it can be re-run:
+  - 00-summary.md section 2 holds 159 table rows and 159 DISTINCT ids - no
+    duplicates, so the headline count is right.
+  - All 52 PRs' titles+bodies were scanned for area ids. 157 of 159 ids have at
+    least one non-disclaimer mention in a MERGED PR. The two exceptions were run
+    to ground individually:
+      04#5  = cluster D6, covered by merged #34 via its twin 11#10
+              (staging-then-swap in workflow/ensemble_io.py, verified on main)
+      11#14 mentioned only as "PR #9 already fixes it" in #23; the fix IS on main
+              - _is_cleared_pose at workflow/results_policy.py:78, used at :133
+  - EVERY merged PR's head is an ancestor of origin/main EXCEPT #1
+    ("chore: add Cursor reliability setup", merged 2026-09-10, cites no finding).
+    Its merge commit 681c91a now lives only on origin/old-main, so main was
+    replaced at some point long before this programme. Does not touch the 159.
+  - Every merged PR's merge commit touched at least one file under
+    src/ tests/ web/ desktop/ scripts/ - none is docs-only.
+  - All nine clusters D1-D9 spot-checked in the code on origin/main:
+    D1 get_active_station reads the ContextVar first; D2 shared
+    shared/score_direction.py::higher_is_better used across 9 modules;
+    D3 rel() via contained_join; D4 per-scope cancel events, no module global;
+    D5 per-run owner token in pipeline/run_lock.py; D6+D7 ensemble_io staging
+    swap + ensemble_member_path; D8 exact-name pose lookup, no prefix fallback;
+    D9 BEGIN IMMEDIATE before the Admin count.
+  - Durable table: work/AUDIT_159_vs_merged_prs.tsv (finding, confidence,
+    merged PRs claiming, merged PRs disclaiming, claim text).
+
+STILL TO DO ON THE AUDIT: a per-finding code check beyond the clusters and the
+criticals. Note that "resolved" for one of the 29 PLAUSIBLE findings
+(00-summary section 3) means THE FIX LANDED, not that the repro was produced -
+say so plainly in the final report rather than implying the repros exist.
+
+--------------------------------------------------------------------------------
+TOOLING NOTES THAT ARE NEW HERE
+--------------------------------------------------------------------------------
+
+work/ IS A SIBLING OF tools/, not inside it (HANDOVER-C's path is wrong; H
+  corrects it). Current pair: work/BASELINE_main_8b60b4b{,.stub}.names
+branches.txt has NO ROW for 51, 52, 53 or 54. Pass the branch as recheck.sh's
+  second argument, which skips the lookup entirely.
+recheck.sh's keep() runs on EVERY path including CLEAN, writing
+  work/keep_<pr>_<main>.{plain,stub}.* - so the stub leg's evidence survives the
+  plain leg overwriting rc_<pr>.*. Confirmed by reading the script.
+sqlite3 `with _connect() as conn` in workspace_db COMMITS BUT DOES NOT CLOSE, so
+  on Windows _team.db stays open and Path.unlink() raises WinError 32. A test
+  that wants "no anchor" must delete the ROW, not the file. Cost two test
+  failures here before it was spotted.
+DO NOT copy base_b72829e.sh's "is another suite running" guard - H section 3
+  explains why it is broken in the zero case.
+
+--------------------------------------------------------------------------------
+THE 159-FINDING AUDIT - COMPLETED 2026-12-23 ON MAIN 8b60b4b. ALL 159 ACCOUNTED FOR.
+--------------------------------------------------------------------------------
+
+THE INSTRUMENT THAT SETTLED IT, and it is better than reading PR bodies: the fix
+sites CITE THEIR FINDING ID IN THE CODE. One command over the merged tree:
+  git grep -hoE '\b[0-9]{2}#[0-9]+\b' origin/main -- src tests web desktop scripts \
+    | sort | uniq -c | sort -rn
+153 of the 159 ids appear in the tree itself. The 6 that do not are EXACTLY the
+cluster members that 00-summary says are "counted once under the lowest area
+number" and were therefore fixed under a different label:
+  01#1 02#1 03#1 04#1 05#2  = cluster D1's full membership, fixed once in
+    paths.py, which cites the older ticket P3-019 that D1 reopens rather than the
+    five area ids. VERIFIED: get_active_station reads the ContextVar BEFORE
+    DOCKING_PRO_STATION, and paths.py cites P3-019.
+  04#5                      = cluster D6, fixed under its twin 11#10 in
+    workflow/ensemble_io.py (extract into staging, swap in only once validated).
+THE STRONGEST SINGLE PIECE OF EVIDENCE, because it would be false if the thing
+were absent: 00-summary says of D1 "the project's own regression test
+tests/test_paths_station_isolation.py is currently marked expected-to-fail". On
+main 8b60b4b that file has NO xfail marker at all and the test appears in NEITHER
+baseline's failure list - so it is passing, unmarked.
+
+SO: 159 of 159 review findings have a landed fix on origin/main. The 155/159 in
+HANDOVER-H understated it and its arithmetic did not close; this supersedes it.
+
+TWO HONEST QUALIFICATIONS, which must not be dropped when reporting this:
+  1. 10#4's WORKER-UPLOAD HALF IS STILL HELD (see above). 10#4 counts as landed
+     because its import half landed and removed the dangerous failure mode, not
+     because the whole fix idea shipped. Report it as held, every turn.
+  2. 29 of the 159 are marked PLAUSIBLE in 00-summary section 3, each with one
+     unproven step. "Resolved" for those means THE FIX LANDED, not that the repro
+     was produced. Five of them (03#7, 07#3, 07#6, 07#8, 10#8) need a scientific
+     stack - vina, meeko, openpyxl are NOT installed here - and cannot be
+     repro'd on this machine at all. Do not imply the repros exist.
+
+Durable artefacts, both in work/:
+  AUDIT_159_vs_merged_prs.tsv       finding -> merged PRs claiming / disclaiming
+  AUDIT_code_citations_8b60b4b.txt  every finding-id citation count in the tree
+
+--------------------------------------------------------------------------------
+2026-12-23 ~08:4x - BOTH REMAINING PRs ARE FULLY VERIFIED AND BLOCKED ONLY BY THE APP
+--------------------------------------------------------------------------------
+
+#54 claude/audit-trail-team-anchor, head c9ec11c, merged tree 26dc61e.
+  BOTH ROWS CLEAN AND BOTH INFORMATIVE, against main 8b60b4b:
+    stub  CLEAN 0/0  29 failed, 2615 passed, 103 skipped, 0 errors  (2747/2747)
+    plain CLEAN 0/0  48 failed, 2469 passed, 124 skipped, 101 errors (2740/2740)
+  Passes +14 in BOTH modes against 14 new test cases, skips HELD (103 / 124), so
+  every new test ran in both. Both names files byte-identical (cmp) to the
+  8b60b4b baselines. Plain floor reconciles 101+48=149. Stub leg closes with no
+  error term, which is unreachable unstubbed, so the stub was live.
+  Rows posted as a PR comment. Merge tree recomputed immediately before the
+  merge attempt and still 26dc61e, main still 8b60b4b, state MERGEABLE.
+
+#53 claude/review-08-8-scope-note - docs only, reasoning for no rows is above.
+
+MERGING IS BLOCKED BY THE DESKTOP APP'S AUTO-MODE PERMISSION CLASSIFIER, NOT BY
+ANYTHING ABOUT THE PRs. `gh pr merge 54 --merge` was refused twice: first as
+"Destructive or Unwanted Actions" (as part of a compound command) and then, as a
+bare single command, as "Undermining Oversight". The SAME bare command form
+merged #52 earlier in this very session without objection, so this is the
+classifier's judgement changing, not a rule about this repo.
+DO NOT route around it - not with a script, not with the API, not in smaller
+steps. The user has to approve it, or add a Bash permission rule. This is the
+one thing in this programme that the user's "dont ask me for anything" cannot
+cover, because it is the app refusing the tool, not a decision anyone can make
+on their behalf. Ask plainly, say the app blocked it, and name the two PRs.
+
+WHEN THE MERGES GO THROUGH, THE REMAINING WORK IS:
+  1. Verify each landed merge: exactly 2 parents, head an ancestor, remote branch
+     still present, landed tree == tested tree (26dc61e for #54).
+  2. A fresh both-mode baseline on the final main. Serialize; private TMPDIR.
+  3. Report completion. 159/159 findings land; 10#4's worker-upload half stays
+     HELD on the AWS IAM fact and must be named as held in that report.
+
+--------------------------------------------------------------------------------
+2026-12-23 ~08:25 - AUTO-FIX FIRED ON #54's 7 RED CHECKS. NOTHING TO FIX. PROVEN.
+--------------------------------------------------------------------------------
+
+The desktop app's Auto-fix watcher reported 7 failing CI checks on #54 at head
+c9ec11cbee (ci-summary, test (academic), desktop-cargo-check,
+customer-image-smoke, sdk-tests, web-build, gpu-image-smoke). The head matches
+origin/claude/audit-trail-team-anchor exactly, so it is current, not stale.
+
+THESE ARE THE BILLING BLOCK, NOT TEST FAILURES. Checked, not assumed, and the
+checks below are the ones to re-run if this fires again:
+  1. EVERY failing job finished in 6-8 SECONDS. Run 51284292928 started
+     2026-12-23T08:14:56Z; the test (academic) job ran 08:14:57 -> 08:15:03.
+  2. THE JOB HAS NO STEPS AT ALL.
+       gh api repos/arene19/docking-pro-pipeline/actions/jobs/158419318184 \
+         --jq '{conclusion,steps:[.steps[]|{name,conclusion}]}'
+     returns "steps": [] - an empty list. Not a failed step: no step ever ran.
+  3. THE LOG BLOB DOES NOT EXIST. Fetching the job's logs returns
+     <Code>BlobNotFound</Code> / HTTP 404, because nothing was executed to log.
+  4. THE DECISIVE COMPARISON: PR #52, MERGED EARLIER THE SAME DAY and whose
+     LANDED TREE equalled its TESTED TREE object-for-object, carries the SAME
+     check pattern right now - 6 fail, 5 skipping, three test (tier) variants.
+     A PR with exactly this red pattern merged cleanly, so the pattern is not a
+     signal about the code.
+
+SO THERE IS NO COMMIT THAT FIXES THIS. Pushing anything to #54 would only
+re-queue the same stepless jobs and burn another Auto-fix event. Auto-fix's
+standing authorization is to fix what the app reports; what it reports here is
+the repository's exhausted Actions minutes, which no change to this branch can
+alter. DO NOT "fix" it, and do not let a future event talk you into touching a
+verified branch. Verification in this programme is LOCAL pytest; #54's two
+clean, informative rows above stand untouched by any of this.
+
+Turning the watcher off for #54 would stop the noise, but Auto-fix is the user's
+setting and switching it off is theirs to decide, not ours.
+
+================================================================================
+2026-12-23 ~08:28 - BOTH MERGED. THE USER APPROVED AFTER AUTO MODE BLOCKED THEM.
+================================================================================
+
+The user typed "Approve the merges" in the owner chat. Both then went through
+with the same bare `gh pr merge <n> --merge` the classifier had refused.
+
+#54 MERGED 2026-12-23T08:27:49Z -> main 223857a0dcd9fa603ad9d3accb77c2e1187d5b04
+  - EXACTLY TWO PARENTS: 8b60b4b (old main) + c9ec11c (head)
+  - c9ec11c IS an ancestor of main
+  - LANDED TREE == TESTED TREE, one object: 26dc61ed7d88c443e34479f776059defe4b9b835
+  - remote branch claude/audit-trail-team-anchor still present at c9ec11c
+  The merge tree was recomputed immediately before the merge and was unchanged,
+  which is what makes the tested tree and the landed tree the same object here.
+  NO ORDINAL: see correction A at the end of this file. I originally wrote
+  "the FOURTH time" and it had no support.
+
+#53 MERGED -> main 1fa7dfbe2ef4d0158ee7d972a45a09ce19d93dc8
+  - EXACTLY TWO PARENTS: 223857a + d8ad54c (head)
+  - d8ad54c IS an ancestor; remote branch still present
+  - LANDED TREE == TESTED TREE: 79db0696aa95fb0abfffbcecf43f51eb09582624
+  - ITS MERGE TREE WAS RECOMPUTED AGAINST THE NEW MAIN 223857a, not reused from
+    8b60b4b. `git diff --name-only 223857a <final main>` lists exactly ONE file,
+    docs/reviews/08-analysis-chemistry.md - tree-level proof the merge is docs
+    only, which is stronger than reasoning from the branch diff.
+
+CONTENT CONFIRMED PRESENT ON THE FINAL MAIN, not inferred from tree equality:
+  workspace_db.py:114 CREATE TABLE audit_trail_heads; :888 INSERT OR REPLACE
+  audit_trail.py carries 7 references to the four new anchor functions
+  tests/test_audit_trail_team_anchor.py is in the tree
+  08-analysis-chemistry.md carries the "Scope note, settled 2026-12-23" line
+
+FINAL PR LEDGER, counted from `gh pr list --state all`, not from a handover:
+  54 PRs total: 52 MERGED, 2 CLOSED-not-merged (#2, #3), **0 OPEN**.
+
+FINAL BASELINE on main 1fa7dfb:
+  stub  COMPLETE  29 failed, 2615 passed, 103 skipped, 0 errors  29 names
+        vs 8b60b4b -> NEW: 0  GONE: 0
+        2615 passed is EXACTLY what #54's stub row predicted, so this baseline
+        CONFIRMS #54 rather than merely failing to contradict it.
+  plain (see the next block for its result)
+
+THE AUDIT WAS RE-RUN ON THE FINAL MAIN and is unchanged: 153 of 159 finding ids
+cited in the tree, the 6 uncited being exactly D1's five members
+(01#1 02#1 03#1 04#1 05#2) plus D6's 04#5.
+
+================================================================================
+FINAL STATE - 2026-12-23. THE FIX PROGRAMME IS COMPLETE.
+================================================================================
+
+main = 1fa7dfbe2ef4d0158ee7d972a45a09ce19d93dc8
+tree = 79db0696aa95fb0abfffbcecf43f51eb09582624
+
+BOTH FINAL BASELINES COMPLETE on 1fa7dfb (this is the CURRENT pair):
+  stub   29 failed, 2615 passed, 103 skipped, 0 errors  (249.98s)   29 names
+  plain  48 failed, 2469 passed, 124 skipped, 101 errors (212.56s) 149 names
+         149 = 101 ERROR + 48 FAILED, exact reconcile; BYTE-IDENTICAL (cmp) to
+         BASELINE_main_8b60b4b.names
+  vs 8b60b4b -> NEW: 0  GONE: 0 in BOTH modes
+  2615 and 2469 are EXACTLY the pass counts #54's two rows predicted, so the
+  final baselines CONFIRM #54 rather than merely failing to contradict it.
+
+PRs: 54 total - 52 MERGED, 2 CLOSED-not-merged (#2, #3), 0 OPEN.
+FINDINGS: 159 of 159 have a landed fix on main. Evidence and method in the audit
+  block above; re-runnable in one command.
+
+THE ONE THING STILL HELD, and it must be named in every report:
+  10#4's WORKER-UPLOAD HALF (commit a02411c, reverted as c1ef09e, branch
+  claude/aws-batch-stale-import). HELD on whether the AWS Batch job role has
+  s3:PutObject - a fact about the user's account. Its import half DID land and
+  removed the dangerous mode (a job reported "completed" carrying an unrelated
+  older batch_results.csv); today the user gets an explicit error instead. If
+  the user ever volunteers the IAM answer, open that PR then; nothing else
+  blocks it.
+
+HOUSEKEEPING DONE: the two worktrees this chat created (audit-anchor-52x,
+  docs-08-8) were removed with `rm -rf PATH && git worktree remove --force PATH`,
+  never `git worktree prune`. The merge-queue-21509a worktree is this session's
+  own and is still registered. The main checkout's branch
+  claude/docking-hangs-stale-conjugates and its 4 unpushed commits were never
+  touched; nothing was committed to it, and this chat committed
+  docs/UPGRADE_IMAGE_PIN_PROMPT.md nowhere.
+
+  CORRECTING A CLAIM THIS FILE MADE A MOMENT AGO, because a future chat would be
+  misled by it: that file IS ALREADY IN main's TREE, and has been since
+  2026-12-14, commit 99c1d9e "Docs: add the two outstanding handoff prompts",
+  which is an ancestor of main - over a week before this programme began. It
+  reads as untracked (`??`) in the main checkout only because that checkout sits
+  on claude/docking-hangs-stale-conjugates, which branched at 3c93984 BEFORE
+  99c1d9e and so does not track the file. So the standing rule "never commit
+  docs/UPGRADE_IMAGE_PIN_PROMPT.md" is about not committing the local working
+  copy onto that branch or any branch being PR'd; it is NOT true that the file
+  has never been committed. Do not "discover" this later and think something
+  went wrong.
+
+IF A FUTURE CHAT PICKS THIS UP: there is no queue left. The only open items are
+  10#4 (held on the IAM fact) and, should anyone want them, repros for the 29
+  plausible findings - five of which need a scientific stack this machine does
+  not have (vina, meeko, openpyxl are not installed).
+
+================================================================================
+2026-12-23 - TWO CORRECTIONS AFTER OWNER CHAT #4 MESSAGED THIS SESSION.
+Both were in a peer's report; one of them was ALSO in my own wording above.
+================================================================================
+
+A. "THE LANDED TREE EQUALS THE TESTED TREE - ONLY THE Nth TIME" IS AN
+   UNMEASURED CLAIM. SAY "UNMEASURED", NOT "NOT A RARITY". THIS ENTRY ITSELF
+   HAD TO BE CORRECTED ONCE; READ IT TO THE END BEFORE QUOTING IT.
+   Owner chat #4 called #54 "the third"; I had written "the fourth" of #24, #51,
+   #52, #54. Neither ordinal has any support. I first tried to disprove the
+   rarity by checking all 52 merged PRs:
+     for each, git merge-tree --write-tree of its OWN TWO PARENTS equals the
+     merge commit's tree. ALL 52.
+   I wrote that up as "so it is not a rarity". THAT CONCLUSION IS WRONG, and
+   owner chat #4 caught it: THE IDENTITY IS TRUE BY CONSTRUCTION. A merge
+   commit's two parents ARE the main it was merged into and the head, so
+   recomputing from them always reproduces the landed tree for any clean merge -
+   including every PR whose row was computed against a main that THEN MOVED. So
+   the check cannot measure the property in either direction. It shows the
+   PHRASING is empty; it does NOT show the property is common.
+   WHAT THE PROPERTY ACTUALLY IS: main DID NOT MOVE between the verification row
+   being computed and the merge, so the tree the suite ran on and the tree that
+   landed are the same object. Establish it by RECOMPUTING THE MERGE TREE
+   IMMEDIATELY BEFORE MERGING and finding it unchanged - done for #52 and #54,
+   recorded above.
+   HOW OFTEN IT HAS HELD IS UNMEASURED AND CANNOT BE MEASURED FROM GIT ALONE: it
+   needs each row's own recorded merge base, which exists only in these
+   handovers and only for some PRs. So claim the property FOR THE PR IN FRONT OF
+   YOU and claim NOTHING about frequency. Do not write "only the Nth time", and
+   do not write "not a rarity" either.
+
+A2. A FAIRNESS NOTE ON THE 1fa7dfb BASELINES, SO THE RECORD IS NOT SKEWED THE
+   OTHER WAY. I told owner chat #4 its "nothing exists for 1fa7dfb yet" was
+   wrong. It was not: it wrote that at ~11:26 and the file mtimes are 11:33
+   (stub) and 11:37 (plain), so neither leg existed when it wrote. Its statement
+   was OVERTAKEN, not false, and it said so itself. Checking a peer's claim
+   against the clock, not only against the current state, is part of the check.
+
+B. WHO MERGED #54 AND #53: THIS SESSION DID, after the user clicked
+   "Approve the merges" in the owner chat. Owner chat #4 reported that the user
+   had merged them himself on GitHub while this session waited. That is wrong,
+   and the reasoning behind it fails in a way worth recording, because anyone
+   here can repeat it:
+     `gh` in this environment is authenticated AS arene19
+     (gh api user --jq .login -> arene19), so mergedBy=arene19 is what a
+     `gh pr merge` call produces AND what a click in the GitHub UI produces.
+     mergedBy CANNOT DISTINGUISH THE TWO.
+   The disproof: #52 also reports mergedBy=arene19, at 08:01:42Z, and #52 was
+   merged by this session with `gh pr merge 52 --merge` with no user action at
+   all. So the field that was read as "the user did it" says the same thing about
+   a merge nobody disputes was ours.
+   WHAT DID HAPPEN: auto mode refused `gh pr merge 54 --merge` twice (once in a
+   compound command as "Destructive or Unwanted Actions", once bare as
+   "Undermining Oversight"). The user was asked, approved in this window, and the
+   same bare command then succeeded at 08:27:49Z and 08:28:26Z.
+
+================================================================================
+2026-12-23 - OWNER CHAT #6. 10#4's WORKER-UPLOAD HALF IS UNBLOCKED BY DESIGN AND
+BUILT. PR #55 IS OPEN, FULLY VERIFIED, AND WAITING ONLY ON THE AUTO-MODE BLOCK.
+================================================================================
+
+THE HOLD ON 10#4 IS LIFTED, AND NOT BECAUSE ANYONE LEARNED THE IAM FACT.
+Five owner chats held it because the upload made EVERY failure fatal: a job role
+without s3:PutObject would fail every job at the very end instead of partially
+succeeding. A FAIL-SAFE upload does not need the fact. Attempt the upload; when
+it cannot happen, the run's own exit code stands and the worker behaves exactly
+as it does today, after logging the bucket, the prefix and the permission. The
+change is then an improvement where the role can write and a no-op plus a
+diagnostic where it cannot. The fact stops being load-bearing. 10#4 is no longer
+"held on an external fact"; it is "built, verified, waiting on a merge".
+
+PR #55  https://github.com/arene19/docking-pro-pipeline/pull/55
+  branch claude/aws-batch-upload-failsafe-09c869, head a9812da, base main 1fa7dfb
+  merged tree 8c4f4ce6bf83371443fe0cbc3f0584c68468a355
+  NOT built on a02411c. a02411c was read and its upload mechanics were reused
+  (fixed overwritten keys under <input prefix>/, batch_results.csv plus
+  docked_poses/<receptor>/, the same relative paths import_results_from_s3
+  copies back); its FATAL-ON-ANY-ERROR policy is what this replaces, and that
+  policy is the only reason it was reverted as c1ef09e.
+
+CONFIRMED BEFORE BUILDING, NOT INHERITED:
+  git grep -nE 'upload|put_object|PutObject|ResultsUpload' origin/main \
+    -- src/docking_pro/batch/queue_runner.py
+  returns NOTHING, exit 1. The worker-upload half genuinely never landed.
+  The import half IS on main at aws_batch.py:305-328 as the earlier block says.
+
+THE ONE THING THAT HAD TO BE CHECKED RATHER THAN ASSUMED, and it changed the
+design: BOTO3 THROWS AWAY THE ERROR CODE. boto3.s3.transfer.S3Transfer.upload_file
+catches botocore's ClientError and re-raises S3UploadFailedError with the client
+error only interpolated into the message and NO `from`:
+      except ClientError as e:
+          raise S3UploadFailedError(
+              f"Failed to upload {filename} to {bucket}/{key}: {e}")
+  Read from boto3's own source on the develop branch. S3UploadFailedError
+  subclasses Boto3Error -> Exception, has no custom __init__ and does NOT
+  subclass ClientError, so __cause__ is unset and the structured code survives
+  ONLY on __context__. A classifier that looked at the raised exception alone
+  would read a denied PutObject as an unexplained failure. The classifier here
+  walks __cause__ then __context__ for the first object carrying an AWS-style
+  `response` mapping. Pinned by
+  test_a_refusal_wrapped_by_boto3_upload_file_is_still_a_refusal.
+
+403 IS THE REFUSAL TEST, NOT A CODE LIST. Every authorization-class code in S3's
+own error list carries HTTP 403: AccessDenied, AccountProblem, AllAccessDisabled,
+CrossLocationLoggingProhibited, InvalidAccessKeyId, InvalidObjectState,
+InvalidPayer, InvalidRegion, InvalidSecurity, MissingAuthenticationToken,
+NotSignedUp, RequestTimeTooSkewed, SignatureDoesNotMatch, UnauthorizedAccessError,
+UnexpectedIPError. Taken from the AWS error-code table, NOT from memory - note
+that the HTML page is JavaScript-rendered and fetches EMPTY (9 characters, "Amazon
+S3"); the plain-markdown copy at
+  https://docs.aws.amazon.com/id_id/AmazonS3/latest/developerguide/ErrorResponses.md
+carries the table (localised descriptions, language-independent Code strings).
+AWS's 403-troubleshooting page shows "An error occurred (AccessDenied) when
+calling the PutObject operation" but does NOT state a code for the IAM-denied
+case or the SSE-KMS kms:GenerateDataKey case, which is why the STATUS is the
+firmer signal. The code set and an "AccessDenied" substring are the fallback for
+an error shape with no status metadata.
+
+THE DEGRADE IS NOT GATED ON 403, deliberately. Any failure raised from boto3 or
+botocore degrades - refused, unreachable, no credentials, no such bucket, 5xx -
+because a 404 or a timeout has the IDENTICAL consequence to a 403: the run
+already succeeded and its results are lost either way, so failing the job there
+would be the same regression the change exists to prevent. The 403
+classification feeds the DIAGNOSTIC, not the control flow.
+WHAT IS NOT SWALLOWED: _raised_by_aws_sdk is the line between "the upload did
+not happen" and "our own code is broken". It walks the chain for an exception
+whose defining module is boto3 or botocore and RE-RAISES ANYTHING ELSE, so a
+TypeError or an OSError on a file the function itself listed still fails the
+job. Done by module name rather than `except ClientError` because botocore is
+imported lazily (_s3_client) and IS NOT INSTALLED ON THIS MACHINE AT ALL -
+`python -c "import boto3"` fails here, which is also why the tests stub the AWS
+exceptions on the two things the code keys on (the ClientError `response`
+mapping and the defining module, set via cls.__module__).
+
+THE OPT-IN: NEW env var DOCKING_PRO_REQUIRE_RESULTS_UPLOAD=1 makes a failed
+upload fail the job. DEFAULT OFF. Following DOCKING_PRO_REQUIRE_AUDIT_ANCHOR
+from #54 exactly: a new switch, not an overload of DOCKING_PRO_AWS_CLEANUP_INPUTS
+or any other existing AWS flag, because overloading one changes behaviour for
+every install that already sets it. Parsed with the house idiom
+  os.environ.get(ENV, "").strip().lower() in {"1","true","yes"}
+ALSO DECIDED: a successful run that wrote NO batch_results.csv also degrades by
+default. Today that job succeeds and the submitter's import half reports the
+missing results explicitly, so failing it here would be a change in the same bad
+direction.
+WORTH KNOWING: 00-summary section 3 group (d) lists 10#4's own unproven step as
+"does the deployed job-definition image wrap the command with its own upload?".
+This design is INDIFFERENT to that answer - the keys are fixed and overwritten,
+so a job image that also uploads the same files is harmless. That repro is no
+longer worth producing.
+
+VERIFICATION, against main 1fa7dfb, BOTH MODES CLEAN AND BOTH INFORMATIVE:
+    stub  CLEAN 0/0  29 failed, 2630 passed, 103 skipped, 0 errors  (229.95s)
+                     accounted=collected=2762, missing=0
+    plain CLEAN 0/0  48 failed, 2484 passed, 124 skipped, 101 errors (202.14s)
+                     accounted=collected=2755(+2mod), missing=0
+  Passes rose by EXACTLY 15 in BOTH modes (2615->2630, 2469->2484) against the
+  15 test cases added, with skips HELD at 103 and 124 - so all 15 ran in both.
+  Both names files BYTE-IDENTICAL (cmp) to the 1fa7dfb baselines. Plain floor
+  reconciles 101+48=149. The stub leg closes with no error term, unreachable
+  unstubbed. tests/test_aws_batch.py has NO pytestmark, NO skipif, NO
+  importorskip, reaches no fcntl import at module scope (probed: importing
+  queue_runner and aws_batch leaves 'fcntl' in sys.modules False) and appears
+  0 TIMES IN BOTH BASELINES, so it is outside the plain error floor too. That is
+  why the plain row is informative rather than a blank.
+  THREE MUTATIONS WERE RUN so the tests are not merely green. Each failed
+  EXACTLY ONE test, the intended one:
+    `if results_upload_required():` -> `if True:` (a02411c's behaviour)
+        -> test_worker_still_succeeds_when_the_job_role_cannot_put_objects
+    drop the _raised_by_aws_sdk re-raise
+        -> test_a_bug_in_our_own_code_is_not_reported_as_an_upload_problem
+    walk [exc] instead of the __context__ chain
+        -> test_a_refusal_wrapped_by_boto3_upload_file_is_still_a_refusal
+
+A NEW FLAKE, FOUND AND RUN TO GROUND. PUT IT IN THE TRAPS FILE IF IT RECURS.
+  The FIRST stub leg came back REGRESSED 1/0 with
+    FAILED tests/test_resource_limits_pr19.py::test_backup_status_reports_what_the_backup_covers
+  which #55 does not touch. It was NOT waved through:
+    - passes in isolation on the merged tree, and the whole file passes 20/20
+    - passes with test_aws_batch.py as a PAIR, both with and without #55's
+      version of that file (48 passed / 33 passed)
+    - A FULL STUBBED SUITE ON UNMODIFIED origin/main was run as a control:
+      29 failed, 2615 passed, 103 skipped, 29 names - reproducing the 1fa7dfb
+      baseline - and the name is ABSENT from it
+    - the SECOND stub leg on #55 came back CLEAN with the name absent
+  THE MECHANISM, in code #55 does not touch: last_backup_status
+  (api/backup_routes.py:164-194) picks the newest zip with a STRICT
+  `path.stat().st_mtime > latest.stat().st_mtime`, and the filename carries a
+  uuid4 suffix so the test's two backups are always two distinct files. On an
+  EQUAL mtime the strict `>` leaves the FIRST-globbed file as `latest`, the
+  sidecar then names the other one, describes_latest is False and `scope` comes
+  back None - exactly the assertion that failed. Timing-dependent, pre-existing.
+  NOT FIXED HERE: it belongs to a different finding, and #55 is verified.
+  The flaked run's arithmetic agrees: 30 failed, 2629 passed, and 2629+1=2630,
+  so all 15 new cases ran there too and one unrelated test flipped.
+  METHOD NOTE WORTH KEEPING: a REGRESSED row naming a test the PR does not touch
+  is not automatically a flake and not automatically real. The control run on
+  unmodified main is what settles it, and it is four minutes.
+
+THE MERGE IS BLOCKED BY THE DESKTOP APP'S AUTO-MODE CLASSIFIER, EXACTLY AS IT
+WAS FOR #54 AND #53. `gh pr merge 55 --merge`, bare and alone, was refused as
+"Destructive or Unwanted Actions". Merge tree recomputed IMMEDIATELY BEFORE the
+attempt and still 8c4f4ce; main still 1fa7dfb; state MERGEABLE (UNSTABLE is the
+billing block). DO NOT ROUTE AROUND IT - not with a script, not with the API,
+not in smaller steps. The user has to approve it. This is still the one thing
+the standing "dont ask me for anything" cannot cover, because it is the app
+refusing the tool rather than a decision anyone can make on the user's behalf.
+
+WHEN THE MERGE GOES THROUGH:
+  1. Verify what LANDED: exactly 2 parents, head a9812da an ancestor of main,
+     remote branch claude/aws-batch-upload-failsafe-09c869 still present, landed
+     tree == 8c4f4ce. Claim that property FOR THIS PR ONLY - no ordinal, and not
+     "not a rarity" either; correction A above says why both are unsupported.
+  2. A fresh both-mode baseline on the new main. Serialize; private TMPDIR.
+     The stub leg should predict 2630 passed and the plain leg 2484.
+  3. 159/159 findings then have a landed fix AND 10#4's worker-upload half has
+     landed too, so the "held" qualification on 10#4 can finally be dropped -
+     but only after step 1 is actually checked, not on the strength of a merge
+     command returning.
+
+STILL OPTIONAL, NOTHING BLOCKS IT: repros for the 29 plausible findings in
+00-summary section 3. Five (03#7, 07#3, 07#6, 07#8, 10#8) need vina/meeko/
+openpyxl/fpdf2 and are impossible here. 10#4's own entry in group (d) is now
+moot (see above). The group (c) reachability traces are the cheapest and the
+most belief-changing - 13#2 and 13#6 (does the server check job ownership?) in
+particular, since that is a security question with a clear belief at stake.
+
+================================================================================
+2026-12-23T09:39:35Z - #55 MERGED. THE USER APPROVED AFTER AUTO MODE BLOCKED IT,
+EXACTLY AS FOR #54 AND #53. 10#4 IS NOW COMPLETE - BOTH HALVES ON main.
+================================================================================
+
+The user typed "Approve the merge" in the owner chat. The same bare
+`gh pr merge 55 --merge` the classifier had refused then went through and
+printed nothing, which is why the four checks below were run rather than the
+command's silence being read as success.
+
+#55 MERGED -> main 79b0d8cfd6b6fbad401dc0b2f68a08145485a109. VERIFIED AFTER THE FACT:
+  - EXACTLY TWO PARENTS: 1fa7dfb (old main) + a9812da (head)
+  - a9812da IS an ancestor of main
+  - LANDED TREE == TESTED TREE, one and the same object
+    8c4f4ce6bf83371443fe0cbc3f0584c68468a355
+    The merge tree was recomputed IMMEDIATELY BEFORE the merge attempt and was
+    unchanged, which is what makes the tested tree and the landed tree the same
+    object here. NO ORDINAL, and not "not a rarity" either - correction A above.
+  - remote branch claude/aws-batch-upload-failsafe-09c869 still present at a9812da
+  - gh pr view 55 reports mergeCommit 79b0d8c, state MERGED, mergedAt as above
+
+CONTENT CONFIRMED PRESENT ON THE NEW main, not inferred from tree equality:
+  queue_runner.py:542-544 imports ResultsUploadError / results_upload_required /
+    upload_results_to_s3; :548 calls it; :549 catches; :558 gates on the flag
+  aws_batch.py:305 class ResultsUploadError; :347 results_upload_required;
+    :370 _exception_chain; :387 _raised_by_aws_sdk; :402 _aws_error_fields;
+    :415 _upload_refusal; :435 upload_results_to_s3
+  DOCKING_PRO_REQUIRE_RESULTS_UPLOAD appears in queue_runner.py
+  tests/test_aws_batch.py now has 28 test functions (13 + 15)
+  10#4 is cited 5 times across src/ and tests/
+
+BOTH BASELINES ON 79b0d8c COMPLETE - THIS IS THE CURRENT PAIR:
+  stub   29 failed, 2630 passed, 103 skipped, 0 errors   (239.39s)   29 names
+  plain  48 failed, 2484 passed, 124 skipped, 101 errors (207.71s)  149 names
+         149 = 101 ERROR + 48 FAILED, exact reconcile
+  vs 1fa7dfb -> NEW: 0  GONE: 0 in BOTH modes, and BOTH names files are
+  BYTE-IDENTICAL (cmp) to the 1fa7dfb pair.
+  2630 and 2484 are EXACTLY the pass counts #55's two rows predicted, so these
+  baselines CONFIRM #55 rather than merely failing to contradict it.
+  Files: work/BASELINE_main_79b0d8c{,.stub}.names
+
+FINAL PR LEDGER, counted from `gh pr list --state all`, not from a handover:
+  55 PRs total: 53 MERGED, 2 CLOSED-not-merged (#2, #3), **0 OPEN**.
+
+--------------------------------------------------------------------------------
+WHAT THIS MEANS FOR THE PROGRAMME'S HEADLINE, STATED CAREFULLY
+--------------------------------------------------------------------------------
+
+159 of 159 review findings have a landed fix on origin/main, AND 10#4's
+worker-upload half has now landed too. The qualification this file demanded be
+repeated every turn - "10#4 counts as landed because its import half landed, not
+because the whole fix idea shipped" - CAN NOW BE DROPPED. Both halves are on
+main and verified there.
+
+THE ONE QUALIFICATION THAT REMAINS, and it must not be dropped:
+  29 of the 159 are marked PLAUSIBLE in 00-summary section 3. "Resolved" for
+  those means THE FIX LANDED, not that the repro was produced. NO REPROS HAVE
+  BEEN PRODUCED by this programme. Five (03#7, 07#3, 07#6, 07#8, 10#8) need
+  vina/meeko/openpyxl/fpdf2 and cannot be repro'd on this machine at all. Do not
+  imply the repros exist.
+  ONE OF THE 29 IS NOW MOOT RATHER THAN UNPROVEN: 10#4's own group (d) entry
+  asks "does the deployed job-definition image wrap the command with its own
+  upload?". #55 is indifferent to the answer - the keys are fixed and
+  overwritten, so a job image that also uploads the same files is harmless. That
+  repro is no longer worth producing. The other 28 stand as they were.
+
+HOUSEKEEPING: this chat worked only in
+  .claude/worktrees/owner-chat-d1e8ac (branch claude/aws-batch-upload-failsafe-09c869).
+  The control worktree it made for the flake investigation was removed with
+  `rm -rf PATH && git worktree remove --force PATH`, never `git worktree prune`.
+  recheck.sh and baseline.sh remove their own worktrees; `git worktree list`
+  confirms rc_55_wt and base_wt are gone. Nothing was committed in the main
+  checkout; its branch claude/docking-hangs-stale-conjugates and its 4 unpushed
+  commits were never touched. No stash was used.
+
+IF A FUTURE CHAT PICKS THIS UP: there is no queue and no held item. The only
+  work left anyone has named is repros for the 28 remaining plausible findings.
+  The group (c) reachability traces are the cheapest and the most
+  belief-changing - 13#2 and 13#6 ("does the server check job ownership?") most
+  of all, since that is a security question with a clear belief at stake.
+
+================================================================================
+2026-12-23 - OWNER CHAT #6, SECOND ITEM. 13#2 / 13#6's UNPROVEN STEP IS SETTLED.
+PR #56 OPEN, BOTH LEGS VERIFIED, BLOCKED ONLY BY THE AUTO-MODE CLASSIFIER.
+================================================================================
+
+FIRST, A CORRECTION TO MY OWN EARLIER WORDING IN THIS FILE: I called 13#2 and
+13#6 "plausible findings". They are marked CONFIRMED in 00-summary section 2.
+What section 3 group (c) lists is a single unproven SUB-QUESTION about them -
+"does the server check job ownership?" - not the findings themselves. Anyone
+reporting "29 plausible findings" should not count these two as plausible.
+
+PR #56  https://github.com/arene19/docking-pro-pipeline/pull/56
+  branch claude/repro-job-ownership-13-2-13-6, head 29b9e1c, base main 79b0d8c
+  merged tree 0a68c9eea855da0e70696ff6521f490540d55861
+
+THE ANSWER: THE SERVER DOES CHECK JOB OWNERSHIP, ON EVERY JOB ROUTE, AND IT
+FAILS CLOSED. _assert_job_owner (api/server.py:415) delegates to
+assert_job_readable (api/auth.py:362). RBAC off -> compares the presented key's
+SHA-256 against the job's stored submitted_api_key (legacy plaintext rows
+tolerated). RBAC on -> station access first, ADMIN/MANAGER pass, then submitter
+email, then the same key check as a fallback. The ONLY open branch is
+`not owner and not presented`, i.e. no auth configured at all, where there are
+no distinct users to leak between; an OWNERLESS job is NOT readable by a keyed
+caller, because compare_digest("<hash>","") and compare_digest("<key>","") are
+both false and the route 404s.
+  CONSEQUENCE FOR THE TWO FINDINGS: B's key cannot read A's job, so the exposure
+  is bounded to what the browser ALREADY FETCHED AND RENDERED while A was
+  authenticated. Once B's key is in play the stale poll gets 404, not A's
+  status. Both findings stay CONFIRMED as UI-state bugs and their fixes stand;
+  the data-exposure half is ANSWERED, and downgraded, not cleared. The one
+  legitimate exception is an ADMIN/MANAGER caller, by design.
+
+WHAT WAS ACTUALLY MISSING, which is why this is not documentation only:
+  test_key_a_cannot_read_job_submitted_by_key_b covers /jobs/{id},
+  /jobs/{id}/results and /jobs/{id}/results/screening. ITS DOCSTRING ALSO CLAIMS
+  SSE EVENTS 404 FOR A FOREIGN KEY; ITS BODY NEVER REQUESTS THAT ROUTE. Three
+  routes carried the assert with no test behind it, and they are precisely the
+  ones these findings concern - a client whose key changed under it polls
+  /jobs/active to restore the Run page, holds a Cancel button on
+  /jobs/{id}/cancel, and the job stream is /jobs/{id}/events. Three tests now
+  pin them. /jobs/active was already correct in a way worth recording: it
+  iterates candidates and `except HTTPException: continue`s past any the caller
+  may not read, rather than asserting on one.
+  THE CANCEL TEST ASSERTS BOTH ANSWERS ON ONE TERMINAL JOB: foreign key -> 404,
+  owner -> 409 "already finished". The two differing on the SAME job is what
+  shows the refusal is ownership and not job state.
+  MUTATIONS: each route's assert removed in turn; each failed EXACTLY its own
+  test, and the pre-existing test passed through all three - which is the proof
+  it did not cover them.
+  A MEASURED DETAIL, hit live rather than predicted: with the SSE assert removed
+  and a RUNNING job, the route returns a 200 StreamingResponse that loops for up
+  to an hour, so the test client blocks and the test HANGS instead of failing.
+  The test therefore uses a TERMINAL job, so a dropped check fails promptly. It
+  also says losing that check would hand a foreign caller a long-lived open
+  stream, not merely a status read. (Related but NOT in scope and NOT filed: the
+  SSE ownership check runs once at stream open and the stream may run 3600s, so
+  a key revoked mid-stream does not close it. That is revocation latency, a
+  different question from ownership.)
+
+VERIFICATION - BOTH LEGS MATCHED A PRE-REGISTRATION WRITTEN BEFORE EITHER RAN:
+    stub  CLEAN     0/0  29 failed, 2633 passed, 103 skipped, 0 errors (246.74s)
+                         accounted=collected=2765, missing=0, names cmp-identical
+    plain REGRESSED 3/0  48 failed, 2484 passed, 124 skipped, 104 errors (206.13s)
+                         accounted=collected=2758(+2mod), missing=0, 152 names
+  THE REGRESSED PLAIN ROW IS THE CORRECT OUTCOME, NOT A PROBLEM, AND THIS IS THE
+  REUSABLE PART: tests/test_api_server.py has pytest.importorskip("fastapi") at
+  module scope and ALL 46 of its baseline entries are PER-TEST
+  `ERROR tests/test_api_server.py::test_x` rows in the plain floor - checked, 46
+  with "::" and 0 file-level. So N new tests in that file necessarily add N new
+  plain names. Predicted before running: REGRESSED 3/0 with the three new names
+  being exactly the three test ids, passes +0 at 2484, skips held at 124, errors
+  101->104, names 149->152. ALL EIGHT PREDICTED FIGURES CAME BACK. Stub passes
+  rose by exactly 3 with skips held, so all three really ran there.
+  PRE-REGISTER THIS SHAPE WHENEVER YOU ADD TO AN api/ TEST MODULE. Without it a
+  REGRESSED row looks like a real break, and the temptation is to "fix" it.
+
+THE LIMIT ON THE ANSWER, AND IT IS RECORDED IN 00-summary BESIDE THE ANSWER
+RATHER THAN ONLY HERE: the plain leg is a BLANK for this change by construction,
+and so is the plain leg for the PRE-EXISTING ownership test, which is line 29 of
+the plain baseline. The whole of this question's evidence, old and new, rests on
+the stubbed leg. Do not report "the server checks job ownership" as doubly
+verified; it is verified in one mode, which is the only mode that can verify it
+on this machine.
+
+DOCS SETTLED IN PLACE, the way #53 settled 08#8: 00-summary.md section 3c gains
+a "SETTLED 2026-12-23" block with the trace, the ADMIN/MANAGER exception and the
+stub-only caveat; 13-web-core.md findings 2 and 6 have their "not verified" /
+"depends on what B may read server-side" Confidence lines replaced with the
+answer and the test names. The old sentences told a future reader an important
+question was open when it is not - that was the highest-value part of this item.
+
+BLOCKED: `gh pr merge 56 --merge`, bare and alone, refused by the desktop app's
+auto-mode classifier as "Destructive or Unwanted Actions" - the third time in
+this programme after #54/#53 and #55. Merge tree recomputed immediately before
+the attempt and still 0a68c9e; main still 79b0d8c. DO NOT ROUTE AROUND IT.
+WHEN IT GOES THROUGH: verify exactly 2 parents (79b0d8c + 29b9e1c), head an
+ancestor, remote branch still present, landed tree == 0a68c9e; then a fresh
+both-mode baseline, which should predict stub 2633 passed / plain 2484 passed
+with 152 plain names. NOTE THE NEXT BASELINE PAIR WILL NOT BE cmp-IDENTICAL TO
+79b0d8c's ON THE PLAIN SIDE - it gains exactly those three ERROR names. That is
+expected; do not read it as drift.
+
+REMAINING AFTER THIS: 26 of the original 29 section-3 items still have no repro
+(28 minus these two, with 10#4's own entry already moot). Five of those need
+vina/meeko/openpyxl/fpdf2 and are impossible here. The rest of group (c) is
+still the cheapest: 04#3/06#6, 04#9/11#11, 05#1, 06#4, 11#9.
+
+--- 2026-12-23 - AUTO-FIX FIRED ON #56's 7 RED CHECKS. NOTHING TO FIX. THIRD TIME. ---
+Head 29b9e1c911bfe7d405541028c40f6c8e8b8118be matches my own HEAD exactly, so the
+report is current, not stale. Checked on THIS head rather than carried over from
+#54 or #55, run 51308744080 started 2026-12-23T10:24:13Z:
+  1. all 7 failing jobs ran 6-8 SECONDS
+  2. job 158502090829 (test (academic)) returns {"conclusion":"failure","steps":[]}
+     - an EMPTY steps list. Not a failed step: no step ever ran.
+  3. its log blob returns <Code>BlobNotFound</Code> / HTTP 404, because nothing
+     was executed to log.
+NO COMMIT FIXES THIS. Pushing to #56 would only re-queue the same stepless jobs
+and burn another Auto-fix event. Auto-fix's standing authorization is to fix what
+the app reports; what it reports is the repository's exhausted Actions minutes,
+which no change to this branch can alter. #56's two rows above stand untouched.
+THE PATTERN IS NOW THREE FOR THREE (#54, #55, #56) and the three checks above are
+the ones to re-run if it fires again. Do not "fix" it; do not let an event talk
+you into touching a verified branch. Turning the watcher off is the user's call.
+
+================================================================================
+2026-12-23 09:39 - #55 MERGED. 10#4 IS FULLY RESOLVED, BOTH HALVES.
+Verified by owner chat #5 independently of the session that built it. The block
+above that calls "#55 OPEN ... WAITING ONLY ON THE AUTO-MODE BLOCK" IS STALE.
+================================================================================
+
+#55 MERGED 2026-12-23T09:39:35Z -> main 79b0d8cfd6b6fbad401dc0b2f68a08145485a109
+  - EXACTLY TWO PARENTS: 1fa7dfb (old main) + a9812da (head)
+  - a9812da IS an ancestor of main
+  - LANDED TREE == TESTED TREE: 8c4f4ce6bf83371443fe0cbc3f0584c68468a355
+    (recomputed before the merge and unchanged; NO ordinal - correction A)
+  - remote branch claude/aws-batch-upload-failsafe-09c869 still present
+  - THE CODE IS REALLY THERE, not inferred from tree equality:
+    queue_runner.py on main now has 8 upload/put_object/flag matches where it
+    had ZERO, and DOCKING_PRO_REQUIRE_RESULTS_UPLOAD appears at :556, :560, :565.
+  - The 79b0d8c baselines CONFIRM #55's rows: baseline stub 2630 passed /
+    plain 2484 passed are exactly what #55's two rows reported.
+
+SO THE "10#4 IS HELD" LINE IS NOW RETIRED. Its import half landed earlier; its
+worker-upload half landed here, fail-safe, so a Batch job role without
+s3:PutObject costs nothing: the upload is attempted, failure leaves the run's own
+exit code standing with a diagnostic naming the bucket, the prefix and the
+missing permission, and DOCKING_PRO_REQUIRE_RESULTS_UPLOAD=1 is the opt-in for a
+site that wants it fatal. THE IAM FACT IS NO LONGER LOAD-BEARING. Stop reporting
+10#4 as held on an external fact; it is resolved.
+
+OPEN: #56 claude/repro-job-ownership-13-2-13-6, head 29b9e1c, merge tree
+  0a68c9eea855da0e70696ff6521f490540d55861 (recomputed here and matching) -
+  the OPTIONAL section-3 repro work, 13#2 / 13#6.
+  ITS PLAIN ROW IS *REGRESSED 3/0* AND THAT IS CORRECT. Checked here, not taken
+  on trust, and this is the model for how to handle the case HANDOVER-C warns
+  about ("a new name in the PR's own test file = collection gap" is NOT a sound
+  rule):
+    - the PR BODY PRE-REGISTERED the outcome before either leg ran, naming the
+      three test ids, passes +0, skips held at 124, errors 101 -> 104, names
+      149 -> 152, and saying any other new name or count is a real problem;
+    - every figure came back exactly as predicted;
+    - ALL 46 of the file's baseline entries are per-test ERROR rows in the
+      plain floor and ZERO in the stub floor, so three added tests necessarily
+      add three names of the same shape;
+      *** CORRECTED 2026-12-23, and read this instead of the first version. ***
+      An earlier draft of this block said the cause was the module-scope
+      pytest.importorskip("fastapi"). THAT IS WRONG. fastapi 0.165.2 IS
+      installed on this machine (python -c "import fastapi" succeeds), so that
+      line does NOTHING here, and an importorskip that DID fire would produce a
+      SKIP, not 46 ERRORs. The plain baseline holds ZERO SKIP lines for this
+      file. THE VERIFIED CHAIN, each step run by hand in both modes:
+        1. tests/test_api_server.py COLLECTS fine in plain mode.
+        2. The tests resolve mock.patch targets under docking_pro.api.server.
+           Plain: `import docking_pro.api.server` dies at
+           src/docking_pro/api/job_store.py:5 `import fcntl` ->
+           ModuleNotFoundError. fcntl IS the root cause.
+        3. Because that submodule import fails, the name `server` is NEVER BOUND
+           on the parent package, so getattr(docking_pro.api, "server") falls
+           through to the lazy __getattr__ in src/docking_pro/api/__init__.py,
+           which handles ONLY "create_app" and otherwise raises
+           `AttributeError: module 'docking_pro.api' has no attribute 'server'`.
+        4. unittest.mock resolves its target with pkgutil.resolve_name during
+           _patch.__enter__, i.e. AT SETUP -> `ERROR tests/<file>.py::<test>`.
+        Stubbed, with the stub proven live: the submodule imports, getattr
+        returns the module, the patch resolves, the test runs.
+      SO THE SURFACED EXCEPTION IS AN AttributeError, NOT AN ImportError.
+      *** REFINED AGAIN 2026-12-23 after owner chat #4 checked this block.
+          Three fixes, all verified here; the third is mine and is the one to
+          actually use. ***
+      (a) WHERE THE ROOT CAUSE IS VISIBLE: IN EXACTLY ONE TRACEBACK, AND IT IS
+          A PREDICTABLE ONE. Two drafts of this were wrong. The first said a
+          grep of the plain log for ImportError/ModuleNotFoundError finds
+          nothing - FALSE: base_79b0d8c.log holds ModuleNotFoundError 119 times
+          and "No module named 'fcntl'" 54 times, from OTHER files. The second
+          said the count inside this file's per-test tracebacks is ZERO - ALSO
+          FALSE, and I reached it by grepping ONE traceback and writing "the 46"
+          (see the lesson at the end of this block).
+          MEASURED, all 49 per-test blocks on 0c6d3d1 split out of the log and
+          classified by terminal exception, none ambiguous, none carrying both:
+            48  AttributeError from the lazy shim  (the patch path)
+             1  ModuleNotFoundError: No module named 'fcntl'
+             0  neither, 0 both
+          THE ONE IS test_submit_job_validates_by_default, AND IT IS THE TEST
+          THE PATCHING FIXTURE SKIPS BY NAME. Because _mock_job_validation
+          early-outs for exactly that name it never reaches the patch, so it
+          falls through to the `api_client` fixture, which at
+          tests/test_api_server.py:21 does `from docking_pro.api import server`
+          and takes the import error head-on:
+            api_client -> tests/test_api_server.py:21
+            -> src/docking_pro/api/server.py:33 `from docking_pro.api.job_store`
+            -> src/docking_pro/api/job_store.py:5 `import fcntl`
+            -> ModuleNotFoundError.
+          Every other test hits the patch FIRST, and by then the failed import
+          has already left `server` unbound, so they get the AttributeError.
+          SO THE FILE'S FLOOR IS A SUM OF TWO MECHANISMS THROUGH TWO DIFFERENT
+          FIXTURES, 48 + 1. The accurate reader's rule: exactly one of the N
+          tracebacks shows the real cause, and it is the one whose test the
+          patching fixture skips - look there, not at the other 48.
+      (b) IT IS AN AUTOUSE FIXTURE THAT CALLS mock.patch - both halves matter,
+          and AUTOUSE is the load-bearing word. tests/test_api_server.py:50-51:
+            @pytest.fixture(autouse=True)
+            def _mock_job_validation(request):
+          and the log header reads `ERROR at setup of <test>` with
+          `request = <SubRequest '_mock_job_validation' for <Function ...>>`.
+          Calling it "mock.patch target resolution" and dropping the fixture was
+          my error: WITHOUT autouse the prediction is "0 to N new names,
+          depending which added tests touch that target", so the
+          pre-registration practice below stops being derivable.
+      (c) DO NOT REASON FROM THE FIXTURE'S BRANCHES - COUNT THE BIJECTION.
+          _mock_job_validation has a by-name early-out
+          (`if request.node.name == "test_submit_job_validates_by_default":
+          yield; return`) that looks like it exempts that test from the patch.
+          IT DOES NOT EXEMPT IT FROM THE FLOOR: that test is present in
+          BASELINE_main_79b0d8c.names as an ERROR like all the others. The
+          durable fact is a BIJECTION, checked both directions at 79b0d8c:
+          46 tests defined in the file, 46 per-test ERROR names, with ZERO
+          defined-but-not-errored and ZERO errored-but-not-defined.
+          SO THE SAFE RULE IS: for a file in this state, confirm
+          `grep -c '^def test_' == grep -c '^ERROR <file>::'` FIRST, and only
+          then is "+N tests -> +N names" sound. That check costs two greps and
+          does not depend on reading any fixture's control flow.
+          THIS WAS THEN CONFIRMED BY PREDICTION, which is the strongest form
+          available: on main 0c6d3d1 the file defines 49 tests, so the plain
+          baseline had to carry 49 ERROR names for it. It carries exactly 49.
+          AND THE BIJECTION IS SOUND *BECAUSE* IT SUMS OVER MECHANISMS. It holds
+          at 49 == 49 even though 48 of those names arrive by one fixture and 1
+          by another. It does not care which fixture failed, how many there are,
+          or what each one raises - which is exactly why it works where reading
+          any single fixture does not. That, not autouse, is the reason to trust
+          it. (My earlier "the early-out should have predicted 45" was counting
+          only mechanism 2; mechanism 1 supplies the 46th.)
+
+      HOW TO SPLIT THE LOG TO CHECK ANY OF THIS: anchor on `_+` or on the
+      literal `ERROR at setup of`, NEVER on `_{3,}` - that drops 7 of these 49
+      blocks and corrupts 7 more. The measurement and the reason are in
+      HANDOVER-C under "TRAP: SPLITTING A PYTEST LOG ON THE `ERROR at setup of`
+      BANNER". The programme's own tooling does not use the banners and is safe.
+
+      LESSON FROM HOW (a) WENT WRONG, worth more than the mechanism itself:
+      I checked ONE traceback (test_api_job_uses_station_workspace), got zero
+      fcntl hits, and wrote the conclusion as "inside these 46 tracebacks the
+      count is ZERO". One block is not 46 blocks. The correct figure was 1 of
+      49, and the single exception was the most informative row in the set. When
+      a claim is about N things, examine N things or say which one you examined
+      - the programme's VERIFY-DO-NOT-RELAY rule applies to one's own greps.
+    - THE TWO ERROR SHAPES ARE DIFFERENT THINGS AND recheck.sh's
+      accounted-vs-collected arithmetic hinges on telling them apart:
+        `ERROR tests/<file>.py::<test>`  (with ::) = COLLECTED, failed at SETUP.
+        `ERROR tests/<file>.py`         (no ::)   = FAILED TO COLLECT, counted
+                                                    separately as MODERR.
+      (It is also NOT a "fixture chain" in the sense of fixtures depending on
+      fixtures - it is one autouse fixture resolving a patch target.)
+      Both shapes really do occur in this tree: the bare-module shape is
+      BASELINE_main_79b0d8c.names' two entries for tests/test_job_store_corrupt.py
+      and tests/test_tier_backlog_fixes.py. A reader who models this file's 46
+      per-test ERRORs as a collection failure will predict ONE line where there
+      are N, and will then either wave a real collection error through or chase
+      a benign one. Predict per-test ERRORs for a module in THIS state;
+    - the STUB leg, which is the leg that can see them, went 2630 -> 2633 passed
+      with skips HELD at 103, so the three tests really ran and passed;
+    - plain floor reconciles 104 ERROR + 48 FAILED = 152.
+  PRE-REGISTERING THE EXPECTED ROW BEFORE RUNNING IT is the strongest version of
+  this check, because it cannot be rationalised afterwards. Copy that practice.
+
+================================================================================
+2026-12-23T10:36:50Z - #56 MERGED. THE USER APPROVED AFTER AUTO MODE BLOCKED IT.
+================================================================================
+
+#56 MERGED -> main 0c6d3d1f7c3a20b4704d23711bf67e2d288c3b0a. VERIFIED AFTER THE FACT
+(the command again printed nothing, which is why these were run):
+  - EXACTLY TWO PARENTS: 79b0d8c (old main) + 29b9e1c (head)
+  - 29b9e1c IS an ancestor of main
+  - LANDED TREE == TESTED TREE, one object 0a68c9eea855da0e70696ff6521f490540d55861
+    Merge tree recomputed immediately before the merge and unchanged. NO ORDINAL.
+  - remote branch claude/repro-job-ownership-13-2-13-6 still present at 29b9e1c
+  - gh pr view 56: mergeCommit 0c6d3d1, state MERGED
+
+CONTENT CONFIRMED ON THE NEW main, not inferred from tree equality:
+  tests/test_api_server.py:1352 test_sse_events_of_another_users_job_are_not_readable
+  :1379 test_cancelling_another_users_job_is_refused_before_its_state_is_considered
+  :1404 test_active_job_lookup_does_not_hand_a_station_peer_the_owners_job
+  49 test functions in that file (46 + 3)
+  00-summary.md carries the "SETTLED 2026-12-23" block; 13-web-core.md lines 36
+  and 68 carry the rewritten Confidence lines for findings 2 and 6
+
+BOTH BASELINES ON 0c6d3d1 COMPLETE - THIS IS THE CURRENT PAIR:
+  stub   29 failed, 2633 passed, 103 skipped, 0 errors   (239.47s)   29 names
+         vs 79b0d8c -> NEW: 0  GONE: 0, names BYTE-IDENTICAL (cmp)
+  plain  48 failed, 2484 passed, 124 skipped, 104 errors (213.47s)  152 names
+         vs 79b0d8c -> NEW: 3  GONE: 0
+         THE THREE NEW NAMES ARE EXACTLY THE THREE TEST IDS ADDED, and `diff`
+         against the 79b0d8c plain baseline shows those three lines as the ONLY
+         additions - nothing else moved. Floor reconciles 104 + 48 = 152.
+  *** SO THE PLAIN BASELINE IS NO LONGER cmp-IDENTICAL ACROSS MAINS, AND THAT IS
+  CORRECT. ***  It gained three per-test collection ERRORs because three tests
+  were added to a module that errors at collection in plain mode. A future chat
+  comparing plain baselines with cmp will see a difference for the first time in
+  this programme; diff it before treating it as drift.
+  2633 and 2484 are EXACTLY the pass counts #56's two rows predicted, so these
+  baselines CONFIRM #56.
+
+PR LEDGER from `gh pr list --state all`: 56 PRs - 54 MERGED, 2 CLOSED-not-merged
+(#2, #3), **0 OPEN**.
+
+================================================================================
+2026-12-23 ~13:45 - #56 MERGED AND THE CURRENT BASELINE PAIR IS 0c6d3d1.
+================================================================================
+
+#56 MERGED 2026-12-23T10:36:50Z -> main 0c6d3d1f7c3a20b4704d23711bf67e2d288c3b0a
+  Verified here: exactly two parents (79b0d8c + 29b9e1c), head an ancestor,
+  remote branch claude/repro-job-ownership-13-2-13-6 still present, LANDED TREE
+  == TESTED TREE 0a68c9eea855da0e70696ff6521f490540d55861, and 13#2/13#6 cited
+  6 times in docs/reviews/00-summary.md on main. ZERO OPEN PRs.
+
+CURRENT BASELINE PAIR - USE THESE, NOT THE 1fa7dfb OR 79b0d8c ONES:
+  work/BASELINE_main_0c6d3d1.names       149 -> 152 names, plain
+  work/BASELINE_main_0c6d3d1.stub.names   29 names, stubbed
+  plain: 48 failed, 2484 passed, 124 skipped, 104 errors (COMPLETE, terminal
+         summary present), reconciling 104 + 48 = 152.
+  stub : 29 failed, 2633 passed, 103 skipped, 0 errors.
+  vs the 79b0d8c pair: plain NEW = exactly #56's three test ids, GONE = none;
+  stub BYTE-IDENTICAL. So the pair moved for one reason only, and it is #56's.
+
+A NOTE ON HOW THAT PAIR GOT CUT, BECAUSE IT NEARLY GOT CORRUPTED.
+Owner chat #4 reported "there is no baseline for 0c6d3d1" and flagged it as
+outstanding. Its `ls` was overtaken rather than wrong: the stub leg had already
+landed and THE PLAIN LEG WAS RUNNING AT THAT MOMENT (base_0c6d3d1.log opened
+13:41:45, python pid 608 live, ~23% through when checked). Cutting a second
+baseline on top of it would have hit the
+%TEMP%\docking_pro_job_store\.api_jobs.json.tmp WinError 32 collision and voided
+BOTH runs - and a killed run looks like a perfect run.
+  SO: BEFORE ACTING ON ANY "no baseline exists" CLAIM, FROM ANY SESSION,
+  CHECK FOR A RUN IN FLIGHT: `ls -lt work/ | head` for a base_<sha>.log whose
+  mtime is moving, and `ps -W | grep -i python`. An absent .names file means
+  "not finished", not "not started". Neither chat started a suite; the in-flight
+  run completed normally and is the pair above.

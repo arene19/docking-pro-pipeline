@@ -1,0 +1,107 @@
+=== CHAT 4 of 6 · START WHEN Q1's ARGV-LIMIT FIX MERGES · RUNS ALONGSIDE Q1/Q2/Q3 ===
+MODEL: Opus 5, effort high.
+
+SCOPE BOUNDARY — READ THIS FIRST, IT CHANGED
+You run while three sibling sessions still have branches open. The boundary that
+keeps you out of their way: **do not edit `src/docking_pro/pipeline/` at all.**
+Not `analysis.py`, not `orchestrator.py`, not `docking_engine.py`. A sibling owns
+that whole directory and is actively editing it.
+
+You do not need it. Verified on main: `src/docking_pro/export/report_export.py`
+(~line 548) already assembles the export row with `Docking_Score_kcal_mol`,
+`Scoring_Engine`, `MW`, `LogP`, `QED` and `SMILES` all in hand. Heavy-atom count
+comes from the SMILES with RDKit. Every metric below is therefore computable in the
+export layer. Your files are `src/docking_pro/export/` and `web/src/`, nothing else.
+
+WHY YOU STILL RUN BEFORE Q5 AND Q6
+Q5 (pose validity) and Q6 (scaffold diversity) each add one derived column and are
+blocked until you land the extension point they plug into. Build that well; it is
+the real deliverable.
+
+GOAL — the highest value-to-effort change in the repo
+AutoDock Vina's score scales with heavy-atom count. With no size normalisation, the
+top of every ranked list is the heaviest compound in the library. A chemist sorting
+by `Docking_Score_kcal_mol` is, to a first approximation, sorting by molecular
+weight — and ordering compounds on that basis is the oldest known failure mode in
+structure-based triage. Grep confirms there is no `ligand_efficiency` or `LipE`
+anywhere in `src/`.
+
+SCOPE
+
+1. A derived-column extension point.
+   New module: `src/docking_pro/export/derived_columns.py`.
+   - A registry: each derived metric declares its column name, how to compute it
+     from an export row, its display label, units, sort direction, and the honest
+     caption it must carry.
+   - Wire the registry ONCE through: the row assembly in `report_export.py`,
+     `EXPORT_COLUMNS` in the same file (~line 183), CSV, Excel, the PDF
+     (`src/docking_pro/export/pdf_export.py`), the React results table, and the
+     methods paragraph.
+   - Leave two clearly-named insertion anchors in the registry list as comments:
+     Q5 inserts directly after the ligand-efficiency entry, Q6 appends at the end.
+     Name both anchors so the two parallel chats that follow cannot collide.
+   - This is what makes the next two chats cheap. Spend the care here.
+
+2. The efficiency metrics themselves.
+   - LE  = -score / heavy_atom_count          (kcal/mol per heavy atom)
+   - LipE/LLE = -score - LogP
+   - BEI: include it, and if the conventional definition needs a pIC50 you do not
+     have, either derive it from the score proxy and SAY SO in the caption, or omit
+     BEI rather than fake it.
+   - SILE if you judge it worth the column; do not pad the table.
+   - HONESTY CONSTRAINT: a Vina score is not a measured dG. LE computed from it is a
+     size-normalised SCORE, not a measured ligand efficiency. Every surface must say
+     so — follow the precedent of `Heuristic_Binder_Band`, which this project already
+     names honestly in CSV, Excel and PDF. Do not let "LE" look assay-derived.
+   - A sibling session is adding Vinardo as a second scoring function, whose scores
+     are on a different scale from Vina's. Make the metric carry the engine it was
+     computed from, so an LE from Vinardo is never silently compared with one from
+     Vina.
+
+3. Make the bias visible, not just corrected.
+   - Add a score-vs-heavy-atom-count diagnostic to
+     `web/src/components/ResultsAnalyticsPanel.tsx`: the scatter with a fitted
+     trend, so a chemist SEES that their top hits are the big ones. Put it in React,
+     NOT in `src/docking_pro/viz/publication_plots.py` — viz is adjacent to the
+     pipeline directory you are staying out of, and the React panel already exists.
+   - Report the correlation between score and heavy-atom count for the run, and
+     surface a run-level note recommending an LE sort when it is high.
+
+4. Sorting and defaults.
+   - The results table must be sortable by every efficiency column.
+   - Decide deliberately, and argue it in the PR, whether the DEFAULT sort stays raw
+     score or becomes LE. Changing a default changes what customers order; if you
+     change it, make it discoverable and reversible.
+
+DOCS
+- `docs/SCIENTIFIC_LIMITATIONS.md`: new bullets under "Docking scores" on the
+  heavy-atom-count bias, what size normalisation does and does not fix, and that
+  these are score-derived not assay-derived.
+- Keep `LIMITATIONS_BULLETS` in `src/docking_pro/export/limitations.py` in sync —
+  both files say they must match. **Append your bullets at the END of that tuple**:
+  a sibling session already added entries there, so appending avoids a conflict.
+- `README.md`, `docs/GUIDE.md`, `docs/TIER_COMPARISON.md` if gated.
+  Recommendation: do NOT gate this behind Pro. It is a correctness fix to ranking,
+  and shipping a knowingly size-biased hit list to Academic users is not a good
+  look. Argue it either way, but argue it.
+
+TESTS
+- LE/LipE/BEI against hand-computed values, with the arithmetic in the test docstring.
+- THE HEADLINE PROOF: a fixture list where raw score and LE give DIFFERENT top-10
+  orderings, asserting both orders explicitly. That test is the feature.
+- Edge cases: heavy-atom count 0 or 1, missing LogP, missing score, NaN — defined
+  behaviour, no division by zero.
+- Round-trip: a column registered in the registry appears in CSV, Excel, PDF and the
+  API results payload. Assert all four — this guards the extension point for Q5/Q6.
+- The honest label survives export: assert the caption text in CSV comments and the
+  PDF, the way the existing limitations tests do.
+- A React test for sortability.
+- `docker exec docking-pro python -m pytest tests/ -q` plus the React suite, green.
+
+HOUSE RULES
+- Worktree. Merge commits only. No stash, no force-push.
+- Reuse the descriptors already on the export row; do not recompute MW/LogP a
+  second way, and do not import from `src/docking_pro/pipeline/`.
+- End with a PR. In the PR body, write the one line Q5 and Q6 need: the registry
+  file path and the two insertion anchor names.
+  Commit trailer: Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>

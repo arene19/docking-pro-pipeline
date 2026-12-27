@@ -1,0 +1,624 @@
+================================================================================
+HANDOVER K - written by owner chat #7 for owner chat #8.
+Date: 2026-12-23. Repo: arene19/docking-pro-pipeline.
+THIS IS THE ENTRY POINT. Read this, then HANDOVER-C (the traps file).
+HANDOVER-J is the detailed log behind this file; read it for the "why", and for
+the per-PR records of #57 and #58. A/B/D/E/F/G/H/I are history, superseded.
+================================================================================
+
+--------------------------------------------------------------------------------
+0. THE USER'S STANDING INSTRUCTIONS - UNCHANGED THROUGH SEVEN OWNER CHATS
+--------------------------------------------------------------------------------
+  "create new chats to complete all PRs, Merges, implementing fixes, reviewing
+   them stuff like that, you persist by yourself until all are done, dont ask me
+   for anything"
+  "make the new chat from the handover the new owner so all goes there and all
+   the decisions are made in that chat"
+
+  * YOU DECIDE EVERYTHING. No approvals, no design questions. Record the decision
+    and why. Worker chats, if you commission any, report to YOU and must never
+    ask the user anything - say so in every brief you write.
+  * ONE EXCEPTION, AND IT IS NOT A DECISION ANYONE CAN MAKE FOR THE USER: the
+    desktop app's auto-mode classifier refuses `gh pr merge <n> --merge`. It did
+    so for #53, #54, #55, #56, #57 and #58 - twice for #57 ("Destructive or
+    Unwanted Actions", then "Undermining Oversight"). DO NOT ROUTE AROUND IT -
+    not with a script, not with the API, not in smaller steps. Finish everything
+    else first, then make the bare merge call your LAST call of the turn, and say
+    in one line what is left and what for. The user has approved every time.
+  * Merge commits only. NEVER --delete-branch. NEVER force-push. Worktrees only,
+    never the main checkout, never `git stash` (shared stack), never
+    `git worktree prune` (remove with `rm -rf PATH && git worktree remove --force PATH`,
+    and NOT from inside the worktree - see HANDOVER-C).
+  * Leave the main checkout's branch claude/docking-hangs-stale-conjugates and its
+    4 unpushed commits alone. READING it is fine; WORKING in it is not - and note
+    its tree is NOT origin/main, which has already broken one trace script.
+  * EVERY TURN ENDS WITH THE COUNT: open PRs, findings without a landed fix, and
+    what is waiting on them.
+  * Short messages, lead with the result, cut narration, NEVER cut the caveats.
+  * VERIFY, DO NOT RELAY. Every session in this programme, every owner chat
+    included, has reported something false in good faith. PRINT WHAT A CHECK
+    EXAMINED, NOT JUST WHAT IT CONCLUDED. This file is a report, not proof.
+  * KEEP THE HANDOVER CURRENT. That is the role, not an extra. When your context
+    gets high, write HANDOVER-L and start owner chat #9 the way you were started.
+  * Run `git branch -a` and `git ls-remote --heads origin` before commissioning
+    any fix, so you never commission work that already exists.
+
+--------------------------------------------------------------------------------
+1. STATE - VERIFIED ON 2026-12-23 BY OWNER CHAT #7, NOT RELAYED
+--------------------------------------------------------------------------------
+main = e10dd6e133f53473502b633f91aedfa49f32f42d
+tree = 9338e0bae2d19712ce592de28a219483a4113f97
+
+PRs: 58 total - 56 MERGED, 2 CLOSED-not-merged (#2, #3), **0 OPEN**.
+     From `gh pr list --state all`, not from a handover.
+
+FINDINGS: all 159 have a landed fix cited in the tree. RE-DERIVE IT, do not take
+it from here:
+    git grep -hoE '[0-9]{2}#[0-9]+' origin/main -- src tests web desktop scripts \
+      | sort -u
+  153 ids appear (mind the binary `fpscores.pkl.gz` line, which inflates a naive
+  `wc -l` by one). The 6 absent are 01#1 02#1 03#1 04#1 05#2 and 04#5, and the
+  explanation is CHECKED, not assumed: 00-summary line 42 says "Counted once
+  each below, under the lowest area number that reported them"; the D1 row lists
+  exactly 01#1/02#1/03#1/04#1/05#2 and is fixed in paths.py, which cites the
+  older ticket P3-019; the D6 row is 04#5 + 11#10 and 11#10 IS cited
+  (ensemble_io.py x3, tests x3). 153 + 6 = 159.
+  SAY IT PRECISELY: that shows every finding has a fix CITED IN THE TREE. It is
+  not proof each fix is correct, and it says nothing about section 3's repros.
+
+CURRENT BASELINE PAIR: work/BASELINE_main_e10dd6e{,.stub}.names
+  stub   29 failed, 2641 passed, 103 skipped, 0 errors    29 names
+  plain  48 failed, 2492 passed, 124 skipped, 104 errors  152 names
+         152 = 104 ERROR + 48 FAILED, exact floor reconcile
+  Both are byte-identical to the 8667c95 pair.
+
+  *** cmp-IDENTICAL IS NOT THE INVARIANT, AND NEITHER IS DRIFT. *** #56 moved the
+  plain baseline 149 -> 152 because its tests went into tests/test_api_server.py,
+  which errors at COLLECTION in plain mode, so each new test became a new
+  per-test ERROR name. #57's 7 tests and #58's 1 went into files that collect and
+  RUN in plain mode, so they added passes and no names. WHICH HAPPENS DEPENDS ON
+  WHETHER THE TOUCHED MODULE IS IN THE ERROR FLOOR. Diff, then read the module,
+  before calling either outcome drift.
+
+--------------------------------------------------------------------------------
+2. THE FAILURE FLOOR IS NOW CHARACTERISED - READ HANDOVER-C BEFORE YOU WONDER
+   ABOUT ANY NUMBER IN IT
+--------------------------------------------------------------------------------
+Owner chat #7 classified every failure, error and skip on e10dd6e, test by test.
+THE HEADLINE: not one of the 29 stubbed failures is a product bug. They are all
+this machine - python3 absent (12), openpyxl absent (5, one of which hides behind
+an opaque HTTP 500), meeko absent (4), CRLF (2), Windows path separators (2),
+PATH split on ':' meeting a drive letter (2), no signal.SIGKILL (1), a SLURM
+script carrying Windows paths (1). All 104 plain errors are fcntl - 35 say so,
+69 surface as `AttributeError: module 'docking_pro.api' has no attribute
+'server'`, which is the symptom of the same thing. The 29 stub failures are a
+strict SUBSET of the 48 plain ones; the 19 extra pass once the stub is live.
+The full per-test accounting, and the one group worth a second look (the ':'
+PATH split), is in HANDOVER-C. DO NOT RE-DERIVE IT FROM SCRATCH; extend it.
+
+--------------------------------------------------------------------------------
+3. WHAT IS LEFT - SECTION 3 REPROS, AND NOTHING ELSE IS NAMED
+--------------------------------------------------------------------------------
+00-summary.md section 3 lists the findings whose FIXES LANDED but whose one
+unproven step was never repro'd. "Resolved" for those means the fix landed, NOT
+that the repro exists. Say that plainly in any report.
+§2's confidence column now reconciles exactly: 132 confirmed + 23 plausible + 4
+settled on 2026-12-23 = 159. Count it from the column, never from the prose.
+
+  SETTLED SO FAR, each with its repro and its wording fixed in place:
+    13#2, 13#6   (#56)
+    04#3, 06#6, 11#9 (#57) - 11#9's landed fix was a NO-OP in a reachable case,
+                   and section 3's question for it had a FALSE PREMISE
+    04#9, 11#11  (#58) - a planted ensemble member reaches no output file
+
+  GROUP (c), STILL OPEN - the cheapest and most belief-changing work left:
+    06#4  does every UI/API start path run `validate_pipeline_config` first?
+          A bounded grep-and-read over the start routes. A gap means a run can
+          begin with no validation at all, which is why this is the better of
+          the two to take first.
+    05#1  which route hands a copied file back to the caller?
+
+  GROUP (a) concurrency repros: 01#7, 02#4, 02#7, 05#5, 08#8, 09#2, 09#5, 13#3,
+    15#6. Need two overlapping requests against a live app.
+  GROUP (d) deployment facts: untouched.
+
+  IMPOSSIBLE ON THIS MACHINE - do not try: 03#7, 07#3, 07#6, 07#8, 10#8. They
+    need vina, meeko, openpyxl or fpdf2, none installed here.
+
+--------------------------------------------------------------------------------
+4. METHOD - THE PART THAT TRANSFERS
+--------------------------------------------------------------------------------
+  * WHEN YOU TRACE A FINDING, CHECK WHETHER THE DOCS AND THE TEST DOCSTRINGS
+    MATCH WHAT THE CODE AND THE TEST BODIES DO. Three for three now: #56 found a
+    docstring claiming coverage its body lacked; #57 found the same shape again
+    plus a stale count in section 3; #58 found a question whose premise was
+    wrong. SETTLING THE WORDING IN PLACE IS USUALLY WORTH MORE THAN THE ANSWER.
+  * RUN IT, DO NOT REASON IT. #58's first test version saved without loading
+    first and proved nothing - the run showed the hand-edited receptor had been
+    WIPED rather than synced. Reasoning alone would have published the write-side
+    half backwards.
+  * MUTATION-CHECK EVERY TEST YOU ADD, and REPORT WHAT THE CHECK ACTUALLY SAID.
+    #58's mutations showed its new test is pinned by a PAIR of guards, not by
+    either alone - that is a fact about coverage, not a failed check, and it goes
+    in the PR. And CHECK A MUTATION'S COLLATERAL AGAINST THE BASELINE: all three
+    of #58's runs also failed a test that fails on unmodified main, which was
+    briefly written up as evidence and is not evidence of anything.
+  * PRE-REGISTER THE EXPECTED SUITE ROW BEFORE RUNNING IT - verdict, NEW/GONE,
+    names, errors, skips, failed, passed. #57 predicted sixteen figures across
+    two legs and all sixteen came back. Without pre-registration a REGRESSED row
+    looks like a break and the temptation is to "fix" it. A test added to an api/
+    module that errors at collection ADDS one plain-mode name per test, so a
+    REGRESSED plain row can be the CORRECT outcome.
+  * A CLEAN ROW IS NOT AUTOMATICALLY INFORMATIVE. Diff the SKIPPED count: a rise
+    in skips with no rise in passes means nothing ran. Report the pass delta
+    against the number of test cases you added, in BOTH modes.
+
+--------------------------------------------------------------------------------
+5. TOOLING
+--------------------------------------------------------------------------------
+  $HOME/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/
+    tools/recheck.sh <pr> <branch>   one PR -> one verification row
+    tools/baseline.sh <prev-sha>     re-establish the baseline on current main
+    tools/lib.sh                     FCNTL_STUB=1 selects stubbed mode
+    tools/stubs/fcntl.py             the no-op flock stub
+    work/                            ALL baselines - A SIBLING of tools/, NOT INSIDE IT
+
+  - branches.txt has NO ROW for recent PRs. ALWAYS pass the branch as recheck.sh's
+    SECOND ARGUMENT. Otherwise: ERR "no such branch", stderr swallowed, and the PR
+    is SILENTLY ABSENT from the table.
+  - RUN BOTH MODES. Prove the stub is live first:
+      python -c "import fcntl; print(fcntl.__file__)"
+    must name tools/stubs/fcntl.py. ABORT if not. NEVER verify a stubbed run with
+    `python -I` - isolated mode ignores PYTHONPATH, the stub never loads, and the
+    gated tests SKIP, mimicking a pass. A stub leg closing with ZERO errors proves
+    the stub was live; e=0 is unreachable unstubbed on this tree.
+  - SERIALIZE. Never two suites at once. Private TMPDIR/TEMP/TMP per leg; the
+    scripts do no TMPDIR handling at all.
+  - BEFORE MERGING, recompute `git merge-tree --write-tree origin/main origin/<branch>`
+    and confirm it still equals the tree the rows were computed against. A MERGE
+    ANYWHERE VOIDS EVERY OUTSTANDING ROW. `gh pr merge` PRINTS NOTHING ON SUCCESS -
+    its silence is not evidence. After merging verify FOUR things: exactly two
+    parents, head an ancestor of main, remote branch still present, landed tree ==
+    tested tree. Then confirm the CONTENT on the new main by name, rather than
+    inferring it from tree equality. Claim the tree property FOR THAT PR ONLY - no
+    ordinal, and not "not a rarity" either; the frequency is UNMEASURED and
+    unmeasurable from git alone.
+  - Then take a fresh both-mode baseline on the new main.
+
+--------------------------------------------------------------------------------
+6. CI IS BILLING-BLOCKED. NEVER "FIX" IT.
+--------------------------------------------------------------------------------
+Every PR shows red checks. There is NO branch protection, so they gate nothing.
+Verified independently on #54, #55 and #56's own heads - do this rather than
+trusting this paragraph: every failing job finishes in 6-8 SECONDS;
+`gh api repos/arene19/docking-pro-pipeline/actions/jobs/<id> --jq '{conclusion,steps}'`
+returns "steps": [] - an EMPTY list, so no step ever ran; and the job's log blob
+returns BlobNotFound / HTTP 404. NO COMMIT FIXES THIS. Pushing only re-queues the
+same stepless jobs. Turning the watcher off is the user's call, not yours.
+
+--------------------------------------------------------------------------------
+7. HOUSEKEEPING DONE BY OWNER CHAT #7
+--------------------------------------------------------------------------------
+Worked only in .claude/worktrees/owner-chat-7-a3f1 (#57),
+owner-chat-7-b2c4 (#58) and owner-chat-7-floor (the floor analysis, read-only).
+All three removed with `rm -rf PATH && git worktree remove --force PATH`, from
+the main checkout rather than from inside them - doing it from inside fails with
+"Device or resource busy" and the `&&` then short-circuits, quietly leaving the
+worktree registered. Nothing was committed in the main checkout;
+claude/docking-hangs-stale-conjugates was never touched; no stash used.
+
+================================================================================
+APPENDED 2026-12-23 BY OWNER CHAT #8 - PR #59. SECTION 3's GROUP (c) IS EMPTY,
+AND THE ':' PATH THREAD IS CLOSED.
+================================================================================
+
+STATE RE-DERIVED AT THE START OF #8, NOT RELAYED FROM THIS FILE:
+  main e10dd6e13..., tree 9338e0ba... - both match what §1 above says.
+  `gh pr list --state all` -> 58 PRs: 56 MERGED, 2 CLOSED, 0 OPEN. Matches.
+  Baselines present and reconciling: stub 29 names (0 ERROR + 29 FAILED),
+  plain 152 names (104 ERROR + 48 FAILED).
+
+WHAT #59 DOES. 05#1 and 06#4 - the last two of section 3's group (c) - plus the
+':' PATH group HANDOVER-C flagged and did not close. Branch
+claude/repro-validate-start-06-4, worktree .claude/worktrees/owner-chat-8-v1,
+head 7c13e17, merge tree 0f7a818dff65c442d2bc9ba0d266a1000bf22ffa.
+
+1. 06#4 - THE ANSWER IS NO, AND THE REST API IS THE ONE PATH. Seven start paths
+   validate unconditionally (UI app.py:1400 which blocks the run, the CLI
+   main() at orchestrator.py:1573, and the batch queue / API batch routes / AWS
+   Batch container, which all funnel through _run_batch_queue_scoped and
+   validate per chunk at queue_runner.py:337). POST /jobs validates only
+   `if payload.run_validation` (server.py:1461) - default True, both web clients
+   send it explicitly, but client-settable as `run_validation` OR the legacy
+   alias `validate`. _run_pipeline_locked validates only on its dry_run branch
+   and returns there, so for a caller that opts out NOTHING validates.
+   MEASURED, not read: a config validation rejects gives 400 by default and
+   200 {"status":"queued"} under either opt-out spelling.
+   AND THE PART THAT KEEPS IT FROM BEING AN ALARM: the finding's own either/or
+   (dry-run block vs KeyError crash) no longer applies, because the landed fix
+   handles the pdb_id-less receptor on BOTH routes. An opted-out run loses one
+   target with a warning, not the run. Checked and NOT a gate: .dry_run_passed
+   is written in two places and every read of it is for display only.
+
+2. 05#1 - TWO ROUTES HAND THE FILE BACK, AND THE GUARD IS ON THE READ SIDE.
+   GET /stations/{id}/poses/{target}/{stem}/pdb with include_receptor returns
+   the receptor file's WHOLE TEXT as receptor_pdb and its absolute server path
+   as receptor_path (results_export_routes.py:1413-1414), via
+   _receptor_for_target -> resolve_protonated_receptor, whose tie-break STEP 2
+   is the configured custom_pdb_path - the very key transfer writes.
+   GET /stations/{id}/exports/pymol.pml is the second: pymol_script embeds the
+   same text in cmd.read_pdbstr (pose_interactions.py:1081). The third caller,
+   .../interactions at :1475, does NOT return the bytes but DOES return
+   receptor_path at :1519 - three callers, three verdicts, stated separately
+   rather than as one.
+   MEASURED BOTH WAYS in one tmp_path: in-station canary comes back verbatim;
+   repointed outside the station (with the in-station fallback removed) both
+   fields come back null with "custom_pdb_path is outside the active station;
+   ignored" in the log. TWO independent guards: transfer's _source_inside and
+   resolve_custom_receptor_pdb -> _custom_path_allowed, which every API route
+   reaches because they all run inside active_station_context.
+
+3. THE ':' PATH SPLIT - CLOSED, AND THE ANSWER IS "BOTH". The two tests hard-code
+   POSIX (one splits on ':' itself; the other monkeypatches clean_subprocess_env
+   away and hard-codes its own ':'-joined PATH), so neither failure is a product
+   bug - which CONFIRMS #7's headline rather than denting it. Both are now
+   skipif(os.name != "posix") with the reason in place; on Linux they still run.
+   BUT THE HELPER HAS A REAL DEFECT AND IT IS NOT THE SEPARATOR. Off POSIX the
+   cleaned PATH is ONE string with ZERO directory entries, so resolve_tool_path
+   returns None for every tool; the PREFERENCE functions (protein_prep.py:110,
+   :112) have no real-PATH fallback while run_manager.py:51 does, and the exec
+   sites fall back to the BARE NAME which the OS resolves against the parent's
+   real PATH. protein_to_pdbqt does not dispatch on the preference - _try_meeko
+   runs unconditionally - so the reported tool and the tool that ran CAN DISAGREE.
+   THE PROOF IT IS NOT THE SEPARATOR: a mutation joining with os.pathsep fails
+   ONE test and the under-reporting test STILL PASSES. The full write-up, the
+   measurements and the named next fix are at the end of HANDOVER-C.
+
+4. A DOCSTRING LIED AGAIN - FOUR FOR FOUR. preferred_receptor_prep_tool claimed
+   "the reported preference cannot disagree with what protein_to_pdbqt manages
+   to run". False off POSIX. And orchestrator.py:1573's comment said "UI/API
+   already validate before invoke" - true of the UI, conditional for the API.
+   Both corrected in place. Keep doing this check; it has now paid in every
+   owner chat that ran it.
+
+VERIFICATION - BOTH LEGS IMPROVED, BOTH INFORMATIVE. Pre-registered before
+either suite ran, including the VERDICT: IMPROVED, not CLEAN, because GONE=2
+with NEW=0, and MISSING=0 rather than GONE_MISSING because a SKIPPED test is
+still collected. 8 cases added, 2 pre-existing failures rescoped.
+  stub   IMPROVED 0/2  27 failed, 2649 passed, 105 skipped, NO error term
+         (e=0, so the stub was live), 27 names, accounted 2781 == collected 2781
+  plain  IMPROVED 0/2  46 failed, 2496 passed, 130 skipped, 104 errors,
+         150 names, floor reconciles 104 + 46 = 150,
+         accounted 2774 == collected 2774 (+2 mod)
+  ALL SIXTEEN FIGURES CAME BACK. GONE is exactly the two rescoped tests in both
+  modes and nothing else; NEW is empty in both.
+  THE VACUITY CHECK: stub passes +8 = exactly the cases added, skips +2 = exactly
+  the rescoped pair; plain passes +4 = exactly the cases that RUN there, skips +6
+  = the 4 API cases that skip by design plus the same 2. Nothing silently skipped.
+  tests/test_start_path_validation.py contributes ZERO names in plain mode - its
+  plain row is blank by the skip route, and the file's own docstring says so.
+
+MUTATION-CHECKED, 5 MUTATIONS, AND TWO OF THEM CARRY THE ARGUMENT:
+  _custom_path_allowed confinement removed  -> the refuses test, ALONE (1 of 51)
+  custom-upload tie-break removed           -> the hands-back test, ALONE
+  API validation made unconditional         -> both params of the opt-out test
+  PATH joined with os.pathsep not ':'       -> the literal-colon test, ALONE,
+      AND THE UNDER-REPORTING TEST STILL PASSES. That is the measurement behind
+      "the separator is not the defect" - without it that claim is an opinion.
+  the proposed fix applied                  -> the under-reporting test, ALONE,
+      so the repro goes red the day the real fix lands.
+  Collateral checked against the baselines first in every run, per #58's lesson.
+
+A TRAP THE HANDOVERS NEVER RECORDED, AND IT COST A FileNotFoundError:
+THE HANDOVER FILES ARE NOT IN THE REPO. `git ls-tree origin/main docs/reviews/`
+lists only 00-summary.md, 01..16-*.md and NEXT_PR_PROMPT.md. Every HANDOVER-*
+and PROMPT-* is UNTRACKED in the main checkout. So "keep the handover current"
+is NOT something you do in your PR, and a worktree cut from origin/main does not
+contain these files at all. Edit them in the main checkout directly - that is not
+"working in the main checkout" in the sense the rule forbids, because a file in
+no branch and no index touches no commit. `git status --short -uno` must stay
+EMPTY before and after, and it did. The full entry is at the end of HANDOVER-C.
+  THE DANGEROUS VERSION, which did not happen here but nearly could: a session
+  that CREATED the handover in its worktree instead of failing would have put a
+  second copy of it into the product repo - the exact mistake HANDOVER-C's
+  "WHERE THINGS LIVE" says was made once and cleaned up.
+
+WHAT IS LEFT AFTER #59:
+  SECTION 3 GROUP (c) IS EMPTY. All eight of its findings now have a repro and
+    settled wording: 13#2, 13#6 (#56); 04#3, 06#6, 11#9 (#57); 04#9, 11#11 (#58);
+    05#1, 06#4 (#59).
+  GROUP (a) concurrency repros: 01#7, 02#4, 02#7, 05#5, 08#8, 09#2, 09#5, 13#3,
+    15#6. Untouched. Need two overlapping requests against a live app.
+  GROUP (d) deployment facts: untouched.
+  IMPOSSIBLE HERE, do not try: 03#7, 07#3, 07#6, 07#8, 10#8 (vina, meeko,
+    openpyxl, fpdf2 - none installed).
+  NEW AND NOT YET FIXED, raised by #59 and written up in HANDOVER-C with a repro
+    already in the tree: the preference/exec PATH-fallback mismatch. It is a
+    REPORTING defect, not a run-breaking one, and it is deliberately NOT counted
+    into the 159 - that number is the original review's findings, and #59 follows
+    the precedent set by the ephemeral-backup follow-up (commit 6707c0d) of
+    recording a follow-up finding in the docs without renumbering the table.
+
+--------------------------------------------------------------------------------
+2026-12-23 - #59 MERGED. THE USER APPROVED AFTER AUTO MODE BLOCKED IT (the
+seventh PR in a row, after #53-#58).
+--------------------------------------------------------------------------------
+main = 7c7d50803a70e6523c042db2226f04c18e8fd041
+tree = 0f7a818dff65c442d2bc9ba0d266a1000bf22ffa
+
+VERIFIED AFTER THE FACT - `gh pr merge` printed nothing again, which is why these
+were run rather than inferred from its silence:
+  - EXACTLY TWO PARENTS: e10dd6e (old main) + 7c13e17 (head)
+  - 7c13e17 IS an ancestor of main
+  - LANDED TREE == TESTED TREE, 0f7a818dff65c442d2bc9ba0d266a1000bf22ffa, the
+    merge tree having been recomputed immediately before the merge and found
+    unchanged. CLAIMED FOR THIS PR ONLY - no ordinal, and not "not a rarity"
+    either (HANDOVER-I correction A).
+  - remote branch claude/repro-validate-start-06-4 still present at 7c13e17
+  - gh pr view 59: state MERGED, mergeCommit 7c7d508
+
+CONTENT CONFIRMED ON THE NEW main BY NAME, not inferred from tree equality:
+  all 7 new test functions present, 1 each (8 cases - one is parametrized x2)
+  BOTH corrected sentences: "the reported preference cannot disagree" and
+    "UI/API already validate before invoke" now return ZERO hits across src,
+    and their replacements ("THE GUARANTEE IS CONDITIONAL",
+    "The REST API does NOT guarantee this") are each present once
+  00-summary.md:238 carries "132 confirmed + 22 plausible + 5 settled today = 159"
+  tests/test_prep_policy.py carries its skipif(os.name != "posix")
+
+CI ON #59 WAS RE-VERIFIED ON ITS OWN HEAD before the merge, per §6, and all three
+signatures held: every failing job 6-8 SECONDS (7,7,8,7,7,7,8,6); "steps": [] -
+an EMPTY list on ALL FOURTEEN jobs, so no step ever ran; log blob BlobNotFound /
+HTTP 404. AND A FIRMER FORM OF THE GATING POINT THAN "there is no branch
+protection": `gh api repos/.../branches/main/protection` returns 403 "Upgrade to
+GitHub Pro or make this repository public to enable this feature" - the feature
+is not merely unused here, it is UNAVAILABLE on this repo, so those checks cannot
+gate anything. An Auto-fix event arrived for #59 naming all 8; nothing was
+touched and the merge tree stayed 0f7a818d.
+
+CURRENT BASELINE PAIR - work/BASELINE_main_7c7d508{,.stub}.names
+  stub   27 failed, 2649 passed, 105 skipped, 0 errors   (233.13s)   27 names
+  plain  46 failed, 2496 passed, 130 skipped, 104 errors (204.37s)  150 names
+         floor reconciles 104 + 46 = 150
+  vs the e10dd6e pair: NEW 0 / GONE 2 in BOTH modes - and the GONE pair is
+  exactly the two tests #59 rescoped to POSIX-only, absent from both new files
+  (grep count 0 in each). 2649 and 2496 are EXACTLY the pass counts #59's two
+  rows predicted, so these baselines CONFIRM #59.
+  *** THE FLOOR IS NOW 27/150, NOT 29/152. Every future row is judged against
+  this pair. The 29/152 figures quoted in §1 above and throughout HANDOVER-C's
+  floor analysis are the e10dd6e floor and are now HISTORY - the test-by-test
+  classification in HANDOVER-C is still correct for all but those two rows. ***
+
+PR LEDGER: 59 PRs - 57 MERGED, 2 CLOSED-not-merged (#2, #3), 0 OPEN.
+Worktree .claude/worktrees/owner-chat-8-v1 removed with
+`rm -rf PATH && git worktree remove --force PATH` run from the REPO ROOT, not
+from inside it, and confirmed gone by both `git worktree list` (0 rows) and `ls`
+(No such file or directory) rather than by the compound command's exit status.
+Nothing was committed in the main checkout; claude/docking-hangs-stale-conjugates
+untouched at 260b600 with zero tracked changes throughout; no stash used.
+
+STATE FOR WHOEVER COMES NEXT: main 7c7d508, zero open PRs, all 159 findings with
+a landed fix cited in the tree (re-derive it; the command and the 6-id
+explanation are in §1 above). Section 3's group (c) is EMPTY. What remains:
+group (a) concurrency repros (01#7, 02#4, 02#7, 05#5, 08#8, 09#2, 09#5, 13#3,
+15#6), group (d) deployment facts, and the five impossible here (03#7, 07#3,
+07#6, 07#8, 10#8). ONE FOLLOW-UP FINDING HAS A REPRO BUT NO FIX: the
+preference/exec PATH-fallback mismatch, written up at the end of HANDOVER-C with
+the fix named and mutation-proved - that is the cheapest real work left.
+
+--------------------------------------------------------------------------------
+2026-12-23 - #60 MERGED. THE FOLLOW-UP FINDING #59 RAISED IS NOW FIXED, NOT JUST
+REPRO'D. Auto mode blocked the merge (the eighth in a row, #53-#60).
+--------------------------------------------------------------------------------
+main = df2f178e6b6d611009317d3f324603ad763ce561
+tree = 82630e569bd243b23bd0ad8eb6b0703616142010
+
+VERIFIED AFTER THE FACT, `gh pr merge` having printed nothing:
+  - EXACTLY TWO PARENTS: 7c7d508 (old main) + 578066d (head)
+  - 578066d IS an ancestor of main
+  - LANDED TREE == TESTED TREE, 82630e56..., recomputed immediately before the
+    merge and unchanged. CLAIMED FOR THIS PR ONLY.
+  - remote branch claude/fix-cleaned-path-off-posix still present at 578066d
+  - gh pr view 60: state MERGED, mergeCommit df2f178
+
+CONTENT CONFIRMED ON THE NEW main BY NAME: _cleaned_path defined once; the
+literal `":".join(path_prefixes` is GONE from src (0 files); all five tests of
+the two changed files present; BOTH `os.name != "posix"` markers #59 added are
+GONE from test_prep_policy.py and test_pipeline_utils.py; the stale test name
+`..._under_reports_a_tool...` returns 0 hits.
+
+THE FIX IS NOT THE ONE #59 PROPOSED, and that correction is the reusable part.
+#59 named a two-part fix: POSIX entries only on POSIX, AND a shutil.which
+fallback inside resolve_tool_path. The second half proved UNNECESSARY and would
+have WEAKENED the determinism resolve_tool_path exists for, by giving the exec
+sites a second resolution route to disagree about. Once clean_subprocess_env's
+off-POSIX PATH is `venv bin` + inherited, joined with os.pathsep,
+resolve_tool_path resolves correctly against it on its own and returns an
+ABSOLUTE path. One branch, one place.
+  NOT A LOOSENING, and say it this way: off POSIX the exec sites' bare-name
+  fallback was ALREADY resolving against the real PATH, so the same binary is
+  selected. What changed is that it is NAMED as an absolute path, so what gets
+  reported and what gets executed are the same thing - and the venv now beats an
+  inherited conda entry, which the bare-name route never did. POSIX is
+  byte-for-byte unchanged.
+  THE REFACTOR AND WHY: the branch lives in
+  `_cleaned_path(prefixes, *, posix, inherited, sep)` because os.name CANNOT BE
+  PATCHED to simulate POSIX - pathlib reads the same attribute and raises
+  "NotImplementedError: cannot instantiate 'PosixPath' on your system". Found by
+  trying it, not by reasoning. Passing the three values in makes BOTH branches
+  measurable from either host.
+
+VERIFICATION - BOTH LEGS CLEAN AND BOTH INFORMATIVE. The deltas were MEASURED,
+not computed: the three affected files were run at main's bytes (36 passed, 5
+skipped) and at the branch's (40 passed, 3 skipped), giving collected +2,
+passed +4, skipped -2. Pre-registered from that.
+  stub   CLEAN 0/0  27 failed, 2653 passed, 103 skipped, NO error term (stub
+         live), 27 names, accounted 2783 == collected 2783
+  plain  CLEAN 0/0  46 failed, 2500 passed, 128 skipped, 104 errors, 150 names,
+         floor 104 + 46 = 150, accounted 2776 == collected 2776 (+2 mod)
+  ALL FOURTEEN FIGURES CAME BACK.
+  THE SKIPS FALL HERE, which is the direction HANDOVER-C says to check: -2 while
+  passes rise +4 (2 newly-running tests + 2 new cases). Had skips fallen without
+  passes rising at least as much, something stopped being collected.
+  NEW and GONE are EMPTY in both modes, and that is correct rather than vacuous:
+  on 7c7d508 those two tests were SKIPPED, so already absent from the names
+  files - a skip and a pass are indistinguishable there.
+  COLLATERAL CHECKED: tests/test_docker_deps.py gates AT MODULE SCOPE on
+  shutil.which("mk_prepare_receptor.py", path=clean_subprocess_env()["PATH"]), so
+  a wider PATH could have flipped it from skip to run. Measured: still None here
+  (Meeko genuinely absent), both its tests still skip.
+
+MUTATION-CHECKED, 5 MUTATIONS, AND A METHOD ERROR WORTH MORE THAN THE TABLE:
+  POSIX branch removed        -> the posix-branch test, ALONE
+  whole fix reverted          -> 5 of the file's 6 cases
+  dedupe dropped              -> the off-POSIX-branch test, ALONE
+  venv moved AFTER inherited  -> 3 tests (venv-first is pinned JOINTLY)
+  empty-entry filter dropped  -> the off-POSIX-branch test, ALONE
+  The revert does NOT fail test_prep_policy's cleaned-path test, because that one
+  monkeypatches clean_subprocess_env away entirely - so it pins resolve_tool_path,
+  not the helper. Worth knowing before reading it as coverage of the helper.
+  *** THE ERROR: my first pass at three of these restored the file with
+  `git checkout <file>`, WHICH RESTORES FROM HEAD - i.e. from unfixed main - so
+  it silently DISCARDED THE FIX, and those three runs measured the PRE-FIX tree
+  while looking like mutation results. The giveaway was that each one reported
+  the POSIX-BRANCH test failing, which no off-POSIX mutation can touch. If a
+  mutation's fallout includes a test the mutation cannot reach, suspect your
+  restore before you believe the row. Redone with a file backup copied aside;
+  the table above is from the corrected runs. ***
+
+CURRENT BASELINE PAIR - work/BASELINE_main_df2f178{,.stub}.names
+  stub   27 failed, 2653 passed, 103 skipped, 0 errors   (236.88s)   27 names
+  plain  46 failed, 2500 passed, 128 skipped, 104 errors            150 names
+         floor reconciles 104 + 46 = 150
+  vs the 7c7d508 pair: NEW 0 / GONE 0 in both modes. 2653 and 2500 are exactly
+  the pass counts #60's two rows predicted, so these baselines CONFIRM #60.
+  *** THE FLOOR IS 27 FAILED / 150 NAMES, and the STUB SKIP COUNT IS BACK TO 103,
+  the figure it held for the whole programme before #59 briefly made it 105. ***
+
+A NEW CI TRAP IS RECORDED AT THE END OF HANDOVER-C: the LIST of failing checks
+differs between PRs (8 on #59, 7 on #60, different names) purely because of which
+`test (<tier>)` matrix leg got stamped `failure` versus `cancelled` when the
+billing block hit. Same fourteen jobs, "steps": [] on every one of them, both
+times. Never compare two PRs' failing lists and conclude anything about a branch.
+
+PR LEDGER: 60 PRs - 58 MERGED, 2 CLOSED-not-merged (#2, #3), 0 OPEN.
+Worktree .claude/worktrees/owner-chat-8-p1 removed with
+`rm -rf PATH && git worktree remove --force PATH` from the REPO ROOT, confirmed
+gone by `git worktree list` (0 rows) and `ls` (No such file or directory).
+Nothing committed in the main checkout; claude/docking-hangs-stale-conjugates
+untouched; no stash used.
+
+STATE: main df2f178, 0 open PRs, all 159 findings with a landed fix cited in the
+tree, section 3 group (c) EMPTY, and the one follow-up finding this chat raised
+is now FIXED. What remains: group (a) concurrency repros (01#7, 02#4, 02#7,
+05#5, 08#8, 09#2, 09#5, 13#3, 15#6), group (d) deployment facts, and the five
+impossible here (03#7, 07#3, 07#6, 07#8, 10#8).
+
+--------------------------------------------------------------------------------
+2026-12-23 - #61 MERGED. GROUP (a) IS EMPTY, AND ITS PREMISE WAS WRONG ALL ALONG.
+*** AUTO MODE DID NOT BLOCK THIS MERGE. The run of eight (#53-#60) is broken;
+do not assume the next one will be blocked, and do not assume it will not. ***
+--------------------------------------------------------------------------------
+main = 4996b077f4ee371d74f2a491b949349b04754b55
+tree = f84c5d0828695cf622997b17a8e6534210de0668
+
+FOUR POST-MERGE CHECKS: exactly two parents (df2f178 + fb0ff78); fb0ff78 an
+ancestor of main; remote branch still at fb0ff78; LANDED TREE == TESTED TREE
+f84c5d08, recomputed immediately before the merge and unchanged.
+gh pr view 61: state MERGED, mergeCommit 4996b07.
+
+WHAT THIS PR ACTUALLY FOUND - THE HEADLINE IS ABOUT THE BACKLOG, NOT THE CODE:
+section 3 group (a) said "needs a concurrency repro - the code path is traced;
+only the interleaving is unproven", and planned one integration test per cluster
+against a live app. NOBODY NEEDED TO WRITE ONE. ALL NINE FINDINGS ALREADY HAD A
+LANDED FIX AND A CITED TEST. What was missing was anyone re-reading the tests
+that were already there. NO PRODUCT CODE CHANGED IN #61.
+  *** THE LESSON FOR THE REST OF THE BACKLOG: "plausible" in the confidence
+  column means NOBODY RE-CHECKED, not NOT FIXED. Before planning work for a
+  plausible finding, grep tests/ for its id first. Group (d) is the only live
+  group left; check it the same way before building anything. ***
+
+WHAT EACH CHECK EXAMINED (the table is in 00-summary.md §3a):
+  01#7  remove provision_user_checking_seats's BEGIN IMMEDIATE -> the cited test
+        fails `assert 6 <= 3`: eight threads provision SIX billable users into
+        THREE seats. A real over-provision, not a timing artefact.
+  05#5 / 15#6  instrumented two-thread demotion. FIXED: one commits, the other
+        then reads count=1 and is refused -> 1 Admin. BOTH HALVES REMOVED: both
+        read count=2, both commit -> ZERO ADMINS, total lockout. Each half (the
+        BEGIN IMMEDIATE and the conditional UPDATE) is INDEPENDENTLY SUFFICIENT,
+        so the shipped test only fires when both go - defence in depth working,
+        not a gap. The barrier in that test TIMING OUT is the fixed behaviour;
+        the barrier SUCCEEDING is what exposes the bug. I misread that as a
+        vacuous test first.
+  09#5  swap the per-call TemporaryDirectory for one shared fixed-name file ->
+        the cited test fails `assert False`, the reported symptom exactly.
+  08#8  restore the results/temp_<prefix>_* naming AND the destructive glob ->
+        2 of 4 cited cases fail. The concurrency-NAMED case does not fire, and
+        that is MY MUTATION's fault, not the test's: see HANDOVER-C.
+  09#2  read, not run: plt.figure/subplots/gca/gcf appear ZERO times in all of
+        viz/, against 6 explicit Figure() constructions. Claim holds.
+  02#4 / 02#7  their tests skip on a plain Windows leg for want of fcntl, so
+        they were being read as uncovered. UNDER THE STUB: 46 passed, 0 skipped.
+        Live coverage, invisible off POSIX. NOT mutated individually.
+  13#3  source-text assertions only - the test reads FirstRunPage.tsx and asserts
+        substrings. THAT IS THE STRONGEST AVAILABLE: web/package.json declares
+        scripts dev/build/preview and NO vitest, jest, jsdom or testing-library.
+        Closing it behaviourally means adding a JS test runner = its own change.
+
+THE ONE REAL DEFECT, AND IT IS IN A TEST GATE: _TOOLS_AVAILABLE requires obabel
+AND meeko AND rdkit, but one skip reason read "rdkit not available". rdkit
+2026.09.1 IS INSTALLED HERE. That line sends whoever triages the skip list after
+the one dependency already present - it cost me exactly that detour. Gate and
+message now derive from one dict; the four skips read "needs meeko, obabel".
+Mutation-checked both ways (hard-code the old string; name all three tools) -
+each fails the new test ALONE with the 4 skips unchanged.
+
+VERIFICATION - both legs CLEAN 0/0, all fourteen pre-registered figures exact.
+Deltas MEASURED by running the changed file before (32 passed, 4 skipped) and
+after (33 passed, 4 skipped).
+  stub   27 failed, 2654 passed, 103 skipped, NO error term, 27 names,
+         accounted 2784 == collected 2784
+  plain  46 failed, 2501 passed, 128 skipped, 104 errors, 150 names,
+         floor 104 + 46 = 150, accounted 2777 == collected 2777 (+2 mod)
+  SAID IN THE PR AND WORTH REPEATING: this suite row is a WEAK CHECK. A +1/+1
+  change to one test file cannot go wrong interestingly. The real verification
+  for #61 is the mutation table, not the row.
+
+A RECOUNT TRAP I INTRODUCED AND REMOVED BEFORE MERGING: the new §3a table first
+used `| 01#7 |` as its first column - the exact shape of a §2 finding row - and
+the recount went 159 -> 164. Now written `| (a) 01#7 |`, with the reason in the
+doc. RECOUNTED ON THE LANDED MAIN: 159 rows, 13 plausible, 146 confirmed
+(132 plain + 12 traced + 1 repro'd + 1 settled), matching 22 - 9 = 13.
+
+CURRENT BASELINE PAIR - work/BASELINE_main_4996b07{,.stub}.names
+  stub   27 failed, 2654 passed, 103 skipped, 0 errors  (385.40s)   27 names
+  plain  46 failed, 2501 passed, 128 skipped, 104 errors (340.13s) 150 names
+  vs the df2f178 pair: NEW 0 / GONE 0 in both modes. 2654 and 2501 are exactly
+  what #61's rows predicted, so these baselines CONFIRM #61.
+  FLOOR UNCHANGED at 27 failed / 150 names; stub skips still 103.
+
+FOUR WAYS A MUTATION CHECK LIED TO ME IN THIS ONE SESSION are written up at the
+end of HANDOVER-C. READ THAT BEFORE THE NEXT MUTATION PASS. The short form:
+git checkout as a restore discards your own uncommitted fix; replace(...,1) can
+hit an earlier occurrence in a DIFFERENT function; an anchor that matches nothing
+looks exactly like "the mutation broke nothing" unless you assert; and when a
+mutation fails to fire, SUSPECT THE MUTATION, not the test.
+
+PR LEDGER: 61 PRs - 59 MERGED, 2 CLOSED-not-merged (#2, #3), 0 OPEN.
+Worktree .claude/worktrees/owner-chat-8-c1 removed with
+`rm -rf PATH && git worktree remove --force PATH` from the REPO ROOT; confirmed
+by `git worktree list | grep -c owner-chat-8` = 0.
+  *** NOTE FOR WHOEVER CLEANS UP: 41 OTHER worktrees from earlier PRs in this
+  programme are still registered and their directories all still exist. I left
+  them alone - they are not mine and prune is forbidden. Removing them is a
+  decision for the user, not a side effect of the next PR. ***
+Main checkout untouched on claude/docking-hangs-stale-conjugates, 0 tracked
+changes throughout; no stash used.
+
+STATE: main 4996b07, 0 open PRs. 159 findings: 146 confirmed, 13 plausible.
+Section 3: groups (a) and (c) EMPTY, (d) the only live group left.
+Still never attempt here: 03#7, 07#3, 07#6, 07#8, 10#8.
+STILL TO DO FROM #7's TASK 2(b): the two known flakes -
+  test_webhooks.py::test_notify_run_webhook_async_does_not_raise_on_failure
+  test_resource_limits_pr19.py::test_backup_status_reports_what_the_backup_covers
+  (an mtime tie in last_backup_status, api/backup_routes.py:164-194)

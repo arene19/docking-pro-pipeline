@@ -1,0 +1,187 @@
+Arene Docking (arene19/docking-pro-pipeline). Finish the apply-an-update path:
+build the app layer, wire the payload and the manifest into release.sh, add the
+route and the UI, prove it end to end on the owner's own install, and leave that
+install updated to current main by the mechanism itself.
+
+Read docs/reviews/HANDOVER-2026-12-25-evening.md first for the rules, how to
+test and the shape of the no-Docker build. It says main is at e29acb5; it has
+since moved. Main is at 4a06468 (PRs #87 and #88 merged after that hand-over).
+Read docs/INSTALL_ROUTE_B_PLAN.md, the Updates section, before writing code.
+
+
+WHAT ALREADY EXISTS - DO NOT REBUILD IT
+
+PR #79: the update key, the signed manifest, the signed manifest_url redirect,
+and check_for_update in src/docking_pro/api/product_routes.py.
+
+PR #87: src/docking_pro/updates/client.py - the client that applies an update.
+Read it before you plan anything. Its surface:
+
+  decide(manifest, current_version=, base_sha256=, kinds=)  -> which payload
+  download_payload(payload, dest, allowed_hosts=, fetcher=) -> hash checked
+  apply_payload(payload, path, version=, applier=, runner=)
+  update_from_manifest(...)   the online path, end to end
+  apply_from_file(path, ...)  the offline .areneupdate path
+  write_offline_bundle() / read_offline_bundle()
+  CodeLayerApplier(arene_root=, app_root=, runner=, restart=, health_check=,
+                   backup=, keep_layers=, members=)
+
+Guarantees it already enforces, with tests in tests/test_update_client.py (28).
+Do not weaken any of them, and do not add a flag that disables TLS verification
+or permits http - that is the one thing that cannot be fixed after installs are
+in the field:
+
+  - only a manifest signed by the key this install trusts is acted on;
+  - the payload sha256 is checked before anything is applied, never after;
+  - a code payload is applied only to the base hash it was built for, and an
+    install that records no base hash is refused one;
+  - HTTPS only, across redirects too, and only hosts the signed manifest names;
+  - the offline file gets exactly the same checks.
+
+The manifest format is scripts/build_update_manifest.py's. Do not invent
+another. The .areneupdate container is defined in client.py's docstring: a zip
+of manifest.json plus payload/<filename>.
+
+
+THE PROBLEM TO SOLVE
+
+The client has nothing to swap and nothing calls it. On the owner's no-Docker
+install today:
+
+  /opt/arene/            holds only bin/
+  /opt/arene/base.sha256 does not exist
+  /app/src, /app/VERSION real directory and real file, not symlinks
+
+So a code update would be refused by the base gate, and there is no button or
+route that would ask for one. scripts/release.sh hard-fails at "Update
+payloads" because no arene-docking-<v>-<kind>.areneupdate file is ever built.
+
+
+TASK A - the app layer, in the build and in the installed distro
+
+The rootfs splits into a base (everything else) and an app layer (exactly
+src/, web/dist/, VERSION, pyproject.toml - client.py's LAYER_MEMBERS, and it
+requires all four). In the distro the layer lives at /opt/arene/app/<version>/
+and /app/<member> is a symlink into the current one. Record the base hash in
+/opt/arene/base.sha256: a hash of the exported rootfs minus the app paths, so
+any change to the Dockerfile, requirements*.txt or apt packages changes it and
+forces a full update. Keep /app/.docking_pro_build_mode in the base, so a code
+update can never change what is_production_deploy() sees.
+
+Do it in the build (a script under scripts/, reproducible, tested) and then
+retrofit the owner's existing AreneDocking distro to the same shape, so it
+stops needing a hand-run git archive to refresh. The data folder is symlinked
+out of that distro, so projects are not at risk, but say what you are about to
+do before you touch it and keep it reversible.
+
+Check CodeLayerApplier's defaults against what you actually build: ARENE_ROOT,
+app_root, and the stop/start commands. One thing is unresolved and is yours to
+settle: the API cannot restart itself (pkill -f docking_pro.api.server from
+inside the process being killed kills the caller). Decide who performs the
+restart - the desktop shell, /opt/arene/bin/start re-execing, or a small
+helper - and make the health check and the roll-back-to-previous path work
+with that choice. Whatever you choose, the user must never be left without a
+working app; client.py already rolls the symlinks back when health does not
+return, and that path has to be true on a real install, not only in tmp_path.
+
+
+TASK B - payloads, the manifest, and the offline file in release.sh
+
+Build the code payload (the app-layer tarball) and compute --base-sha256 from
+the real base hash, not from the VERSION file as release.sh does today (line
+~245: it hashes VERSION, which was a stand-in). Then write the offline
+AreneDocking-<version>.areneupdate with client.write_offline_bundle, as the
+shipping runbook promises. release.sh must get far enough to build and verify a
+manifest for a code update without a person choosing the kind.
+
+
+TASK C - the route and the UI
+
+A POST route beside check_for_update in product_routes.py that calls
+update_from_manifest, and one that calls apply_from_file for Settings ->
+Install update from file. Coded errors, not detail strings (see the errors
+module and ErrorNotice). Then the prompt the plan describes: "Update available:
+1.0.6", release notes, Install now / Later. Honour DOCKING_PRO_UPDATE_CHECK=0.
+The route must refuse to apply anything on an install with no app layer, with a
+coded error that says so, rather than half-swapping one.
+
+Frontend tests with vitest + Testing Library (the #85 runner), including what a
+failed update looks like to the user.
+
+
+TASK D - prove it, then update the owner's install with it
+
+Not "the tests pass". On the owner's own no-Docker install:
+
+  1. generate a test update key (scripts/update_signing.py keygen); the private
+     half never leaves the machine and never goes in a commit;
+  2. build a code payload from current main and sign a manifest for it;
+  3. apply it from the .areneupdate file, offline, and watch the install come
+     back healthy on the new version;
+  4. apply one over HTTPS too. If you need a local host for that, add its
+     certificate to the distro's own trust store
+     (/usr/local/share/ca-certificates + update-ca-certificates) - never relax
+     verification in the client;
+  5. break one on purpose (tamper with a payload, or sign with the wrong key)
+     and confirm the install refuses it and keeps running;
+  6. confirm Start previous version works, and that a code update whose base
+     hash does not match is refused and offered the full update instead.
+
+Then leave the owner's install running current main, updated by this mechanism
+rather than by hand, and say in your final message which version it is on and
+how to roll it back.
+
+
+RULES
+
+- Worktrees only, never the main checkout; one branch per PR, cut from
+  origin/main (4a06468 or later).
+- Per-PR merge say-so was lifted on 2026-12-25: merge verified PRs without
+  asking. Everything else irreversible still needs the owner - releases,
+  publishing to GitHub, AWS, force-push, deletions, and anything that touches a
+  WSL distro other than AreneDocking and AreneDocking-spike.
+- Verify before merging. Only the first merge lands on the base the rest were
+  verified against; merge main back into the next branch and re-verify.
+- Merge commits only. Never force-push or rebase a shared branch. Never
+  git stash - the stack is shared. Never git worktree prune on Windows.
+- Use Opus 5 for docking-pipeline or visualisation code.
+- Lab structures, SMILES and results must never leave a PC by default.
+- Ask before touching C:\Users\Admin\.wslconfig, and restore it after.
+
+
+HOW TO TEST
+
+Python does not run natively on Windows. In the container, worktree mounted:
+
+  MSYS_NO_PATHCONV=1 docker run --rm -v '<ABS_WORKTREE>:/work' -w /work \
+    -e MPLCONFIGDIR=/tmp/mpl docking-pro:1.0.4 \
+    /opt/venv/bin/python -m pytest tests/ -q -p no:cacheprovider
+
+Expect 3130 passed, 61 skipped on 4a06468. A full run takes ~13 minutes: start
+it in the background and do something else.
+
+Frontend: npm test and npm run build in web/. A worktree needs its own npm ci -
+do not junction the main checkout's node_modules, it predates the vitest runner
+(#85) and does not have it.
+
+GitHub Actions is blocked account-wide (failed payment or spending limit):
+every job on every branch fails in 5-8 s with that annotation. Red checks are
+not a reason to hold a merge; the local runs are the verification. Do not try
+to fix CI.
+
+
+WHAT IS NOT IN SCOPE, AND STILL NEEDS THE OWNER
+
+Do not pretend these are done, and do not work around them:
+
+  - where updates are hosted (plan decision 4). Until it is answered release.sh
+    has nowhere to upload and no real manifest URL exists. Build and verify
+    locally; do not publish a release.
+  - the code-signing certificate that signs unattended, and the self-hosted
+    Windows runner - both are prerequisites for release.sh being one command.
+  - the domain and support address, and the AWS account shape and region.
+  - the installer, the licence flow, the Start-menu entry and uninstall
+    (plan steps 2-9 beyond the app layer).
+
+Say plainly at the end which of the six proofs in Task D passed, which did not,
+and what is left before a customer could receive an update.

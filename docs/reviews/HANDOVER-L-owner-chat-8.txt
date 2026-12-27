@@ -1,0 +1,961 @@
+HANDOVER L - written by owner chat #8 for owner chat #9, 2026-12-23
+================================================================================
+STATE
+================================================================================
+main = 4996b077f4ee371d74f2a491b949349b04754b55
+PR ledger: 62 PRs - 59 MERGED, 2 CLOSED-not-merged (#2, #3), *** 1 OPEN: #62 ***
+Findings: 159 total. 149 confirmed, 10 plausible (count from 00-summary.md §2's
+confidence column, never from a sentence).
+Section 3: (a) EMPTY, (b) 1 left of 5, (c) EMPTY, (d) 13 traced but NOT yet
+written up.
+
+Owner chat #8 merged #59, #60, #61 and left #62 open and mid-verification.
+
+================================================================================
+*** FIRST THING YOU DO: FINISH PR #62. IT IS HALF-VERIFIED. ***
+================================================================================
+NO PR EXISTS YET - do not follow a pull/62 URL, it 404s. There is only a pushed
+branch, and `gh pr create` assigns the number.
+branch:  claude/trace-group-d   head 289dcd8   tree 3cae2ec
+worktree .claude/worktrees/owner-chat-8-d1  <- STILL PRESENT, remove after merge
+         with `rm -rf PATH && git worktree remove --force PATH` FROM THE REPO ROOT
+
+WHAT IT CHANGES: tests/test_shell_command_safety.py (_basename keeps the ".EXE"
+suffix off POSIX) + docs/reviews/00-summary.md (3 confidence cells, the (b)
+heading, the reconcile paragraph). NO PRODUCT CODE.
+
+VERIFICATION SO FAR:
+  STUB LEG: DONE AND EXACT. 19 failed, 2684 passed, 82 skipped, NO error term,
+            19 names, NEW 0, GONE 3 - and GONE was exactly the three predicted
+            test_shell_command_safety cases. Verdict IMPROVED.
+  PLAIN LEG: WAS STILL RUNNING when this chat ended. Re-run it:
+            bash $TOOLS/recheck.sh 62 claude/trace-group-d
+            (plain, no FCNTL_STUB). PRE-REGISTERED EXPECTATION, written before
+            either leg ran, is in the scratchpad at PREREG4.txt; the plain row
+            must be: IMPROVED, 38 failed / 2531 passed / 107 skipped / 104
+            errors / 142 names, floor 104+38=142, accounted 2778 == collected.
+            GONE must be exactly those same three names, NEW 0.
+  If the plain row matches, open the PR and merge it. If it does not, say so and
+  find out why before touching anything.
+
+*** DO NOT AMEND THE BRANCH. *** 07#3 is traced (below) but its confidence cell
+is deliberately NOT in 289dcd8, because the stub row is already banked against
+that tree and amending would break landed-tree == tested-tree. Land 07#3's cell
+in your FIRST PR instead.
+
+================================================================================
+*** THE ENVIRONMENT CHANGED TODAY. EVERY OLDER BASELINE IS INCOMPARABLE. ***
+================================================================================
+The user said "download whatever tools you need". Installed at the versions
+requirements.txt pins: meeko==0.7.1, openbabel-wheel==3.1.1.23 (which also puts
+the `obabel` BINARY on PATH), openpyxl, plus scipy and gemmi as meeko's deps.
+STILL ABSENT, tried and failed rather than assumed:
+  vina==1.2.7  - pip build dies "Boost library location was not found!", no
+                 Windows wheel. Do not retry without Boost.
+  gnina        - CUDA binary, no pip distribution. 07#6 stays blocked.
+  fcntl        - POSIX only; the stub still covers it.
+AND: *** fpdf2 HAD BEEN INSTALLED SINCE 2026-12-14 *** while every brief called
+it absent and listed 03#7/10#8 as "DO NOT TRY". Nine days wasted. Probe an
+import before believing a handover's "not installed".
+
+CURRENT BASELINES (regenerated on the new environment, both at main 4996b07):
+  work/BASELINE_main_4996b07.names        plain  41 f / 2527 p / 107 s / 104 e / 145 names
+  work/BASELINE_main_4996b07.stub.names   stub   22 f / 2680 p /  82 s /   0 e /  22 names
+PRE-INSTALL PAIR PRESERVED as work/PREINSTALL_BASELINE_main_4996b07{,.stub}.names
+work/ENVIRONMENT.md records both sides of the line.
+*** NEVER COMPARE A ROW ACROSS THAT LINE. *** Installing the tools turned 21
+skips into runs and removed 8 FAILURES THAT WERE NEVER DEFECTS (openpyxl and
+meeko absences carried as "the floor"). It surfaced 3 real ones, which #62 fixes.
+
+================================================================================
+WHAT OWNER CHAT #8 SETTLED
+================================================================================
+#59  06#4 (the REST API does not validate unless asked) and 05#1, both measured.
+#60  the off-POSIX cleaned PATH. _cleaned_path() now branches on posix and joins
+     with os.pathsep. THIS IS WHAT EXPOSED #62's THREE FAILURES: before it, the
+     cleaned PATH was unusable, resolve_tool_path returned None, the call sites
+     fell back to the bare program name, and the bare name matched the tests.
+#61  GROUP (a), ALL NINE. No product code changed - every one already had a
+     landed fix and a cited test. Highlights, measured: with both halves of the
+     D9 fix removed two concurrent demotions leave ZERO Admins; removing the SCIM
+     write lock lets 8 threads put 6 billable users into 3 seats. Also fixed a
+     skip reason that blamed rdkit when rdkit was installed.
+#62  (open) the _basename .EXE suffix, plus group (b)'s 03#7, 10#8, 07#8.
+
+TRACED BUT NOT YET IN THE DOCS - *** THIS IS YOUR FIRST DOC EDIT ***
+  07#3 CONFIRMED. meeko 0.7.1's PDBQTWriterLegacy.write_string has FOUR return
+  paths; THREE are failures and all three set pdbqt_string = "" and
+  success = False and RETURN - none raises. Verified empirically too: a setup
+  with NaN charges returned is_ok=False, 0 bytes, "atom number 0 has non finite
+  charge". So ligand_prep.py:230's comment and its guard are both correct.
+  Move 07#3 to `confirmed (traced 2026-12-23)` and update §3b, which currently
+  lists it as "not yet traced".
+
+================================================================================
+WHAT IS LEFT
+================================================================================
+1. FINISH #62 (above). Then re-baseline both modes on the new main and append a
+   dated block to this file.
+2. 07#3's doc cell (above).
+3. *** GROUP (d) IS TRACED BUT UNWRITTEN. *** All 13 plausible findings have a
+   landed fix AND cited tests, and all 150 of their cited cases PASS here
+   (measured, plain leg, 0 skipped). The group heading still says "answer from
+   deployment knowledge, not from code", which is wrong the same way (a)'s was.
+   The 13: 07#6, 08#4, 08#5, 10#4, 01#5, 03#7*, 06#12, 07#8*, 08#9, 09#10, 10#8*,
+   11#5, 15#7  (*the three #62 settles). What is NOT done is mutation-checking
+   each guard the way #61 did for group (a) - that is the work.
+   10#4 is the one the summary says to settle first "because it decides whether
+   a shipped install is already broken", AND it is the one with a REVERTED
+   upload commit: a02411c (revert c1ef09e). *** Open its PR only after the user
+   confirms the worker role has s3:PutObject. *** Do not land it on your own say.
+4. The two known flakes, never addressed:
+   test_webhooks.py::test_notify_run_webhook_async_does_not_raise_on_failure
+   test_resource_limits_pr19.py::test_backup_status_reports_what_the_backup_covers
+   (an mtime tie in last_backup_status, api/backup_routes.py:164-194)
+5. 07#6 needs a machine with GNINA. Not here.
+6. 41 worktrees from earlier PRs are still registered with their directories
+   intact. Not mine to remove, and prune is forbidden. The user's call.
+
+================================================================================
+METHOD - THE PARTS THAT COST ME THE MOST TODAY
+================================================================================
+*** FOUR WAYS A MUTATION CHECK LIES, all four hit in one session, written up in
+full at the end of HANDOVER-C. READ THAT FILE'S LAST TWO SECTIONS FIRST. ***
+The short form:
+  - `git checkout <file>` as a mutation restore RESTORES FROM HEAD and silently
+    discards your own uncommitted fix. Copy the file aside instead.
+  - `s.replace(old, new, 1)` hits the FIRST occurrence, which may be in a
+    different function. assert s.count(anchor)==1 AND verify with
+    inspect.getsource(the_function_you_meant) AFTER writing.
+  - An anchor that matches nothing writes the file back unchanged, which reads
+    exactly like "the mutation broke nothing". Always assert.
+  - When a mutation FAILS TO FIRE, suspect the mutation, not the test. I called
+    two working tests vacuous before checking my own anchors.
+  - THE GIVEAWAY for all of these: fallout that includes a test the mutation
+    cannot reach. Stop and check your restore before believing the row.
+AND: a table in 00-summary.md whose first column is `| 01#7 |` is
+indistinguishable from a §2 finding row - a recount grepping `^\| \d\d#\d+ \|`
+counted mine and reported 164 where there are 159. Write `| (a) 01#7 |`.
+AND: the main checkout is NOT origin/main (it sits on
+claude/docking-hangs-stale-conjugates with unpushed commits). A file can exist on
+origin/main and not there; it broke a run of mine today. Cut a worktree.
+AND: the HANDOVER-* and PROMPT-* files are UNTRACKED and exist only in the main
+checkout. Edit them there; they are absent from every worktree.
+
+
+================================================================================
+ADDED 2026-12-23 (owner chat #9) - #62 IS OPEN AND FULLY VERIFIED; THE MERGE IS
+THE ONLY THING LEFT ON IT, AND THE APP BLOCKED IT
+================================================================================
+PR #62 IS NOW OPEN: https://github.com/arene19/docking-pro-pipeline/pull/62
+The number came back as 62, so the keep_62_* artefact filenames are correctly
+labelled after all - no mislabelling to record.
+
+I DID NOT RE-RUN THE PLAIN LEG. Chat #8 messaged me that it had finished after
+the handover was written. Per verify-don't-relay I did not take that on its word:
+I read the banked artefacts off disk myself and recomputed every figure.
+
+  work/keep_62_4996b07.plain.log  tail: 38 failed, 2531 passed, 107 skipped,
+                                        4 warnings, 104 errors in 425.99s
+  .plain.names   142 lines = 104 `^ERROR` + 38 `^FAILED`  (floor 104+38=142 OK)
+  .plain.new     0 bytes, EMPTY -> NEW 0
+  .plain.gone    exactly the three predicted test_shell_command_safety cases
+  .plain.collected  "2778 tests"; module-level ERROR lines (no "::") = 2
+                    (test_job_store_corrupt.py, test_tier_backlog_fixes.py)
+                    TOTAL 38+2531+107+104 = 2780; ACCOUNTED 2780-2 = 2778 == 2778
+  STUB re-checked the same way: 19 f / 2684 p / 82 s, names 19, NEW 0, GONE the
+  same three, collected 2785, MODERR 0, ACCOUNTED 2785 == 2785, and the summary
+  line carries NO error term at all - which is what proves the stub was live.
+
+PREREG4.txt is stamped 2026-12-23 21:50:32; the stub log closed 21:59 and the
+plain log 22:07, so the pre-registration really does predate both legs. Every
+pre-registered plain figure matched: 38/2531/107/104, 142 names, floor 142,
+accounted 2778 == collected, GONE the three, NEW 0.
+
+TREE: recomputed `git merge-tree --write-tree origin/main origin/claude/trace-group-d`
+immediately before merging = 3cae2ec530d1f5de315456c3fd29378a23a1494e, identical
+to the branch's own tree, and origin/main IS an ancestor of the branch - so the
+landed tree will equal the tested tree exactly. main was still 4996b07.
+
+*** THE APP'S AUTO-MODE CLASSIFIER REFUSED `gh pr merge 62 --merge`. *** Not
+routed around. Waiting on the user, as for #53-#60. NOTHING ELSE IS OUTSTANDING
+ON #62.
+
+ONE THING THE BRIEF GOT WRONG, AND IT MATTERS FOR TASK 3
+  The brief and this file say group (d)'s 13 findings have "cited tests".
+  `grep -rl -- "<id>" tests/` RETURNS NOTHING FOR ANY OF THE 13. The ids are
+  cited in the REVIEW DOCS (tools/FINDINGS_COVERAGE.md, 00-summary.md), not
+  inside the test files. So "grep tests/ for the id before planning work" cannot
+  be done by id here; the mapping finding -> test has to come from the docs and
+  then be checked against the test bodies. Say which is which when writing (d).
+
+  Also: the 13 is not the same list as §3d's heading. §3d still names the
+  ORIGINAL group - 08#4, 08#5, 08#9, 09#4, 09#9, 09#10, 10#4, 11#2, 11#5, 12#2,
+  12#4, 15#7, 16#1, 16#2, 16#8. The brief's 13 is "every finding still plausible
+  in §2". Once #62 lands, 03#7 / 07#8 / 10#8 are confirmed, so the still-plausible
+  set is TEN: 07#6, 08#4, 08#5, 10#4, 01#5, 06#12, 08#9, 09#10, 11#5, 15#7 -
+  which reconciles with §3's own "149 confirmed + 10 plausible = 159".
+  Of those ten: 07#6 is blocked (GNINA), 10#4 is gated on the s3:PutObject
+  confirmation, leaving EIGHT to mutation-check.
+
+
+================================================================================
+ADDED 2026-12-23 (owner chat #9) - GROUP (d) IS MUTATION-CHECKED. 14 MUTATIONS,
+EVERY GUARD LOAD-BEARING. NOT YET WRITTEN TO THE DOCS - #62 BLOCKS THAT FILE.
+================================================================================
+*** FIRST, RETRACT WHAT I WROTE ABOVE. *** My block earlier today said
+`grep -rl -- "<id>" tests/` returns nothing for any of the 13. IT IS WRONG, and
+wrong for the reason HANDOVER-C warns about in its own method section: I ran it
+in the MAIN CHECKOUT, which sits on claude/docking-hangs-stale-conjugates and is
+NOT origin/main. Re-run inside a worktree at origin/main, EVERY ONE of the 13 has
+a cited test file, by id, in the test source:
+  07#6 test_gnina_engine.py          08#4 test_analysis_filters_pr17.py
+  08#5 test_analysis_filters_pr17.py 10#4 test_aws_batch.py
+  01#5 test_api_identity_group_c.py  03#7 test_workflow_export_group_d.py
+  06#12 test_dry_run_malformed_pdb.py 07#8 test_obabel_ph_flag.py (+2 more)
+  08#9 test_analysis_temp_and_summary.py  09#10 test_ligand_2d_atom_ids.py
+  10#8 test_cloud_licensing_pr22.py   11#5 test_workflow_export_group_d.py
+  15#7 test_workflow_export_group_d.py    07#3 test_docking_hangs_stale_conjugates.py
+*** NEVER GREP THE MAIN CHECKOUT FOR A FACT ABOUT origin/main. CUT A WORKTREE. ***
+That is the second time in two chats this checkout produced a false negative.
+
+WHAT I MEASURED. Worktree .claude/worktrees/owner-chat-9-d at origin/main 4996b07.
+CLEAN PRE-MUTATION BASELINE FIRST, which is what makes every row attributable:
+the six cited files close 72 passed / 0 failed / 0 skipped. Expected fallout was
+PRE-REGISTERED before the harness ran (work/PREREG5.txt).
+
+The harness is work/mutate.py, specs work/mutspec{,2,3,4}.json, rows
+work/MUTATIONS_group_d_4996b07.json. It is built against HANDOVER-C's four traps:
+it restores from a cp -p COPY and never `git checkout` (trap 1); it asserts the
+anchor occurs EXACTLY ONCE in the file (traps 2, 3); and after writing it
+re-reads the file, finds the intended function's line range with `ast`, and
+asserts the replacement text lies INSIDE that function (trap 2) - `ast` rather
+than inspect.getsource on purpose, so no product module is ever imported and no
+import side effect can mask a miss. Every row carries anchor_count,
+probe_inside_func and restored_clean, and every row shows all three good.
+
+  finding  mutations  what was removed                       cited tests that FAILED
+  08#4     1   stdout/stderr file handles -> subprocess.PIPE   1
+  08#5     1   early-return the first PLIP set                 2
+  08#9     1   the pd.to_numeric coercion of the score column  6
+  01#5     2   (a) the replay refusal in _spend_id_token_once  1
+               (b) the already-spent row in claim_desktop_id_token  2
+  06#12    3   each of the three `except Exception  # 06#12`   2 / 2 / 4
+               (flex, required-hbond, metal) made non-catching
+  09#10    2   (a) the pre-fix ATOM-loop heavy_ids mapping     5
+               (b) the pre-fix BOND-loop unguarded heavy_ids[] 5
+  11#5     1   the pre-fix fallback to the live results/ tree  1
+  15#7     3   (a) _save_master_safe returning None either way 1
+               (b) the call-site st.stop() on a blocked save   1
+               (c) dry-run marked passed before the save       1
+  TOTAL   14   ALL FOURTEEN: GUARD_IS_LOAD_BEARING.
+
+*** TWO MUTATIONS BROKE NOTHING ON THE FIRST ATTEMPT AND BOTH WERE MINE. ***
+HANDOVER-C trap 4 says suspect the mutation, not the test. Both times it was the
+mutation, and both were recovered by taking the PRE-FIX CODE VERBATIM OUT OF GIT
+(`git log -S<text>` then `git show <commit>^:<path>`) instead of writing it from
+memory of what the old shape must have been.
+  09#10: I mutated `_orig_idx` to `return position`. MEASURED: for all four
+    fixtures `_origIdx == position` exactly, so the mutation was a provable
+    no-op. The real pre-fix code (5b92d46^) built a HEAVY-ATOM-ONLY list and
+    read it positionally - a different thing. With that restored, 5 of the 10
+    cases fail, and the 3 non-deuterium SMILES stay green, which is what scopes
+    the fallout to the mechanism rather than to the file.
+  11#5: I wrote the fallback as `Path("results")`, which resolves against the
+    PROCESS CWD while the test plants its live tree under tmp_path/workspaces/Eln.
+    This is trap 4's second half almost word for word. The real pre-fix code
+    (2400037^) used the station-aware `rel("results", ...)`. Restored, it fails.
+  *** GENERALISE THIS: DO NOT HAND-WRITE A HISTORICAL CODE SHAPE. `git log -S`
+  IT. It is one command and it removes the whole class of error. ***
+
+TWO ROWS CAME IN NARROWER THAN PRE-REGISTERED, AND BOTH ARE CORRECT SCOPING:
+  01#5 - test_an_id_token_can_only_be_spent_once exercises the DB primitive
+    claim_desktop_id_token DIRECTLY, not _spend_id_token_once, so mutating the
+    caller could not reach it. Mutation (b) reaches it, and it falls. The fix has
+    two halves and so does its test coverage.
+  15#7 - test_start_docking_aborts_when_the_settings_could_not_be_saved and
+    test_a_dry_run_whose_save_was_refused_is_not_recorded_as_passed are
+    SOURCE-LEVEL ORDERING ASSERTIONS (the handler is inline in a large Streamlit
+    render function and says so in its own docstring), so no return-value
+    mutation can move them. Mutations (b) and (c) mutate the source they read,
+    and each falls. Same category as group (a)'s 13#3 - the strongest test
+    available for inline Streamlit code, not a weak one.
+AND ONE CAME IN WIDER: 08#9 took down 6 cases, including
+  test_a_numeric_string_score_is_still_read_as_a_score and
+  test_the_whole_report_still_lands_on_disk, neither of which I predicted.
+
+STILL NOT DONE IN GROUP (d):
+  07#6 - GNINA. Still blocked on this machine, still not guessable.
+  10#4 - mutation-check NOT attempted. Its fix is the REVERTED a02411c and the
+         summary says it decides whether a shipped install is already broken.
+         *** STILL WAITING ON THE USER TO CONFIRM THE WORKER ROLE HAS
+         s3:PutObject. *** I asked. Do not land it before the answer.
+  The §3d WRITE-UP ITSELF - it edits docs/reviews/00-summary.md, the same file
+  #62 changes, so it cannot be committed until #62 lands. The measurements are
+  banked and the write-up is mechanical once main moves.
+  07#3's confidence cell (Task 2) is blocked on #62 for exactly the same reason.
+
+
+================================================================================
+ADDED 2026-12-23 (owner chat #9) - #62 IS MERGED. main = 8ccec3c.
+================================================================================
+The user approved the merge after the classifier refused it. `gh pr merge 62
+--merge` then succeeded, and NOT via any other route.
+
+THE FOUR POST-MERGE CHECKS, all printed rather than assumed:
+  1. parents: 8ccec3c has exactly TWO - 4996b07 (old main) and 289dcd8 (branch).
+  2. head 289dcd8 IS an ancestor of the new main.
+  3. remote branch claude/trace-group-d is STILL PRESENT (1 ref). Not deleted.
+  4. landed tree 3cae2ec530d1f5de315456c3fd29378a23a1494e == the tested tree,
+     byte for byte. The merge was content-identical because main was an
+     ancestor, so what landed is exactly what both legs measured.
+  Subject: "Merge pull request #62 from arene19/claude/trace-group-d".
+
+CONTENT CONFIRMED ON THE NEW MAIN BY NAME, not by trusting the merge:
+  tests/test_shell_command_safety.py carries the PATHEXT branch and the new
+  test_basename_reduces_a_resolved_path_to_the_bare_tool_name.
+  00-summary.md's 03#7, 07#8 and 10#8 cells all read
+  "confirmed (traced 2026-12-23)".
+
+WORKTREES: .claude/worktrees/owner-chat-8-d1 is REMOVED (rm -rf then
+`git worktree remove --force`, from the repo root; 0 refs left). My own
+owner-chat-9-d is removed the same way. owner-chat-9-w is the live one, holding
+claude/trace-group-d-writeup.
+
+RE-BASELINE: both modes launched at 8ccec3c with the rows PRE-REGISTERED first
+(scratchpad PREREG6.txt). Because the landed tree IS the tree #62 was verified
+against, the new baselines must reproduce #62's own verified rows exactly:
+  plain  38 f / 2531 p / 107 s / 104 e / 142 names   vs 4996b07: NEW 0, GONE 3
+  stub   19 f / 2684 p /  82 s /   0 e /  19 names   vs 4996b07: NEW 0, GONE 3
+*** A NOTE ON RUNNING THESE IN THE BACKGROUND: `nohup ... &` inside a
+background tool call makes the WRAPPER exit immediately, so the app reports the
+task "completed (exit 0)" while the real run is still going. The completion
+notice is about the wrapper, not the suite. Check for the log file and a live
+python process before believing it, or the next chat will read a half-written
+baseline as a finished one. ***
+
+TASK 2 AND TASK 3 ARE WRITTEN AND PUSHED, NOT YET MERGED
+branch claude/trace-group-d-writeup, head f505418, cut from 8ccec3c.
+DOCS ONLY - `git diff --name-only origin/main..HEAD` prints exactly one path,
+docs/reviews/00-summary.md. And NO TEST READS ANY DOCS PATH: a grep for
+open/read_text/read_bytes/Path(...) against `docs/` across tests/ returns ZERO
+hits. (The five grep hits for "docs/reviews" in tests/ are all module
+DOCSTRINGS, lines 3-4, naming which review a file covers - not file reads.)
+So the suite cannot see this change; the recheck row is still being taken.
+
+WHAT IT CONTAINS:
+  - §2: 08#4, 08#5, 01#5, 06#12, 08#9, 09#10, 11#5, 15#7 -> confirmed (traced
+    2026-12-23); 07#3 marked traced too.
+  - RECOUNTED FROM THE COLUMN, never carried forward: 159 rows, 157 confirmed +
+    2 plausible, tally 131 plain confirmed / 24 traced / 1 repro'd / 1 settled.
+    The two still plausible are EXACTLY 07#6 and 10#4, printed from the column.
+  - §3b: 07#3 settled. I re-measured it rather than relaying chat #8:
+    write_string has FOUR returns and ZERO raises; three of the four are failure
+    paths each setting pdbqt_string = ""; and a NaN-charge setup returns
+    is_ok=False, 0 bytes, "atom number 0 has non finite charge" - it returns.
+    Mutating ligand_prep.py's guard to ignore the flag fails
+    test_meeko_empty_output_is_not_a_success and
+    test_meeko_failure_flag_falls_back_to_openbabel.
+  - §3d rewritten: the mutation table, which belief each test pins, the method,
+    and the two mutations that were wrong.
+  - §3's "grep tests/ for the id" advice now says IN A WORKTREE AT origin/main.
+
+STILL OPEN AFTER THIS LANDS:
+  07#6 - GNINA. Not this machine.
+  10#4 - *** WAITING ON THE USER: does the deployed worker role hold
+         s3:PutObject? *** Asked, not yet answered. Its fix is the reverted
+         a02411c. Do not land it on a guess. This is the one finding the summary
+         says decides whether a shipped install is already broken.
+  The two known flakes, still never addressed:
+    test_webhooks.py::test_notify_run_webhook_async_does_not_raise_on_failure
+    test_resource_limits_pr19.py::test_backup_status_reports_what_the_backup_covers
+  41 worktrees from earlier PRs, still registered. The user's call; prune is
+  forbidden.
+
+
+================================================================================
+ADDED 2026-12-23 (owner chat #9) - 10#4 IS SETTLED, AND THE ANSWER WAS THAT THE
+QUESTION HAD BEEN RETIRED THREE CHATS AGO
+================================================================================
+The user said "idk you find out and continue accordingly", so I did.
+
+*** NOBODY EVER NEEDED TO ANSWER THE s3:PutObject QUESTION. *** Two things,
+either of which closes it:
+
+1. THE REPOSITORY SHIPS NO IAM AT ALL. No Terraform, no CloudFormation, no role
+   definition anywhere in the tree - searched for s3:PutObject/PutObject across
+   *.tf, *.json, *.yml, *.yaml, *.md, *.py, *.sh and the only hits are inside
+   .venv's pyarrow tests. So no shipped install could ever guarantee the
+   permission, and "is the role configured correctly" was never answerable from
+   anything this project controls.
+2. HANDOVER-I AND HANDOVER-J BOTH ALREADY SAID IT WAS RETIRED. HANDOVER-I:
+   "SO THE '10#4 IS HELD' LINE IS NOW RETIRED... THE IAM FACT IS NO LONGER
+   LOAD-BEARING. Stop reporting 10#4 as held on an external fact; it is
+   resolved." HANDOVER-J: "NOTHING IS HELD. 10#4 ... is COMPLETE. Both halves
+   are on main. The hold was lifted by DESIGN, not by learning the fact."
+   Chat #8's brief and HANDOVER-L carried the hold forward anyway. FOUR chats of
+   a gate that two handovers had already closed in writing.
+
+*** AND THE PAPER TRAIL WAS WRONG IN BOTH DIRECTIONS. *** Every brief says the
+fix "is the reverted commit a02411c (which reverted c1ef09e)".
+  - The direction is BACKWARDS: c1ef09e is the revert OF a02411c, titled
+    'Revert "AWS Batch worker: upload the results to the prefix the poller
+    imports from (10#4)"'.
+  - BOTH are ancestors of main, so neither tells you what is running.
+  - The live code is a9812da (PR #55), which re-landed the upload FAIL-SAFE.
+  *** A COMMIT BEING REVERTED DOES NOT MEAN THE WORK IS ABSENT. Check main by
+  name. I checked queue_runner.py:536-566 and aws_batch.py:435-527 directly. ***
+
+WHAT IS ACTUALLY ON MAIN, read not inferred:
+  queue_runner.main attempts upload_results_to_s3, catches ResultsUploadError,
+  logs it, and RETURNS THE RUN'S OWN EXIT CODE - unless
+  DOCKING_PRO_REQUIRE_RESULTS_UPLOAD is set, which is the opt-in to fail closed.
+  import_results_from_s3 stages the download and REFUSES a prefix with no
+  batch_results.csv rather than importing whatever the station already had.
+
+MUTATION-CHECKED, against a clean 28-passed run of tests/test_aws_batch.py,
+expectations pre-registered (work/PREREG7.txt, work/mutspec6.json):
+  10#4-failsafe  forcing the refusal to be fatal -> FAILS
+    test_worker_still_succeeds_when_the_job_role_cannot_put_objects, which also
+    asserts the diagnostic names the bucket, the prefix, s3:PutObject AND the
+    opt-in variable - all four, measured.
+    test_worker_fails_the_job_on_a_failed_upload_only_when_the_site_opts_in is
+    CORRECTLY unaffected: it sets the variable and asserts exit 1, which a
+    forced failure still produces. Narrower than I pre-registered, and right.
+  10#4-import    removing the staged batch_results.csv check -> FAILS
+    test_import_results_from_s3_rejects_prefix_without_results and
+    test_poll_aws_batch_job_succeeded_without_uploaded_results_is_failed.
+  BOTH GUARD_IS_LOAD_BEARING.
+
+================================================================================
+THE TWO FLAKES - ONE WAS A REAL BUG, ONE DID NOT REPRODUCE. SAY WHICH.
+================================================================================
+branch claude/settle-two-flakes, head a4645bb, pushed. NOT yet verified or
+merged - it waits for the write-up PR to land first, so its recheck is measured
+against the main it will actually merge into.
+Changes: src/docking_pro/api/backup_routes.py + the two test files.
+NEITHER FLAKE IS IN EITHER BASELINE's NAME LIST - they pass in baseline runs and
+fail intermittently, which is precisely why they would show up in some future
+recheck row as a spurious NEW name. That is why they were worth closing.
+
+1. last_backup_status - A REAL BUG, REPRODUCED.
+   It picked the newest zip with a strict `>` on st_mtime. I forced a tie with
+   os.utime and measured the result: it reports the OLDER zip, describes_latest
+   goes False, and scope comes back None where the test asserts "all". The zip
+   names carry a random uuid suffix (02#5), so glob order is NOT creation order
+   and the answer was not reproducible run to run.
+   WHY IT HARDLY EVER FIRES HERE: NTFS mtimes are 100ns and the two backups in
+   that test differ by ~7.5 ms. On one-second granularity - ext3, FAT, several
+   container volume drivers - it fires readily. That is the whole explanation for
+   "known flake that nobody could reproduce".
+   FIX: order by st_mtime_ns, then by whether the folder's sidecar names the
+   file, then by name. The sidecar is the right tiebreak because
+   create_projects_backup writes last_backup.json naming its own file, inside the
+   write lock, as its last act.
+   TWO NEW TESTS, and the second is PARAMETRISED over which of two equally-new
+   zips the sidecar names. BOTH PARAMETERS ARE LOAD-BEARING, measured:
+     mutating the sidecar key out      -> fails [True]  only
+     restoring first-in-glob-order     -> fails [False] only
+   Either case alone would have missed one of the two mistakes. (work/PREREG9.txt,
+   work/mutspec7.json.)
+
+2. test_notify_run_webhook_async_does_not_raise_on_failure - HARDENED, NOT
+   FIXED, AND I AM NOT CLAIMING OTHERWISE.
+   *** IT DID NOT REPRODUCE: 30 isolated runs and 12 whole-file runs on the
+   PRISTINE origin/main test, zero failures, under load from two concurrent
+   suite runs. 42 runs, 0 failures. ***
+   What is genuinely wrong is still visible by reading it: join(timeout=5)
+   returned whether or not the thread finished and NOTHING CHECKED WHICH, so a
+   worker still retrying after five seconds let the assertions run and the test
+   failed on a short call_count. That is the one mechanism that would present as
+   the reported failure and it needs only a loaded machine. It also matched the
+   worker by thread NAME, so it never knew which thread it had waited for.
+   Now: wait for a worker new to this call, then assert the join completed.
+   *** AND A CORRECTION TO MY OWN FIRST DRAFT, left in the docstring on purpose:
+   I wrote that the thread could be missed entirely. THAT IS WRONG -
+   Thread.start() registers synchronously, so the worker is always in
+   threading.enumerate() by the time the fire-and-forget call returns. I caught
+   it re-reading my own words against the code. The docs-match-the-code rule
+   applies to the docs you just wrote, not only to the ones you inherited. ***
+
+
+================================================================================
+ADDED 2026-12-23 (owner chat #9) - #63 IS MERGED. main = e4eb36e.
+GROUP (d) IS WRITTEN UP AND THE SUMMARY IS DOWN TO ONE PLAUSIBLE FINDING.
+================================================================================
+PR #63 https://github.com/arene19/docking-pro-pipeline/pull/63 - the classifier
+did NOT block this one. (It blocked #62 and allowed #63, so the pattern is still
+"assume nothing either way".)
+
+VERIFIED IN BOTH MODES BEFORE OPENING, rows PRE-REGISTERED in scratchpad
+PREREG8.txt before either leg ran, and both came back exactly as predicted:
+  plain  CLEAN  38 f / 2531 p / 107 s / 104 e / 142 names  NEW 0  GONE 0
+                accounted 2778 == collected 2778
+  stub   CLEAN  19 f / 2684 p /  82 s /   0 e /  19 names  NEW 0  GONE 0
+                accounted 2785 == collected 2785, NO error term - stub was live
+THE ARGUMENT FOR A DOCS-ONLY CHANGE, which is stronger and cheaper than a suite
+run and worth reusing: `git diff --name-only origin/main..HEAD` printed exactly
+one path, and a grep for open/read_text/read_bytes/Path(...) against `docs/`
+across tests/ returned ZERO hits, so no test can see the change. The five
+"docs/reviews" hits in tests/ are module DOCSTRINGS naming which review a file
+covers. The suite rows were taken anyway, and agreed.
+
+THE FOUR POST-MERGE CHECKS:
+  1. parents: e4eb36e has exactly TWO - 8ccec3c and fd26f01.
+  2. head fd26f01 IS an ancestor.
+  3. remote branch claude/trace-group-d-writeup still present (1 ref).
+  4. landed tree f632b23c9c11a6827a66ca5ba40a7ed20bea4194 == tested tree.
+CONTENT ON THE NEW MAIN, BY NAME: 159 finding rows, 25 cells reading
+"confirmed (traced 2026-12-23)", and 10#4's row now confirmed.
+
+*** THE LEDGER: 158 CONFIRMED + 1 PLAUSIBLE = 159. *** Counted from §2's
+confidence column with a script, not carried forward from a sentence:
+131 plain `confirmed`, 25 `traced`, 1 `repro'd`, 1 `settled`, 1 `plausible`.
+THE ONE STILL PLAUSIBLE IS 07#6, and it is not closable here at all - GNINA is a
+CUDA binary with no pip distribution. Section 3's groups (a), (b), (c) and (d)
+are ALL EMPTY apart from that.
+
+NINETEEN MUTATIONS IN TOTAL, every one load-bearing:
+  group (d) eight findings, 14 mutations (08#4 1, 08#5 1, 08#9 1, 01#5 2,
+  06#12 3, 09#10 2, 11#5 1, 15#7 3); 07#3 1; 10#4 2; the backup flake 2.
+  Harness work/mutate.py, specs work/mutspec{,2,3,4,5,6,7}.json,
+  pre-registrations work/PREREG{5,7,9}.txt.
+
+WHAT IS STILL IN FLIGHT AS I WRITE THIS
+  claude/settle-two-flakes, head a4645bb, pushed, NOT merged. Its baseline pair
+  at e4eb36e and its two recheck legs are running as one chained job; rows
+  pre-registered in scratchpad PREREG10.txt and PREREG11.txt. Expected: the
+  baselines reproduce 8ccec3c's counts exactly (#63 was docs-only) and the
+  branch's rows move `passed` by exactly +3 in each mode and nothing else.
+  Worktree .claude/worktrees/owner-chat-9-f holds it. owner-chat-9-w is removed.
+
+================================================================================
+OWNER CHAT #9 - CLOSE-OUT. Written 2026-12-24, after PR #65 merged.
+================================================================================
+
+WHAT LANDED IN THIS CHAT
+  #62  claude/trace-group-d        merged   main 8ccec3c   (classifier BLOCKED, user approved)
+  #63  claude/trace-group-d-writeup merged  main e4eb36e   (not blocked)
+  #64  claude/settle-two-flakes    merged   main 2785286   (not blocked)
+  #65  claude/section4-crossrefs   merged   main 7de25e3   (not blocked)
+
+THE LEDGER IS CLOSED EXCEPT FOR ONE FINDING.
+159 rows, 158 confirmed, 1 plausible. The one plausible is 07#6, which needs a
+machine with GNINA. DO NOT RE-FIX IT: PR #38 already landed its fix and
+tests/test_gnina_engine.py cites it. It needs re-checking on CUDA hardware,
+nothing else. GNINA is a CUDA binary with no pip distribution at all - this is
+not an install you can retry.
+
+BASELINES AT main 7de25e3 (both COMPLETE, both matched PREREG15)
+  plain  38 failed, 2534 passed, 107 skipped, 104 errors   142 names  NEW 0 GONE 0
+  stub   19 failed, 2687 passed,  82 skipped, NO error term     19 names  NEW 0 GONE 0
+Both name lists IDENTICAL to the 2785286 baselines (diff -q), as they had to be:
+#65's landed tree is the tree its own legs tested, and the diff was docs only.
+
+--------------------------------------------------------------------------------
+THE TRAP I HIT TONIGHT, AND THE TOOLING FIX. READ THIS BEFORE YOU RUN A RECHECK.
+--------------------------------------------------------------------------------
+recheck.sh named its worktree W=$WORK/rc_${PR}_wt - keyed on the PR number with
+NO mode suffix - and force-removes it at startup (line 26). rc_$PR.log, .names,
+.collected and .new/.gone were shared the same way. I launched #65's stub leg
+while its plain leg was still running. The stub leg deleted the plain leg's
+checkout out from under its live pytest.
+
+WHAT THAT LOOKS LIKE, so you recognise it rather than believing it:
+  row came back UNACCOUNTED, 31 NEW, 0 GONE, passed 2534 -> 2264, errors
+  104 -> 135, skipped 107 -> 84.
+Every one of the 31 was a bare "ImportError: <path>" with NO reason given, or
+"ModuleNotFoundError: No module named 'docking_pro.api.workspace_routes'" for a
+module that plainly exists. 23 of them ran ALPHABETICALLY CONTIGUOUSLY from
+test_ui_component_smoke.py to test_workspace_routes.py. That contiguity is the
+tell: one cascading cause, not 31 defects. A two-line docs diff cannot do it.
+
+FIXED on 2026-12-24: every one of those six paths now carries ${BASE_SUFFIX},
+which lib.sh already sets ('' plain, '.stub' under FCNTL_STUB=1) before
+recheck.sh needs it, so `set -u` is safe. Plain mode resolves to the IDENTICAL
+old path rc_<PR>_wt, so nothing that reads existing artefacts breaks; only stub
+moves, to rc_<PR>.stub_wt. Backup at work/recheck.sh.bak-2026-12-24. bash -n
+clean. Verified on a COPY before touching the real file.
+
+THE RULE, which the fix now enforces but which you should still know:
+  - The two legs of ONE PR must run SERIALLY. (Was fatal, now merely tidy.)
+  - Two DIFFERENT PRs may run concurrently - different rc_<PR>_wt.
+  - A baseline leg MAY run beside a recheck leg: baseline.sh honours BASE_WT,
+    so give each baseline leg its own (BASE_WT=$WORK/base_wt_plain / _stub).
+    That is why PREREG12's and PREREG15's concurrent baselines were sound.
+
+A SECOND NEAR-MISS IN THE SAME HOUR, which is the more dangerous of the two.
+Diagnosing the above, I ran comm against "$WORK/baseline_2785286.txt". That file
+does not exist - the real name is BASELINE_main_<sha>.names, from lib.sh's
+baseline_for(). comm treated the missing file as EMPTY and happily printed all
+173 names as if every one were NEW. I caught it only because the output was
+absurdly long. A missing file makes comm report a catastrophe, silently.
+ALWAYS print the baseline file's existence and line count before you trust a
+NEW/GONE diff you computed by hand. recheck.sh itself is fine; it resolves the
+path through baseline_for().
+
+--------------------------------------------------------------------------------
+WHAT IS LEFT. Nothing is blocked on an external fact. Nothing is held.
+--------------------------------------------------------------------------------
+1. 07#6 only. Needs CUDA hardware with GNINA. Fix landed (PR #38), test cited
+   (tests/test_gnina_engine.py). Re-check it; do not re-fix it, and do not mark
+   it confirmed on reasoning alone - that is precisely the mistake groups (a)
+   and (d) were built on.
+
+2. FOLLOW-UP, NOT DONE, and deliberately not folded into #65: section 4's PR 7
+   row still says "Two runs on one station CURRENTLY corrupt each other's
+   results." All five of its ids (06#7, 06#8, 06#9, 06#10, 15#2) are `confirmed`
+   in section 2 and all five have cited tests (test_run_lock.py,
+   test_run_lock_cancel_d4_d5.py), so "currently" is very likely stale in
+   exactly the way #65's two rows were. I did NOT assert it and did NOT change
+   it: I never mutation-checked those tests, so changing it would have swapped
+   one unverified claim for another. If you take it on, mutation-check first.
+   Section 4's other "why first" cells are historical rationale, not
+   instructions to go do something already done - #65 fixed only the two rows
+   that told a reader to settle settled questions. The sweep that established
+   that is reproducible: the ONLY two section-3 cross-references in the whole
+   file were those two rows.
+
+3. FOR THE USER, NOT FOR A CHAT: 41 worktrees from earlier PRs are still
+   registered. Raised twice; not acted on. `git worktree prune` is FORBIDDEN -
+   they are not all mine and other sessions may hold them. Remove one with
+   `rm -rf PATH && git worktree remove --force PATH`, FROM THE REPO ROOT.
+
+ENVIRONMENT, unchanged from HANDOVER-K/L and re-confirmed tonight: no Actions
+minutes, so CI is a BILLING BLOCK, not a signal - every job ends in 6-8s with an
+empty steps list and an UNREADABLE log blob (see the correction below), and
+branch protection is unavailable
+on this plan (403, "Upgrade to GitHub Pro"), so checks gate nothing. #64 merged
+showing 7 failing / 5 skipped / 2 cancelled / 0 passing. NEVER "fix" CI here.
+On 2026-12-24 the user confirmed they have no Actions minutes and said to do
+what is best; I turned Auto-fix OFF for #65 on that basis. Leave it off.
+
+MY OWN MISTAKES THIS CHAT, recorded so the next chat does not repeat them:
+  - Grepped the MAIN CHECKOUT for a fact about origin/main and wrote the false
+    negative into HANDOVER-L before retracting it. That checkout sits on
+    claude/docking-hangs-stale-conjugates. ITS TREE IS NOT origin/main.
+    Cut a worktree before grepping for anything you will write down.
+  - Reached for `git push -f`. The classifier blocked the whole call and was
+    RIGHT to: this programme never force-pushes. I stacked a new commit instead.
+  - Used `nohup ... &` inside a background tool call, which made the app report
+    a still-running suite as "completed (exit 0)". Launch suites WITHOUT nohup &.
+  - Wrote a claim into a docstring I had just written that the code did not
+    support (a webhook thread "could be missed entirely" by threading.enumerate;
+    Thread.start registers synchronously, so it cannot). The docs-match-the-code
+    rule applies to docs you wrote five minutes ago, not just inherited ones.
+  - Let a prepared script assert that 16#2 was settled "by the PR that records
+    GPU customers existing today". Nothing in the tree says so. Cut it from #65.
+
+================================================================================
+OWNER CHAT #10. Written 2026-12-24. Follow-up item 2 of #9's close-out, settled.
+================================================================================
+
+WHAT LANDED
+  #66  claude/section4-pr7-row-8ee3bd   NOT YET MERGED at time of writing. Both recheck legs CLEAN; the
+       desktop auto-mode classifier BLOCKED `gh pr merge 66 --merge` and the
+       user had not yet approved it. Merge commit and the post-merge
+       re-baseline are OWED - see "WHAT IS LEFT" at the end of this block.
+
+THE ROW. Section 4's PR 7 cell said "Two runs on one station CURRENTLY corrupt
+each other's results." It now says the cluster landed in 5c812ba, in the past
+tense, and states what was measured. "currently" is gone from that row.
+
+WHY IT WAS SAFE TO CHANGE, which #9 rightly refused to assert without evidence:
+all nine ids (06#7, 06#8, 06#9, 06#10, 15#2, 02#4, 04#4, 04#8, 06#11) are
+`confirmed` in section 2 - re-derived here, not taken from the brief - and the
+guards are now mutation-checked. NO GUARD WAS WEAK AND NO LIVE BUG WAS FOUND.
+
+THE BASELINE THAT MADE ATTRIBUTION POSSIBLE. Over the four cited test files:
+  plain  68 passed, 4 skipped, 49 errors  (all 49 in test_api_server.py)
+  stub   121 passed, 0 failed, 0 skipped, 0 ERRORS
+Every mutation ran against the 121/0/0/0 stub row, so one failing name means one
+guard. The four plain skips are exactly the four fcntl-gated API-worker cases;
+their skip reason names fcntl and `import fcntl` really does fail here without
+the stub - HANDOVER-C's fifth trap checked rather than assumed.
+
+THE FIX COMMIT IS 5c812ba (2026-12-14, "Run lock and cancel: per-run lock owner
+and per-run cancel state (D5, D4)"). Pre-fix tree = 5c812ba^. Every pre-fix body
+came from `git show 5c812ba^:<path>`. Its message claims "19 tests, all failing
+on the old code": REVERTING ITS TEN PRODUCT FILES FAILS ALL 19. The claim holds.
+
+PER-GUARD: 14 single-guard mutations, 12 load-bearing, 8 of those failing exactly
+one case each, none with fallout outside these clusters' cited tests. Full table
+in work/MUTATION16_RESULTS.md; predictions in work/PREREG16-pr7-row.txt (written
+before each run, with a dated addendum for the last three).
+
+--------------------------------------------------------------------------------
+THREE THINGS THAT WOULD HAVE BECOME FALSE CLAIMS IF I HAD NOT MEASURED THEM
+--------------------------------------------------------------------------------
+1. REVERTING A FILE "TO PRE-FIX" REVERTS IT PAST EVERY LATER COMMIT TOO.
+   My D4 cluster revert produced 15 failures where I had pre-registered 11. The
+   four extras were all in test_redocking_validation.py, and
+   `git log 5c812ba..HEAD -- src/docking_pro/validation/receptor_validation.py`
+   names two later commits, including adbb23d (09#5, "private temp files and a
+   guarded sidecar"). I had reverted 09#5's fix as well. run_lock.py has NO later
+   commits, which is why the D5 revert hit its predicted 14 exactly - that
+   contrast is the diagnostic.
+   *** BEFORE A WHOLE-FILE REVERT, RUN `git log <fix>..HEAD -- <file>`. A file
+   with later commits needs a reverse patch of the fix's own hunks, or the extra
+   fallout is yours, not the tests'. ***
+   (`git show <fix> -- <file> | git apply -R --check -` says whether the narrow
+   version is even possible: here it applied for 8 of 10 files and conflicted for
+   api/server.py and api/batch_routes.py, which have 6 and 4 later commits.)
+
+2. A MUTATION THAT BREAKS NOTHING IS A QUESTION, NOT AN ANSWER - AND THE WAY TO
+   SETTLE IT IS A BARE `raise` AT THE SAME LINE.
+   Two of my mutations fired nothing. Instead of calling either test weak I put
+   an unconditional `raise AssertionError("MUT-REACH")` at the exact anchor:
+     - run_batch_queue's clear_cancel(): the raise DID fail both 04#4 cases, so
+       the line is reached. The nil result is the fix working - the clear now
+       touches only that batch's own scope, and the pre-fix harm needed a shared
+       global that no local edit restores.
+     - batch_run._launch_local_batch: the raise ALSO fired nothing, and no cited
+       test file so much as names batch_run. Genuinely unreachable, like group
+       (a)'s 13#3 and group (d)'s 15#7.
+   Same nil result, opposite meanings, and only the probe separates them.
+
+3. MY OWN PRE-REGISTERED ROWS WERE WRONG TWICE, BOTH TIMES OPTIMISTICALLY.
+   - I predicted 04#8's mutation would "break nothing"; it broke the
+     redocking-validation cancel case. I had justified "nothing" only for the two
+     API-worker cases. The guard is stronger than I wrote down.
+   - I predicted 9 failures for 06#11's mutation and got 7. With no scope open a
+     cancel reaches NOTHING rather than EVERYTHING, which happens to satisfy the
+     cancel-route case's assertion.
+   Both are recorded in the PR body. A prereg is only worth keeping if the misses
+   stay in it.
+
+ONE DISCREPANCY I DID NOT CHASE, recorded so nobody reads my counts as exact:
+test_redocking_validation.py::test_two_concurrent_requests_both_extract_the_native_ligand
+failed in two reverts but not in a third that reverted the same file. It is a
+09#5-family concurrency case, outside this cluster.
+
+--------------------------------------------------------------------------------
+FOUND IN PASSING, NOT FIXED - A REAL FOLLOW-UP OF EXACTLY THE SAME SHAPE
+--------------------------------------------------------------------------------
+Two more sentences in 00-summary.md are stale the way the PR 7 row was, and both
+assert the SAME thing: that the D1 regression test is "marked expected-to-fail".
+  - line 32, the D1 cluster row: "...tests/test_paths_station_isolation.py is
+    currently marked expected-to-fail."
+  - the "Notes for whoever picks this up" bullet, same claim.
+MEASURED, not inferred: that file carries NO xfail and NO skipif marker, and its
+5 cases pass (5 passed in 0.70s). Line 590 also still says PR 1 and PR 2 "both
+currently produce wrong output".
+I deliberately left all of it alone. It is its own row set, its own mutation work
+(is D1's fix load-bearing?) and its own PR - the same reason #9 left PR 7's row
+out of #65.
+
+ENVIRONMENT, re-confirmed tonight and unchanged: CI is a billing block, not a
+signal. #66 showed 7 failing / 5 skipped / 2 cancelled / 0 passing, the same
+signature #64 merged on. Auto-fix was off and I left it off. Never "fix" CI here.
+
+--------------------------------------------------------------------------------
+VERIFICATION OF #66, both legs, run SERIALLY against main 7de25e3
+--------------------------------------------------------------------------------
+Baseline files printed before trusting any diff (HANDOVER-L's comm trap):
+  BASELINE_main_7de25e3.names       EXISTS, 142 lines
+  BASELINE_main_7de25e3.stub.names  EXISTS,  19 lines
+
+  plain  CLEAN  NEW 0  GONE 0   38 failed, 2534 passed, 107 skipped, 104 errors
+                                142 names   collected=2781 accounted=2781(+2mod)
+  stub   CLEAN  NEW 0  GONE 0   19 failed, 2687 passed,  82 skipped, NO error term
+                                 19 names   collected=2788 accounted=2788(+0mod)
+Both reproduce the 7de25e3 baselines exactly, as a docs-only change must. The
+stub leg's ABSENT error term is what proves the stub was live.
+
+MERGE TREE 585efb9db86541dcec8a602cf747eef02ccff3e2 - the same tree both legs
+tested, recomputed from origin/main + the branch immediately before the merge
+attempt, with origin/main still 7de25e3 and the head still cb329c4.
+
+--------------------------------------------------------------------------------
+WHAT IS LEFT
+--------------------------------------------------------------------------------
+1. 07#6 only, as #9 left it. Needs CUDA hardware with GNINA. Fix landed (PR #38),
+   test cited. Re-check it; do not re-fix it.
+2. #66 ITSELF: merge, then verify two parents / head is an ancestor / remote
+   branch still exists / landed tree == 585efb9d, confirm the row's new text on
+   the new main BY NAME, re-baseline BOTH modes from 7de25e3, and remove
+   worktree .claude/worktrees/owner-chat-2-9063c5.
+3. THE D1 "expected-to-fail" ROWS, described above. Measured stale, left alone
+   deliberately, proposed as its own session.
+4. FOR THE USER, NOT A CHAT: the registered worktrees from earlier PRs. Raised by
+   #8 and #9 and still not acted on. `git worktree prune` remains FORBIDDEN.
+
+CORRECTION, 2026-12-24: THE CI LOG BLOB NO LONGER 404s. IT RETURNS AN EMPTY
+22-BYTE ZIP. Measured by the PR 7 row session at head 09a8131: workflow 20s end
+to end, steps=0 on ALL FOURTEEN jobs, per-job 6-8s, log blob an empty 22-byte
+zip. Same billing block, different symptom. The older phrasing - "its log blob
+returns BlobNotFound / HTTP 404" - is in HANDOVER-I (lines 248, 787),
+HANDOVER-J (196) and HANDOVER-K (196), and in this file's own close-out block
+above before this correction. DO NOT read those as a contradiction and go
+hunting: an unreadable log is an unreadable log, and the conclusion is
+unchanged - NEVER "fix" CI here.
+
+RETRACTION, same day, of the note that stood here: I wrote that HANDOVER-C
+"carries no 404 claim about CI logs at all (grep 404 over it: zero hits)" and
+that the correction did not belong there. THAT WAS WRONG. HANDOVER-C carries
+the claim spelled BlobNotFound, at line 768; `grep -icE 'blobnotfound|404'`
+returns 6. I grepped for one spelling of the concept and reported zero hits.
+
+It was the file that mattered most, and for a reason beyond filing: I, J, K and
+this file state the symptom as HISTORY, but C states it as THE RULE - "judge
+these runs by the three signatures (6-8 seconds, steps: [], <the third>), per
+job, every time". A later chat obeying that rule, finding a readable zip instead
+of a 404, would conclude the signature does not match and something real ran.
+The wrong conclusion, reached by following the handover correctly. Owner chat #8
+caught this and corrected C in place (now 925 lines, third signature reworded to
+AN UNREADABLE LOG BLOB with an inline pointer, plus a dated block carrying the
+09a8131 measurement; a backup of the prior text is banked in work/).
+DO NOT EDIT HANDOVER-C - it is already correct.
+
+Two method lessons, which are the point of leaving this retraction in:
+  - GREP FOR THE SPELLING, NOT THE CONCEPT. 404 and BlobNotFound are one claim
+    in two wordings. Run every alternative phrasing before reporting zero hits:
+    a zero-hit report is the one result nobody re-checks.
+  - SEPARATE INSTRUCTION FROM HISTORY BEFORE DECIDING WHERE A CORRECTION GOES.
+    A stale sentence in a narrative block misleads a reader for a moment; a
+    stale sentence in a RULE misleads every chat that follows it. Same words,
+    different blast radius. Correct a rule in place; history can take a note.
+
+================================================================================
+OWNER CHAT #10 - CLOSE-OUT, 2026-12-24
+Appended by the side session for the ledger's stale-sentence work. HANDOVER-L's
+CI paragraph belongs to owner chat #9 and is NOT touched here.
+================================================================================
+
+WHAT LANDED
+
+  #66  ffb576f  the PR 7 row (D5/D4 run lock and cancel)
+  #67  81842a4  the three D1 "expected-to-fail" claims
+  #68  7331469  three of the four "the test hides it" claims
+
+All three are docs-only changes to docs/reviews/00-summary.md. The recount is
+159 rows / 158 confirmed / 1 plausible before and after every one of them.
+Section 2's finding rows, every confidence cell and section 3 are untouched.
+07#6 is still `plausible` and must stay there: it needs GNINA hardware.
+
+Each merge was verified after landing, not assumed: parents, the merged commit
+as an ancestor, landed tree == the tree both recheck legs tested, the recount,
+and the specific sentences present on the new main.
+
+--------------------------------------------------------------------------------
+THE ONE THING TO READ IF YOU READ NOTHING ELSE: A KNOWN FLAKE REPRODUCED
+--------------------------------------------------------------------------------
+
+tests/test_webhooks.py::test_notify_run_webhook_async_does_not_raise_on_failure
+FAILED on 2026-12-24 against main 81842a4.
+
+ITS DOCSTRING SAYS IT NEVER REPRODUCED. That sentence is now out of date, and
+whoever next touches that file will hit the claim before the counter-example
+unless they find this block first. The docstring is otherwise accurate and
+honest - it says "hardened, not fixed", makes no claim to have fixed anything,
+and its 42 runs (30 isolated + 12 whole-file) were real.
+
+  trigger      TWO BASELINE SUITES RUNNING CONCURRENTLY on this machine. That
+               is more load than the original 42 runs applied. The docstring
+               names the mechanism itself: join(timeout=5) returns whether or
+               not the worker finished, so a worker still retrying lets the
+               assertions run on a short call_count.
+  isolated     10/10 PASSED immediately afterwards, same tree, no load.
+  same tree    143 names under two concurrent baselines, 142 serially. THE
+               DIFFERENCE IS LOAD, NOT CODE. That pair is better evidence than
+               either run alone.
+  not ours     git diff --stat ffb576f 81842a4 is ONE FILE, 00-summary.md,
+               5 insertions / 3 deletions. test_webhooks.py is untouched
+               between the two mains, so the name cannot come from the change.
+
+  STILL OUTSTANDING: correcting that docstring sentence. It is a separate PR and
+  was deliberately not folded into #68.
+
+  RUN BASELINE LEGS SERIALLY FROM NOW ON. Earlier handovers sanction running
+  plain and stub concurrently with separate BASE_WT. That is what poisoned this
+  one. The time saved is not worth a corrupted reference.
+
+--------------------------------------------------------------------------------
+A POISONED BASELINE IS A TRAP THAT OUTLIVES THE PR THAT CREATED IT
+--------------------------------------------------------------------------------
+
+The contaminated run wrote 143 names into work/BASELINE_main_81842a4.names and
+left it there. Every later recheck against that main would have reported the
+flake as GONE 1 - which reads as "this PR fixed a test", gets copied into a PR
+body, and is inherited by whoever reads it next.
+
+  CHECK THE COUNT AND THE ABSENCE OF THE SUSPECT NAME BEFORE RUNNING ANY LEG
+  AGAINST A FRESH BASELINE, NOT AFTER.
+
+The 143-name file is banked, not deleted, at
+work/BASELINE_main_81842a4.POISONED-webhook-flake-2026-12-24.names
+The live references for 81842a4 and 7331469 are 142 plain / 19 stub and are
+byte-identical to ffb576f's.
+
+--------------------------------------------------------------------------------
+METHOD, FROM THINGS THAT WENT WRONG HERE
+--------------------------------------------------------------------------------
+
+1. A MUTATION THAT BREAKS NOTHING IS TWO DIFFERENT FINDINGS and only a bare
+   `raise AssertionError` at the same anchor tells them apart. #66 produced one
+   real nil result (04#4's guard genuinely redundant, probe fired) and one dead
+   code nil result (15#2's Streamlit call site reached by no cited test, probe
+   fired nothing).
+
+2. ASSERT anchor_count == 1 AND FAIL THE RUN ON ZERO. M-COV's first anchor in
+   #68 matched zero times - a dropped `"-o",` line. Without the assertion it
+   would have run as a silent no-op and been reported as "the guard broke
+   nothing", i.e. a weak test that is not weak.
+
+3. git log <fix>..HEAD -- <file> BEFORE ANY REVERT, per file. #66 reverted
+   receptor_validation.py "to pre-fix" and silently undid a later commit
+   (09#5), producing four extra failures that were its own fault. paths.py had
+   2 later commits and pipeline_utils.py 1, so #67 used narrow reverse patches.
+
+4. GREP FOR THE SPELLING, NOT THE CONCEPT. "404" and "BlobNotFound" are one
+   claim in two wordings. A zero-hit grep for one spelling was reported as
+   proof the claim was absent; it was present as the other. A zero-hit report
+   is the result nobody re-checks.
+
+5. A 404 FROM YOUR OWN BAD QUERY LOOKS EXACTLY LIKE EVIDENCE. Looking up a CI
+   run by abbreviated SHA returned nothing and the follow-up API calls returned
+   404. That was the query failing, not a CI signature. Found by branch instead.
+
+6. SEPARATE INSTRUCTION FROM HISTORY. A stale sentence in narrative misleads a
+   reader once; in a rule it misleads every chat that follows it. The four-claim
+   bullet sits under "Notes for whoever picks this up" - instruction - which is
+   why it was corrected in place rather than annotated.
+
+7. RE-READ YOUR OWN FRESH PROSE AGAINST THE CODE. #67's first draft said D1's
+   fix was "one file" (it touched three) and "cleared 8 findings" (it closes
+   five; 15#2 is D5's and landed with PR 7). Both caught before commit.
+
+--------------------------------------------------------------------------------
+A FAILURE MODE MUTATION TESTING CANNOT SEE
+--------------------------------------------------------------------------------
+
+The fpocket claim in the four-claim bullet was NOT corrected and must stay as
+written. Both the old and the new pocket tests author their own
+{stem}_info.txt, so the parser agrees with the fixture BY CONSTRUCTION, and
+`command -v fpocket` finds nothing here. A mutation shows the code DEPENDS on
+the nested path; it cannot show the nested path is what fpocket EMITS, which is
+the whole content of the claim. Self-confirming fixture, not a weak guard.
+(HANDOVER-C carries this beside the four ways a mutation check lies.)
+
+The same objection was tested against the other three rather than assumed away,
+and that is why they could be settled: 07#1 exercises the OS's own pipe buffer
+through a real subprocess; 07#11's fake was checked against the INSTALLED meeko
+0.7.1, whose cli/mk_prepare_ligand.py appends .pdbqt only when -o is absent and
+otherwise opens the -o path verbatim; 03#4 against the installed pandas 3.0.3.
+The difference between 07#11 and 07#5 is simply whether the tool is on this
+machine.
+
+--------------------------------------------------------------------------------
+HOUSEKEEPING
+--------------------------------------------------------------------------------
+
+Auto-fix was switched ON for this session twice, for #67 and #68, and switched
+back off both times. CI remains a BILLING BLOCK, not a signal: at 09a8131 and
+111a23a every job ran steps=0 in 5-8s and the log blob is an empty 22-byte zip.
+Never "fix" it; never edit a verified branch on an Auto-fix event.
+
+Pre-registrations and measurements for this chat's work:
+  work/PREREG16-pr7-row.txt           work/MUTATION16_RESULTS.md
+  work/PREREG17-d1-xfail-rows.txt     work/MUTATION17_RESULTS.md
+  work/PREREG18-sweep-four-claims.txt work/MUTATION18_RESULTS.md
+  work/mutate18_mod.sh   - module-level mutations, same discipline as mutate.py

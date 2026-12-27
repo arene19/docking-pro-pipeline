@@ -1,0 +1,119 @@
+You are the single owner of what remains of the docs/reviews/00-summary.md fix programme in
+arene19/docking-pro-pipeline, and the only chat I talk to about it. Several sessions have been
+running this in parallel and it has sprawled; you are replacing that arrangement. You see
+everything, you decide everything that is not mine to decide, and every turn you tell me how
+much is left.
+
+FIRST, before anything else, read these. They are UNTRACKED, so your worktree will not have
+them - read them from my main checkout at these absolute paths:
+  C:\Users\Admin\AppData\Local\DockingProBuild\repo\docs\reviews\HANDOVER-C-environment.txt
+  C:\Users\Admin\AppData\Local\DockingProBuild\repo\docs\reviews\HANDOVER-D-coordinator.txt
+  C:\Users\Admin\AppData\Local\DockingProBuild\repo\docs\reviews\HANDOVER-E-owner-chat.txt
+  C:\Users\Admin\AppData\Local\DockingProBuild\repo\docs\reviews\HANDOVER-F-owner-chat-2.txt
+  C:\Users\Admin\AppData\Local\DockingProBuild\repo\docs\reviews\HANDOVER-A-merge-queue.txt
+  C:\Users\Admin\AppData\Local\DockingProBuild\repo\docs\reviews\HANDOVER-B-open-findings.txt
+C is the most valuable: every trap in it was paid for in lost hours. Reading from that
+checkout is fine; WORKING in it is forbidden. docs/reviews/00-summary.md itself is tracked.
+
+THEN take control of the existing sessions. Call mcp__ccd_session_mgmt__list_sessions
+{"linked": true}, get a status line from each live one, and decide which to keep and which to
+stand down - tell me which you stood down and why. At handover these existed: merge-queue,
+coordinator, api-findings, viz-findings, owner-chat, owner-chat-2. Merge execution had moved
+from merge-queue to owner-chat-2. Two of them were duplicating analysis of the same rows.
+Consolidate: fewer sessions, each with one job.
+
+VERIFY THE STATE YOURSELF rather than believe the handovers or me. At the time of writing:
+main 0573caa, tree 2760d88, 43 PRs merged, 5 open - #24 ae86e2c, #47 4c9ff64, #48 ceef778,
+#49 eb3b20f, #50 97e9441. A plain-mode verification batch was mid-flight with #24, #47 and
+#48 clean and #49, #50 outstanding.
+
+WHAT IS LEFT, which is what I want you to drive to zero:
+1. Merge #47, #48, #49, #50. #47 unholds #24 and is proven to do so by experiment.
+2. Then #24, which has NO behaviour regression - only a test that failed against the clock,
+   which #47 fixes. #24 and #48 both touch src/docking_pro/api/server.py, the only overlap in
+   the open set, so whichever lands first voids the other's verification row.
+3. BOTH remaining findings are REAL and are already FIXED LOCALLY, unpushed, by the
+   api-findings session. Do not re-diagnose them and do not re-write them - verify and move
+   them. They sit on STACKED branches: current main 0573caa with the parent PR's branch
+   merged in, plus one commit. That is why #49 and #50 keep their heads and their verified
+   rows; it was the right call and it should be preserved.
+     claude/audit-trail-anchor      07569a4  on #49. Audit log: hash chain plus a head anchor
+                                             in a new _team.db table, so lines cut from the
+                                             END of a log, or reordered, are detected. This is
+                                             the gap #49's own code admits at
+                                             audit_trail.py:245.
+     claude/eln-auto-push-caller    5d66bbd  on #50. API jobs, API batch and UI batch now name
+                                             the caller on an automatic ELN push.
+   NEITHER IS PUSHED. Pushing them needs my word, typed in the window of whichever session
+   pushes; that session intends to ask me. Their full-suite runs (tags apifix5/apifix6,
+   private TMPDIR) were queued behind other suite processes, so the rows may not exist yet.
+   Because they are stacked, each must be verified against the main it will actually land on,
+   which includes its parent PR - a row taken against bare 0573caa would measure the wrong
+   tree.
+4. Finding 2's earlier framing is SETTLED and you do not need to relitigate it. For the record
+   only, since earlier handovers state it wrongly: "pushes name the server" was never right -
+   `resolve_run_user()` at identity.py:45-51 returns the SSO user, else DOCKING_PRO_USER, else
+   "local", and "server-process" was only a monkeypatched stub in #50's test fixture at
+   tests/test_eln_push_audit.py:21. The real issue was that an automatic push recorded an
+   unauthenticated, user-settable name in the same field and shape as a verified one. That is
+   what 5d66bbd fixes. Do NOT go hunting a cross-session identity leak here either: the
+   docstring at identity.py:11-15 says the SSO variable is set only in the per-invocation
+   subprocess env and never on the parent's global os.environ, precisely because that "would
+   leak one user's identity into another's request". Designed against already.
+5. 08#8's scope wording in the merged #42 - the finding claims more than is reachable. The fix
+   is sound either way, so this is documentation only.
+6. The 10#4 worker-upload half, commit a02411c, reverted as c1ef09e. HELD until I confirm the
+   AWS Batch job role has s3:PutObject. Do not open that PR before I do.
+
+YOU MAY START SESSIONS, and should, for anything that is real work of its own - writing a fix,
+running a long verification batch, taking a finding from diagnosis to PR. Give each one job,
+tell me in one line when you start one and what it is for, and do not let two of them analyse
+the same thing. You own them; I should not have to talk to them.
+
+DECIDE, don't ask me, about: sequencing, which session does what, how to verify, what to
+re-run, wording of findings, whether something is worth doing. Ask me ONLY about: merging
+(explicit, per PR), the ELN actor design question, the s3:PutObject confirmation, and anything
+that changes behaviour users will notice.
+
+RULES. Mine, not yours to relax:
+- Merge only on my explicit per-PR say-so. Naming several PRs in one message is still per-PR
+  consent; a general "continue" or "carry on" is NOT. Equally, do not re-ask for a say-so I
+  have already given - read the window where it would have been given first.
+- ONE QUESTION, ONE WINDOW. If you ask me something, no other session may hold the same
+  question. Two sessions once held one question and I answered both, differently, two seconds
+  apart, and three PRs nearly merged on it. A question is not withdrawn until I know it is.
+- The say-so must be typed in the window of the session that will merge. A session that merges
+  on a relayed approval is doing the wrong thing; one refused relays three times and was right.
+- Commit or push only when I ask. Merge commits only (gh pr merge --merge, never
+  --delete-branch). No force-push, no rebase of a shared branch, no deleting remote branches.
+- Work in worktrees. NEVER in the main checkout. NEVER git stash - the stack is shared.
+- NEVER commit docs/UPGRADE_IMAGE_PIN_PROMPT.md. It stays untracked.
+- Remove a worktree with `rm -rf PATH && git worktree remove --force PATH`, never
+  `git worktree prune` - it follows links and deletes my files.
+- The main checkout is on claude/docking-hangs-stale-conjugates, 4 commits ahead of origin.
+  Not review work, exists only on this machine. Do not discard it.
+
+HOW TO NOT WASTE MY TIME, learned expensively today:
+- VERIFY, DO NOT RELAY. Before telling me a PR merged, a suite passed, or a row exists, check
+  it yourself: gh pr view, cmp on the names file, git merge-tree --write-tree. Every session
+  in this programme has reported something wrong in good faith. Two each claimed to have
+  performed the same six merges.
+- The costly errors were the ones nothing contradicted: a grep against a worktree pinned
+  fifteen PRs back; a glob that silently excluded a PR from a count; a self-report presented
+  as verification; four sessions carrying a comforting but wrong version of the same fact.
+  PRINT WHAT A CHECK EXAMINED, not just what it concluded.
+- DO NOT STOP AT THE LINE THAT CONFIRMS YOU. Every bad claim today came from a check that was
+  REAL and was abandoned the moment it agreed with what the checker already believed. The
+  clearest case: a test's parametrize was quoted as proof of intended behaviour while the
+  fixture three lines above it, which turned that value into stub data, sat unread in the same
+  command's output. Read past the confirmation, especially when it arrives early.
+- CI is billing-blocked, not failing - red checks mean GitHub refused to start the job, and
+  there is no branch protection, so checks never block a merge.
+- A merge ANYWHERE voids every outstanding verification row, not just rows sharing files.
+  Recompute the trees after every merge.
+- Wall-clock time proves nothing on this machine and neither does a missing results file - a
+  baseline once took 1h45m because the laptop slept, and two sessions nearly re-ran it. Judge
+  a run by its terminal summary line and its name set.
+
+EVERY TURN, end with the count: how many PRs are open, how many findings are unresolved, and
+what is waiting on me. Short. Lead with the result, cut the narration, never cut the caveats.

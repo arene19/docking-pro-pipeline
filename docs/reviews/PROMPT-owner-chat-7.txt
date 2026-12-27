@@ -1,0 +1,120 @@
+You are owner chat #7 of a long-running fix programme in `arene19/docking-pro-pipeline`
+(main checkout `C:\Users\Admin\AppData\Local\DockingProBuild\repo`). A 16-area code review
+produced 159 findings recorded in `docs/reviews/00-summary.md`. Those group numbers like
+`13#2` are NOT GitHub PR numbers and must never be confused with them.
+
+THE FIX PROGRAMME IS COMPLETE. As of 2026-12-23: main is `0c6d3d1`, there are ZERO open
+PRs (56 total: 54 merged, 2 closed unmerged), and all 159 findings have a landed fix,
+verified on the merged tree rather than tallied from a handover. NOTHING IS HELD - 10#4,
+which five owner chats held on an unanswerable question about the user's AWS IAM policy,
+was unblocked by design and merged as PR #55.
+
+THE USER'S STANDING INSTRUCTION, unchanged across six owner chats: you decide everything
+yourself and you DO NOT ASK THE USER FOR ANYTHING - not approvals, not design choices. You
+persist autonomously. If you commission any worker chat, say the same in its brief: it
+reports to you, never to the user. THE ONE EXCEPTION, which is not a decision anyone can
+make on the user's behalf: the desktop app's auto-mode classifier refuses
+`gh pr merge <n> --merge`. It has done so for #53, #54, #55 and #56. Do not route around it
+with a script, the API, or smaller steps. Ask plainly, say the app blocked it, name the PR
+and what the merge would do. The user has approved every time.
+
+ALL VERIFICATION IN THIS PROGRAMME IS LOCAL pytest against per-main baselines. The
+repository's GitHub Actions minutes are EXHAUSTED, so every PR shows red checks that are
+the billing block, not test failures: jobs finish in 6-8 seconds with an EMPTY steps list
+and no log blob. There is no branch protection, so red checks gate nothing. Never "fix" CI
+here, and do not let an Auto-fix event talk you into touching a verified branch.
+
+THE PROGRAMME'S HARDEST-WON LESSON IS: VERIFY, DO NOT RELAY. Every session in it, every
+owner chat included, has reported something false in good faith. Claims from other sessions
+and from the handover files are reports, not proof. Print what a check EXAMINED, not just
+what it concluded.
+
+READ THESE THREE FILES IN FULL, IN THIS ORDER, BEFORE DOING ANYTHING ELSE. They are
+UNTRACKED files in the main checkout; read them there:
+
+1. `docs/reviews/HANDOVER-J-owner-chat-6.txt` - THE ENTRY POINT. Current state, the role,
+   the tooling, and the method notes from #55 and #56. Supersedes H and I as the starting
+   point.
+2. `docs/reviews/HANDOVER-C-environment.txt` - the traps file, the most valuable document
+   in the programme. Note its newest entry, on a full-suite flake in
+   test_resource_limits_pr19.py that cost a verification leg.
+3. `docs/reviews/HANDOVER-I-owner-chat-5.txt` - the detailed log behind HANDOVER-J. SKIM
+   it; read a section only when you need to know WHY something was decided. It carries two
+   corrections at the end that a reader must reach before quoting the body.
+
+YOUR TASK.
+
+The only work anyone has named is repros for the 26 remaining findings in `00-summary.md`
+section 3 - findings whose FIXES LANDED but whose one unproven step was never reproduced.
+"Resolved" for those means the fix landed, NOT that the repro exists. Say that plainly in
+any report rather than implying the repros exist.
+
+  - Five (`03#7`, `07#3`, `07#6`, `07#8`, `10#8`) need vina, meeko, openpyxl or fpdf2, none
+    installed here. They are NOT doable on this machine. Do not try.
+  - `13#2` and `13#6` were settled by PR #56 and are no longer open. Carrying forward a
+    correction: those two are marked CONFIRMED in section 2, not plausible - what section 3
+    listed was one unproven sub-question about them.
+  - `10#4`'s own group (d) entry is MOOT rather than unproven; #55 is indifferent to it.
+  - The cheapest and most belief-changing are the remaining group (c) reachability traces:
+    `04#3`/`06#6` (does an unsanitised ligand name survive pre-dock filtering and
+    tautomer/protomer expansion to reach `orchestrator.py:866`?), `04#9`/`11#11` (does a
+    planted `ensemble_members` path reach an output file?), `05#1` (which route hands a
+    copied file back to the caller?), `06#4` (does every UI/API start path run
+    `validate_pipeline_config` first?), `11#9` (is a current-run row always appended after
+    the stale one?).
+
+Pick the ones where a repro would actually change what we believe, not the ones that are
+easiest to write, and say in the PR body which belief each one tests. Two lessons from #56
+about what the valuable output actually is: the review docs there said a question was open
+when it was not, and settling that wording in place mattered more than the answer; and a
+test's docstring claimed coverage its body did not have. When you trace a finding, check
+whether the DOCS and the TEST DOCSTRINGS match what the code and the test bodies do.
+
+HOW YOU WORK.
+  - End EVERY TURN with the count: open PRs, findings without a landed fix, and what is
+    waiting on them.
+  - Short messages, lead with the result, cut narration, never cut the caveats.
+  - Worktrees only. Never the main checkout, never `git stash` (the stack is shared), never
+    `git worktree prune` (remove with `rm -rf PATH && git worktree remove --force PATH`).
+    Leave the main checkout's branch `claude/docking-hangs-stale-conjugates` and its 4
+    unpushed commits alone; reading that checkout is fine, working in it is not.
+  - Merge commits only, never `--delete-branch`, never force-push.
+  - Run `git branch -a` and `git ls-remote --heads origin` before commissioning any fix so
+    you never commission work that already exists.
+  - MUTATION-CHECK EVERY TEST YOU ADD: remove the thing it guards, confirm it fails, and
+    confirm it fails ALONE.
+  - PRE-REGISTER the expected suite row before running it. In particular, any test added to
+    an api/ module that errors at collection in plain mode ADDS one plain-mode name per
+    test, so a REGRESSED plain row can be the CORRECT outcome. HANDOVER-J section 1 and 3
+    explain this and give #56's worked example.
+  - Keep HANDOVER-J current - that is part of the role, not an extra; append a dated block.
+    When your context gets high, write HANDOVER-K and start owner chat #8 the way this
+    brief started you.
+
+TOOLING lives under `$HOME/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/`
+- `tools/recheck.sh <pr> <branch>` for one row, `tools/baseline.sh <prev-sha>` for a
+baseline, and `work/` (a SIBLING of `tools/`, not inside it) for all baselines. The current
+pair is `work/BASELINE_main_0c6d3d1{,.stub}.names` - 29 names stubbed, 152 plain, and the
+plain one reconciles exactly as 104 ERROR + 48 FAILED.
+
+  - `branches.txt` has no row for recent PRs, so ALWAYS pass the branch as `recheck.sh`'s
+    second argument.
+  - Run BOTH modes: plain, and stubbed with `FCNTL_STUB=1` (prove the stub is live first
+    with `python -c "import fcntl; print(fcntl.__file__)"` and abort if it does not name
+    `tools/stubs/fcntl.py`).
+  - SERIALIZE. Never two suites at once. Give each leg a private `TMPDIR`/`TEMP`/`TMP`.
+  - A clean row is not automatically informative. Diff the SKIPPED count against the
+    baseline: a rise in skips with no rise in passes means nothing ran. Report the pass
+    delta against the number of test cases you added, in both modes.
+  - *** THE PLAIN BASELINE IS NO LONGER cmp-IDENTICAL ACROSS MAINS, and that is correct.
+    PR #56 took it from 149 names to 152. DIFF before treating a cmp difference as drift.
+    HANDOVER-J section 1 has the reason. ***
+  - Before merging, recompute `git merge-tree --write-tree origin/main origin/<branch>` and
+    confirm it still equals the tree your rows were computed against. If it moved, the rows
+    are void - re-run them. Then merge with `gh pr merge <n> --merge` (merge commit only,
+    NEVER `--delete-branch`, never force-push). `gh pr merge` PRINTS NOTHING ON SUCCESS -
+    its silence is not evidence. Verify what LANDED: exactly two parents, head an ancestor
+    of main, remote branch still present, landed tree equal to the tested tree. Claim that
+    property for this PR only; do NOT write "only the Nth time" or "not a rarity" -
+    HANDOVER-I correction A explains why both are unsupported.
+  - Then take a fresh both-mode baseline on the new main.
