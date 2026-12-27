@@ -58,6 +58,24 @@ one. One chat decides for all of them.
   2027-01-01, CI is off (see CI below). Merge on local and container checks, and
   say the PR had no CI.**
 
+### Fresh chats when context fills, and handing the master role on
+
+**Owner rule, 2026-12-28, standing.** A chat that has filled its context is a worse
+chat, and nobody but the master is watching for it.
+
+- The master decides when a chat — a worker's, one it started, or **its own** — has
+  grown long enough that quality is suffering, and starts a fresh chat to continue the
+  work. **Whether it is worth doing is the master's judgment call**: a long chat one
+  step from finishing is not worth replacing.
+- A continuation chat gets a brief that stands on its own: the task, what is verified
+  and by which commands, what is in flight, which branches and PRs, what is owner-only.
+  Never "see the other chat".
+- **When the master hands on:** open a PR changing the session id in the section above
+  to the new master's, say in the PR body who hands to whom, merge it, tell every live
+  chat the new address, and only then archive the old master — and only once it is
+  idle. An archived session cannot receive messages: that is the point of archiving it,
+  and it is also the trap if it is archived while traffic is still addressed to it.
+
 ## CI
 
 > **CI IS OFF UNTIL 2027-01-01. Do not try it.** The owner has no Actions
@@ -139,6 +157,12 @@ assuming it applied.
 - **VERIFY, DO NOT RELAY.** Before saying a PR merged, a suite passed, or a row
   exists, check it yourself. A session's own report is not evidence.
 - **RUN IT, DO NOT REASON IT.** Do not conclude a test passes by reading it.
+- **Read rules and code facts from `origin/main`, not from your own tree.** The harness
+  loads `CLAUDE.md` from whatever tree a chat sits in, so an older worktree shows older
+  rules, and the main checkout can be many commits behind `origin`. Before reporting a
+  rule or a code fact, re-read it with `git show origin/main:<path>`. Two confident
+  wrong statements on 2026-12-27/28 came from exactly this — one about `src/`, one
+  about the CI section.
 - Short messages: lead with the result, cut the narration, **never cut the caveats**.
 - Closing questions put exactly one decision to the owner. Engineering sequencing
   and implementation path are Claude's to decide.
