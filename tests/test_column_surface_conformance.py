@@ -49,12 +49,14 @@ import json
 import re
 from io import BytesIO
 from pathlib import Path
+from typing import get_args
 
 import pandas as pd
 import pytest
 
 from docking_pro.export.derived_columns import (
     DECLARED_COLUMNS,
+    PdfPlacement,
     DECLARED_ONLY_COLUMNS,
     DERIVED_COLUMNS,
     SURFACE_NAMES,
@@ -346,13 +348,22 @@ def test_the_pdf_tables_are_built_from_the_declarations() -> None:
             "are built from columns_on_pdf(), so a literal is a second list"
         )
 
-    for placement in ("metrics_table", "pose_validity_table", "diversity_table"):
+    # Every placement the type allows, so adding one to PdfPlacement without
+    # wiring a table here fails rather than raising a KeyError on the next
+    # report someone generates.
+    placements = [p for p in get_args(PdfPlacement) if p != "none"]
+    assert placements, "PdfPlacement declares no PDF table"
+    for placement in placements:
         declared = columns_on_pdf(placement)
         assert declared, f"no column declares the {placement} placement"
         rendered = pdf_export.derived_table_spec(placement)
         assert [c.name for c in declared] == [
             name for _, name in rendered.derived_cells
         ], f"the {placement} table does not match its declarations"
+        assert sum(rendered.widths) <= 190, (
+            f"the {placement} table is {sum(rendered.widths)}mm wide and will "
+            "not fit an A4 portrait page"
+        )
 
 
 # --------------------------------------------------------------------------
