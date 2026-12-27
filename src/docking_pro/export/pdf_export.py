@@ -183,6 +183,11 @@ def _render_declared_table(
         pdf.ln()
         pdf.set_font("Helvetica", "", 8)
 
+    # Break before the header, not after it: without this the per-row check
+    # below fires on the very first row and prints the header twice, once at
+    # the foot of one page and again at the head of the next.
+    if pdf.get_y() > pdf.h - 32:
+        pdf.add_page()
     _header()
     for _, row in rows.head(cap).iterrows():
         if pdf.get_y() > pdf.h - 25:
