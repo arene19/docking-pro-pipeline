@@ -123,6 +123,16 @@ assuming it applied.
 - From Git Bash, `docker exec -e VAR=/path` is mangled unless **both**
   `MSYS_NO_PATHCONV=1` and `MSYS2_ARG_CONV_EXCL='*'` are set.
 - Serialize suite runs. Never two at once; give each leg a private `TMPDIR`/`TEMP`/`TMP`.
+- **Sharing the machine.** One heavy run at a time across every chat, held by a lock
+  directory outside the repo: `C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock`.
+  Take it with `mkdir`, which fails when another chat holds it — retry every 60 s.
+  Take the lock **first**, then check `docker ps` shows nothing but `docking-pro-api`;
+  checking Docker first lets you start in the gap between another chat's containers
+  while it still holds the lock. Release it in a shell trap on EXIT/INT/TERM, guarded
+  by a flag set only when your own `mkdir` succeeded, so a dying run can neither strand
+  the lock nor release one it did not take. Never remove a lock you did not take — tell
+  the master chat. Label every timing run with whether it ran alone: a run that
+  overlapped a foreign container is not a measurement.
 
 ## How to report
 
