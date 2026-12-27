@@ -119,6 +119,7 @@ from docking_pro.workflow.run_manager import (
     write_run_manifest,
 )
 from docking_pro.pipeline.prep_policy import (
+    STEREOISOMER_ENUM_TIER_MESSAGE,
     LigandPrepPolicy,
     LigandPrepRecord,
     ReceptorPrepPolicy,
@@ -572,6 +573,7 @@ def _sweep_startup_stale_runs(*, stale_after_seconds: int = 900) -> list[str]:
 def run_pipeline(
     config_path: str | Path | None = None,
     enable_plip: bool = False,
+    plip_requested: bool | None = None,
     dry_run: bool = False,
     report_all: bool = False,
     force_reprotonation: bool = False,
@@ -627,6 +629,7 @@ def run_pipeline(
             return _run_pipeline_locked(
                 config_path=config_path,
                 enable_plip=enable_plip,
+                plip_requested=plip_requested,
                 dry_run=dry_run,
                 report_all=report_all,
                 force_reprotonation=force_reprotonation,
@@ -643,6 +646,7 @@ def run_pipeline(
 def _run_pipeline_locked(
     config_path: str | Path | None,
     enable_plip: bool,
+    plip_requested: bool | None,
     dry_run: bool,
     report_all: bool,
     force_reprotonation: bool,
@@ -690,7 +694,16 @@ def _run_pipeline_locked(
         plip_tier_downgrade_warning,
     )
 
-    plip_requested = bool(enable_plip)
+    # ``plip_requested`` is what the caller asked for, before any gate of its
+    # own. The shipped API and batch-queue callers resolve
+    # ``effective_enable_plip`` themselves (``api.server._run_options_from_payload``
+    # / ``_run_options_from_request_dict``, ``pipeline_options_from_workflow``),
+    # so ``enable_plip`` alone cannot tell a request the tier refused from no
+    # request at all -- which is why the disclosure below, added for
+    # ``run_pipeline(enable_plip=True)``, never fired on a real job. A caller
+    # that has not pre-resolved the gate (the CLI) passes nothing, and
+    # ``enable_plip`` is the request.
+    plip_requested = bool(enable_plip if plip_requested is None else plip_requested)
     enable_plip = effective_enable_plip(
         plip_requested,
         post_dock_enforce_hbond,
@@ -740,6 +753,18 @@ def _run_pipeline_locked(
     # reverse (tautomer -> protomer -> stereoisomer).
     stereo_base_map: dict[str, str] = {}
     ligand_policy = LigandPrepPolicy.from_config(workflow_cfg, config.get("docking_params") or {})
+    # A stereo request the tier refuses is dropped here, and until now nothing
+    # on a real run said so: ``stereo_note`` is raised as an error by
+    # ``validate_pipeline_config``, which only the dry-run branch and the
+    # callers' own preflight call, and ``manifest.ligand_prep.policy`` records
+    # the note but no export surface reads it. Same disclosure as D7 and #111:
+    # a run warning, which build_run_caveats carries into the Run Caveats of
+    # the PDF, CSV and methods text. ``add_run_warning`` de-duplicates, so a
+    # second route to the same line cannot double it up.
+    if ligand_policy.stereoisomers_requested and not ligand_policy.stereoisomers:
+        stereo_downgrade = ligand_policy.stereo_note or STEREOISOMER_ENUM_TIER_MESSAGE
+        logger.warning(stereo_downgrade)
+        add_run_warning(stereo_downgrade)
     smiles_before_expansion = dict(flat_ligands)
     # ``ligand_policy.stereoisomers`` is the recorded OUTCOME -- requested AND
     # licensed -- not the config switch. Gating on the switch ran a Pro feature
@@ -1782,11 +1807,12 @@ def main() -> None:
                 logger.error("  [ERROR] %s", err)
             if not preflight.ok:
                 raise SystemExit(f"Preflight validation failed with {len(preflight.errors)} error(s)")
-        from docking_pro.pipeline.run_defaults import effective_enable_plip
-
+        # The raw flag, not a pre-resolved one: _run_pipeline_locked applies
+        # effective_enable_plip to it with this config's H-bond settings (which
+        # a gate here cannot see) and discloses a refusal in the manifest.
         run_pipeline(
             config_path=args.config,
-            enable_plip=effective_enable_plip(args.plip, False, None),
+            enable_plip=bool(args.plip),
             dry_run=args.dry_run,
             force_reprotonation=args.force_reprotonation,
             enable_flexible=args.flexible,
