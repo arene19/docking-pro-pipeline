@@ -107,7 +107,16 @@ def resolve_manifest_url(configured: str | None) -> tuple[str | None, dict[str, 
     ``configured`` is what ``config/product.yaml`` or the environment says.
     A redirect recorded against a *different* configured address is stale and
     is dropped here rather than silently overriding a deliberate edit.
+
+    No address at all is not an edit. It is what an install sees while it runs
+    as Enterprise with nothing configured, or when the tier could not be read
+    and so no default address applied (``product_routes._shipped_manifest_url``).
+    Nothing is asked then, but a recorded redirect is kept: Settings calls this
+    on every load, and dropping the record on one bad tier read after a host
+    move would leave the install asking an address that no longer answers.
     """
+    if not str(configured or "").strip():
+        return configured, None
     stored = read_store()
     target = https_url(stored.get("manifest_url"))
     if not target:

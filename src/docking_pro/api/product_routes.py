@@ -76,6 +76,16 @@ _LOCK = threading.Lock()
 
 
 def _config() -> dict[str, Any]:
+    data = _configured()
+    if not str(data.get("update_manifest_url") or "").strip():
+        shipped = _shipped_manifest_url()
+        if shipped:
+            data["update_manifest_url"] = shipped
+    return data
+
+
+def _configured() -> dict[str, Any]:
+    """``config/product.yaml`` and the environment, without any shipped default."""
     path = get_project_root() / "config" / "product.yaml"
     data: dict[str, Any] = {}
     if path.is_file():
@@ -100,11 +110,22 @@ def _config() -> dict[str, Any]:
         env = os.environ.get(f"DOCKING_PRO_{key.upper()}")
         if env is not None and env.strip():
             data[key] = env.strip()
-    if not str(data.get("update_manifest_url") or "").strip():
-        shipped = _shipped_manifest_url()
-        if shipped:
-            data["update_manifest_url"] = shipped
     return data
+
+
+def manifest_url_is_shipped_default(url: Any) -> bool:
+    """True when ``url`` is only the build's default, not an address anybody configured.
+
+    The shipped address is asked only when the user clicks "Check for updates"
+    (:mod:`docking_pro.updates.source`); anything that would ask it on its own,
+    such as the fixed-in lookup behind Report this problem, checks this first.
+    An address set in ``config/product.yaml`` or the environment is never the
+    shipped default, even when it is spelled the same.
+    """
+    text = str(url or "").strip()
+    if not text or text != SHIPPED_MANIFEST_URL:
+        return False
+    return not str(_configured().get("update_manifest_url") or "").strip()
 
 
 def _shipped_manifest_url() -> str:
