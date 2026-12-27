@@ -1273,6 +1273,7 @@ def _run_pipeline_locked(
                             min_rmsd=dock_cfg.get("min_rmsd", 1.0),
                             energy_range=energy_range,
                             n_cpu=dock_cfg.get("n_cpu"),
+                            screening_workers=workflow_cfg.get("screening_workers"),
                             dock_timeout=dock_cfg.get("dock_timeout_s", 900),
                             seed=random_seed,
                             merge_mode="replace" if ensemble_enabled else merge_mode,

@@ -199,6 +199,7 @@ def build_run_manifest(
         "user": resolve_run_user(),
         "random_seed": dock_params.get("random_seed"),
         "environment": snapshot_environment_versions(),
+        "execution": _manifest_execution(config),
         "inputs": {
             "active_ligands": manifest_ligands,
             "active_receptors": [
@@ -232,6 +233,42 @@ def build_run_manifest(
     if not manifest.get("user"):
         manifest.pop("user", None)
     return manifest
+
+
+def _manifest_execution(config: dict[str, Any]) -> dict[str, Any]:
+    """How the run was spread over the machine, for the manifest.
+
+    A run that took four hours and a run that took one can be the same science
+    on different hardware, and until this block existed the manifest could not
+    tell them apart: it recorded every docking parameter and nothing at all
+    about how the work was executed. The split is resolved here from the same
+    inputs, by the same function, as the screening batch resolves it from --
+    the ``screening_workers`` workflow setting, the ``n_cpu`` docking parameter,
+    the ``DOCKING_PRO_SCREENING_WORKERS`` override and the core count -- so what
+    is written is what ran.
+
+    The one case where it would not be is a run dispatched to another machine
+    (the AWS Batch backend), whose manifest is written by whatever cut it; the
+    core count then belongs to the writer, not the executor. ``source`` names
+    which input decided the split, which is what makes that readable.
+
+    This is the split resolved *for the run*. A single screening batch
+    holding fewer compounds than there are workers runs on correspondingly
+    fewer: eight workers over three ligands would compute eight sets of
+    receptor maps to leave five of them idle, so the batch caps itself at
+    three.
+    """
+    from docking_pro.pipeline.pipeline_utils import resolve_screening_concurrency
+
+    workflow = config.get("workflow") or {}
+    dock_params = config.get("docking_params") or {}
+    try:
+        concurrency = resolve_screening_concurrency(
+            workflow.get("screening_workers"), n_cpu=dock_params.get("n_cpu")
+        )
+    except Exception:  # noqa: BLE001 - never fail a run over a manifest field
+        return {}
+    return concurrency.as_manifest_entry()
 
 
 def _manifest_score_column(screening_results: dict[str, Any], scoring_engine: Any) -> str:

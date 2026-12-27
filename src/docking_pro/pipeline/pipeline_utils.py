@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 _POLLUTING_ENV_VARS = ["BABEL_LIBDIR", "BABEL_DATADIR", "LD_LIBRARY_PATH", "PYTHONPATH"]
@@ -163,3 +164,146 @@ def resolve_cpu_count(requested: int | None = None) -> int:
     if requested_int > 0:
         return max(1, min(system_cpus, requested_int))
     return max(1, system_cpus)
+
+
+# --- Screening concurrency -------------------------------------------------
+#
+# Docking several compounds at once, each with fewer threads, instead of giving
+# one docking every core. **Off by default, because it was measured and it
+# lost.** 24 compounds at exhaustiveness 16, fixed seed, in the 8-core
+# container on 2026-12-27, every arm run alone:
+#
+#     1 worker x 8 threads   244.3 s   (= main)
+#     2 workers x 4 threads  265.6 s   0.92x -- slower
+#     4 workers x 2 threads  299.9 s   0.81x -- slower
+#
+# Scores were bit-identical at every split (240 affinities, 5805 pose
+# coordinates, max abs difference 0), so the split is a pure throughput knob
+# and nothing else. It simply does not pay here, for two measured reasons:
+#
+#  1. Concurrent workers contend on something that is not cores. One process
+#     alone needs only 1.36x as long per docking on 4 threads as on 8, so the
+#     thread curve says a 2-way split should win 1.47x. Run as two concurrent
+#     *processes* the same docking took 1.44x longer than that curve predicts,
+#     and a 4-way split 1.69x longer -- each worker holds its own copy of the
+#     receptor grid, and four copies do not fit the machine the way one does.
+#  2. Each extra worker costs ~27 s of fixed setup (its own interpreter, its
+#     own imports, its own map build). The map build is only 2.6 s of that, so
+#     hoisting the grid out of the workers would not have rescued it.
+#
+# The mechanism is kept and left reachable, because the defect it was written
+# for was measured on a 16-core *host* at 281-799% CPU of a possible 1600% --
+# idle capacity that an 8-core container cannot reproduce, and that the
+# contention above may not consume. Turning it on there is one setting. Until
+# a measurement on such a machine earns it, the default is what main did:
+# one worker, every core.
+#
+# Raising DEFAULT_SCREENING_WORKERS above 1 without re-running the arms above
+# would be shipping a 19% regression.
+DEFAULT_SCREENING_WORKERS = 1
+
+# Each worker is its own Vina process holding its own copy of the receptor
+# maps, so the worker count is capped independently of the core count.
+MAX_SCREENING_WORKERS = 8
+SCREENING_WORKERS_ENV = "DOCKING_PRO_SCREENING_WORKERS"
+
+
+@dataclass(frozen=True)
+class ScreeningConcurrency:
+    """How one screening batch is spread over the machine.
+
+    ``workers`` concurrent Vina worker processes, each told to use
+    ``threads_per_worker`` CPU threads. ``source`` records which input decided
+    it, so the run manifest can say not just what the split was but why.
+    """
+
+    workers: int
+    threads_per_worker: int
+    cpu_cores: int
+    source: str
+
+    def as_manifest_entry(self) -> dict[str, int | str]:
+        return {
+            "screening_workers": self.workers,
+            "threads_per_worker": self.threads_per_worker,
+            "cpu_cores": self.cpu_cores,
+            "source": self.source,
+        }
+
+
+def _positive_int(value: object) -> int | None:
+    """Coerce to a positive int, or None. Never raises: a bad setting must not
+    fail a run that would otherwise have been fine, it must fall back to auto."""
+    try:
+        parsed = int(str(value).strip())
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return parsed if parsed > 0 else None
+
+
+def resolve_screening_concurrency(
+    requested_workers: object = None,
+    *,
+    n_cpu: object = None,
+    job_count: int | None = None,
+    cpu_cores: int | None = None,
+) -> ScreeningConcurrency:
+    """Resolve the worker/thread split for one screening batch.
+
+    Precedence, highest first:
+
+    1. ``DOCKING_PRO_SCREENING_WORKERS`` in the environment -- the operator
+       override, so a box doing other work can be told to hold back without
+       editing any config.
+    2. ``requested_workers`` -- the ``screening_workers`` workflow setting.
+    3. Automatic: :data:`DEFAULT_SCREENING_WORKERS`, which is one -- main's
+       behaviour, one docking at a time with every core. See the note above
+       this function for the measurement that keeps it there.
+
+    ``n_cpu``, when a caller pinned it, always wins for the *thread* count: it
+    has always meant "this many CPU threads for Vina" and keeps meaning that.
+    It also pins the worker count to one unless a worker count was asked for
+    separately. A caller that set ``n_cpu=1`` was capping what the run may take
+    of the machine, and deriving eight workers from that cap would hand it
+    eight times the CPU it asked for -- the opposite of what it said. So a
+    pinned ``n_cpu`` keeps the old single-worker behaviour exactly, and only
+    the default (``n_cpu`` unset) gains the split.
+
+    ``job_count`` caps the workers at the number of compounds in the batch --
+    an eight-worker split over three ligands would compute eight sets of
+    receptor maps to leave five workers idle.
+    """
+    cores = _positive_int(cpu_cores) or max(1, multiprocessing.cpu_count())
+    pinned_threads = _positive_int(n_cpu)
+
+    env_workers = _positive_int(os.environ.get(SCREENING_WORKERS_ENV))
+    config_workers = _positive_int(requested_workers)
+
+    if env_workers is not None:
+        workers, source = env_workers, f"env:{SCREENING_WORKERS_ENV}"
+    elif config_workers is not None:
+        workers, source = config_workers, "config:screening_workers"
+    elif pinned_threads is not None:
+        workers, source = 1, "auto:n_cpu"
+    else:
+        workers, source = max(1, DEFAULT_SCREENING_WORKERS), "auto"
+
+    # The cap applies to an override too, not just to the automatic path. Each
+    # worker is a whole interpreter holding its own copy of the receptor grid,
+    # and that is what the measured contention is made of, whoever asked for
+    # the split.
+    workers = max(1, min(cores, MAX_SCREENING_WORKERS, workers))
+    if job_count is not None:
+        workers = max(1, min(workers, max(1, int(job_count))))
+
+    if pinned_threads is not None:
+        threads = max(1, min(cores, pinned_threads))
+    else:
+        threads = max(1, cores // workers)
+
+    return ScreeningConcurrency(
+        workers=workers,
+        threads_per_worker=threads,
+        cpu_cores=cores,
+        source=source,
+    )

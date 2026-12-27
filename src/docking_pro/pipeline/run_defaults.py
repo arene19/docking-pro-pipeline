@@ -49,6 +49,13 @@ DEFAULT_WORKFLOW: dict[str, Any] = {
     "stereo_enum": False,
     "max_stereoisomers": 8,
     "stereo_only_undefined": True,
+    # How many compounds dock at once. None means fill the machine
+    # automatically (see pipeline_utils.resolve_screening_concurrency); an
+    # integer pins the worker count. It lives in ``workflow`` and not in
+    # ``docking_params`` on purpose: it changes only how fast a run executes,
+    # never what it computes, so it must not enter the protocol identity that
+    # the cache fingerprint and the release floors compare runs on.
+    "screening_workers": None,
     "cloud_backend": "local",
     "pre_dock_filter_pains": True,
     "pre_dock_filter_sa": True,
