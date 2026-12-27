@@ -29,6 +29,18 @@ every caption were deleted.
 It fails in both directions.  A column present on a surface it never declared
 is drift too: that is how a column gets quietly exported, or quietly wired into
 the PDF, without anyone deciding it should be.
+
+What each surface check does and does not prove
+-----------------------------------------------
+The ``csv``, ``excel``, ``api_payload`` and ``pdf`` probes are given a frame
+directly rather than one assembled by ``build_export_dataframe``, so they prove
+that a value in that column reaches that artefact — not that the customer's
+export is built with the column in it.  That second half is the
+``export_columns`` check plus the materialisation loop in
+``report_export.build_export_dataframe``, which fills every name in
+``EXPORT_COLUMNS`` on every row.  The two together are the contract; neither
+alone is.  Removing a column from ``EXPORT_COLUMNS`` therefore fails as
+``<column>-export_columns`` and not as ``<column>-csv``.
 """
 
 from __future__ import annotations
