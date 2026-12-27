@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 from fpdf import FPDF
@@ -301,10 +303,14 @@ def _render_admet_section(pdf: FPDF, df: pd.DataFrame) -> None:
         pdf.set_x(pdf.l_margin)
 
 
-def _score_band(score: float | None, scoring_engine: str | None = None) -> str:
+def _score_band(
+    score: float | None,
+    scoring_engine: str | None = None,
+    record: Mapping[str, Any] | None = None,
+) -> str:
     from docking_pro.export.report_export import _binder_band
 
-    return _binder_band(score, scoring_engine)
+    return _binder_band(score, scoring_engine, record=record)
 
 
 _PLIP_TYPE_COLUMNS: tuple[tuple[str, str, str], ...] = (
@@ -514,7 +520,12 @@ def _heuristic_band(row: pd.Series) -> str:
     band = row.get("Heuristic_Binder_Band")
     if band is not None and not (isinstance(band, float) and pd.isna(band)):
         return str(band)
-    return _score_band(row.get("Docking_Score_kcal_mol"), row.get("Scoring_Engine"))
+    # The whole row, not just its engine label: the band is decided by what
+    # the row holds (see report_export._row_is_on_the_vina_band_scale), so the
+    # PDF cannot reach a different verdict from the CSV for the same row.
+    return _score_band(
+        row.get("Docking_Score_kcal_mol"), row.get("Scoring_Engine"), record=row
+    )
 
 
 def _embed_figure(pdf: FPDF, image_path: Path, title: str, max_width: float | None = None) -> None:

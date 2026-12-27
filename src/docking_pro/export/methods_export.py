@@ -93,6 +93,49 @@ def _resolve_context(config: dict[str, Any] | None, run_id: str | None) -> dict[
     return _context_from_config({})
 
 
+#: GNINA CNN scoring modes that actually run the neural network over the poses.
+#: ``none`` is the shipped "Vina only — classic scoring, no AI" mode: GNINA
+#: runs, but the pose and the reported affinity are AutoDock Vina's and no
+#: rescoring happens.  Kept in step with ``gnina_engine.CNN_SCORING_MODES`` by
+#: a test, so a mode added there cannot silently stop being described.
+CNN_RESCORING_MODES: frozenset[str] = frozenset(
+    {"rescore", "refinement", "metrorescore", "metrorefine", "all"}
+)
+
+
+def _gnina_clause(cnn_scoring: Any) -> str:
+    """The GNINA sentence, claiming CNN rescoring only where it actually ran.
+
+    This paragraph is written to be pasted into a paper, and
+    ``docs/VALIDATION.md`` records that every GNINA run this project has
+    measured failed and that there is no GNINA accuracy number for this app.
+    So the rescoring claim is made from the recorded mode and from nothing
+    else: ``none`` says plainly that the numbers are Vina's, and a mode the
+    run did not record is reported as unrecorded rather than assumed.  The
+    pipeline's own default is ``rescore`` (``run_defaults.py``), but a default
+    is not a record of what happened.
+    """
+    mode = "" if cnn_scoring is None else str(cnn_scoring).strip().lower()
+    if mode in CNN_RESCORING_MODES:
+        return (
+            f"Molecular docking used GNINA with CNN scoring mode '{mode}' "
+            f"(AI-augmented rescoring of Vina-generated poses)."
+        )
+    if mode == "none":
+        return (
+            "Molecular docking used GNINA with CNN scoring disabled "
+            "(cnn_scoring: none): the poses and the reported affinity are "
+            "AutoDock Vina's, and the CNN did not rescore them."
+        )
+    if mode:
+        return f"Molecular docking used GNINA with CNN scoring mode '{mode}'."
+    return (
+        "Molecular docking used GNINA. The run did not record a cnn_scoring "
+        "mode, so whether the CNN rescored the Vina-generated poses is not "
+        "stated here."
+    )
+
+
 def _engine_clause(dock_params: dict[str, Any]) -> str:
     if "scoring_engine" not in dock_params:
         return "Molecular docking was performed with the Arene Docking pipeline."
@@ -100,13 +143,7 @@ def _engine_clause(dock_params: dict[str, Any]) -> str:
     if scoring_engine == "gnina" and not get_tier_manager().is_feature_enabled(Feature.GNINA):
         scoring_engine = "vina"
     if scoring_engine == "gnina":
-        cnn_mode = dock_params.get("cnn_scoring")
-        if cnn_mode:
-            return (
-                f"Molecular docking used GNINA with CNN scoring mode '{cnn_mode}' "
-                f"(AI-augmented rescoring of Vina-generated poses)."
-            )
-        return "Molecular docking used GNINA (AI-augmented rescoring of Vina-generated poses)."
+        return _gnina_clause(dock_params.get("cnn_scoring"))
     if scoring_engine == "vina":
         return "Molecular docking was performed with AutoDock Vina using the Arene Docking pipeline."
     return f"Molecular docking was performed with scoring engine '{scoring_engine}'."

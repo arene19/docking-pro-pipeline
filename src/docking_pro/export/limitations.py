@@ -38,7 +38,12 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "GNINA CNN affinity, Vinardo score and Vina score are not interchangeable — always "
     "rank within one scoring engine (see Scoring_Engine column). Vinardo re-weights Vina's "
     "terms and scores less negative on the same complex; the Vina-derived "
-    "Heuristic_Binder_Band is suppressed for Vinardo rows rather than reused.",
+    "Heuristic_Binder_Band is suppressed for Vinardo rows rather than reused. "
+    "Which rows get a band is decided per row, not per engine name: a row is banded when "
+    "its score is on the Vina kcal/mol scale, so a GNINA run with CNN scoring off — whose "
+    "score column holds the Vina affinity GNINA still reports — is banded, while a row "
+    "ranked on the CNN affinity, Vinardo rows and any unrecognised engine read "
+    "'n/a — heuristic Vina band only'.",
     "Consensus scoring (Pro) aggregates per-engine ranks, never scores. It improves "
     "enrichment on average in the literature but does not calibrate affinity, and this "
     "app's own single-target probe did not improve on Vina alone (docs/VALIDATION.md). "
