@@ -522,3 +522,73 @@ def test_methods_paragraph_reports_an_unrecorded_filter_as_unrecorded(
         assert "was not recorded" in paragraph.lower()
     finally:
         set_active_station(None)
+
+
+# --- the clause's OTHER config key -------------------------------------------
+#
+# methods_export.py:248 is
+#     pharm = workflow.get("required_hbond_residues") or workflow.get("pharmacophore_residues")
+# so the claim fires on either key. The fix gates the claim on the run's own
+# record and therefore on neither key, but nothing structural stops a later edit
+# from moving the gate inside one key's branch, so both keys are pinned here.
+#
+# workflow.pharmacophore_residues has exactly one reader in the codebase: this
+# clause. pocket_detection.py:491 reads `pharmacophore_residues` off a RECEPTOR
+# dict for pocket ranking, not off the workflow, and no filter code reads the
+# workflow key at all. So a run configured with it alone applies no pharmacophore
+# filter on ANY tier, Pro and Enterprise included - the claim was false there too,
+# independently of D7's tier downgrade.
+
+
+def _hbond_test_config_other_key() -> dict:
+    """The audit's residues, on ``pharmacophore_residues`` instead."""
+    config = _hbond_test_config()
+    config["workflow"].pop("required_hbond_residues", None)
+    config["workflow"]["post_dock_enforce_hbond"] = True
+    config["workflow"]["pharmacophore_residues"] = "ASP25,ASP29"
+    return config
+
+
+def _assert_other_key_claims_nothing(station_id, tmp_path, *, enable_plip: bool):
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, _hbond_test_config_other_key())
+    station_root = tmp_path / "workspaces" / station_id
+    _run_with_mocks(config_path, station_root, enable_plip=enable_plip)
+
+    run_dirs = sorted((station_root / "runs").glob("run_*"))
+    run_id = run_dirs[-1].name
+    manifest = json.loads((run_dirs[-1] / "manifest.json").read_text(encoding="utf-8"))
+    workflow_meta = manifest.get("workflow", {})
+
+    # No filter ran: nothing reads this key, so there is nothing to disclose
+    # beyond the fact that it was configured and did nothing.
+    assert workflow_meta.get("post_dock_hbond_enforced") is False
+    assert workflow_meta.get("post_dock_hbond_skips", []) == []
+
+    from docking_pro.export.methods_export import build_methods_paragraph
+
+    paragraph = build_methods_paragraph(run_id=run_id)
+    assert FILTER_CLAIM not in paragraph.lower(), (
+        "the methods paragraph claims poses were filtered on the strength of "
+        "workflow.pharmacophore_residues, a key no filter code reads"
+    )
+    assert "no pharmacophore filter was applied" in paragraph.lower()
+    return paragraph
+
+
+def test_other_pharmacophore_key_claims_nothing_on_academic(
+    academic_hbond_station,
+) -> None:
+    station_id, tmp_path = academic_hbond_station
+    _assert_other_key_claims_nothing(station_id, tmp_path, enable_plip=False)
+
+
+def test_other_pharmacophore_key_claims_nothing_on_pro(hbond_station) -> None:
+    """Pro licenses PLIP and still applies no filter from this key.
+
+    The sharper of the pair: it fails for a reason that has nothing to do with
+    the tier gate, so a fix keyed on "was PLIP downgraded" rather than on "did
+    the filter run" would leave it lying.
+    """
+    station_id, tmp_path = hbond_station
+    _assert_other_key_claims_nothing(station_id, tmp_path, enable_plip=True)
