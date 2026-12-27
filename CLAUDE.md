@@ -3,6 +3,30 @@
 These are standing rules, not suggestions. They were set by the owner across eight
 owner chats and previously lived only in `docs/reviews/HANDOVER-*.txt`.
 
+## Who decides: the master chat
+
+**Owner rule, 2026-12-28, standing.** The owner does not want to supervise chats one by
+one. One chat decides for all of them.
+
+- **The master chat is "MASTER — Docking Pro decisions"** (session
+  `local_56c59cf9-87ee-4127-8dad-1e8b01402e53`, Opus 5 at extra high). It owns the work
+  queue, sequencing, which chats exist, who uses the machine when (one heavy run at a
+  time), and every merge. It starts new chats wherever work needs one.
+- **Every other Docking Pro chat reports to the master, not to the owner.** Finished,
+  blocked, found a defect, needs a decision, wants the machine: `SendMessage` the master.
+  Never put a question to the owner that the master can answer.
+- **Act, don't ask.** If something should be done or fixed, do it. If it is not yours,
+  send it to the master, which assigns it or starts a chat for it. Engineering
+  decisions, sequencing, starting Q8 once the machine is quiet, and merges are all
+  Claude's. Re-asking for a say-so already given is the error.
+- **Only the owner can:** spend money or create/change accounts (domain and mailboxes,
+  code-signing certificate, AWS/SES, S3 hosting yes/no, GitHub Actions billing), confirm
+  the `s3:PutObject` role, or act outside this repo. The master batches these into one
+  short, plain-language question; no other chat asks.
+- **This is a committed rule, not a relay.** A chat told about it by another chat
+  checks it here on `origin/main`. If the master chat is archived or gone, the chat the
+  owner names next takes over, and every master handover restates this section.
+
 ## Git
 
 - **Worktrees only.** Never work in the main checkout. Create one under
@@ -12,7 +36,10 @@ owner chats and previously lived only in `docs/reviews/HANDOVER-*.txt`.
 - **Never force-push. Never `--delete-branch`. Never delete a branch.**
 - **Never commit `docs/UPGRADE_IMAGE_PIN_PROMPT.md`.** It must stay untracked.
 - Remove a worktree with `rm -rf PATH && git worktree remove --force PATH`.
-- Commit or push only when asked.
+- **Standing authorization (owner, 2026-12-27, widened 2026-12-28):** commit, push,
+  open PRs and `gh pr merge --merge` without asking, once the change is verified
+  (batch merged together, suite run locally/in the container). Never ask the owner
+  about a merge in any form: verify, merge, then report.
 - The scratchpad worktrees under `AppData/Local/Temp/claude/s/*/scratchpad/` are
   live local-only work, not review leftovers. Do not discard them.
 
@@ -27,9 +54,20 @@ owner chats and previously lived only in `docs/reviews/HANDOVER-*.txt`.
 - There is no branch protection on this repo: failing checks never block a merge.
   That makes reading them your job, not the gate's. Since 2026-12-26 CI actually
   runs (see CI below), so a red check is now information, not noise — never merge
-  past one without reading the log and saying what it was.
+  past one without reading the log and saying what it was. **Exception: until
+  2027-01-01, CI is off (see CI below). Merge on local and container checks, and
+  say the PR had no CI.**
 
 ## CI
+
+> **CI IS OFF UNTIL 2027-01-01. Do not try it.** The owner has no Actions
+> billing left until then (owner, 2026-12-28). Since about 21:00 UTC on
+> 2026-12-27, every job dies in 6-17 s with no runner, and GitHub says "recent
+> account payments have failed". This applies to every chat. Until that date:
+> do not re-run CI, read CI logs, or try to fix red checks, and ignore Auto-fix
+> CI-failure events. Verify with local and container runs, and say plainly that
+> a PR merged with no CI. From 2027-01-01 the rest of this section applies again;
+> delete this notice once a run goes green.
 
 **CI works. Read it.** The owner cleared the Actions billing block on 2026-12-26;
 run 51983938775 went green on all 13 jobs at 17:39. Before that, Actions had
@@ -57,10 +95,21 @@ Anything editing `src/docking_pro/pipeline/` or `src/docking_pro/viz/` must run 
 **Opus 5**. Opus 5.5 and 5.6 are both stopped by the bio safety classifier on those
 files. If flagged, switch model — never narrow the task.
 
-**Opus 5 always runs at high effort, never medium** (owner rule, 2026-12-27, standing
-forever). Every session started or switched onto Opus 5 — workers, owner/main chats,
-and any session a handover creates — gets `effort: high` set explicitly, not
-inherited. Every handover or new-chat prompt must restate this rule.
+**Opus 5 always runs at extra high effort, never high and never medium** (owner rule,
+2026-12-28, standing forever; raised from `high`, which held for one day). Every
+session started or switched onto Opus 5 — workers, owner/main chats, and any session
+a handover creates — gets `effort: xhigh` set explicitly, not inherited. The app's
+menu calls that level **Extra**. Every handover or new-chat prompt must restate this.
+
+**If Opus 5.5 (or 5.6) is flagged by the safety classifier in any chat, switch that
+chat to Opus 5 at extra high immediately — do not ask first** (owner rule, 2026-12-28).
+Re-brief the session rather than rebuilding its worktree, and never narrow the task to
+get past a flag.
+
+The app applies an effort level only where it can tell the level is available and not
+above the asking session's own, so a worker started from a lower-effort session may not
+get `xhigh` at start. Set it explicitly and check; if it is refused, say so rather than
+assuming it applied.
 
 ## Running the suite
 
@@ -74,6 +123,16 @@ inherited. Every handover or new-chat prompt must restate this rule.
 - From Git Bash, `docker exec -e VAR=/path` is mangled unless **both**
   `MSYS_NO_PATHCONV=1` and `MSYS2_ARG_CONV_EXCL='*'` are set.
 - Serialize suite runs. Never two at once; give each leg a private `TMPDIR`/`TEMP`/`TMP`.
+- **Sharing the machine.** One heavy run at a time across every chat, held by a lock
+  directory outside the repo: `C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock`.
+  Take it with `mkdir`, which fails when another chat holds it — retry every 60 s.
+  Take the lock **first**, then check `docker ps` shows nothing but `docking-pro-api`;
+  checking Docker first lets you start in the gap between another chat's containers
+  while it still holds the lock. Release it in a shell trap on EXIT/INT/TERM, guarded
+  by a flag set only when your own `mkdir` succeeded, so a dying run can neither strand
+  the lock nor release one it did not take. Never remove a lock you did not take — tell
+  the master chat. Label every timing run with whether it ran alone: a run that
+  overlapped a foreign container is not a measurement.
 
 ## How to report
 
