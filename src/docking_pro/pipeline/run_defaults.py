@@ -110,6 +110,41 @@ def effective_enable_plip(
     return want
 
 
+def plip_hbond_tier_downgrade_warning(
+    required_hbond_residues: str | list[str] | None,
+) -> str:
+    """The user-facing line for a post-dock H-bond filter dropped by the tier gate.
+
+    :func:`effective_enable_plip` returning ``False`` is the intended tier policy.
+    Returning it without a line on the delivered artefact was defect D7 of the
+    2026-12-27 verification audit: an Academic run configured with
+    ``post_dock_enforce_hbond`` exited 0, applied no pharmacophore filter, and
+    said so only in a ``logger.warning`` that died with the process. This is the
+    text that goes in the run manifest's ``warnings``, from where
+    ``docking_pro.export.report_export.build_run_caveats`` carries it into the
+    Run Caveats of every export surface.
+
+    It names three things on purpose - the residues that were asked for, the
+    capability the tier does not include, and the fact that nothing was filtered
+    - because a reader who cannot tell which poses were never excluded cannot
+    tell what the hit list means.
+    """
+    residues = (
+        required_hbond_residues
+        if isinstance(required_hbond_residues, list)
+        else parse_required_residues(required_hbond_residues)
+    )
+    residue_text = ", ".join(str(r) for r in residues) if residues else "the requested residues"
+    return (
+        f"Post-dock H-bond pharmacophore enforcement was requested on {residue_text}, "
+        "but PLIP interaction profiling is not included in the "
+        f"{get_tier_manager().display_name()} tier. The filter did not run: no pose "
+        "was excluded for a missing required H-bond, and this run produced no "
+        "interaction profile. No pose in this report was checked against the "
+        "requested pharmacophore."
+    )
+
+
 def pipeline_options_from_workflow(
     workflow: dict[str, Any] | None,
     *,

@@ -679,7 +679,10 @@ def _run_pipeline_locked(
     allow_flexible_rigid_fallback = bool(workflow_cfg.get("allow_flexible_rigid_fallback", False))
 
     if post_dock_enforce_hbond and required_hbond_residues and not enable_plip:
-        from docking_pro.pipeline.run_defaults import effective_enable_plip
+        from docking_pro.pipeline.run_defaults import (
+            effective_enable_plip,
+            plip_hbond_tier_downgrade_warning,
+        )
 
         enable_plip = effective_enable_plip(
             False,
@@ -691,10 +694,14 @@ def _run_pipeline_locked(
                 "Post-dock H-bond pharmacophore enforcement requires PLIP — enabling PLIP for this run"
             )
         else:
-            logger.warning(
-                "Post-dock H-bond pharmacophore enforcement requested PLIP, but PLIP is not "
-                "enabled for this tier — continuing without PLIP / H-bond enforcement"
-            )
+            # D7: the tier policy is correct, but dropping a filter the user
+            # specified has to reach the artefact, not just stderr. add_run_warning
+            # puts it in manifest.json's ``warnings``, which build_run_caveats
+            # reads back into the Run Caveats of the PDF, CSV and methods text.
+            # This is the only record that survives the process.
+            downgrade = plip_hbond_tier_downgrade_warning(required_hbond_residues)
+            logger.warning(downgrade)
+            add_run_warning(downgrade)
             post_dock_enforce_hbond = False
 
     allow_desalt = bool(workflow_cfg.get("allow_desalt", True))
@@ -1593,6 +1600,16 @@ def _run_pipeline_locked(
                 "merge_mode": merge_mode,
                 "report_all": report_all,
                 "post_dock_hbond_skips": post_dock_hbond_skips,
+                # D7: what the pharmacophore filter actually did, not what the
+                # config asked for. The skips list cannot carry this — empty
+                # means both "ran and excluded nothing" and "never ran" — and
+                # the config snapshot still says the filter was requested, so
+                # the methods paragraph had nothing truthful to key off. A run
+                # that predates this key, or one that crashed before the
+                # manifest, reports the filter as unrecorded rather than done.
+                "post_dock_hbond_enforced": bool(
+                    post_dock_enforce_hbond and required_hbond_residues
+                ),
                 "flex_rigid_fallback_warnings": [
                     w for w in (run_warnings or []) if "rigid receptor" in w.lower()
                 ],
