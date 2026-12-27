@@ -364,3 +364,52 @@ def test_a_report_says_which_update_address_this_install_asks(install, monkeypat
 
     monkeypatch.setenv("DOCKING_PRO_UPDATE_CHECK", "0")
     assert report_routes.collect_facts()["updates"]["checks_enabled"] is False
+
+
+# ------------------------- the fixed-in lookup and the documented update rule
+
+
+class _NoNetwork:
+    """Stands in for ``urllib.request.urlopen`` and records every attempt."""
+
+    def __init__(self):
+        self.asked: list[str] = []
+
+    def __call__(self, request, *args, **kwargs):
+        self.asked.append(getattr(request, "full_url", str(request)))
+        raise OSError("no network in this test")
+
+
+@pytest.fixture
+def unconfigured(install, monkeypatch):
+    """An Academic install with no update address of its own: only the shipped default."""
+    for key in ("UPDATE_MANIFEST_URL", "UPDATE_CHECK", "LICENSE_KEY", "TIER"):
+        monkeypatch.delenv(f"DOCKING_PRO_{key}", raising=False)
+    from docking_pro.updates import source
+
+    spy = _NoNetwork()
+    monkeypatch.setattr("urllib.request.urlopen", spy)
+    assert report_routes.product_config().get("update_manifest_url") == source.SHIPPED_MANIFEST_URL, (
+        "precondition: the install falls back to the shipped address"
+    )
+    return spy
+
+
+def test_opening_report_this_problem_asks_no_server_on_an_unconfigured_install(client, unconfigured):
+    """The shipped address is asked only when the user clicks Check for updates (updates/source.py)."""
+    body = client.get("/ui/product/report/fixed/E3002").json()
+    assert body == {"code": "E3002", "fixed_in": None}
+    assert unconfigured.asked == [], "no outbound request may be attempted"
+
+
+def test_an_explicitly_configured_address_is_still_asked_for_fixed_in(client, unconfigured, monkeypatch):
+    monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", "https://mirror.example/stable/latest.json")
+    client.get("/ui/product/report/fixed/E3002")
+    assert unconfigured.asked == ["https://mirror.example/stable/latest.json"]
+
+
+def test_update_check_off_stops_the_fixed_in_lookup(client, unconfigured, monkeypatch):
+    monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", "https://mirror.example/stable/latest.json")
+    monkeypatch.setenv("DOCKING_PRO_UPDATE_CHECK", "0")
+    assert client.get("/ui/product/report/fixed/E3002").json()["fixed_in"] is None
+    assert unconfigured.asked == []

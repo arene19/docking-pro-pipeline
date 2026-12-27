@@ -609,15 +609,27 @@ def register_report_routes(router: APIRouter, *, auth_fn) -> None:
         offer **Fixed in 1.0.6 · Update now** before anybody writes a report at
         all. Until the manifest exists this answers ``{"fixed_in": null}``,
         which the UI treats as "say nothing".
+
+        The UI asks this as soon as the report form opens, so it asks no server
+        unless an update address was configured on purpose: the build's shipped
+        default is asked only when the user clicks "Check for updates"
+        (:mod:`docking_pro.updates.source`). ``DOCKING_PRO_UPDATE_CHECK=0``
+        stops it either way.
         """
         auth_fn(x_api_key)
         clean = re.sub(r"[^A-Za-z0-9]", "", code)[:10]
         url = http_url(product_config().get("update_manifest_url"))
         if not clean or not url:
             return {"code": clean, "fixed_in": None}
-        try:
-            from docking_pro.api.product_routes import check_for_update
+        from docking_pro.api.product_routes import (
+            check_for_update,
+            manifest_url_is_shipped_default,
+            update_checks_enabled,
+        )
 
+        if not update_checks_enabled() or manifest_url_is_shipped_default(url):
+            return {"code": clean, "fixed_in": None}
+        try:
             info = check_for_update(url, product_version())
         except Exception as exc:  # a version check must never break an error view
             logger.info("Fixed-in lookup failed for %s: %s", clean, exc)
