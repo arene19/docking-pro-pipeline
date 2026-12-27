@@ -1600,6 +1600,16 @@ def _run_pipeline_locked(
                 "merge_mode": merge_mode,
                 "report_all": report_all,
                 "post_dock_hbond_skips": post_dock_hbond_skips,
+                # D7: what the pharmacophore filter actually did, not what the
+                # config asked for. The skips list cannot carry this — empty
+                # means both "ran and excluded nothing" and "never ran" — and
+                # the config snapshot still says the filter was requested, so
+                # the methods paragraph had nothing truthful to key off. A run
+                # that predates this key, or one that crashed before the
+                # manifest, reports the filter as unrecorded rather than done.
+                "post_dock_hbond_enforced": bool(
+                    post_dock_enforce_hbond and required_hbond_residues
+                ),
                 "flex_rigid_fallback_warnings": [
                     w for w in (run_warnings or []) if "rigid receptor" in w.lower()
                 ],

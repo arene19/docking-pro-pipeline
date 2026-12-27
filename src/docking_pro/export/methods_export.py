@@ -58,6 +58,10 @@ def _context_from_manifest(manifest: dict[str, Any], snapshot: dict[str, Any] | 
         "receptor_names": receptor_names,
         "ligand_count": len(ligands),
         "workflow": (snapshot or {}).get("workflow") or manifest.get("workflow") or {},
+        # Read from the manifest, never from the snapshot: the snapshot is the
+        # config the run was given, and the whole point of this key is that the
+        # run may not have done what the config asked. None means unrecorded.
+        "hbond_enforced": (manifest.get("workflow") or {}).get("post_dock_hbond_enforced"),
         "environment": manifest.get("environment") or {},
         "run_id": manifest.get("run_id"),
         "warning_count": len(manifest.get("warnings") or []),
@@ -76,6 +80,8 @@ def _context_from_config(config: dict[str, Any]) -> dict[str, Any]:
         "environment": {},
         "run_id": None,
         "warning_count": 0,
+        # No run, so nothing ran: a config alone can never evidence a filter.
+        "hbond_enforced": None,
     }
 
 
@@ -208,8 +214,24 @@ def _plip_clause(workflow: dict[str, Any]) -> str:
     return ""
 
 
-def _ligand_prep_clause(workflow: dict[str, Any], dock_params: dict[str, Any]) -> str:
-    """Describe ligand enumeration / covalent / flex choices actually used."""
+def _ligand_prep_clause(
+    workflow: dict[str, Any],
+    dock_params: dict[str, Any],
+    *,
+    hbond_enforced: bool | None = None,
+) -> str:
+    """Describe ligand enumeration / covalent / flex choices actually used.
+
+    ``hbond_enforced`` is the run's own record of whether the post-dock
+    pharmacophore filter ran (``manifest.workflow.post_dock_hbond_enforced``);
+    ``None`` means the run did not record it. Defect D7 of the 2026-12-27
+    verification audit: this clause claimed "poses were filtered for required
+    hydrogen-bond residues" from ``required_hbond_residues`` being set in the
+    config, which on an Academic run - where PLIP is not licensed and the filter
+    is dropped - put a false claim in the paragraph this project builds to be
+    pasted into a paper. Same class as D1, which was the engine label in this
+    same file: key off what the run recorded, never off what it was asked for.
+    """
     bits: list[str] = []
     if workflow.get("physiological_protonation"):
         ph = workflow.get("physiological_ph", 7.4)
@@ -225,7 +247,18 @@ def _ligand_prep_clause(workflow: dict[str, Any], dock_params: dict[str, Any]) -
         bits.append("selected receptor side chains were treated as flexible")
     pharm = workflow.get("required_hbond_residues") or workflow.get("pharmacophore_residues")
     if pharm:
-        bits.append("poses were filtered for required hydrogen-bond residues")
+        if hbond_enforced is True:
+            bits.append("poses were filtered for required hydrogen-bond residues")
+        elif hbond_enforced is False:
+            bits.append(
+                "required hydrogen-bond residues were configured but no "
+                "pharmacophore filter was applied to the poses"
+            )
+        else:
+            bits.append(
+                "required hydrogen-bond residues were configured; whether the "
+                "pharmacophore filter ran was not recorded for this run"
+            )
     if not bits:
         return ""
     if len(bits) == 1:
@@ -255,7 +288,9 @@ def build_methods_paragraph(
     conformer_text = _conformer_clause(dock_params)
     if conformer_text:
         sentences.append(conformer_text)
-    ligand_text = _ligand_prep_clause(workflow, dock_params)
+    ligand_text = _ligand_prep_clause(
+        workflow, dock_params, hbond_enforced=ctx.get("hbond_enforced")
+    )
     if ligand_text:
         sentences.append(ligand_text)
     receptor_text = _receptor_clause(ctx["receptors"], workflow)

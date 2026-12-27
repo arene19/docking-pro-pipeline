@@ -324,6 +324,11 @@ def _hbond_test_config_two_residues() -> dict:
     return config
 
 
+#: The sentence ``methods_export._ligand_prep_clause`` appends when it believes
+#: the pharmacophore filter ran. Asserted on in both directions below.
+FILTER_CLAIM = "poses were filtered for required hydrogen-bond residues"
+
+
 def _downgrade_warnings(texts) -> list[str]:
     """Entries that disclose the PLIP/H-bond tier downgrade, by content.
 
@@ -416,12 +421,31 @@ def test_academic_run_records_the_plip_hbond_downgrade_on_the_artefact(
     )
     assert "did not run" in pdf_text.lower()
 
+    # Third surface: the methods paragraph, the text built to be pasted into a
+    # paper. It is keyed off the run's own config snapshot, which still carries
+    # required_hbond_residues, so before this fix it asserted the filtering
+    # happened on exactly this run.
+    from docking_pro.export.methods_export import build_methods_paragraph
+
+    paragraph = build_methods_paragraph(run_id=run_id)
+    assert FILTER_CLAIM not in paragraph.lower(), (
+        "the methods paragraph still claims poses were filtered on a run where "
+        "the pharmacophore filter never ran"
+    )
+    assert "no pharmacophore filter was applied" in paragraph.lower()
+
 
 def test_pro_run_gains_no_tier_downgrade_caveat(hbond_station) -> None:
     """The regression this fix could cause: Pro licenses PLIP, the filter runs,
-    and the report must not claim anything was dropped."""
+    and the report must not claim anything was dropped.
+
+    Uses ASP217, the residue ``_THIS_RUN_CONTACTS`` actually profiles, so the
+    filter runs *and* passes a ligand. A run that filtered everything out would
+    also prove the filter ran, but it would end "failed", and that is not what a
+    customer's Pro report looks like.
+    """
     station_id, tmp_path = hbond_station
-    config = _hbond_test_config_two_residues()
+    config = _hbond_test_config()
     config_path = _seed_station_artifacts(station_id, tmp_path)
     save_station_config(station_id, config)
 
@@ -440,3 +464,61 @@ def test_pro_run_gains_no_tier_downgrade_caveat(hbond_station) -> None:
     joined = " ".join(str(w) for w in (manifest.get("warnings") or [])).lower()
     assert "not included in the" not in joined
     assert "pharmacophore enforcement" not in joined
+
+    # And the methods paragraph must still make the claim, because on Pro it is
+    # true. Muting a true claim would be the other half of this regression.
+    from docking_pro.export.methods_export import build_methods_paragraph
+
+    paragraph = build_methods_paragraph(run_id=run_id)
+    assert FILTER_CLAIM in paragraph.lower(), (
+        "a Pro run did apply the filter; the methods paragraph must say so"
+    )
+    assert manifest.get("workflow", {}).get("post_dock_hbond_enforced") is True
+
+
+def test_methods_paragraph_reports_an_unrecorded_filter_as_unrecorded(
+    tmp_path, monkeypatch
+) -> None:
+    """A run predating this record must not have the claim assumed for it.
+
+    Follows ``_gnina_clause``: a thing the run did not record is reported as
+    unrecorded rather than assumed, because the paragraph is written to be
+    pasted into a paper.
+    """
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    monkeypatch.setenv("DOCKING_PRO_STATION", "MethodsNoRecord")
+    from docking_pro.paths import clear_paths_cache, get_project_root, set_active_station
+
+    get_project_root.cache_clear()
+    clear_paths_cache()
+    set_active_station("MethodsNoRecord")
+    try:
+        run_dir = tmp_path / "workspaces" / "MethodsNoRecord" / "runs" / "run_old"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "run_id": "run_old",
+                    "status": "completed",
+                    # No post_dock_hbond_enforced key: written before the record
+                    # existed. The skips list being empty cannot distinguish
+                    # "ran and excluded nothing" from "never ran".
+                    "workflow": {"post_dock_hbond_skips": []},
+                    "inputs": {"docking_params": {"scoring_engine": "vina"}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        (run_dir / "config_snapshot.yaml").write_text(
+            "workflow:\n  post_dock_enforce_hbond: true\n"
+            "  required_hbond_residues: ASP25,ASP29\n",
+            encoding="utf-8",
+        )
+
+        from docking_pro.export.methods_export import build_methods_paragraph
+
+        paragraph = build_methods_paragraph(run_id="run_old")
+        assert FILTER_CLAIM not in paragraph.lower()
+        assert "was not recorded" in paragraph.lower()
+    finally:
+        set_active_station(None)
