@@ -16,6 +16,34 @@ SCIENTIFIC_LIMITATIONS_DOC = "docs/SCIENTIFIC_LIMITATIONS.md"
 
 LIMITATIONS_TITLE = "Scientific limitations"
 
+#: The one sentence every text that names a withheld column must carry.
+#:
+#: A "withheld" column is one whose surface declaration in
+#: ``docking_pro.export.derived_columns`` says it reaches no customer export
+#: surface — today, the five consensus columns.  Six texts used to name them as
+#: *reported* while they reached nothing (defect D2 of the 2026-12-27 audit),
+#: so the rule is now mechanical rather than remembered:
+#: ``tests/test_column_surface_conformance.py`` finds every file that names a
+#: withheld column and fails unless that file also carries
+#: :data:`WITHHELD_COLUMN_SCOPE_MARKER`.  A reader who meets the name therefore
+#: meets its scope in the same document.
+WITHHELD_COLUMN_SCOPE_NOTE = (
+    "Where the consensus columns live: Consensus_Rank, Consensus_Engines, "
+    "Rank_Disagreement, Consensus_Score and Consensus_Method are written to the "
+    "run's results/docked_poses/<target>/<target>_screening_results.csv and are "
+    "reachable through the Python API (docking_pro.pipeline.consensus). They are "
+    "not in the exported CSV, the Excel workbook, the PDF report, the "
+    "/results/export payload or the results table, because consensus is off by "
+    "default and every exported column is materialised on every row - exporting "
+    "them would ship permanently-empty columns to runs that never asked for "
+    "consensus. See docs/decisions/DERIVED_COLUMN_SURFACES.md."
+)
+
+#: The substring the conformance test looks for. Short enough to survive
+#: reflowing and markdown emphasis, specific enough that it cannot appear by
+#: accident.
+WITHHELD_COLUMN_SCOPE_MARKER = "Where the consensus columns live:"
+
 LIMITATIONS_BULLETS: tuple[str, ...] = (
     "Docking scores (AutoDock Vina / Vinardo / GNINA) are approximate free-energy proxies "
     "for ranking, not calibrated binding affinities (Kd, IC50).",
