@@ -30,6 +30,13 @@ from typing import Any, Literal
 
 HeteroDisposition = Literal["keep", "remove"]
 
+#: The one wording for "tautomer enumeration was asked for but the tier does not
+#: license it". ``dry_run`` raises it as a config error before a run starts, and
+#: :meth:`LigandPrepPolicy.from_config` records it on the policy when a run goes
+#: ahead anyway with enumeration dropped, so the manifest -- and the methods
+#: paragraph built from it -- say the same thing the validator would have said.
+TAUTOMER_ENUM_TIER_MESSAGE = "Tautomer enumeration requires Pro tier (DOCKING_PRO_TIER=pro)."
+
 #: Per-receptor (or workflow) key that keeps metals and cofactors in one step,
 #: instead of setting ``prep_ions`` and ``prep_cofactors`` separately. It is
 #: the first-class form of the behaviour the validation benchmark has always
@@ -419,6 +426,13 @@ class LigandPrepPolicy:
     max_protonation_states: int = 2
     protonation_dominant_only: bool = False
     tautomers: bool = False
+    #: What the config asked for, as opposed to ``tautomers``, which is what the
+    #: run will actually do. The two differ when the tier does not license
+    #: :attr:`~docking_pro.licensing.tier_manager.Feature.TAUTOMER_ENUM`.
+    tautomers_requested: bool = False
+    #: Why ``tautomers`` is False while ``tautomers_requested`` is True; ``None``
+    #: when they agree.
+    tautomer_note: str | None = None
     max_tautomers: int = 3
     stereoisomers: bool = False
     max_stereoisomers: int = 8
@@ -435,6 +449,8 @@ class LigandPrepPolicy:
             "max_protonation_states": int(self.max_protonation_states),
             "protonation_dominant_only": bool(self.protonation_dominant_only),
             "tautomers": bool(self.tautomers),
+            "tautomers_requested": bool(self.tautomers_requested),
+            "tautomer_note": self.tautomer_note,
             "tautomer_engine": "rdkit-MolStandardize" if self.tautomers else None,
             "max_tautomers": int(self.max_tautomers),
             "stereoisomers": bool(self.stereoisomers),
@@ -468,13 +484,31 @@ class LigandPrepPolicy:
             except (TypeError, ValueError):
                 return default
 
+        # Record the OUTCOME, not the request. ``orchestrator.run_pipeline``
+        # enumerates tautomers only when the tier licenses the feature *and* the
+        # workflow asked for it, so a policy that mirrored the config key alone
+        # put "tautomers were enumerated" in the manifest -- and from there into
+        # the methods paragraph -- for every Academic run with the box ticked.
+        # Imported here rather than at module scope: this module is otherwise
+        # dependency-free and is imported from the licensing-adjacent side.
+        from docking_pro.licensing.tier_manager import Feature, get_tier_manager
+
+        tautomers_requested = bool(wf.get("tautomer_enum", False))
+        tautomers_licensed = get_tier_manager().is_feature_enabled(Feature.TAUTOMER_ENUM)
+        tautomers_ran = tautomers_requested and tautomers_licensed
+        tautomer_note = (
+            TAUTOMER_ENUM_TIER_MESSAGE if tautomers_requested and not tautomers_licensed else None
+        )
+
         return cls(
             ph=_float(wf.get("physiological_ph"), 7.4),
             desalt=bool(wf.get("allow_desalt", True)),
             protonation=bool(wf.get("physiological_protonation", True)),
             max_protonation_states=_int(wf.get("max_protonation_states"), 2),
             protonation_dominant_only=bool(wf.get("protonation_dominant_only", False)),
-            tautomers=bool(wf.get("tautomer_enum", False)),
+            tautomers=tautomers_ran,
+            tautomers_requested=tautomers_requested,
+            tautomer_note=tautomer_note,
             max_tautomers=_int(wf.get("max_tautomers"), 3),
             stereoisomers=bool(wf.get("stereo_enum", False)),
             max_stereoisomers=_int(wf.get("max_stereoisomers"), 8),

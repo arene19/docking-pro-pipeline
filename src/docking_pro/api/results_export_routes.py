@@ -2291,7 +2291,11 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
 
             master = _load_master(station_id)
             resolved = _methods_run_id(view_scope, run_id)
-            text = build_methods_paragraph(master, run_id=resolved)
+            # This route returns the paragraph alone -- it exports no table, so
+            # there is no collapse choice for it to describe. The table routes
+            # above all pass ``collapse_by_parent=False``, so even a joined-up
+            # claim would be "not collapsed"; None states nothing instead.
+            text = build_methods_paragraph(master, run_id=resolved, collapse_by_parent=None)
             return {
                 "station_id": station_id,
                 "run_id": resolved,

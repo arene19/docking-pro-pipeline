@@ -22,7 +22,7 @@ from docking_pro.pipeline.config_utils import (
 from docking_pro.pipeline.covalent_prep import stored_ligand_warhead, validate_covalent_residue
 from docking_pro.workflow.ensemble_io import list_configured_ensemble_members
 from docking_pro.pipeline.grid_box import oversized_grid_error, resolve_docking_box
-from docking_pro.pipeline.prep_policy import ReceptorPrepPolicy
+from docking_pro.pipeline.prep_policy import TAUTOMER_ENUM_TIER_MESSAGE, ReceptorPrepPolicy
 from docking_pro.pipeline.protein_prep import (
     download_pdb,
     normalize_chain_selection,
@@ -431,7 +431,7 @@ def validate_pipeline_config(
         elif not is_gnina_available():
             result.errors.append(GNINA_GPU_ONLY_MESSAGE)
     if workflow_cfg.get("tautomer_enum") and not tier_manager.is_feature_enabled(Feature.TAUTOMER_ENUM):
-        result.errors.append("Tautomer enumeration requires Pro tier (DOCKING_PRO_TIER=pro).")
+        result.errors.append(TAUTOMER_ENUM_TIER_MESSAGE)
 
     _check_scoring_consensus(result, dock_cfg, tier_manager)
 

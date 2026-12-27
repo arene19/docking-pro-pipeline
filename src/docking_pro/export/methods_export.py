@@ -62,10 +62,31 @@ def _context_from_manifest(manifest: dict[str, Any], snapshot: dict[str, Any] | 
         # config the run was given, and the whole point of this key is that the
         # run may not have done what the config asked. None means unrecorded.
         "hbond_enforced": (manifest.get("workflow") or {}).get("post_dock_hbond_enforced"),
+        # Same rule for tautomers: ``ligand_prep.policy.tautomers`` is the run's
+        # record of what ligand prep actually did (``prep_policy`` resolves it
+        # from the request *and* the licensed feature), while the config key
+        # ``workflow.tautomer_enum`` is only the request. None means unrecorded.
+        **_tautomer_record(manifest),
         "environment": manifest.get("environment") or {},
         "run_id": manifest.get("run_id"),
         "warning_count": len(manifest.get("warnings") or []),
         "status": manifest.get("status"),
+    }
+
+
+def _tautomer_record(manifest: dict[str, Any]) -> dict[str, Any]:
+    """What the run recorded about tautomer enumeration.
+
+    ``None`` for every key when the manifest predates the record, which the
+    clause reports as unrecorded rather than guessing either way.
+    """
+    policy = ((manifest.get("ligand_prep") or {}).get("policy")) or {}
+    ran = policy.get("tautomers")
+    requested = policy.get("tautomers_requested")
+    return {
+        "tautomers_enumerated": None if ran is None else bool(ran),
+        "tautomers_requested": None if requested is None else bool(requested),
+        "tautomer_note": policy.get("tautomer_note"),
     }
 
 
@@ -82,6 +103,9 @@ def _context_from_config(config: dict[str, Any]) -> dict[str, Any]:
         "warning_count": 0,
         # No run, so nothing ran: a config alone can never evidence a filter.
         "hbond_enforced": None,
+        "tautomers_enumerated": None,
+        "tautomers_requested": None,
+        "tautomer_note": None,
     }
 
 
@@ -219,6 +243,10 @@ def _ligand_prep_clause(
     dock_params: dict[str, Any],
     *,
     hbond_enforced: bool | None = None,
+    tautomers_enumerated: bool | None = None,
+    tautomers_requested: bool | None = None,
+    tautomer_note: str | None = None,
+    collapse_by_parent: bool | None = None,
 ) -> str:
     """Describe ligand enumeration / covalent / flex choices actually used.
 
@@ -231,14 +259,40 @@ def _ligand_prep_clause(
     is dropped - put a false claim in the paragraph this project builds to be
     pasted into a paper. Same class as D1, which was the engine label in this
     same file: key off what the run recorded, never off what it was asked for.
+
+    ``tautomers_enumerated`` is the same thing for tautomer enumeration
+    (``manifest.ligand_prep.policy.tautomers``), with ``tautomers_requested``
+    and ``tautomer_note`` carrying the request and the reason the two differ.
+    ``None`` means the run did not record it. This clause used to watch a
+    config key the pipeline never writes (``enumerate_tautomers``; the real one
+    is ``workflow.tautomer_enum``), so the paragraph silently omitted a step
+    that had happened -- and, read from the config alone, would have claimed
+    one that had not on an Academic run, where the feature is unlicensed and
+    ``orchestrator`` drops the expansion.
+
+    ``collapse_by_parent`` is not a run fact at all: collapsing enumerants to
+    parent compound IDs is a property of the table the caller is exporting
+    beside this paragraph, so it is passed in explicitly and claimed only when
+    the caller says True. ``None`` -- including every caller that exports no
+    table -- makes no claim either way.
     """
     bits: list[str] = []
     if workflow.get("physiological_protonation"):
         ph = workflow.get("physiological_ph", 7.4)
         bits.append(f"ligands were protonated at pH {ph}")
-    if workflow.get("enumerate_tautomers") or dock_params.get("enumerate_tautomers"):
+    requested = bool(tautomers_requested) or bool(workflow.get("tautomer_enum"))
+    if tautomers_enumerated is True:
         bits.append("tautomers were enumerated within configured limits")
-    if workflow.get("collapse_to_parent") or workflow.get("collapse_enumerants"):
+    elif requested:
+        if tautomers_enumerated is False:
+            detail = f" ({tautomer_note})" if tautomer_note else ""
+            bits.append(f"tautomer enumeration was requested but did not run{detail}")
+        else:
+            bits.append(
+                "tautomer enumeration was configured; whether it ran was not "
+                "recorded for this run"
+            )
+    if collapse_by_parent:
         bits.append("enumerants were collapsed to parent compound IDs for ranking")
     if workflow.get("covalent_docking") or dock_params.get("covalent"):
         bits.append("covalent docking restraints were applied")
@@ -270,8 +324,16 @@ def build_methods_paragraph(
     config: dict[str, Any] | None = None,
     *,
     run_id: str | None = None,
+    collapse_by_parent: bool | None = None,
 ) -> str:
-    """Return a manuscript-style methods blurb from the executed run manifest."""
+    """Return a manuscript-style methods blurb from the executed run manifest.
+
+    ``collapse_by_parent`` describes the table the caller is exporting alongside
+    this paragraph, not the run: pass the value handed to
+    :func:`~docking_pro.export.report_export.build_export_dataframe`. ``None``
+    (the default, and the right answer for any caller that exports no table)
+    makes no claim about collapsing.
+    """
     ctx = _resolve_context(config, run_id)
     dock_params = ctx["docking_params"]
     receptor_names = ctx["receptor_names"]
@@ -289,7 +351,13 @@ def build_methods_paragraph(
     if conformer_text:
         sentences.append(conformer_text)
     ligand_text = _ligand_prep_clause(
-        workflow, dock_params, hbond_enforced=ctx.get("hbond_enforced")
+        workflow,
+        dock_params,
+        hbond_enforced=ctx.get("hbond_enforced"),
+        tautomers_enumerated=ctx.get("tautomers_enumerated"),
+        tautomers_requested=ctx.get("tautomers_requested"),
+        tautomer_note=ctx.get("tautomer_note"),
+        collapse_by_parent=collapse_by_parent,
     )
     if ligand_text:
         sentences.append(ligand_text)
@@ -353,5 +421,8 @@ def export_methods_bytes(
     config: dict[str, Any] | None = None,
     *,
     run_id: str | None = None,
+    collapse_by_parent: bool | None = None,
 ) -> bytes:
-    return build_methods_paragraph(config, run_id=run_id).encode("utf-8")
+    return build_methods_paragraph(
+        config, run_id=run_id, collapse_by_parent=collapse_by_parent
+    ).encode("utf-8")
