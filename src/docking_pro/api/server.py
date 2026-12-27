@@ -644,6 +644,9 @@ def _run_options_from_payload(payload: DockJobRequestModel) -> PipelineRunOption
     )
     return PipelineRunOptions(
         enable_plip=enable_plip,
+        # The request itself, not the gate's answer: run_pipeline cannot
+        # disclose a refused PLIP request it cannot see (see PipelineRunOptions).
+        plip_requested=bool(payload.enable_plip),
         enable_flexible=payload.enable_flexible,
         force_reprotonation=payload.force_reprotonation,
         report_all=not payload.report_current_only,
@@ -660,6 +663,7 @@ def _run_options_from_request_dict(request: dict[str, Any]) -> PipelineRunOption
     )
     return PipelineRunOptions(
         enable_plip=enable_plip,
+        plip_requested=bool(request.get("enable_plip", False)),
         enable_flexible=bool(request.get("enable_flexible", True)),
         force_reprotonation=bool(request.get("force_reprotonation", False)),
         report_all=not bool(request.get("report_current_only", True)),
