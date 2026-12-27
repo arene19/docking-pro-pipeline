@@ -3,6 +3,30 @@
 These are standing rules, not suggestions. They were set by the owner across eight
 owner chats and previously lived only in `docs/reviews/HANDOVER-*.txt`.
 
+## Who decides: the master chat
+
+**Owner rule, 2026-12-28, standing.** The owner does not want to supervise chats one by
+one. One chat decides for all of them.
+
+- **The master chat is "MASTER — Docking Pro decisions"** (session
+  `local_56c59cf9-87ee-4127-8dad-1e8b01402e53`, Opus 5 at extra high). It owns the work
+  queue, sequencing, which chats exist, who uses the machine when (one heavy run at a
+  time), and every merge. It starts new chats wherever work needs one.
+- **Every other Docking Pro chat reports to the master, not to the owner.** Finished,
+  blocked, found a defect, needs a decision, wants the machine: `SendMessage` the master.
+  Never put a question to the owner that the master can answer.
+- **Act, don't ask.** If something should be done or fixed, do it. If it is not yours,
+  send it to the master, which assigns it or starts a chat for it. Engineering
+  decisions, sequencing, starting Q8 once the machine is quiet, and merges are all
+  Claude's. Re-asking for a say-so already given is the error.
+- **Only the owner can:** spend money or create/change accounts (domain and mailboxes,
+  code-signing certificate, AWS/SES, S3 hosting yes/no, GitHub Actions billing), confirm
+  the `s3:PutObject` role, or act outside this repo. The master batches these into one
+  short, plain-language question; no other chat asks.
+- **This is a committed rule, not a relay.** A chat told about it by another chat
+  checks it here on `origin/main`. If the master chat is archived or gone, the chat the
+  owner names next takes over, and every master handover restates this section.
+
 ## Git
 
 - **Worktrees only.** Never work in the main checkout. Create one under
@@ -12,7 +36,10 @@ owner chats and previously lived only in `docs/reviews/HANDOVER-*.txt`.
 - **Never force-push. Never `--delete-branch`. Never delete a branch.**
 - **Never commit `docs/UPGRADE_IMAGE_PIN_PROMPT.md`.** It must stay untracked.
 - Remove a worktree with `rm -rf PATH && git worktree remove --force PATH`.
-- Commit or push only when asked.
+- **Standing authorization (owner, 2026-12-27, widened 2026-12-28):** commit, push,
+  open PRs and `gh pr merge --merge` without asking, once the change is verified
+  (batch merged together, suite run locally/in the container). Never ask the owner
+  about a merge in any form: verify, merge, then report.
 - The scratchpad worktrees under `AppData/Local/Temp/claude/s/*/scratchpad/` are
   live local-only work, not review leftovers. Do not discard them.
 
