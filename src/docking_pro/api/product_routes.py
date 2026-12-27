@@ -65,6 +65,14 @@ from docking_pro.updates.source import (
 
 logger = get_logger(__name__)
 
+# Where "Report a problem" and the error view send a lab when nothing is
+# configured. Without it a report can only be saved to disk: the report
+# endpoint (plan step 15) is not deployed, so an install with neither an
+# endpoint nor an address has nowhere to send anything. A lab's own
+# config/product.yaml support_email, or DOCKING_PRO_SUPPORT_EMAIL, still wins.
+# Moves to an address on our own domain once there is one (plan, "Start now").
+SHIPPED_SUPPORT_EMAIL = "arene.docking.support@gmail.com"
+
 LEGAL_DOCS = {"eula": "eula.md", "privacy": "privacy.md"}
 PACKAGED_LEGAL_DIR = Path(__file__).resolve().parent.parent / "legal"
 MANIFEST_MAX_BYTES = 64 * 1024
@@ -104,6 +112,8 @@ def _config() -> dict[str, Any]:
         shipped = _shipped_manifest_url()
         if shipped:
             data["update_manifest_url"] = shipped
+    if not str(data.get("support_email") or "").strip() and SHIPPED_SUPPORT_EMAIL:
+        data["support_email"] = SHIPPED_SUPPORT_EMAIL
     return data
 
 
