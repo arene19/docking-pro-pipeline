@@ -37,6 +37,16 @@ HeteroDisposition = Literal["keep", "remove"]
 #: paragraph built from it -- say the same thing the validator would have said.
 TAUTOMER_ENUM_TIER_MESSAGE = "Tautomer enumeration requires Pro tier (DOCKING_PRO_TIER=pro)."
 
+#: The same, for stereoisomer enumeration. ``Feature.STEREOISOMER_ENUM`` is a
+#: Pro+ feature exactly like ``Feature.TAUTOMER_ENUM``, but the expansion ran
+#: ungated: ``orchestrator`` keyed straight off the config switch, and
+#: ``dry_run`` did not check it at all, so an Academic run that asked for
+#: stereoisomers got them. The gate now lives in one place --
+#: :meth:`LigandPrepPolicy.from_config` -- and both layers read that record.
+STEREOISOMER_ENUM_TIER_MESSAGE = (
+    "Stereoisomer enumeration requires Pro tier (DOCKING_PRO_TIER=pro)."
+)
+
 #: Per-receptor (or workflow) key that keeps metals and cofactors in one step,
 #: instead of setting ``prep_ions`` and ``prep_cofactors`` separately. It is
 #: the first-class form of the behaviour the validation benchmark has always
@@ -435,6 +445,13 @@ class LigandPrepPolicy:
     tautomer_note: str | None = None
     max_tautomers: int = 3
     stereoisomers: bool = False
+    #: What the config asked for, as opposed to ``stereoisomers``, which is what
+    #: the run will actually do. The two differ when the tier does not license
+    #: :attr:`~docking_pro.licensing.tier_manager.Feature.STEREOISOMER_ENUM`.
+    stereoisomers_requested: bool = False
+    #: Why ``stereoisomers`` is False while ``stereoisomers_requested`` is True;
+    #: ``None`` when they agree.
+    stereo_note: str | None = None
     max_stereoisomers: int = 8
     stereo_only_undefined: bool = True
     num_conformers: int = 20
@@ -454,6 +471,8 @@ class LigandPrepPolicy:
             "tautomer_engine": "rdkit-MolStandardize" if self.tautomers else None,
             "max_tautomers": int(self.max_tautomers),
             "stereoisomers": bool(self.stereoisomers),
+            "stereoisomers_requested": bool(self.stereoisomers_requested),
+            "stereo_note": self.stereo_note,
             "max_stereoisomers": int(self.max_stereoisomers),
             "stereo_only_undefined": bool(self.stereo_only_undefined),
             "embedding": "ETKDGv3",
@@ -500,6 +519,19 @@ class LigandPrepPolicy:
             TAUTOMER_ENUM_TIER_MESSAGE if tautomers_requested and not tautomers_licensed else None
         )
 
+        # Same gate for stereoisomers. Unlike tautomers, nothing checked this
+        # one at all: the orchestrator expanded on the config switch alone and
+        # ``dry_run`` had no stereo check, so an Academic run silently used a
+        # Pro feature. Recording the outcome here closes both layers at once --
+        # the orchestrator gates on ``stereoisomers`` and the validator raises
+        # ``STEREOISOMER_ENUM_TIER_MESSAGE`` from the same two facts.
+        stereo_requested = bool(wf.get("stereo_enum", False))
+        stereo_licensed = get_tier_manager().is_feature_enabled(Feature.STEREOISOMER_ENUM)
+        stereo_ran = stereo_requested and stereo_licensed
+        stereo_note = (
+            STEREOISOMER_ENUM_TIER_MESSAGE if stereo_requested and not stereo_licensed else None
+        )
+
         return cls(
             ph=_float(wf.get("physiological_ph"), 7.4),
             desalt=bool(wf.get("allow_desalt", True)),
@@ -510,7 +542,9 @@ class LigandPrepPolicy:
             tautomers_requested=tautomers_requested,
             tautomer_note=tautomer_note,
             max_tautomers=_int(wf.get("max_tautomers"), 3),
-            stereoisomers=bool(wf.get("stereo_enum", False)),
+            stereoisomers=stereo_ran,
+            stereoisomers_requested=stereo_requested,
+            stereo_note=stereo_note,
             max_stereoisomers=_int(wf.get("max_stereoisomers"), 8),
             stereo_only_undefined=bool(wf.get("stereo_only_undefined", True)),
             num_conformers=_int(dock.get("num_conformers"), 20),

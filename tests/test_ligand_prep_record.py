@@ -106,8 +106,12 @@ def test_generate_3d_conformers_fills_embedding_record(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------
 
 
-def test_ligand_prep_summary_resolves_variant_lineage(tmp_path: Path) -> None:
+def test_ligand_prep_summary_resolves_variant_lineage(tmp_path: Path, monkeypatch) -> None:
     """A docked protomer of a stereoisomer must resolve back to the parent."""
+    # Pro: ``stereoisomers`` is now the recorded outcome, so the policy only
+    # says an expansion happened on a tier that licenses one. This test is
+    # about lineage resolution, not licensing.
+    monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
     policy = LigandPrepPolicy.from_config({"stereo_enum": True}, {"num_conformers": 7})
     (tmp_path / "lig_R_prot_1.prep_tool").write_text("meeko", encoding="utf-8")
 

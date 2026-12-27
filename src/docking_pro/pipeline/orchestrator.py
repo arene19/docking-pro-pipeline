@@ -727,6 +727,10 @@ def _run_pipeline_locked(
     stereo_base_map: dict[str, str] = {}
     ligand_policy = LigandPrepPolicy.from_config(workflow_cfg, config.get("docking_params") or {})
     smiles_before_expansion = dict(flat_ligands)
+    # ``ligand_policy.stereoisomers`` is the recorded OUTCOME -- requested AND
+    # licensed -- not the config switch. Gating on the switch ran a Pro feature
+    # (``Feature.STEREOISOMER_ENUM``) on every tier; gating on the record keeps
+    # this branch and ``dry_run``'s validator from ever disagreeing again.
     if ligand_policy.stereoisomers:
         flat_ligands, stereo_base_map = expand_ligands_with_stereoisomers(
             flat_ligands,
