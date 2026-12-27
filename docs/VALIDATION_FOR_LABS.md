@@ -188,9 +188,16 @@ second scoring function called **Vinardo** (Quiroga & Villarreal, 2016). It
 then combines the two *rankings* (never the scores, which are on different
 scales) into a **consensus rank**. It also reports **`Rank_Disagreement`**: how
 far apart the two engines placed each compound. This is off by default, and it
-roughly doubles to triples run time. The consensus columns are written to the
-run's results file and the Python API. They are not yet in the exported CSV,
-Excel or PDF.
+roughly doubles to triples run time.
+
+**Where the consensus columns live:** `Consensus_Rank`, `Consensus_Engines`,
+`Rank_Disagreement`, `Consensus_Score` and `Consensus_Method` are written to the
+run's own results file, `results/docked_poses/<target>/<target>_screening_results.csv`,
+and are reachable from the Python API. They are **not** in the exported CSV, the
+Excel workbook, the PDF report, the `/results/export` payload or the results
+table on screen. Consensus is off by default and every exported column must have
+a value in every row, so exporting them would ship permanently empty columns to
+every run that never asked for consensus.
 
 **What the literature says it is good for.**
 - Combining several scoring functions has repeatedly been reported to cut false
