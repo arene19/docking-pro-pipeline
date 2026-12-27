@@ -678,22 +678,30 @@ def _run_pipeline_locked(
 
     allow_flexible_rigid_fallback = bool(workflow_cfg.get("allow_flexible_rigid_fallback", False))
 
-    if post_dock_enforce_hbond and required_hbond_residues and not enable_plip:
-        from docking_pro.pipeline.run_defaults import (
-            effective_enable_plip,
-            plip_hbond_tier_downgrade_warning,
-        )
+    # Every PLIP decision goes through the tier gate, including a caller that
+    # passed ``enable_plip=True`` itself. This used to be entered only when
+    # post-dock H-bond enforcement wanted PLIP implicitly, so an explicit
+    # ``run_pipeline(enable_plip=True)`` -- reachable by hand-editing the
+    # config on a self-hosted install -- ran PLIP on a tier that does not
+    # license Feature.PLIP, with no gate and nothing said.
+    from docking_pro.pipeline.run_defaults import (
+        effective_enable_plip,
+        plip_hbond_tier_downgrade_warning,
+        plip_tier_downgrade_warning,
+    )
 
-        enable_plip = effective_enable_plip(
-            False,
-            True,
-            required_hbond_residues,
-        )
-        if enable_plip:
+    plip_requested = bool(enable_plip)
+    enable_plip = effective_enable_plip(
+        plip_requested,
+        post_dock_enforce_hbond,
+        required_hbond_residues,
+    )
+    if post_dock_enforce_hbond and required_hbond_residues:
+        if enable_plip and not plip_requested:
             logger.warning(
                 "Post-dock H-bond pharmacophore enforcement requires PLIP — enabling PLIP for this run"
             )
-        else:
+        elif not enable_plip:
             # D7: the tier policy is correct, but dropping a filter the user
             # specified has to reach the artefact, not just stderr. add_run_warning
             # puts it in manifest.json's ``warnings``, which build_run_caveats
@@ -703,6 +711,12 @@ def _run_pipeline_locked(
             logger.warning(downgrade)
             add_run_warning(downgrade)
             post_dock_enforce_hbond = False
+    elif plip_requested and not enable_plip:
+        # Same disclosure for a direct request: the profile the caller asked
+        # for does not exist, and only the manifest can say so afterwards.
+        downgrade = plip_tier_downgrade_warning()
+        logger.warning(downgrade)
+        add_run_warning(downgrade)
 
     allow_desalt = bool(workflow_cfg.get("allow_desalt", True))
     if allow_desalt:
