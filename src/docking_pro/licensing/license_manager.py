@@ -411,6 +411,59 @@ def _is_enterprise_production_tier() -> bool:
     return False
 
 
+def _paid_tier_is_in_play() -> bool:
+    """Whether this install is running, or asking to run, a paid tier.
+
+    The gate in :func:`enforce_production_deploy` used to read
+    ``DOCKING_PRO_TIER`` alone and return early for anything that was not a paid
+    word. That is the wrong question in two directions at once.
+
+    ``resolve_tier()`` grants a tier from **one** thing: a signature it can
+    verify. ``DOCKING_PRO_TIER`` grants nothing, in any environment. So an
+    Academic pack — whose shipped ``.env`` literally says
+    ``DOCKING_PRO_TIER=academic`` — with a verified Enterprise key in that same
+    ``.env`` **runs as Enterprise**, and the old gate returned before every
+    Enterprise startup check. Those checks were already written to handle this:
+    :func:`_is_enterprise_production_tier` falls back to the verified key exactly
+    so a wrong or absent variable cannot hide an Enterprise install. The gate
+    above them read the variable and made them unreachable.
+
+    That is not hypothetical. The product's own upgrade instruction tells a lab
+    to add ``DOCKING_PRO_LICENSE_KEY`` to the install folder's ``.env`` and
+    restart, and an Academic pack's ``.env`` already carries
+    ``DOCKING_PRO_TIER=academic``. A lab following those instructions got an
+    Enterprise install with ``AUDIT_TRAIL`` on and no ``DOCKING_PRO_AUDIT_HMAC_KEY``
+    checked at startup — and then ``write_audit_trail`` raised
+    ``ProductionDeployError`` at the end of a completed run, after the compute.
+    Failing at startup is the whole point of this function.
+
+    What does NOT change, and is the reason this is a disjunction rather than a
+    swap: an install with no key, or with a key that does not verify, still
+    returns early and still starts. P4-003 said Academic startup must never be
+    blocked by a missing, stale or invalid key, and it still is not — an
+    unverifiable key does not resolve to a paid tier. The only installs newly
+    reaching the checks below are those *running* a paid tier on a signature that
+    verifies, where the two raises immediately following (key missing, key
+    invalid) cannot fire by construction.
+
+    The second arm asks :func:`~docking_pro.licensing.tier_manager.TierManager.resolve_tier`
+    rather than :func:`verify_license`, and the difference is
+    ``DOCKING_PRO_FORCE_DOWNGRADE``. Support pins an install to Academic to get
+    it *running*; holding that install to Enterprise's startup requirements
+    because its key still verifies would break the one mechanism that exists to
+    unstick it. ``resolve_tier`` honours the downgrade, so a pinned install
+    starts. The first arm is kept for the opposite reason: a deploy whose
+    variable asks for Pro with no key at all resolves to Academic, and it must
+    still be told its key is missing rather than silently run Academic.
+    """
+    tier = os.environ.get("DOCKING_PRO_TIER", "academic").strip().lower()
+    if tier in {"pro", "biotech", "premium", "enterprise"}:
+        return True
+    from docking_pro.licensing.tier_manager import TierManager
+
+    return TierManager.resolve_tier() is not ProductTier.ACADEMIC
+
+
 def license_lapsed() -> bool:
     """True when a license key is installed but no longer grants any paid tier.
 
@@ -556,8 +609,7 @@ def enforce_production_deploy() -> None:
                 "Require IdP email_verified=true for Enterprise SSO."
             ),
         )
-    tier = os.environ.get("DOCKING_PRO_TIER", "academic").strip().lower()
-    if tier not in {"pro", "biotech", "premium", "enterprise"}:
+    if not _paid_tier_is_in_play():
         # Academic-tier startup must never be blocked by a missing/stale/invalid
         # license key — only Pro/Enterprise require a verified license (P4-003).
         return
