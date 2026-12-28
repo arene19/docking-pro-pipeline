@@ -23,6 +23,7 @@ from docking_pro.pipeline.covalent_prep import stored_ligand_warhead, validate_c
 from docking_pro.workflow.ensemble_io import list_configured_ensemble_members
 from docking_pro.pipeline.grid_box import oversized_grid_error, resolve_docking_box
 from docking_pro.pipeline.prep_policy import (
+    PRO_ACTIVATION_HINT,
     STEREOISOMER_ENUM_TIER_MESSAGE,
     TAUTOMER_ENUM_TIER_MESSAGE,
     ReceptorPrepPolicy,
@@ -259,12 +260,14 @@ def _check_scoring_consensus(result: DryRunResult, dock_cfg: dict, tier_manager)
             continue  # GNINA has its own availability check above.
         if engine not in allowed:
             result.errors.append(
-                f"Scoring engine '{engine}' requires Pro tier (DOCKING_PRO_TIER=pro)."
+                f"Scoring engine '{engine}' requires Pro tier. {PRO_ACTIVATION_HINT}"
             )
 
     if settings.enabled:
         if not tier_manager.is_feature_enabled(Feature.CONSENSUS_SCORING):
-            result.errors.append("Consensus scoring requires Pro tier (DOCKING_PRO_TIER=pro).")
+            result.errors.append(
+                f"Consensus scoring requires Pro tier. {PRO_ACTIVATION_HINT}"
+            )
         else:
             result.messages.append(
                 f"Consensus scoring: {len(settings.run_engines)} scoring functions "
@@ -431,7 +434,7 @@ def validate_pipeline_config(
         from docking_pro.pipeline.gnina_engine import GNINA_GPU_ONLY_MESSAGE, is_gnina_available
 
         if not tier_manager.is_feature_enabled(Feature.GNINA):
-            result.errors.append("GNINA requires Pro tier (DOCKING_PRO_TIER=pro).")
+            result.errors.append(f"GNINA requires Pro tier. {PRO_ACTIVATION_HINT}")
         elif not is_gnina_available():
             result.errors.append(GNINA_GPU_ONLY_MESSAGE)
     if workflow_cfg.get("tautomer_enum") and not tier_manager.is_feature_enabled(Feature.TAUTOMER_ENUM):
@@ -450,7 +453,9 @@ def validate_pipeline_config(
     if docking_mode == "covalent":
         tier_manager = get_tier_manager()
         if not tier_manager.is_feature_enabled(Feature.COVALENT_DOCKING):
-            result.errors.append("Covalent docking requires Pro tier (DOCKING_PRO_TIER=pro).")
+            result.errors.append(
+                f"Covalent docking requires Pro tier. {PRO_ACTIVATION_HINT}"
+            )
         if str(dock_cfg.get("scoring_engine", "vina")).lower() == "gnina":
             result.errors.append("GNINA rescoring is not supported for covalent docking.")
         if _covalent_vinardo_requested(dock_cfg):
@@ -507,7 +512,9 @@ def validate_pipeline_config(
             continue
         tier_manager = get_tier_manager()
         if not tier_manager.is_feature_enabled(Feature.ENSEMBLE_DOCKING):
-            result.errors.append(f"{target_name}: ensemble docking requires Pro tier (DOCKING_PRO_TIER=pro).")
+            result.errors.append(
+                f"{target_name}: ensemble docking requires Pro tier. {PRO_ACTIVATION_HINT}"
+            )
         members = target_info.get("ensemble_members") or []
         if len(members) < 2:
             result.errors.append(
