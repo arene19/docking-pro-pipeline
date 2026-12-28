@@ -310,6 +310,14 @@ assuming it applied.
   code that explains why it returned True, and it would have raised instead, replacing the
   explanation with a traceback in exactly the situation it exists to explain. Caught by the chat
   that wrote the fix, in the same change.
+- **Retiring or rewriting a test requires the reasoning stated, not just the deletion.** A test
+  can outlive the mechanism it was written against and still pin behaviour that matters. On
+  2026-12-28 the licence hardening set out to remove the legacy HMAC path, which strands #140's
+  `test_shadowed_marker_refuses_self_minted_hmac_keys` — with no self-mintable key there is
+  nothing for a shadowed marker to refuse. The test is not thereby worthless: what it pins is
+  that a shadowed marker refuses a forged credential, and that survives the key class changing.
+  Rewrite it against the new path, or remove it and say in the PR why the behaviour no longer
+  needs pinning. Flagged by the chat that owned neither side of it.
 - **Report a finding with its negative result.** A finding that stops at "it reproduces" costs a
   fix chat a day establishing whether it matters. On 2026-12-28 a review chat reproduced two
   defects at function level and then disproved their reachability from the product's own code,
