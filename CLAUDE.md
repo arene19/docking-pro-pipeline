@@ -96,6 +96,24 @@ guard makes the wrong answer a different outcome from the right one.
   records no path" — the field is called `artifact_dir`. Empty is indistinguishable from a real
   absence, so run the control that proves the probe can find something before reporting that it
   found nothing.
+- **A control catches a broken instrument. Nothing but naming the units catches a working
+  instrument aimed at the wrong quantity.** This is the limit of every "run a control" rule above,
+  and it was found by a chat whose control *passed* while its answer was still wrong. The machine
+  lock's owner file records `pid: 46944`. `Get-Process -Id 46944` returned nothing, with a passing
+  control (`Get-Process -Id $PID` found its own shell) — so the tool worked. But a bash script's
+  `$$` is an **MSYS pid**, not a Windows pid: that process is Windows pid `41972` and was alive the
+  whole time. Two chats read opposite answers off one file and neither had asked which namespace the
+  number was in. **And the error is not symmetric: nothing happened to hold Windows pid 46944, which
+  is luck.** Had any unrelated process held it, the same wrong test would have reported the lock
+  HEALTHY on the strength of a stranger's process — and on a busy box a mid-range pid is more likely
+  occupied than free, so the dangerous direction is the probable one. Upstream repair: **an owner
+  file must record the WINPID, or both, and say which.**
+- **A retraction tells you a claim is wrong, not WHICH claim.** Verifying it is how you find out the
+  claim was about nothing. On 2026-12-28 the master relayed a narrowing about a field, a chat
+  retracted the reason, the master verified the retraction — and only a third chat then asked whether
+  the field was in the comparison at all. It was not. Three rounds of careful correction were spent
+  on a premise none of the three tested. "Accept the retraction" and "verify the retraction" look
+  identical from outside, and only one of them finds the instance never existed.
 - **Writing a claim into a document launders it.** A document is where a claim stops being
   attributed and starts being assumed — nobody re-derives a sentence that is already written down,
   and the "per X" that made it checkable is the first thing lost. On 2026-12-28 two chats each put
