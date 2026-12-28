@@ -55,6 +55,18 @@ name. `scripts/report.py` reads the same list.
 ./scripts/release.sh 1.0.6 --channel beta   # [step 12]
 ```
 
+**Docker-pack releases, which is all that exists today:** no update payloads are
+built yet, so cut an announce-only release instead. Its signed manifest names the
+version and links the pack; installs show *1.0.6 is available* with that link and
+apply nothing, and labs take it with `update-from-pack`:
+
+```bash
+./scripts/release.sh 1.0.6 --channel beta --download-url https://<where the pack is>/docking-pro-pro-v1.0.6.zip
+```
+
+Without `--download-url` and without payloads `release.sh` refuses, because a
+manifest with neither announces a version nobody can get.
+
 That is the whole release. It:
 
 - builds the customer image, exports the `wsl` rootfs from it, and gzips it;
