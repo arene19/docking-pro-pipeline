@@ -461,6 +461,15 @@ class LigandPrepPolicy:
         return {
             "ph": float(self.ph),
             "desalt": bool(self.desalt),
+            # CONFIGURED, not performed. Unlike ``tautomers`` below, protonation
+            # has no tier gate, so this pair mirrors
+            # ``workflow.physiological_protonation`` and nothing more. The
+            # OUTCOME is ``manifest.ligand_prep.protonation`` (written by
+            # ``orchestrator._build_ligand_prep_summary``), whose ``engine`` is
+            # None for a run that protonated nothing: these two keys read True /
+            # "dimorphite-dl" for every run on an install without dimorphite-dl,
+            # where ``chemistry.protonation`` warns and docks the input species.
+            # Read the outcome, never this, to say what a run did.
             "protonation": bool(self.protonation),
             "protonation_engine": "dimorphite-dl" if self.protonation else None,
             "max_protonation_states": int(self.max_protonation_states),

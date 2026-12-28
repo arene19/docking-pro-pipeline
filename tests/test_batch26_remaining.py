@@ -28,10 +28,19 @@ from docking_pro.workflow.pre_dock_filter import filter_ligands_pre_dock
 
 
 def test_orchestrator_filters_before_protonation_expansion() -> None:
-    """P3-012: pre-dock filter must precede protonation/tautomer expansion."""
+    """P3-012: pre-dock filter must precede protonation/tautomer expansion.
+
+    The needle is ``expand_ligands_with_protonation_detailed(``, not
+    ``expand_ligands_with_protonation(``: the orchestrator moved to the variant
+    that also returns the ligands whose protonation was skipped, because that
+    list is the only record a run can make of what protonation actually did.
+    ``dry_run`` still calls the undetailed wrapper (it previews the expansion and
+    writes no manifest), so the test below keeps the original needle. The
+    invariant checked here -- filter before expand -- is unchanged.
+    """
     src = inspect.getsource(orchestrator_mod._run_pipeline_locked)
     filter_at = src.find("filter_ligands_pre_dock(")
-    prot_at = src.find("expand_ligands_with_protonation(")
+    prot_at = src.find("expand_ligands_with_protonation_detailed(")
     taut_at = src.find("expand_ligands_with_tautomers(")
     assert filter_at > 0
     assert prot_at > filter_at
