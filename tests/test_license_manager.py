@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 from pathlib import Path
 
@@ -691,3 +692,30 @@ def test_the_pipeline_copy_of_the_hint_says_exactly_the_same() -> None:
     from docking_pro.pipeline.prep_policy import PRO_ACTIVATION_HINT as PIPELINE_HINT
 
     assert PIPELINE_HINT == PRO_ACTIVATION_HINT
+
+
+def test_env_example_does_not_offer_the_deleted_hmac_secret() -> None:
+    """``.env.example`` ships inside every customer pack, so a line it offers is a
+    line a customer may paste into a live ``.env``.
+
+    ``DOCKING_PRO_LICENSE_SECRET`` no longer selects a key format — the HMAC path
+    is gone — and setting it in a customer deploy raises ``ProductionDeployError``
+    from :func:`docking_pro.licensing.license_manager.enforce_production_deploy`.
+    As #172 merged it, the file still offered a commented
+    ``DOCKING_PRO_LICENSE_SECRET=change-me-to-a-long-random-string`` under a
+    "Legacy HMAC (tests / older installs only)" heading, three lines after telling
+    the reader not to set it in a customer ``.env``. Following the file's own
+    suggestion stopped the install from booting.
+    """
+    root = Path(__file__).resolve().parents[1]
+    text = (root / ".env.example").read_text(encoding="utf-8")
+    # Control: this is the real file and the pattern can match an assignment in it.
+    assert re.search(r"^#?\s*DOCKING_PRO_LICENSE_KEY\s*=", text, re.M), (
+        ".env.example does not look like the shipped example file"
+    )
+    offered = [
+        line
+        for line in text.splitlines()
+        if re.match(r"^#?\s*DOCKING_PRO_LICENSE_SECRET\s*=", line)
+    ]
+    assert not offered, f".env.example offers a variable that breaks boot: {offered}"
