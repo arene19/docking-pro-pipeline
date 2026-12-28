@@ -163,6 +163,13 @@ def _prep_tier_availability_clause(env: dict[str, Any]) -> str:
     )
 
 
+def _join(items: list[str]) -> str:
+    """Join target names for prose: "A", "A and B", "A, B and C"."""
+    if len(items) == 1:
+        return items[0]
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
 def _receptor_prep_clause(tools: dict[str, str | None] | None, env: dict[str, Any]) -> str:
     """Name the toolchain that prepared the receptors, or say it was not recorded.
 
@@ -194,23 +201,46 @@ def _receptor_prep_clause(tools: dict[str, str | None] | None, env: dict[str, An
         named = _PREP_TOOL_NAMES.get(only) or f"an unrecognised toolchain recorded as {only!r}"
         text = f"Receptor PDBQT preparation used {named}."
     else:
-        # Worst fidelity first: a reader scanning one sentence should meet the
-        # weakest receptor in the set before the strongest. Unrecorded last,
-        # since it is an absence rather than a worse answer.
-        order = {"openbabel": 0, "adfr": 1, "meeko": 2}
-        def _rank(kv: tuple[str, str | None]) -> tuple[int, str]:
-            target, tool = kv
-            if tool is None:
-                return (4, target)
-            return (order.get(tool, 3), target)
-        parts = []
-        for target, tool in sorted(tools.items(), key=_rank):
-            if tool is None:
-                parts.append(f"not recorded for {target}")
-            else:
-                named = _PREP_TOOL_NAMES.get(tool) or f"an unrecognised toolchain recorded as {tool!r}"
-                parts.append(f"{named} for {target}")
-        text = "Receptor PDBQT preparation differed by target: " + "; ".join(parts) + "."
+        # Worst fidelity first among the tools this code can rank, so a reader
+        # scanning one sentence meets the weakest receptor before the strongest.
+        #
+        # Unrecognised tools are NOT in this list. In a worst-first ordering a
+        # position is a fidelity claim, so putting an unknown tool after
+        # OpenBabel says it is better than OpenBabel -- the exact unearned
+        # comparison the unrecognised branch exists to refuse. They get their own
+        # clause below, where no neighbour implies a rank.
+        #
+        # The rank here is local and spelled out for a reason: this codebase has
+        # two ``*_TOOL_RANK`` tables over these same names with OPPOSITE polarity
+        # (``orchestrator._PREP_TOOL_RANK`` higher-is-worse, feeding the ``max``
+        # that produces the value read here; ``protein_prep._RECEPTOR_PREP_TOOL_RANK``
+        # higher-is-better, gating the prep cache). A copied ``.get(tool, 3)``
+        # carries the wrong meaning between them, so this one takes no default:
+        # a tool that is not in it never reaches it.
+        _WORST_FIRST = {"openbabel": 0, "adfr": 1, "meeko": 2}
+        known = sorted(
+            ((t, tool) for t, tool in tools.items() if tool in _PREP_TOOL_NAMES),
+            key=lambda kv: (_WORST_FIRST[kv[1]], kv[0]),
+        )
+        parts = [f"{_PREP_TOOL_NAMES[tool]} for {target}" for target, tool in known]
+        if parts:
+            text = "Receptor PDBQT preparation differed by target: " + "; ".join(parts) + "."
+        elif unrecognised:
+            text = "Receptor PDBQT preparation recorded only toolchains this report cannot rank."
+        else:
+            # Nothing recognised and nothing unrecognised: every entry is blank, so
+            # the per-target clause below says the whole of it. A lead sentence here
+            # would either repeat it or imply a tool was used and could not be named,
+            # which is a different and unsupported claim.
+            text = ""
+        for value in unrecognised:
+            targets = sorted(t for t, tool in tools.items() if tool == value)
+            text += (
+                f" For {_join(targets)} the recorded toolchain is {value!r}, which this report "
+                "cannot rank against the others."
+            )
+        if unrecorded:
+            text += f" No toolchain is recorded for {_join(unrecorded)}."
 
     if "openbabel" in downgraded:
         text += (
@@ -222,17 +252,16 @@ def _receptor_prep_clause(tools: dict[str, str | None] | None, env: dict[str, An
             " Atom typing and partial charges may therefore differ from the primary "
             "Meeko toolchain."
         )
-    if unrecognised and not downgraded:
+    if unrecognised and len(set(tools.values())) == 1:
+        # Sole tool, unrecognised: the "used X" sentence above named it with no
+        # list to sit in, so the refusal to rank it has to be said outright.
         text += (
             " That toolchain is not one this report can characterise, so no comparison "
             "with the primary Meeko toolchain is stated here."
-            if len(unrecognised) == 1
-            else " Those toolchains are not ones this report can characterise, so no "
-            "comparison with the primary Meeko toolchain is stated here."
         )
     if downgraded:
         text += _prep_tier_availability_clause(env)
-    return text
+    return text.lstrip()
 
 
 def _tautomer_record(manifest: dict[str, Any]) -> dict[str, Any]:

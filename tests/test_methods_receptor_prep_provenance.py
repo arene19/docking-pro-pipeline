@@ -181,7 +181,7 @@ def test_a_target_with_no_tool_is_named_rather_than_dropped(monkeypatch, tmp_pat
         monkeypatch, tmp_path, "PrepPartial", "run_partial",
         receptor_prep={"T1": {"tool": "meeko"}, "T2": {"heterogens_stripped": []}},
     )
-    assert "not recorded for T2" in text
+    assert "No toolchain is recorded for T2." in text
     assert "Meeko (mk_prepare_receptor) for T1" in text
 
 
@@ -199,6 +199,48 @@ def test_an_unrecognised_tool_is_reported_with_no_fidelity_claim(monkeypatch, tm
     assert "not one this report can characterise" in text
     assert "may therefore differ" not in text
     assert "lower fidelity" not in text
+
+
+def test_an_unrecognised_tool_is_not_placed_in_the_worst_first_list(monkeypatch, tmp_path) -> None:
+    """Position is a fidelity claim, so an unknown tool must not take one.
+
+    The list is ordered worst-first, so a tool sitting after OpenBabel reads as
+    better than OpenBabel. An unrecognised tool has no such standing, and this
+    is how the defect showed: ``order.get(tool, 3)`` put it past Meeko, the best
+    position in the list, while the sentence said nothing.
+
+    That default was also the hazard `local_c2683702` named -- this codebase has
+    two ``*_TOOL_RANK`` tables over these names with opposite polarity, so a
+    copied ``.get(tool, 3)`` means "worst" in one and "best" in the other. The
+    clause's own table now takes no default at all.
+    """
+    text = _paragraph(
+        monkeypatch, tmp_path, "PrepUnrankedList", "run_unranked_list",
+        receptor_prep={"T1": {"tool": "openbabel"}, "T2": {"tool": "futuretool"}},
+    )
+    listed = text.split("differed by target:", 1)[1].split(".", 1)[0]
+    assert "futuretool" not in listed, (
+        f"the unrecognised tool is inside the worst-first list, which ranks it: {listed!r}"
+    )
+    assert "OpenBabel" in listed
+
+
+def test_the_refusal_to_rank_survives_a_known_downgrade(monkeypatch, tmp_path) -> None:
+    """The refusal must not be suppressed by a recognised fallback beside it.
+
+    It used to be: the note was emitted only when nothing recognised had been
+    downgraded, so a run with both OpenBabel and an unknown tool named the
+    unknown one and said nothing about it -- the reader ranking it by position.
+    """
+    for label, other in (("obabel", "openbabel"), ("adfr", "adfr")):
+        text = _paragraph(
+            monkeypatch, tmp_path, f"PrepRefusal{label}", f"run_refusal_{label}",
+            receptor_prep={"T1": {"tool": other}, "T2": {"tool": "futuretool"}},
+        )
+        assert "cannot rank against the others" in text, (
+            f"the refusal to rank was suppressed by a {other} fallback"
+        )
+        assert "futuretool" in text
 
 
 def test_mixed_targets_are_named_worst_first(monkeypatch, tmp_path) -> None:
