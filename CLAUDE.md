@@ -99,18 +99,23 @@ reading files.
   condition becomes decorative.
 - **Never clear a lock you did not take.** Tell the master. A lock released and retaken
   looks identical to one long hold, and an overrunning window looks exactly like a dead one.
-- **The three-condition staleness test can be ALL TRUE during a NORMAL COMPLETION, so add a
-  fourth: is the holding SESSION working?** A leg that finishes removes its container and
-  its runner pid exits; if it overran at all, the clock is past the expected end too. For
-  the whole interval between the runner exiting and the holder releasing — one Claude turn,
-  which can be minutes — a healthy finished run is indistinguishable from a dead one by
-  those three conditions. Observed 2026-12-28 21:17Z on the #155 leg: no `leg155-*`
-  container, `Get-Process -Id 22756` empty with the control passing, clock at the expected
-  end — and `list_sessions` showed the holder `isRunning: true`, `state: "working"`, last
-  activity one second earlier. It was writing up its results. `state`, `isRunning` and
-  `lastActivityAt` for the holding session are what separate the two cases, and they are the
-  same three fields that separate a staffed task from a stale assignment. Telling the holder
-  is still the only action either way; this stops you believing it is dead while it types.
+- **RE-READ THE OWNER FILE AT THE MOMENT YOU TEST IT. A pid from an earlier read belongs to
+  a holder who may already be gone.** On 2026-12-28 the master checked a held lock at
+  21:16:58Z, found no `leg155-*` container and `Get-Process -Id 22756` empty with the control
+  passing, and judged it healthy because `list_sessions` showed `c2683702` still working.
+  Every observation was true and the conclusion was right. **The mechanism was invented.**
+  `c2683702`'s trap had released at 21:16:16Z and `d02d6d80` had taken the lock in the gap;
+  pid 22756 was dead because that leg had genuinely finished, and the session was "working"
+  on its write-up, not on the lock. The master had applied a three-condition test about the
+  CURRENT holder to a pid cached from a read 25 minutes earlier, across two different
+  holders, and was right by luck — the owner file names the holder precisely so that it is
+  read when tested, and `[ -d "$LOCK" ]` answers only whether SOMEBODY holds it. This is the
+  "released and retaken looks identical to one long hold" hazard above, realised, by the
+  chat that had committed the fabricated-mechanism guard twenty minutes earlier.
+- **Before judging a lock stale, read the owner file now and check THAT session's `state`,
+  `isRunning` and `lastActivityAt`** — the same three fields that separate a staffed task
+  from a stale assignment. Telling the holder is still the only action; this stops you
+  testing the previous holder's pid and believing you learned something about this one.
 - **Release in a trap on EXIT/INT/TERM, guarded by a flag set only on your own successful
   `mkdir`** — so a dying run neither strands the lock nor releases someone else's.
   **`TaskStop` does not run the trap** (confirmed empirically), so a trap is not a guarantee.
