@@ -96,6 +96,15 @@ guard makes the wrong answer a different outcome from the right one.
   records no path" — the field is called `artifact_dir`. Empty is indistinguishable from a real
   absence, so run the control that proves the probe can find something before reporting that it
   found nothing.
+- **`ls` the directory before concluding that a named file is absent.** A `cat` of a path you
+  guessed returns nothing for a wrong filename and for a real absence alike — the same shape as a
+  probe built from invented field names, one level up, at the path instead of the key. On 2026-12-28
+  the master told a chat its lock carried no `owner` file and was therefore unidentifiable; the file
+  was there, named `owner-1f050535.txt`. A second chat independently made the same read, which is
+  agreement between two readings of one wrong probe, not corroboration. **This was the seventh
+  instance in one day of the same failure**, committed by the chat that had merged the rule against
+  it that morning and cited it at four others — which is the argument for these guards being
+  mechanical rather than remembered.
 - **A control catches a broken instrument. Nothing but naming the units catches a working
   instrument aimed at the wrong quantity.** This is the limit of every "run a control" rule above,
   and it was found by a chat whose control *passed* while its answer was still wrong. The machine
@@ -142,6 +151,15 @@ guard makes the wrong answer a different outcome from the right one.
 - **Announce the SHA a verification tree was built from.** Re-fetching catches a branch that moved
   *before* the check; nothing catches one that moves *during* it. Naming the base lets a chat tell
   whether its push landed inside or outside the window, instead of freezing its branch.
+- **A pre-registered count is only as good as the BASE IT NAMES, and a long queue wait silently
+  invalidates it.** Register the base commit beside the count. On 2026-12-28 a chat pre-registered
+  3989/61/0, ran alone with the lock held, and got exactly 3989/61/0 — and the number was unusable,
+  because sixteen PRs had landed while its ticket waited three hours. **A count that matches its
+  prediction feels like confirmation, which is precisely why the base has to be printed next to it.**
+  The same hour, another chat pre-registered 23 and got 35: main had moved 30 commits under it. One
+  looked like a match and one looked like a discrepancy; both were the same event. The chat whose
+  figure matched declared it a delta on a dead base itself, unprompted, which is the only reason it
+  cost nothing.
 - **Before merging, re-check that every PR's head is still the head the tree verified.** Twice on
   2026-12-28 PRs moved after their tree was built. Where the delta is docs-only, say so in the merge
   note and merge; where it is code, it does not merge on that leg's result.
@@ -315,6 +333,18 @@ assuming it applied.
   you are running, your session and the time. A lock with no owner file cannot be told
   from a stranded one: on 2026-12-28 two chats read an unlabelled lock as abandoned, and
   one of them was the master's own run. Nobody can clear what nobody can identify.
+- **Write the owner file with the helper, never by hand:**
+  `bash C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh "<job>" "<local_... id>"
+  <minutes> "<container-prefix->"`, run straight after your `mkdir` succeeds. It emits both pid
+  namespaces labelled, the container prefix, both zones, an expected end time, and a staleness test
+  that requires ALL THREE conditions and then says tell the holder rather than remove.
+  **It is a script and not a rule because the halves of this rule demonstrably do not travel
+  together.** On 2026-12-28 a chat adopted the `owner` FILENAME within minutes of it being named,
+  and carried both clock zones, and still wrote a bare `pid: 899` — an MSYS pid whose Windows pid
+  was 16412. `Get-Process -Id 899` answers "no such process" for a holder that is alive and mid-leg:
+  **the false-stranded direction, on a five-minute run, which is exactly the window in which someone
+  clears a lock out from under a live job.** `ps` prints PID and WINPID side by side, so nothing
+  about this has to be remembered.
 - **Stamp the owner file in both zones, local first:** `14:30:52 +03 (= 11:30:52 UTC)`.
   This box is UTC+3 and chats have used both conventions, so a three-minute-old lock has
   read as three hours old — which is how a live hold got reported as stranded.
