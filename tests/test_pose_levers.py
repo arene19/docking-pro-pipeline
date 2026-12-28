@@ -10,6 +10,7 @@ committed files rather than against a description of them.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -637,6 +638,63 @@ def test_an_incomplete_arm_says_so(stub_docking, split: dict, tmp_path: Path) ->
     assert "complete" in partial
     partial["complete"] = False
     assert summarize_arm(partial)["complete"] is False
+
+
+def test_atomic_write_text_leaves_no_temp_file_behind(tmp_path: Path) -> None:
+    from docking_pro.validation.pose_levers import atomic_write_text
+
+    target = tmp_path / "arm.json"
+    atomic_write_text(target, '{"a": 1}\n')
+    assert target.read_text(encoding="utf-8") == '{"a": 1}\n'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["arm.json"]
+
+
+def test_an_interrupted_write_does_not_empty_the_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The failure mode this replaces: ``Path.write_text`` truncates the
+    destination *before* writing, so a process killed in that gap - or a disk
+    that fills - leaves an empty file and an exception that says nothing about
+    the loss.  The checkpoint is what makes a stopped machine window
+    recoverable, so emptying it costs every complex already docked.
+    """
+    from docking_pro.validation import pose_levers
+
+    target = tmp_path / "arm.json"
+    pose_levers.atomic_write_text(target, '{"n_done": 29}\n')
+
+    def boom(src: object, dst: object) -> None:
+        raise OSError("interrupted at the worst possible moment")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError):
+        pose_levers.atomic_write_text(target, '{"n_done": 30}\n')
+
+    assert target.read_text(encoding="utf-8") == '{"n_done": 29}\n'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["arm.json"]
+
+
+def test_the_checkpoint_is_written_through_the_atomic_writer(
+    stub_docking, split: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not a grep over the source: the writer is swapped for a spy and the arm
+    is actually run, so the test fails if the call site drifts back."""
+    from docking_pro.validation import pose_levers
+
+    real = pose_levers.atomic_write_text
+    calls: list[Path] = []
+
+    def spy(path: object, text: str) -> Path:
+        calls.append(Path(str(path)))
+        return real(path, text)
+
+    monkeypatch.setattr(pose_levers, "atomic_write_text", spy)
+    checkpoint = tmp_path / "arms" / "t.json"
+    pose_levers.run_arm(
+        split["tuning"][:2], arm="t", fail_fast=False, checkpoint_path=checkpoint
+    )
+    assert len(calls) == 2
+    assert all(path == checkpoint for path in calls)
 
 
 # ---------------------------------------------------------------------------

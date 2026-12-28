@@ -37,6 +37,7 @@ that, so the guard is mechanical rather than a convention.
 from __future__ import annotations
 
 import json
+import os
 import re
 import statistics
 import tempfile
@@ -62,6 +63,38 @@ _VINA_RESULT = re.compile(r"^REMARK\s+VINA\s+RESULT:\s*([-\d.]+)")
 # ---------------------------------------------------------------------------
 # The split guard
 # ---------------------------------------------------------------------------
+
+
+def atomic_write_text(path: str | Path, text: str) -> Path:
+    """Write *text* to *path* so that an interrupted write cannot destroy it.
+
+    :meth:`pathlib.Path.write_text` opens the destination with ``"w"``, which
+    **truncates it before writing a single byte**.  Kill the process inside
+    that gap - a stopped background task, a closed terminal, a full disk - and
+    the file is left empty, with nothing in any traceback to say that the old
+    contents are gone.  The checkpoint this module rewrites after *every*
+    complex is precisely the file that makes an interrupted machine window
+    recoverable, so truncating it loses the whole window rather than its last
+    complex, and the loss is silent.
+
+    Writing a sibling temp file and renaming it over the destination moves the
+    dangerous instant to :func:`os.replace`, which is atomic on POSIX and on
+    Windows for two paths on one volume: a reader sees either the old file
+    whole or the new file whole, never a partial one.  The temp name carries
+    the pid so two arms writing into one directory cannot collide.
+    """
+    path = Path(path)
+    tmp = path.with_name(f"{path.name}.tmp{os.getpid()}")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return path
 
 
 def load_split(name: str = "casf2013_pose_v1_split") -> dict[str, Any]:
@@ -456,8 +489,8 @@ def run_arm(
                 dock_overrides, prep_overrides, workflow, complete=False,
             )
             Path(checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
-            Path(checkpoint_path).write_text(
-                json.dumps(payload, indent=1) + "\n", encoding="utf-8"
+            atomic_write_text(
+                checkpoint_path, json.dumps(payload, indent=1) + "\n"
             )
 
         if fail_fast and index == 1 and not run.poses:

@@ -45,7 +45,7 @@ def _arm_path(args: argparse.Namespace, arm: str) -> Path:
 
 def cmd_dock(args: argparse.Namespace) -> int:
     workspace = _workspace(args)
-    from docking_pro.validation.pose_levers import load_split, run_arm
+    from docking_pro.validation.pose_levers import atomic_write_text, load_split, run_arm
 
     split = load_split()
     pdb_ids = [p.upper() for p in split["tuning"]]
@@ -87,39 +87,39 @@ def cmd_dock(args: argparse.Namespace) -> int:
         checkpoint_path=path,
         fail_fast=not args.no_fail_fast,
     )
-    path.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
+    atomic_write_text(path, json.dumps(payload, indent=1) + "\n")
     print(f"\nwrote {path}")
     return 0
 
 
 def cmd_rescore(args: argparse.Namespace) -> int:
     _workspace(args)
-    from docking_pro.validation.pose_levers import rescore_arm
+    from docking_pro.validation.pose_levers import atomic_write_text, rescore_arm
 
     path = _arm_path(args, args.arm)
     payload = json.loads(path.read_text(encoding="utf-8"))
     engines = [e.strip() for e in args.engines.split(",") if e.strip()]
     payload = rescore_arm(payload, engines=engines)
-    path.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
+    atomic_write_text(path, json.dumps(payload, indent=1) + "\n")
     print(f"rescored {len(payload['runs'])} complexes with {engines} -> {path}")
     return 0
 
 
 def cmd_validity(args: argparse.Namespace) -> int:
     _workspace(args)
-    from docking_pro.validation.pose_levers import validate_arm
+    from docking_pro.validation.pose_levers import atomic_write_text, validate_arm
 
     path = _arm_path(args, args.arm)
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload = validate_arm(payload, compute_strain=not args.no_strain)
-    path.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
+    atomic_write_text(path, json.dumps(payload, indent=1) + "\n")
     print(f"checked poses with {payload.get('pose_validity_checker')} -> {path}")
     return 0
 
 
 def cmd_report(args: argparse.Namespace) -> int:
     _workspace(args)
-    from docking_pro.validation.pose_levers import summarize_arm
+    from docking_pro.validation.pose_levers import atomic_write_text, summarize_arm
 
     out_dir = Path(args.out_dir) if args.out_dir else _workspace(args) / "arms"
     summaries = []
@@ -130,7 +130,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         summaries.append(summarize_arm(payload))
     target = Path(args.out) if args.out else out_dir / "summary.json"
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(summaries, indent=1) + "\n", encoding="utf-8")
+    atomic_write_text(target, json.dumps(summaries, indent=1) + "\n")
     print(json.dumps(
         [{"arm": s["arm"],
           **{p: s["policies"][p]["success_rate_pct"] for p in s["policies"]},

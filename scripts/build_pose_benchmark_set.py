@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -381,6 +382,28 @@ def group_by_protein_system(
 # --------------------------------------------------------------------------
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Rename a finished temp file over *path* instead of truncating it.
+
+    Same reasoning as :func:`docking_pro.validation.pose_levers.atomic_write_text`,
+    repeated here because this builder deliberately imports nothing from the
+    package it writes into.  It matters most for the split file: that one is
+    frozen, and a write interrupted half way would empty the record of which
+    complexes were held out - the single file this whole exercise exists to
+    protect.
+    """
+    tmp = path.with_name(f"{path.name}.tmp{os.getpid()}")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
 def apply_freeze_guard(split_path: Path, split_payload: dict[str, Any]) -> dict[str, Any]:
     """Keep a frozen split frozen, and refuse to redraw one.
 
@@ -657,8 +680,8 @@ def build(out_dir: Path, cache_dir: Path) -> dict[str, Any]:
     # the builder can do quietly.
     split_payload = apply_freeze_guard(split_path, split_payload)
 
-    set_path.write_text(json.dumps(set_payload, indent=2) + "\n", encoding="utf-8")
-    split_path.write_text(json.dumps(split_payload, indent=2) + "\n", encoding="utf-8")
+    _atomic_write_text(set_path, json.dumps(set_payload, indent=2) + "\n")
+    _atomic_write_text(split_path, json.dumps(split_payload, indent=2) + "\n")
     print(f"wrote {set_path}", file=sys.stderr)
     print(f"wrote {split_path}", file=sys.stderr)
     return {"set": set_payload, "split": split_payload}
