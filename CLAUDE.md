@@ -75,11 +75,20 @@ reading files.
   starts you in the gap between another chat's containers.
 - **Take the lock and start your first container in one process.** The gap is where a
   third chat cuts in.
-- **Write the owner file with the helper, never by hand:**
-  `bash C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh "<job>" "<local_… id>" <minutes> "<container-prefix->"`
+- **Write the owner file with the helper, never by hand.** `LOCK_DIR` is required and has
+  no default — the command below without it exits 2, which is deliberate:
+  `LOCK_DIR=C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock bash C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh "<job>" "<local_… id>" <minutes> "<container-prefix->"`
   It emits both PID namespaces, the container prefix, both clock zones, an expected end,
   and a staleness test needing ALL THREE conditions before it says *tell the holder — do
   not remove*. Pass your own pid as arg 5 from a subshell.
+  **To try it, use `DRY_RUN=1`** — it prints what it would write and touches nothing.
+  Three exits, all deliberate: **2** if `LOCK_DIR` is unset, **3** if an `owner` file is
+  already there, and 0 on success. The refusal is not advisory — overwriting an existing
+  owner file, *including replacing your own mid-hold*, needs `FORCE=1`. Read the file
+  before you pass it: the text you destroy may be a live holder's only identification.
+  All three guards exist because on 2026-12-28 the script had a `LOCK_DIR` default, a
+  self-test set the wrong variable name, and it destroyed a running holder's owner file.
+  An exit 2 or 3 here is the guard working, not a broken helper.
 - **Name every container `<job>-<session tag>`.** Without `--name`, Docker invents
   `elated_montalcini`, which ties to no lock and no chat, and the third staleness
   condition becomes decorative.
