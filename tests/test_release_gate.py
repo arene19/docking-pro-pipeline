@@ -335,6 +335,101 @@ def test_screening_wall_clock_gate_fires_on_a_large_slowdown() -> None:
     assert not slow.ok
 
 
+def _screening_protocol_floors(**protocol) -> dict:
+    """Floors whose screening ceiling records the protocol it was measured on."""
+    floors = _floors()
+    floors["screening"]["performance"].update(
+        {
+            "baseline_docking_params": {
+                "exhaustiveness": 8,
+                "num_modes": 9,
+                "num_conformers": 20,
+                "n_cpu": None,
+            },
+            "baseline_protocol": {
+                "screening_set": "pdb_ccd_screen_v1",
+                "target_keys": ["cdk2"],
+                "compounds_per_target_limit": 40,
+                **protocol,
+            },
+        }
+    )
+    return floors
+
+
+def _screening_run(
+    *,
+    total_seconds: float = 440.0,
+    n_total: int = 40,
+    exhaustiveness: int = 8,
+    screening_set: str = "pdb_ccd_screen_v1",
+    target_keys: list[str] | None = None,
+    limit: int | None = 40,
+) -> dict:
+    """A screening payload carrying the protocol fields the gate now checks."""
+    payload = _screening_payload(total_seconds=total_seconds, n_total=n_total, n_scored=n_total)
+    payload["screening_set"] = {"name": screening_set}
+    payload["settings"] = {
+        "docking_params": {
+            "exhaustiveness": exhaustiveness,
+            "num_modes": 9,
+            "num_conformers": 20,
+            "n_cpu": None,
+        },
+        "target_keys": target_keys if target_keys is not None else ["cdk2"],
+        "compounds_per_target_limit": limit,
+    }
+    payload["summary"]["per_target"][0]["wall_clock_seconds"] = total_seconds
+    return payload
+
+
+def test_a_matching_screening_protocol_is_judged_against_the_ceiling() -> None:
+    floors = _screening_protocol_floors()
+    ok = check_screening_performance(_screening_run(total_seconds=440.0), floors)
+    assert ok.ok, ok.render()
+    assert not ok.skipped, ok.render()
+    slow = check_screening_performance(_screening_run(total_seconds=4000.0), floors)
+    assert not slow.ok, slow.render()
+
+
+@pytest.mark.parametrize(
+    "difference, expected",
+    [
+        ({"exhaustiveness": 16}, "exhaustiveness"),
+        ({"screening_set": "some_other_set"}, "set"),
+        ({"target_keys": ["cdk2", "thrombin"]}, "targets"),
+        ({"limit": None}, "per-target limit"),
+    ],
+)
+def test_a_screening_run_on_another_protocol_is_skipped_not_compared(
+    difference: dict, expected: str
+) -> None:
+    """Composition drives this number, so a different cut is a different measurement.
+
+    Each of these would otherwise be read as a speed-up or a slowdown. A full
+    run of three targets is slower per compound than a 40-compound cut of cdk2
+    for reasons that have nothing to do with a regression, and the gate must
+    say so rather than congratulate itself.
+    """
+    floors = _screening_protocol_floors()
+    report = check_screening_performance(
+        _screening_run(total_seconds=40000.0, **difference), floors
+    )
+    assert report.ok, "an incomparable run must not fail the gate"
+    assert len(report.skipped) == 1, report.render()
+    detail = report.skipped[0].detail
+    assert "Not comparable" in detail
+    assert expected in detail
+
+
+def test_an_older_floors_file_without_a_screening_protocol_still_applies_its_ceiling() -> None:
+    """Recording no protocol must stop the gate over-claiming, not start failing it."""
+    report = check_screening_performance(
+        _screening_run(total_seconds=40000.0, exhaustiveness=16), _floors()
+    )
+    assert not report.ok, report.render()
+
+
 # --------------------------------------------------------------------------
 # determinism
 # --------------------------------------------------------------------------

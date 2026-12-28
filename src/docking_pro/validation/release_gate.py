@@ -594,6 +594,67 @@ def check_screening(
     return report
 
 
+def _screening_comparability(
+    payload: dict[str, Any], config: dict[str, Any]
+) -> list[str]:
+    """Describe how a screening run differs from the one the ceiling was measured on.
+
+    Seconds per compound for a screening run is not a property of the code
+    alone. Q2 measured per-chunk throughput against the chunk's mean heavy-atom
+    count at r = +0.92: Vina costs more on bigger, floppier molecules, so the
+    figure depends on *which* molecules the run contained at least as much as on
+    how fast the machine was. That makes the compound composition part of the
+    protocol, not an incidental detail, and it is why this check is stricter
+    than the redocking one — matching the docking parameters is necessary but
+    not sufficient.
+
+    Four things have to match: the docking parameters, the set, the targets
+    drawn from it, and the per-target cut. The last three together pin the
+    composition. The per-PR smoke protocol (``--targets cdk2 --limit 40
+    --exhaustiveness 8``) differs from a full run on all four, and comparing a
+    40-compound cut of one target against a 1416-compound three-target baseline
+    would be meaningless in both directions.
+
+    Returns an empty list when the run is comparable, including when the floors
+    file records no baseline protocol at all — an older floors file should stop
+    claiming more than it knows, not start failing.
+    """
+    differences: list[str] = []
+    settings = (payload.get("settings") or {})
+
+    baseline_params = config.get("baseline_docking_params")
+    if isinstance(baseline_params, dict) and baseline_params:
+        run_params = settings.get("docking_params") or {}
+        for key, expected in baseline_params.items():
+            actual = run_params.get(key)
+            if actual != expected:
+                differences.append(f"{key} {actual!r} vs baseline {expected!r}")
+
+    protocol = config.get("baseline_protocol")
+    if isinstance(protocol, dict) and protocol:
+        if "screening_set" in protocol:
+            actual_set = (payload.get("screening_set") or {}).get("name")
+            if actual_set != protocol["screening_set"]:
+                differences.append(
+                    f"set {actual_set!r} vs baseline {protocol['screening_set']!r}"
+                )
+        if "target_keys" in protocol:
+            actual_targets = settings.get("target_keys")
+            expected_targets = protocol["target_keys"]
+            if list(actual_targets or []) != list(expected_targets or []):
+                differences.append(
+                    f"targets {actual_targets!r} vs baseline {expected_targets!r}"
+                )
+        if "compounds_per_target_limit" in protocol:
+            actual_limit = settings.get("compounds_per_target_limit")
+            if actual_limit != protocol["compounds_per_target_limit"]:
+                differences.append(
+                    f"per-target limit {actual_limit!r} vs baseline "
+                    f"{protocol['compounds_per_target_limit']!r}"
+                )
+    return differences
+
+
 def check_screening_performance(
     payload: dict[str, Any], floors: dict[str, Any], *, report: GateReport | None = None
 ) -> GateReport:
@@ -606,6 +667,26 @@ def check_screening_performance(
                 name="screening.performance",
                 status="skip",
                 detail="No screening performance ceiling is configured.",
+            )
+        )
+        return report
+
+    mismatch = _screening_comparability(payload, config)
+    if mismatch:
+        report.add(
+            GateResult(
+                name="screening.performance.seconds_per_compound",
+                status="skip",
+                detail=(
+                    "Not comparable: this run's protocol differs from the one the "
+                    "ceiling was measured on ("
+                    + "; ".join(mismatch)
+                    + "). Seconds per compound tracks the size and flexibility of "
+                    "the molecules a run contains (r = +0.92 against mean heavy-atom "
+                    "count on the first full run), so a different set, target or cut "
+                    "is a different measurement, not a faster or slower one. No "
+                    "verdict is given."
+                ),
             )
         )
         return report
