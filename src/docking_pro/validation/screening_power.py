@@ -464,15 +464,16 @@ def require_benchmark_pack() -> None:
     Losing a day's docking to a missing environment variable is not an
     acceptable way to find out, so the check runs first.
     """
-    from docking_pro.licensing.tier_manager import Feature, get_tier_manager
+    from docking_pro.licensing.tier_manager import PRO_ACTIVATION_HINT, Feature, get_tier_manager
 
     if not get_tier_manager().is_feature_enabled(Feature.BENCHMARK_PACK):
         raise PermissionError(
             "The screening-power benchmark needs the benchmark/enrichment pack "
             "(Feature.BENCHMARK_PACK, Pro or Enterprise), because it computes "
             "its metrics with the product's own build_benchmark_report rather "
-            "than a private copy. Install a vendor-signed Pro or Enterprise "
-            "DOCKING_PRO_LICENSE_KEY and run it again. Checked now, before any docking, so a long run "
+            "than a private copy. "
+            f"{PRO_ACTIVATION_HINT} "
+            "Then run it again. Checked now, before any docking, so a long run "
             "cannot be lost at the summarise step."
         )
 

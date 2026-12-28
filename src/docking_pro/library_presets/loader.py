@@ -7,14 +7,14 @@ from typing import Any
 import pandas as pd
 
 from docking_pro.library_presets.catalog import get_preset, preset_csv_path
-from docking_pro.licensing.tier_manager import Feature, get_tier_manager
+from docking_pro.licensing.tier_manager import PRO_ACTIVATION_HINT, Feature, get_tier_manager
 
 
 def _require_library_presets() -> None:
     if not get_tier_manager().is_feature_enabled(Feature.LIBRARY_PRESETS):
         raise PermissionError(
             "Library screening presets require Feature.LIBRARY_PRESETS "
-            "(Pro or Enterprise: a vendor-signed DOCKING_PRO_LICENSE_KEY)."
+            f"(Pro or Enterprise). {PRO_ACTIVATION_HINT}"
         )
 
 

@@ -643,8 +643,17 @@ def test_tier_refusals_point_at_a_signed_key_not_the_env_var() -> None:
         if stale.search(line) and not line.lstrip().startswith("#")
     ]
     assert hits == []
-    with pytest.raises(PermissionError, match="vendor-signed DOCKING_PRO_LICENSE_KEY"):
+    from docking_pro.licensing.tier_manager import PRO_ACTIVATION_HINT
+
+    with pytest.raises(PermissionError) as refused:
         get_tier_manager().require_pro("Test feature")
+    assert str(refused.value) == f"Test feature requires Pro tier. {PRO_ACTIVATION_HINT}"
+    assert "DOCKING_PRO_LICENSE_KEY" in PRO_ACTIVATION_HINT
+
+    # Every non-pipeline refusal names the one constant, so the wording cannot drift.
+    for rel in ("licensing/tier_manager.py", "benchmark/pipeline.py",
+                "library_presets/loader.py", "validation/screening_power.py"):
+        assert "PRO_ACTIVATION_HINT" in (root / rel).read_text(encoding="utf-8"), rel
 
 
 def test_dev_launcher_will_not_hand_the_server_to_a_spawned_reloader(monkeypatch) -> None:

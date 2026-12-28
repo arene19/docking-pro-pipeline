@@ -22,6 +22,18 @@ class ProductTier(str, Enum):
     ENTERPRISE = "enterprise"
 
 
+#: What actually turns a paid tier on, named in every tier refusal. The hint
+#: these messages used to end with, ``(DOCKING_PRO_TIER=pro)``, sent a lab to set
+#: a variable that grants nothing: :meth:`TierManager.resolve_tier` takes the tier
+#: from a verified licence key alone, in every environment. One definition here,
+#: beside the rule it describes, so every surface says the same thing; #168 wrote
+#: the same constant into ``pipeline/prep_policy.py`` against main as it was then.
+PRO_ACTIVATION_HINT = (
+    "Activate it with a signed licence key in DOCKING_PRO_LICENSE_KEY; "
+    "DOCKING_PRO_TIER does not turn on a paid tier."
+)
+
+
 class Feature(str, Enum):
     GNINA = "gnina"
     P2RANK = "p2rank"
@@ -233,11 +245,11 @@ class TierManager:
 
     def require_pro(self, feature: str) -> None:
         if not self.is_pro_accessible():
-            raise PermissionError(f"{feature} requires Pro tier (a vendor-signed DOCKING_PRO_LICENSE_KEY)")
+            raise PermissionError(f"{feature} requires Pro tier. {PRO_ACTIVATION_HINT}")
 
     def require_enterprise(self, feature: str) -> None:
         if not self.is_enterprise_accessible():
-            raise PermissionError(f"{feature} requires Enterprise tier (a vendor-signed DOCKING_PRO_LICENSE_KEY)")
+            raise PermissionError(f"{feature} requires Enterprise tier. {PRO_ACTIVATION_HINT}")
 
     def display_name(self) -> str:
         return _DISPLAY_NAMES[self._tier]
