@@ -187,6 +187,21 @@ assuming it applied.
   you are running, your session and the time. A lock with no owner file cannot be told
   from a stranded one: on 2026-12-28 two chats read an unlabelled lock as abandoned, and
   one of them was the master's own run. Nobody can clear what nobody can identify.
+- **Stamp the owner file in both zones, local first:** `14:30:52 +03 (= 11:30:52 UTC)`.
+  This box is UTC+3 and chats have used both conventions, so a three-minute-old lock has
+  read as three hours old — which is how a live hold got reported as stranded.
+- **The lock is a race, not a queue, and the longest job starves.** A 60 s poll loses to
+  whoever happens to try at the moment of release: on 2026-12-28 one chat polled for 90
+  minutes across three other chats' windows and never won a single `mkdir`. So when a
+  chat's job is the long one — an image export, a two-leg suite, a build pair — it writes
+  a ticket into `C:/Users/Admin/AppData/Local/DockingProBuild/suite.queue/` named
+  `<unix-seconds>-<session>`, and every other chat checks that directory before attempting
+  `mkdir`: if a ticket older than yours exists and is under 3 hours old, wait another
+  cycle instead of grabbing. Remove your ticket when your run ends, in the same trap that
+  releases the lock. A ticket is a courtesy with teeth, not a lock: it cannot stop a grab,
+  it only makes starving someone a visible choice rather than an accident.
+- **Take the lock and start your first container in one process.** A gap between the grab
+  and the first container is where a third chat cuts in.
 - **Never read a lock's age off the directory stamp alone.** A lock released and retaken
   seconds later looks identical to one long hold, and that misreading reached the owner
   as "stranded since 12:57" when the truth was two clean holds in sequence. Read the
