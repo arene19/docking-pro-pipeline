@@ -132,8 +132,25 @@ def _cnn_valued_keys(path: Path):
     source = path.read_text(encoding="utf-8")
     tree = ast.parse(source)
     constants = _module_constants(tree, path)
+    # A dict sitting inside another dict's value is a record passed to a helper,
+    # not a row of exported columns, so its keys are not columns. Without this
+    # the nested ``record={...}`` in the binder-band call contributed its own
+    # keys: on the real module that was invisible, because the nested key
+    # ``CNN_AFFINITY_COLUMN`` resolves to a name the top level already has, so
+    # the two collapsed in the dict and the exact set still read correctly --
+    # right by coincidence. A record keyed differently would have added a
+    # column that does not exist. Found by the planted control below, which is
+    # the only place the two shapes are separable.
+    nested = {
+        id(sub)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Dict)
+        for value in node.values
+        for sub in ast.walk(value)
+        if isinstance(sub, ast.Dict)
+    }
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Dict):
+        if not isinstance(node, ast.Dict) or id(node) in nested:
             continue
         for key, value in zip(node.keys, node.values):
             if key is None:
@@ -275,6 +292,9 @@ def test_the_probe_tells_a_cnn_valued_column_from_a_cnn_gated_one(tmp_path) -> N
         "Holds_It": "fed",
         "Decided_With_It": "gated",
     }
+    # Not a membership check: the point is that "CNN", the nested record's own
+    # key, is absent. This control is what caught the probe counting it.
+    assert "CNN" not in _columns_touching_cnn(planted)
 
 
 def test_the_probe_is_silent_on_a_module_with_no_cnn_column(tmp_path) -> None:
