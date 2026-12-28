@@ -212,8 +212,9 @@ is reported, not enforced.
 
 **Security and data-loss fixes** are meant to reach an install outside its update
 period, as patch releases of the version you have (1.0.5 → 1.0.6, never 1.0 → 1.1).
-The release tooling that marks a release as such a fix is not merged yet. Until it
-is, no release carries the mark, and the rule above applies to every release. Each one is
+A release is marked as such a fix only for error codes our catalogue tags as security or
+data-loss, and no code is tagged yet. Until one is, no release carries the mark, and the
+rule above applies to every release. Each one is
 recorded on your install (`python -m docking_pro.updates.maintenance events`) with the
 error codes it fixes. **Not guaranteed: that the claim is true.** Whether a release is a
 security or data-loss fix is our signed statement; your install records it and cannot

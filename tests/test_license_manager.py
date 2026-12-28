@@ -683,3 +683,11 @@ def test_switch_tier_dev_mode_no_longer_copies_the_hmac_secret_and_warns_without
     assert "LICENSE_SECRET" not in script
     assert "grants nothing on its own" in script
     assert "Enterprise features unlocked" not in script
+
+
+def test_the_pipeline_copy_of_the_hint_says_exactly_the_same() -> None:
+    """Two definitions until the one-line follow-up; one wording meanwhile."""
+    from docking_pro.licensing.tier_manager import PRO_ACTIVATION_HINT
+    from docking_pro.pipeline.prep_policy import PRO_ACTIVATION_HINT as PIPELINE_HINT
+
+    assert PIPELINE_HINT == PRO_ACTIVATION_HINT

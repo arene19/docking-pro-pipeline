@@ -35,10 +35,11 @@ hold, and each delivery is recorded:
   version is never exempt, whatever it claims;
 * the reason is meant to be *derived from the error catalogue*, not typed by a
   release engineer: the builder writes it from the ``severity`` of each fixed
-  code in the catalogue of the release that fixes it. **That builder change is
-  not on main yet** (``claude/manifest-maintenance-exempt``). Until it lands, no
-  release built with the repository's tooling carries the field, and every
-  release outside an install's window is refused E5004, fixes included.
+  code in the catalogue of the release that fixes it (``release.sh
+  --maintenance-exempt``, #167). **No code carries a severity yet**, so the
+  builder refuses until a release tags the codes it fixes, in its own commits.
+  Until one does, no release carries the field, and every release outside an
+  install's window is refused E5004, fixes included.
 
 A clock behind the record (E5005) does not stop an exempt release: a security
 or data-loss fix is never held back by a clock problem. The delivery is still
