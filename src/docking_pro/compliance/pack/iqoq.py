@@ -240,6 +240,22 @@ def _iq_retention_and_feature() -> IqCheck:
 
 
 def _iq_critical_packages() -> list[IqCheck]:
+    """IQ for the packages the install cannot work without, and for one it can.
+
+    The two are not graded the same way, and grading them the same way was a
+    defect. RDKit is pinned in ``requirements.txt`` and ``requirements-docker.txt``
+    and every ligand in the product goes through it: an install without RDKit
+    cannot prepare a ligand, let alone dock one. Reporting that as ``skip`` made
+    the report read ``pass=1 fail=0 skip=1`` and -- the part that matters --
+    made ``iqoq --fail-on-fail`` exit 0, which is the machine-readable verdict a
+    customer's install script gates on. An Installation Qualification that
+    returns success for an installation that cannot run is the one thing it
+    exists not to do.
+
+    FastAPI is genuinely optional (the REST API is a Pro add-on and the unit-test
+    environment does without it), so ``skip`` is the honest answer there and
+    stays.
+    """
     checks: list[IqCheck] = []
     try:
         from rdkit import Chem  # noqa: F401
@@ -259,8 +275,10 @@ def _iq_critical_packages() -> list[IqCheck]:
                 IqCheck,
                 "iq_rdkit",
                 "RDKit importable",
-                "skip",
-                f"RDKit not available in this environment: {exc}",
+                "fail",
+                "RDKit could not be imported, so this installation cannot prepare "
+                "or dock a ligand. RDKit is a required dependency (pinned in "
+                f"requirements.txt), not an optional one: {exc}",
             )
         )
     try:
@@ -282,7 +300,9 @@ def _iq_critical_packages() -> list[IqCheck]:
                 "iq_fastapi",
                 "FastAPI importable",
                 "skip",
-                f"FastAPI not available (optional in unit-test env): {exc}",
+                "FastAPI not available; the Pro REST API will not start. This is "
+                "a skip rather than a failure because the API is an optional "
+                f"add-on and the desktop/UI install does not need it: {exc}",
             )
         )
     return checks
