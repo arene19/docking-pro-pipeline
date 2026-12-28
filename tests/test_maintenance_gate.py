@@ -334,3 +334,105 @@ def test_update_from_manifest_refuses_before_downloading(monkeypatch):
     )
     assert result["status"] == "refused" and result["code"] == "E5004"
     assert result["maintenance"]["window_end"] == "2026-06-30"
+
+
+# ── behaviours carried over from the parallel implementation's tests ─────────
+# (tier-hardening-654ffcff wrote its own tests for the same gate; MASTER 2 asked
+# for the behaviours they pin that these did not. Written here against this
+# implementation, not copied.)
+
+
+def _signed(manifest: dict) -> tuple[dict, str]:
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from update_signing import sign_manifest
+
+    private, public = _update_keypair()
+    return sign_manifest(manifest, private), public
+
+
+def test_a_late_release_is_refused_as_late_whichever_payload_would_have_fitted(monkeypatch):
+    """Entitlement does not depend on payload kind: a code payload for another
+    base, with no full payload, still reads as E5004, not "nothing fits"."""
+    from docking_pro.updates import client
+
+    _licence(monkeypatch, window_end="2026-06-30")
+    manifest = _manifest(released="2026-12-01")
+    manifest["payloads"] = {
+        "code": {"url": "https://example.invalid/c", "filename": "c", "size_bytes": 1,
+                 "sha256": "0" * 64, "base_sha256": "1" * 64}
+    }
+    signed, public = _signed(manifest)
+    result = client.update_from_manifest(signed, current_version="1.0.5", public_key=public,
+                                         base_sha256="2" * 64, kinds=("code", "full"))
+    assert result["status"] == "refused" and result["code"] == "E5004"
+
+
+def test_an_up_to_date_install_is_never_told_about_entitlement(monkeypatch):
+    """"You already have this" beats "you may not have this"."""
+    from docking_pro.updates import client
+
+    _licence(monkeypatch, window_end="2026-06-30")
+    signed, public = _signed(_manifest(version="1.0.5", released="2026-12-01"))
+    result = client.update_from_manifest(signed, current_version="1.0.5", public_key=public)
+    assert result["status"] == "up_to_date" and "code" not in result
+
+
+def test_check_for_update_reports_entitlement_without_moving_the_clock_mark(monkeypatch, _install):
+    from docking_pro.api import product_routes
+
+    _licence(monkeypatch, window_end="2026-06-30")
+    signed, public = _signed(_manifest(released="2026-12-01"))
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self, n):
+            return json.dumps(signed).encode()
+
+    monkeypatch.setattr(product_routes.urllib.request, "urlopen", lambda *a, **k: _Resp())
+    monkeypatch.setenv("DOCKING_PRO_UPDATE_CHECK", "1")
+    body = product_routes.check_for_update("https://updates.example.invalid/latest.json", "1.0.5",
+                                           public_key=public, follow_redirect=False)
+    assert body["update_available"] is True
+    assert body["entitled"] is False and body["maintenance"]["code"] == "E5004"
+    assert maintenance.high_water_mark() is None
+    assert not (_install / "workspaces" / "_team.db").exists()
+
+
+def test_the_delivery_record_keeps_a_history(monkeypatch):
+    _licence(monkeypatch)
+    for version in ("1.0.6", "1.0.7", "1.0.8"):
+        verdict = maintenance.evaluate(_manifest(version=version, **_exempt()), current_version="1.0.5", now=NOW)
+        maintenance.record_exempt_delivery(verdict, version=version, kind="code")
+    assert [e["detail"]["version"] for e in maintenance.licence_events("exempt_delivery")] == [
+        "1.0.6", "1.0.7", "1.0.8"
+    ]
+
+
+def test_small_backwards_drift_is_not_a_rollback(monkeypatch):
+    from datetime import timedelta
+
+    _licence(monkeypatch)
+    assert maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW).allowed
+    drift = NOW - timedelta(days=1)
+    assert maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=drift).allowed
+    assert maintenance.high_water_mark() == NOW.date(), "the mark never moves backwards"
+
+
+def test_a_rollback_refusal_deletes_nothing(monkeypatch, _install):
+    from datetime import timedelta
+
+    _licence(monkeypatch)
+    maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW)
+    before = sorted(p.relative_to(_install) for p in _install.rglob("*"))
+    verdict = maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW - timedelta(days=30))
+    assert verdict.code == "E5005"
+    assert sorted(p.relative_to(_install) for p in _install.rglob("*")) == before
+    assert maintenance.high_water_mark() == NOW.date()

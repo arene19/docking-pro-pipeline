@@ -413,7 +413,9 @@ def check_for_update(
     if verified and newer:
         from docking_pro.updates.maintenance import evaluate
 
-        verdict = evaluate(manifest, current_version=current)
+        # Read-only: a check never moves the clock mark. Only an install does,
+        # so a clock that was briefly wrong at check time cannot ratchet it.
+        verdict = evaluate(manifest, current_version=current, observe=False)
         entitled, maintenance = verdict.allowed, verdict.as_dict()
         if not verdict.allowed:
             logger.info("Release %s is outside this install's entitlement: %s", latest, verdict.reason)

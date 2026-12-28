@@ -591,3 +591,33 @@ def test_issuer_is_not_reachable_from_any_api_route() -> None:
                         f"{path.name} reaches {ident}"
                     )
     assert route_modules, "found no route modules to check - the scan is broken"
+
+
+def test_the_shipped_source_no_longer_carries_the_signing_secret() -> None:
+    """Carried over from the parallel implementation: the string itself is gone."""
+    from docking_pro.licensing import license_manager as lm
+
+    assert "docking-pro-dev-secret" not in Path(lm.__file__).read_text(encoding="utf-8")
+
+
+def test_an_explicit_key_always_beats_the_issuer(monkeypatch) -> None:
+    """A test (or developer) that installs a real key is never second-guessed."""
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", generate_license_key(ProductTier.PRO))
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    assert TierManager.resolve_tier() is ProductTier.PRO
+
+
+def test_an_issuer_that_throws_does_not_take_the_process_down(monkeypatch) -> None:
+    from docking_pro.licensing import license_manager as lm
+
+    def broken(_tier):
+        raise RuntimeError("boom")
+
+    saved = (lm._DEV_LICENSE_ISSUER, lm._DEV_LICENSE_PUBLIC_KEY_B64)
+    lm.arm_development_licence_issuer(broken, "AAAA")
+    try:
+        monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY", raising=False)
+        monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+        assert TierManager.resolve_tier() is ProductTier.ACADEMIC
+    finally:
+        lm._DEV_LICENSE_ISSUER, lm._DEV_LICENSE_PUBLIC_KEY_B64 = saved

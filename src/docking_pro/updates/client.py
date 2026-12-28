@@ -869,11 +869,13 @@ def update_from_manifest(
             "latest_version": decision.version,
             "message": f"This install is already {current}.",
         }
-    if not decision.ok or decision.payload is None:
-        return _refusal(decision.reason, verified=True, current_version=current, refused=decision.refused)
+    # Entitlement before payload: a release outside the update period is refused
+    # as that, whichever payload kind would or would not have fitted.
     verdict, refused_by_gate = _maintenance_gate(manifest, current)
     if refused_by_gate is not None:
         return refused_by_gate
+    if not decision.ok or decision.payload is None:
+        return _refusal(decision.reason, verified=True, current_version=current, refused=decision.refused)
 
     payload = decision.payload
     temporary = download_dir is None
@@ -962,11 +964,13 @@ def apply_from_file(
             "latest_version": decision.version,
             "message": f"This install is already {current}.",
         }
-    if not decision.ok or decision.payload is None:
-        return _refusal(decision.reason, verified=True, current_version=current, refused=decision.refused)
+    # Entitlement before payload: a release outside the update period is refused
+    # as that, whichever payload kind would or would not have fitted.
     verdict, refused_by_gate = _maintenance_gate(manifest, current)
     if refused_by_gate is not None:
         return refused_by_gate
+    if not decision.ok or decision.payload is None:
+        return _refusal(decision.reason, verified=True, current_version=current, refused=decision.refused)
 
     payload = decision.payload
     staging = Path(tempfile.mkdtemp(prefix="arene-update-file-"))
