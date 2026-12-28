@@ -16,6 +16,7 @@ import pandas as pd
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
+from docking_pro.export.pose_marks import pose_mark_legend, pose_validity_glyph
 from docking_pro.export.limitations import SCORE_DISCLAIMER, build_export_metadata
 from docking_pro.export.methods_export import (
     _engine_clause,
@@ -368,6 +369,17 @@ def build_medchem_pack_pdf(
         new_x=XPos.LMARGIN,
         new_y=YPos.NEXT,
     )
+    # limitations.py promises a failing pose is marked on EVERY surface that renders
+    # it. This pack rendered a clashing pose as hit #1 with nothing to say so, and a
+    # deck is exactly where that misleads hardest.
+    if any(pose_validity_glyph(row) for _, row in top.iterrows()):
+        pdf.multi_cell(
+            pdf.epw,
+            4,
+            _pdf_safe(pose_mark_legend()),
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
     pdf.ln(1)
 
     has_cnn = "CNN_Affinity_kcal_mol" in top.columns and top["CNN_Affinity_kcal_mol"].notna().any()
@@ -395,7 +407,7 @@ def build_medchem_pack_pdf(
                 pdf.set_font("Helvetica", "", 8)
             cells = [
                 str(i),
-                str(row.get("Ligand_ID", ""))[:40],
+                f'{str(row.get("Ligand_ID", ""))[:40]}{pose_validity_glyph(row)}',
                 _fmt_score(row.get("Docking_Score_kcal_mol")),
             ]
             if has_cnn:
