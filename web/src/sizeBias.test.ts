@@ -74,7 +74,7 @@ describe("scoreSizeBias", () => {
     const rows = ladder().map((r) => ({
       ...r,
       Scoring_Engine: "gnina",
-      CNN_Affinity_kcal_mol: r.Docking_Score_kcal_mol,
+      CNN_Affinity_pK: r.Docking_Score_kcal_mol,
     }));
     const bias = scoreSizeBias(rows);
     expect(bias.n).toBe(0);

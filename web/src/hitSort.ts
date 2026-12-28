@@ -25,7 +25,31 @@ export interface HitSort {
 }
 
 /** Columns where a *lower* number is the better compound. */
-const LOWER_IS_BETTER = new Set([SCORE_COLUMN, "CNN_Affinity_kcal_mol", "GNINA_Ranking_Score_kcal_mol"]);
+const LOWER_IS_BETTER = new Set([SCORE_COLUMN]);
+
+/**
+ * Columns where a *higher* number is the better compound.
+ *
+ * Both of these carry GNINA's CNN affinity, a predicted pK. They were in
+ * `LOWER_IS_BETTER` until the columns were renamed off `_kcal_mol`, which is
+ * where the wrong unit had put them: the set read as a deliberate declaration
+ * that a bigger pK is a worse compound. Not reachable from the table today —
+ * `ResultsPage`'s `hitColumns` is a fixed preferred list and neither column is
+ * in it, so no header for either is ever drawn — but a latent wrong answer that
+ * reads as considered is worse than an absent one, and whoever adds the column
+ * to that list would have inherited a backwards first click.
+ *
+ * The Python side was never wrong: `_export_rank_key` negates CNN-ranked rows
+ * before sorting, so the exported row order is correct.
+ *
+ * **Deleting these two entries is not the same fix as moving them.**
+ * `bestFirstDirection` ends in `return "asc"`, so a column in no set at all gets
+ * the same ascending first click the wrong `LOWER_IS_BETTER` membership gave it.
+ * Removal would take away the sentence that made the error visible and leave the
+ * behaviour exactly as it was. The direction has to be stated, not merely
+ * un-stated.
+ */
+const HIGHER_IS_BETTER = new Set(["CNN_Affinity_pK", "GNINA_Ranking_Score_pK"]);
 
 /**
  * The order the hit table opens in, given this run's measured size bias.
@@ -101,6 +125,7 @@ export function bestFirstDirection(column: string): SortDirection {
   const derived = derivedColumn(column);
   if (derived?.sort === "higher_is_better") return "desc";
   if (derived?.sort === "lower_is_better") return "asc";
+  if (HIGHER_IS_BETTER.has(column)) return "desc";
   if (LOWER_IS_BETTER.has(column)) return "asc";
   return "asc";
 }

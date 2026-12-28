@@ -174,7 +174,7 @@ export const SCORING_ENGINE_COLUMN = "Scoring_Engine";
 export const SCORE_DERIVED_PREFIX = "Score_Derived_";
 
 /** GNINA's CNN affinity, which `Docking_Score_kcal_mol` also holds when the run ranks on it. */
-export const CNN_AFFINITY_COLUMN = "CNN_Affinity_kcal_mol";
+export const CNN_AFFINITY_COLUMN = "CNN_Affinity_pK";
 
 /** The derived columns a chemist should see in the hit table, in registry order. */
 export function derivedColumnNames(): string[] {

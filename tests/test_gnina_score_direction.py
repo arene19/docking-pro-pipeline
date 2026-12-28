@@ -278,15 +278,15 @@ def test_export_sort_ranks_gnina_rows_by_highest_cnn() -> None:
 
     df = pd.DataFrame(
         [
-            {"Ligand_ID": "weak", "Docking_Score_kcal_mol": 4.2, "CNN_Affinity_kcal_mol": 4.2, "Scoring_Engine": "gnina"},
-            {"Ligand_ID": "strong", "Docking_Score_kcal_mol": 8.1, "CNN_Affinity_kcal_mol": 8.1, "Scoring_Engine": "gnina"},
+            {"Ligand_ID": "weak", "Docking_Score_kcal_mol": 4.2, "CNN_Affinity_pK": 4.2, "Scoring_Engine": "gnina"},
+            {"Ligand_ID": "strong", "Docking_Score_kcal_mol": 8.1, "CNN_Affinity_pK": 8.1, "Scoring_Engine": "gnina"},
         ]
     )
     assert list(sort_export_dataframe(df)["Ligand_ID"]) == ["strong", "weak"]
     vina = pd.DataFrame(
         [
-            {"Ligand_ID": "weak", "Docking_Score_kcal_mol": -6.0, "CNN_Affinity_kcal_mol": None, "Scoring_Engine": "vina"},
-            {"Ligand_ID": "strong", "Docking_Score_kcal_mol": -9.0, "CNN_Affinity_kcal_mol": None, "Scoring_Engine": "vina"},
+            {"Ligand_ID": "weak", "Docking_Score_kcal_mol": -6.0, "CNN_Affinity_pK": None, "Scoring_Engine": "vina"},
+            {"Ligand_ID": "strong", "Docking_Score_kcal_mol": -9.0, "CNN_Affinity_pK": None, "Scoring_Engine": "vina"},
         ]
     )
     assert list(sort_export_dataframe(vina)["Ligand_ID"]) == ["strong", "weak"]

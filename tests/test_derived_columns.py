@@ -263,7 +263,7 @@ def test_backend_sort_order_is_still_raw_score() -> None:
             {
                 "Scoring_Engine": "gnina",
                 "Docking_Score_kcal_mol": 6.4,
-                "CNN_Affinity_kcal_mol": 6.4,
+                "CNN_Affinity_pK": 6.4,
             },
             "row is ranked on GNINA's CNN affinity, a predicted pK",
         ),
@@ -351,11 +351,11 @@ def test_gnina_row_ranked_on_cnn_affinity_gets_no_efficiency() -> None:
 
     ``report_export`` writes the CNN affinity into ``Docking_Score_kcal_mol``
     when that is what the run ranks on, and the row reports it a second time in
-    ``CNN_Affinity_kcal_mol``.  The two being equal is how the row says which
+    ``CNN_Affinity_pK``.  The two being equal is how the row says which
     score it is carrying.
     """
     record = apply_derived_columns(
-        _row(Scoring_Engine="gnina", Docking_Score_kcal_mol=6.4, CNN_Affinity_kcal_mol=6.4)
+        _row(Scoring_Engine="gnina", Docking_Score_kcal_mol=6.4, CNN_Affinity_pK=6.4)
     )
     assert record[LIGAND_EFFICIENCY_COLUMN] is None
     assert record[LIPE_COLUMN] is None
@@ -456,7 +456,7 @@ def test_score_size_correlation_ignores_rows_ranked_on_cnn_affinity() -> None:
     rows = [dict(frame.iloc[i]) for i in range(len(frame))]
     for row in rows:
         row["Scoring_Engine"] = "gnina"
-        row["CNN_Affinity_kcal_mol"] = row["Docking_Score_kcal_mol"]
+        row["CNN_Affinity_pK"] = row["Docking_Score_kcal_mol"]
     r, n = score_size_correlation(pd.DataFrame(rows))
     assert r is None and n == 0
 
