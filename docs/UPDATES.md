@@ -190,6 +190,27 @@ there), then start the launcher; it updates `DOCKING_PRO_IMAGE` for you.
 
 ---
 
+## Your licence and updates
+
+Arene Docking licences are **perpetual with paid annual updates**. Your edition's
+features never stop working on a version you have installed. The date in your licence
+key ends your **update period**: a release built after it does not install (error
+**E5004**) until you renew maintenance.
+
+**Security and data-loss fixes** still reach an install outside its update period, as
+patch releases of the version you have (1.0.5 → 1.0.6, never 1.0 → 1.1). Each one is
+recorded on your install (`python -m docking_pro.updates.maintenance events`) with the
+error codes it fixes. **Not guaranteed: that the claim is true.** Whether a release is a
+security or data-loss fix is our signed statement; your install records it and cannot
+verify it. The error catalogue of the release that makes the claim lists the severity of
+each code it fixes, so you can read what was claimed.
+
+If your computer's clock is set earlier than a date this install has already seen, the
+update is refused (**E5005**). Correct the clock; if it really was reset and is now right,
+an administrator can re-anchor it once:
+`python -m docking_pro.updates.maintenance reanchor --reason "why"` inside the app
+container. Every re-anchor is recorded.
+
 ## Rollback
 
 Keep the previous image tar. To roll back:

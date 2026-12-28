@@ -495,3 +495,99 @@ def test_dev_launcher_lives_outside_the_shipped_tree() -> None:
         assert "COPY tests" not in text and "COPY . " not in text, dockerfile.name
     ignored = (root / ".dockerignore").read_text(encoding="utf-8").splitlines()
     assert "tests/" in [line.strip() for line in ignored]
+
+
+def _src_root() -> Path:
+    return Path(__file__).resolve().parents[1] / "src" / "docking_pro"
+
+
+def test_development_issuer_is_not_armed_by_default_whatever_the_environment(tmp_path) -> None:
+    """MASTER 2's condition 1: arming requires executing code. A fresh interpreter
+    with every licence- and deploy-shaped variable set, a config tree and a stray
+    manifest on disk, and no explicit call, has no issuer and no paid tier."""
+    import json
+    import subprocess
+    import sys
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "default.yaml").write_text("tier: enterprise\ndevelopment_licence: true\n", encoding="utf-8")
+    (tmp_path / "latest.json").write_text(json.dumps({"development_licence_issuer": True}), encoding="utf-8")
+    env = {
+        k: v for k, v in os.environ.items()
+        if not k.startswith("DOCKING_PRO_") and k not in {"PYTEST_CURRENT_TEST", "PYTEST_ADDOPTS"}
+    }
+    env.update(
+        {
+            "DOCKING_PRO_ROOT": str(tmp_path),
+            "DOCKING_PRO_TIER": "enterprise",
+            "DOCKING_PRO_DEV_LICENCE": "1",
+            "DOCKING_PRO_DEVELOPMENT_LICENCE": "1",
+            "DOCKING_PRO_TEST_LICENSE": "1",
+            "DOCKING_PRO_LICENSE_SECRET": "docking-pro-dev-secret",
+            "DOCKING_PRO_DEPLOY": "",
+        }
+    )
+    code = (
+        "import docking_pro.licensing.license_manager as lm\n"
+        "from docking_pro.licensing.tier_manager import TierManager\n"
+        "lm._build_mode_marker_paths = lambda: ()\n"
+        "print(lm.development_licence_issuer_armed(), TierManager.resolve_tier().value, lm.licence_provenance())\n"
+    )
+    code = f"import sys; sys.path.insert(0, {str(_src_root().parent)!r})\n" + code
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split() == ["False", "academic", "none"]
+
+
+def test_issuer_state_is_written_only_by_the_arming_functions() -> None:
+    """No other code in the package can set the issuer, so no env var, config file,
+    manifest field or route handler can reach it without executing code that calls
+    ``arm_development_licence_issuer`` - and nothing in ``src/`` calls it."""
+    import ast
+
+    lm_path = _src_root() / "licensing" / "license_manager.py"
+    tree = ast.parse(lm_path.read_text(encoding="utf-8"))
+    writers = set()
+    for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Global) and {"_DEV_LICENSE_ISSUER", "_DEV_LICENSE_PUBLIC_KEY_B64"} & set(node.names):
+                writers.add(fn.name)
+    assert writers == {"arm_development_licence_issuer", "disarm_development_licence_issuer"}
+
+    names = {"arm_development_licence_issuer", "_DEV_LICENSE_ISSUER", "_DEV_LICENSE_PUBLIC_KEY_B64"}
+    for path in _src_root().rglob("*.py"):
+        if path == lm_path:
+            continue
+        # Code, not prose: a docstring may name the function, a call may not.
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Name):
+                ident = node.id
+            elif isinstance(node, ast.Attribute):
+                ident = node.attr
+            elif isinstance(node, ast.alias):
+                ident = node.name
+            else:
+                continue
+            assert ident not in names, f"{path.relative_to(_src_root())} references {ident}"
+
+
+def test_issuer_is_not_reachable_from_any_api_route() -> None:
+    """MASTER 2's condition 2. No module that defines a route imports or calls the
+    arming function (checked above for all of src/), and no route's handler is it."""
+    import ast
+
+    route_modules = []
+    for path in _src_root().rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        if "APIRouter(" in text or "FastAPI(" in text or ".add_api_route(" in text:
+            route_modules.append(path)
+            tree = ast.parse(text)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name | ast.Attribute | ast.alias):
+                    ident = node.id if isinstance(node, ast.Name) else (
+                        node.attr if isinstance(node, ast.Attribute) else node.name
+                    )
+                    assert "development_licence_issuer" not in ident or ident == "development_licence_issuer_armed", (
+                        f"{path.name} reaches {ident}"
+                    )
+    assert route_modules, "found no route modules to check - the scan is broken"

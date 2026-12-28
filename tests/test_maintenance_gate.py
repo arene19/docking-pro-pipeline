@@ -146,7 +146,10 @@ def test_a_security_patch_release_is_exempt_and_recorded(monkeypatch):
     _licence(monkeypatch)
     verdict = maintenance.evaluate(_manifest(**_exempt()), current_version="1.0.5", now=NOW)
     assert verdict.allowed
-    assert verdict.exempt == {"reason": "security", "fixes": ["E9999"], "unverifiable": ["E9999"]}
+    assert verdict.exempt["reason"] == "security" and verdict.exempt["fixes"] == ["E9999"]
+    assert verdict.exempt["unverifiable"] == [
+        {"code": "E9999", "why": "this install's error catalogue does not have this code (it is newer than this version)"}
+    ]
     maintenance.record_exempt_delivery(verdict, version="1.0.6", kind="code")
     (event,) = maintenance.licence_events("exempt_delivery")
     assert event["detail"]["version"] == "1.0.6"
@@ -159,7 +162,21 @@ def test_an_old_code_tagged_in_its_fixing_release_is_still_deliverable(monkeypat
     arrives with the release that fixes it."""
     _licence(monkeypatch)
     verdict = maintenance.evaluate(_manifest(**_exempt("data-loss", ["E2001"])), current_version="1.0.5", now=NOW)
-    assert verdict.allowed and verdict.exempt["unverifiable"] == ["E2001"]
+    assert verdict.allowed
+    assert verdict.exempt["unverifiable"] == [
+        {"code": "E2001", "why": "this install's error catalogue lists this code with no severity"}
+    ]
+
+
+def test_nothing_on_the_client_refuses_a_well_formed_claim(monkeypatch):
+    """Stated as a test so it cannot drift into an implied check: the exemption is
+    a signed vendor assertion. An ordinary-looking code is recorded, not refused."""
+    _licence(monkeypatch)
+    verdict = maintenance.evaluate(
+        _manifest(fixes=["E2001"], **_exempt("security", ["E2001"])), current_version="1.0.5", now=NOW
+    )
+    assert verdict.allowed
+    assert "Not guaranteed: that the claim is true" in maintenance.__doc__
 
 
 @pytest.mark.parametrize(

@@ -35,10 +35,20 @@ hold, and each delivery is recorded:
   version is never exempt, whatever it claims;
 * the reason is *derived from the error catalogue*, not typed by a release
   engineer: the builder writes it from the ``severity`` of each fixed code in
-  the catalogue of the release that fixes it. This side cannot re-derive it — a
-  code is tagged in its fixing release, so the catalogue this install shipped
-  with does not know the tag yet — and so it does not veto by omission. Every
-  named code the local catalogue does not confirm is recorded as unverifiable.
+  the catalogue of the release that fixes it.
+
+**Not guaranteed: that the claim is true.** On this side the exemption is a
+vendor assertion, signed, with a per-install record — and **nothing here refuses
+a well-formed one.** The client cannot re-derive the reason: a code is tagged in
+its fixing release, so the catalogue this install shipped with cannot know the
+tag yet (refusing on omission would refuse every exempt fix to every install
+older than the tag, which is the case the exemption exists for); and the
+catalogue has no "ordinary" value to contradict a claim with, since absence is
+all "ordinary" means. A partial check would read as verification and is not one.
+What there is instead: every named code the local catalogue does not confirm is
+recorded by code with the reason, the claim is in the signed bytes, and the tag
+it rests on is published in the release's own catalogue and ERROR_CODES.md for
+every customer to read.
 
 What the exemption costs, said plainly: a lapsed customer receives code they
 did not pay for, and the vendor now has an incentive to label ordinary fixes
@@ -265,12 +275,26 @@ def exemption(manifest: Mapping[str, Any], *, current_version: str) -> tuple[dic
             f"{latest} is not a patch release of {current_version}, and only a fixes-only "
             "patch release of the version you have can be exempt"
         )
-    # No veto by omission. A code is tagged with its severity in the release
-    # that fixes it, so the catalogue this install shipped with cannot know the
-    # tag yet — refusing an untagged code would refuse exactly the deliveries
-    # the exemption exists for. What the local catalogue does not confirm is
-    # recorded as unverifiable instead.
-    unverifiable = [code for code in named if catalogue_severity(code)[1] != reason]
+    # Nothing here refuses a well-formed claim. A code is tagged with its
+    # severity in the release that fixes it, so the catalogue this install
+    # shipped with cannot know the tag yet (omission proves nothing), and the
+    # catalogue has no "ordinary" value to contradict a claim with — absence is
+    # all "ordinary" ever was. The same code can also surface both an ordinary
+    # bug and a vulnerability (E2001 on a malicious structure file), so a code
+    # is not a defect class. What the local catalogue does not confirm is
+    # recorded, by code and with the reason, instead.
+    unverifiable: list[dict[str, str]] = []
+    for code in named:
+        known, severity = catalogue_severity(code)
+        if severity == reason:
+            continue
+        if not known:
+            why = "this install's error catalogue does not have this code (it is newer than this version)"
+        elif severity is None:
+            why = "this install's error catalogue lists this code with no severity"
+        else:
+            why = f"this install's error catalogue lists this code as {severity}, not {reason}"
+        unverifiable.append({"code": code, "why": why})
     return {"reason": reason, "fixes": list(named), "unverifiable": unverifiable}, ""
 
 
@@ -411,7 +435,8 @@ def record_exempt_delivery(verdict: MaintenanceVerdict, *, version: str, kind: s
         **verdict.exempt,
     }
     logger.warning(
-        "Installed %s outside this install's update period (ended %s) under a %s exemption for %s.",
+        "Installed %s outside this install's update period (ended %s) under a %s exemption for %s. "
+        "The exemption is the vendor's signed claim; this install cannot verify that it is true.",
         version,
         verdict.window_end,
         verdict.exempt.get("reason"),
