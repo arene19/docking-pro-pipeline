@@ -148,8 +148,11 @@ someone else's data.
 `src/docking_pro/validation/benchmark_sets/casf2013_core_subset20.json` lists
 20 PDB codes and nothing else — no affinities — and fetches structures from
 RCSB at run time. The ID list was taken from a public third-party mirror, and
-PDB coordinates are public domain. Our published 78.9 % figure carries no
-PDBbind redistribution exposure. No change is needed there.
+PDB coordinates are public domain. Our published redocking figure
+(`docs/VALIDATION.md`) therefore carries no PDBbind redistribution exposure,
+and no change is needed there. That figure is deliberately not restated here:
+it has one home, alongside its own sample size and confidence interval, and a
+statistic duplicated across documents is a statistic that drifts.
 
 ## 2. Licence table — neural rescorers
 
