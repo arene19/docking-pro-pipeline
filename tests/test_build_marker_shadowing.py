@@ -86,15 +86,58 @@ def test_shadowed_marker_does_not_grant_a_paid_tier(monkeypatch, tmp_path) -> No
     assert manager.limits.max_batch_ligands == 100
 
 
-def test_shadowed_marker_refuses_self_minted_hmac_keys(monkeypatch, tmp_path) -> None:
-    """The default HMAC secret is in the published source; customer packs must refuse it."""
+def test_shadowed_marker_refuses_a_forged_credential(monkeypatch, tmp_path) -> None:
+    """Rewritten 2026-12-28 (tier hardening), from
+    ``test_shadowed_marker_refuses_self_minted_hmac_keys``.
+
+    What #140's test pinned was that a pack whose marker has been shadowed still
+    refuses a *forged credential*. The forged credential it used was an HMAC key
+    minted with the secret that shipped in ``src/``; the HMAC path is gone, so
+    that key is now refused everywhere, which keeps it in here but no longer
+    makes it the interesting case. The credential a forger can make today is a
+    well-formed ``v2:`` key signed with a key of their own, and an edited copy of
+    a real one. All three must be refused with the marker shadowed, and no
+    ``DOCKING_PRO_TIER`` value may stand in for them.
+    """
+    import base64
+    import hashlib
+    import hmac
+
     from docking_pro.licensing import license_manager
+    from docking_pro.licensing.tier_manager import ProductTier, TierManager
+    from license_test_keys import install_test_keypair
 
     _customer_image_paths(monkeypatch, tmp_path, markers_shadowed=True)
-    monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", license_manager._DEFAULT_LICENSE_SECRET)
+    assert license_manager.is_production_deploy() is True
 
-    forged = license_manager._sign_hmac("enterprise:2099-12-31")
-    assert license_manager.verify_license(forged) is None
+    # 1. The old self-mintable key, with the secret that shipped in src/.
+    secret = "docking-pro-dev-secret"
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", secret)
+    payload = "enterprise:2099-12-31"
+    sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:32]
+    legacy = base64.urlsafe_b64encode(f"{payload}:{sig}".encode()).decode("ascii")
+
+    # 2. A v2 key signed by the forger's own Ed25519 pair, not the vendor's.
+    vendor_public = license_manager._LICENSE_PUBLIC_KEY_B64
+    install_test_keypair(monkeypatch)
+    self_signed = license_manager.generate_license_key(ProductTier.ENTERPRISE)
+    monkeypatch.setattr(license_manager, "_LICENSE_PUBLIC_KEY_B64", vendor_public)
+
+    # 3. A genuinely vendor-signed key with its tier edited upwards.
+    install_test_keypair(monkeypatch)
+    genuine = license_manager.generate_license_key(ProductTier.PRO)
+    raw = license_manager._b64decode(genuine).decode()
+    edited = base64.urlsafe_b64encode(raw.replace(":pro:", ":enterprise:").encode()).decode().rstrip("=")
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
+
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    for forged in (legacy, self_signed, edited):
+        assert license_manager.verify_license(forged) is None
+        monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", forged)
+        assert TierManager.resolve_tier() is ProductTier.ACADEMIC
+    # The genuine key still works, so the refusals above are about forgery.
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", genuine)
+    assert TierManager.resolve_tier() is ProductTier.PRO
 
 
 def test_shadowing_is_warned_about_and_recorded(monkeypatch, tmp_path) -> None:
@@ -164,8 +207,11 @@ def test_mount_targets_decodes_octal_escapes(monkeypatch, tmp_path) -> None:
     assert license_manager._mount_targets() == frozenset({"/app/a b"})
 
 
-def test_unlicensed_paid_tier_is_disclosed_not_reported_as_fine(monkeypatch, tmp_path) -> None:
-    """A dev build running Pro with no key must say so, every boot."""
+def test_dev_build_asking_for_pro_with_no_key_is_academic(monkeypatch, tmp_path, no_development_licence) -> None:
+    """Revised 2026-12-28 (tier hardening): this was "a dev build running Pro with
+    no key must say so". A dev build no longer runs Pro with no key at all:
+    ``DOCKING_PRO_TIER`` grants nothing, so the shadowed-marker bypass has nothing
+    left to unlock. The state is still reported, as a locked tier."""
     from docking_pro.licensing import license_manager
 
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
@@ -175,14 +221,12 @@ def test_unlicensed_paid_tier_is_disclosed_not_reported_as_fine(monkeypatch, tmp
     monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
     monkeypatch.setattr(license_manager, "_build_mode_marker_paths", lambda: ())
 
-    assert license_manager.unlicensed_paid_tier() is True
+    assert license_manager.unlicensed_paid_tier() is False
     status = license_manager.license_status()
-    assert status["state"] == "unlicensed"
-    assert status["severity"] == "warning"
-    assert "no license key" in str(status["message"])
-    assert any(
-        "no verified license key" in message for message in license_manager.validate_deploy_secrets()
-    )
+    assert status["effective_tier"] == "academic"
+    assert status["state"] == "missing"
+    assert status["severity"] == "error"
+    assert "stay locked" in str(status["message"])
 
 
 def test_academic_without_a_key_is_still_fine(monkeypatch, tmp_path) -> None:
@@ -196,5 +240,8 @@ def test_academic_without_a_key_is_still_fine(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(license_manager, "_build_mode_marker_paths", lambda: ())
 
     assert license_manager.unlicensed_paid_tier() is False
-    assert license_manager.license_status()["state"] == "not_required"
+    status = license_manager.license_status()
+    # Was "not_required": a key-less dev tree now reads exactly like a key-less
+    # customer pack, Academic and said so (requirement 3).
+    assert status["state"] == "missing" and status["severity"] == "info"
     assert license_manager.validate_deploy_secrets() == []

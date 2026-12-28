@@ -3289,6 +3289,21 @@ if "last_ligand_id" not in st.session_state:
 
 ensure_client_timezone()
 
+# First-run licence notice (tier hardening, requirement 3): an install with no
+# verified licence says which edition it is on before anything else, so a lab
+# learns it here rather than at the first locked feature. Shown at the top of
+# every session until dismissed for that session; logged once per change.
+from docking_pro.licensing.license_manager import first_run_licence_notice, log_license_status
+
+log_license_status(logging.getLogger(__name__))
+_licence_notice = first_run_licence_notice()
+if _licence_notice and not st.session_state.get("_licence_notice_dismissed"):
+    _show = st.error if _licence_notice["severity"] == "error" else st.warning
+    _show(f"**{_licence_notice['headline']}** {_licence_notice['body']}")
+    if st.button("I understand — hide this for now", key="dismiss_licence_notice"):
+        st.session_state["_licence_notice_dismissed"] = True
+        st.rerun()
+
 _deploy_err = st.session_state.get("_production_deploy_error")
 if _deploy_err:
     st.error(f"**Deployment configuration error:** {_deploy_err}")

@@ -96,6 +96,16 @@ def _ligand_smiles_lookup() -> dict[str, str]:
         if smiles:
             out[str(name)] = str(smiles)
     return out
+def _licence_marking() -> str | None:
+    try:
+        from docking_pro.licensing.license_manager import development_licence_marking
+
+        return development_licence_marking()
+    except Exception:  # pragma: no cover - a marking must never block an export
+        logger.warning("Could not determine the licence marking for an export", exc_info=True)
+        return None
+
+
 def build_run_caveats(run_id: str | None) -> dict[str, Any]:
     """Load a run's warnings/status/skip caveats from its ``manifest.json``.
 
@@ -117,6 +127,10 @@ def build_run_caveats(run_id: str | None) -> dict[str, Any]:
         "status": None,
         "error": None,
         "post_dock_hbond_skips": [],
+        # Set only on a development build whose paid tier came from an
+        # in-process development key (tier hardening): marking is the fallback
+        # for that path, refusal is the control everywhere else.
+        "licence_marking": _licence_marking(),
         # Whether PLIP actually ran, AFTER the tier gate -- the run's own record,
         # not its request. ``None`` means the run did not record it. Read by
         # ``_plip_absent_status`` so an export can say which of "not profiled",
@@ -145,7 +159,7 @@ def build_run_caveats(run_id: str | None) -> dict[str, Any]:
 
 def has_run_caveats(caveats: dict[str, Any]) -> bool:
     """True when a caveats dict has anything worth surfacing to the reader."""
-    if caveats.get("warnings") or caveats.get("post_dock_hbond_skips"):
+    if caveats.get("warnings") or caveats.get("post_dock_hbond_skips") or caveats.get("licence_marking"):
         return True
     if caveats.get("error"):
         return True
@@ -160,6 +174,8 @@ def run_caveats_lines(caveats: dict[str, Any]) -> list[str]:
     so PDFs stay readable when many non-ionizable fragments are screened.
     """
     lines: list[str] = []
+    if caveats.get("licence_marking"):
+        lines.append(str(caveats["licence_marking"]))
     status = caveats.get("status")
     if status and status != "completed":
         lines.append(f"Run status: {status}")

@@ -154,10 +154,20 @@ export function ProductSettings() {
                     Release notes
                   </a>
                 )}{" "}
-                {update.download_url && (
+                {/* Not offered when the licence does not cover this release. That is
+                    a signal, not enforcement: a Docker-pack update does not check. */}
+                {update.download_url && update.entitled !== false && (
                   <a href={update.download_url} target="_blank" rel="noreferrer">
                     Download page
                   </a>
+                )}
+                {update.entitled === false && update.maintenance && (
+                  <div style={{ marginTop: "0.4rem" }}>
+                    <strong>
+                      Not covered by your licence{update.maintenance.code ? ` (${update.maintenance.code})` : ""}:
+                    </strong>{" "}
+                    {update.maintenance.reason}.
+                  </div>
                 )}
               </>
             ) : (

@@ -24,7 +24,7 @@ from docking_pro.benchmark.report import (
     _json_safe_float,
 )
 from docking_pro.chemistry.vs_metrics import enrichment_factor, roc_auc
-from docking_pro.licensing.tier_manager import Feature, get_tier_manager
+from docking_pro.licensing.tier_manager import PRO_ACTIVATION_HINT, Feature, get_tier_manager
 from docking_pro.paths import rel
 from docking_pro.ui.components.vs_metrics_panel import scores_df_to_vs_template
 from docking_pro.validation.receptor_validation import load_redocking_result
@@ -40,7 +40,7 @@ def _require_benchmark_pack() -> None:
     if not get_tier_manager().is_feature_enabled(Feature.BENCHMARK_PACK):
         raise PermissionError(
             "Benchmark / enrichment pack requires Feature.BENCHMARK_PACK "
-            "(Pro or Enterprise; set DOCKING_PRO_TIER=pro)."
+            f"(Pro or Enterprise). {PRO_ACTIVATION_HINT}"
         )
 
 
