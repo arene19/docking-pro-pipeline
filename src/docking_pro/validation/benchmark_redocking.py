@@ -19,11 +19,14 @@ Honesty rules baked into the summary:
 * every complex that was attempted appears in the per-complex table with its
   outcome, including failures;
 * the ligand residue the harness chose is recorded per complex, so a reader
-  can check it docked what they think it docked.
+  can check it docked what they think it docked;
+* the SHA-256 of the structure each complex was docked against is recorded per
+  complex, so a reader can tell a changed *input* from a changed *pipeline*.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import statistics
 import time
@@ -87,6 +90,24 @@ class BenchmarkSet:
         }
 
 
+def source_pdb_sha256(path: str | Path) -> str | None:
+    """SHA-256 of a structure file's bytes, or ``None`` when it cannot be read.
+
+    Deliberately *not*
+    :func:`docking_pro.workflow.cache_fingerprint.file_content_fingerprint`, which
+    mixes ``size`` and ``st_mtime_ns`` into its digest. That is right for a cache
+    key — a touched file should re-prepare — and wrong here: this value exists to
+    answer "were the two runs docking the same structure?", and a file restored
+    from a backup or re-copied into the workspace is the same structure. Content
+    only, so the answer survives a workspace rebuild.
+    """
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError as exc:  # noqa: BLE001 - an unreadable input is a data problem
+        logger.warning("Could not fingerprint %s: %s", path, exc)
+        return None
+
+
 @dataclass
 class RedockOutcome:
     """Result of redocking one complex with one engine."""
@@ -99,6 +120,16 @@ class RedockOutcome:
     native_ligand_chain: str | None = None
     ligand_heavy_atoms: int | None = None
     ligand_chemistry_source: str = ""
+    #: SHA-256 of the structure file this complex was docked against.
+    #:
+    #: ``download_pdb`` fetches ``files.rcsb.org/download/{ID}.pdb`` with no
+    #: version pin, and ``run-validation-benchmark.sh`` passes ``--fresh``, so
+    #: every published figure is measured against whatever RCSB served that day.
+    #: Without this, a re-run that disagrees with a published number cannot be
+    #: told apart from a re-run whose *input* was revised in the meantime, and
+    #: the published record held nothing that would say which it was. ``None``
+    #: when the structure could not be fetched or read.
+    source_pdb_sha256: str | None = None
     detail: str = ""
     seconds: float | None = None
 
@@ -288,6 +319,10 @@ def run_redocking_benchmark(
                     )
                 )
             continue
+        # Taken once, here, rather than per engine: every engine in this run
+        # docks the file that was just fetched, and taking it after the run
+        # would fingerprint whatever prep left behind instead of the input.
+        source_fp = source_pdb_sha256(raw_pdb)
 
         ligand = None
         if entry.native_ligand_resname:
@@ -301,6 +336,7 @@ def run_redocking_benchmark(
                         pdb_id=entry.pdb_id,
                         engine=engine,
                         status="no_native_ligand",
+                        source_pdb_sha256=source_fp,
                         detail=(
                             "No drug-like co-crystal ligand found "
                             f"(>= {MIN_LIGAND_HEAVY_ATOMS} heavy atoms, excluding solvent/buffer)"
@@ -339,6 +375,7 @@ def run_redocking_benchmark(
                     engine=engine,
                     status=result.status,
                     rmsd_angstrom=result.rmsd_angstrom,
+                    source_pdb_sha256=source_fp,
                     native_ligand_resname=result.native_ligand_resname or ligand["resname"],
                     native_ligand_chain=result.native_ligand_chain or ligand.get("chain"),
                     ligand_heavy_atoms=ligand.get("n_heavy"),
@@ -350,6 +387,7 @@ def run_redocking_benchmark(
                     pdb_id=entry.pdb_id,
                     engine=engine,
                     status="error",
+                    source_pdb_sha256=source_fp,
                     native_ligand_resname=ligand["resname"],
                     native_ligand_chain=ligand.get("chain"),
                     ligand_heavy_atoms=ligand.get("n_heavy"),
@@ -435,7 +473,8 @@ def outcomes_to_csv(payload: dict[str, Any]) -> str:
     """Flat per-complex CSV of a benchmark run."""
     header = (
         "pdb_id,engine,status,rmsd_angstrom,success,native_ligand_resname,"
-        "native_ligand_chain,ligand_heavy_atoms,ligand_chemistry_source,seconds,detail"
+        "native_ligand_chain,ligand_heavy_atoms,ligand_chemistry_source,seconds,"
+        "source_pdb_sha256,detail"
     )
     lines = [header]
     for row in payload.get("outcomes") or []:
@@ -454,6 +493,7 @@ def outcomes_to_csv(payload: dict[str, Any]) -> str:
                     str(row.get("ligand_heavy_atoms") or ""),
                     str(row.get("ligand_chemistry_source") or ""),
                     "" if row.get("seconds") is None else str(row.get("seconds")),
+                    str(row.get("source_pdb_sha256") or ""),
                     f'"{detail}"',
                 ]
             )
