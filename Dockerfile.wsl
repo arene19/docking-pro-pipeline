@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # The `wsl` stage of the Docker-free Windows route (docs/INSTALL_ROUTE_B_PLAN.md,
 # step 2): the customer image, made into a filesystem that `wsl --import` can
 # boot. Build it from the image you are releasing, never from a fresh build:
@@ -26,6 +24,14 @@
 # scores (plan, "Runtime"). Built from that image, it does; rebuilt beside it,
 # it is a second build that merely hopes to match.
 
+# No `# syntax=` line, unlike the Dockerfile: that line makes BuildKit fetch its
+# frontend image from Docker Hub, which needs the registry and a credential
+# lookup. The first build of this file died in a credential lookup ("error
+# getting credentials ... 0xc0000142") that could not be reproduced outside a
+# build; whatever caused it, a release build should not need a registry it does
+# not use. RUN --mount needs only the frontend built into the engine, and this
+# stage builds FROM a local image.
+#
 # No default. A default tag is a stale image waiting to be exported.
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
