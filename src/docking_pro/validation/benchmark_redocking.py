@@ -21,7 +21,10 @@ Honesty rules baked into the summary:
 * the ligand residue the harness chose is recorded per complex, so a reader
   can check it docked what they think it docked;
 * the SHA-256 of the structure each complex was docked against is recorded per
-  complex, so a reader can tell a changed *input* from a changed *pipeline*.
+  complex, so a reader can tell a changed *input* from a changed *pipeline*;
+* the receptor-prep toolchain that actually ran is recorded per complex, so a
+  figure measured on a Meeko prep is not compared with one measured on an
+  OpenBabel fallback without anyone noticing.
 """
 
 from __future__ import annotations
@@ -130,6 +133,17 @@ class RedockOutcome:
     #: the published record held nothing that would say which it was. ``None``
     #: when the structure could not be fetched or read.
     source_pdb_sha256: str | None = None
+    #: Which receptor-prep toolchain prepared the receptor this complex docked
+    #: against — ``"meeko"``, ``"adfr"``, ``"openbabel"``, ``"unknown"`` for a
+    #: pre-sidecar cache hit, or ``""`` when prep never ran.
+    #:
+    #: Chosen from ``PATH`` at run time, so it is a property of the *image*, not
+    #: of the benchmark set or the seed. `docs/VALIDATION.md` records five of the
+    #: nineteen 2026-12-06 receptors falling back to OpenBabel because ADFR was
+    #: not installed, and the run record held nothing that said so: the fallback
+    #: had to be reconstructed from prose afterwards. This is the discrimination
+    #: those figures turn on, so it belongs beside the RMSD.
+    receptor_prep_tool: str = ""
     detail: str = ""
     seconds: float | None = None
 
@@ -380,6 +394,7 @@ def run_redocking_benchmark(
                     native_ligand_chain=result.native_ligand_chain or ligand.get("chain"),
                     ligand_heavy_atoms=ligand.get("n_heavy"),
                     ligand_chemistry_source=result.ligand_chemistry_source,
+                    receptor_prep_tool=result.receptor_prep_tool,
                     detail=result.detail,
                 )
             except Exception as exc:  # noqa: BLE001 - one bad complex must not abort the set
@@ -474,7 +489,7 @@ def outcomes_to_csv(payload: dict[str, Any]) -> str:
     header = (
         "pdb_id,engine,status,rmsd_angstrom,success,native_ligand_resname,"
         "native_ligand_chain,ligand_heavy_atoms,ligand_chemistry_source,seconds,"
-        "source_pdb_sha256,detail"
+        "source_pdb_sha256,receptor_prep_tool,detail"
     )
     lines = [header]
     for row in payload.get("outcomes") or []:
@@ -494,11 +509,32 @@ def outcomes_to_csv(payload: dict[str, Any]) -> str:
                     str(row.get("ligand_chemistry_source") or ""),
                     "" if row.get("seconds") is None else str(row.get("seconds")),
                     str(row.get("source_pdb_sha256") or ""),
+                    str(row.get("receptor_prep_tool") or ""),
                     f'"{detail}"',
                 ]
             )
         )
     return "\n".join(lines) + "\n"
+
+
+def count_receptor_prep_tools(outcomes: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Tally the prep toolchains a run used, best fidelity first.
+
+    Outcomes with no recorded tool are left out rather than bucketed as
+    ``"unknown"``: prep legitimately never ran for a complex that had no usable
+    ligand, and counting those as an unknown toolchain would overstate how much
+    of a run is unaccounted for.
+    """
+    order = ["meeko", "adfr", "openbabel", "unknown"]
+    tally: dict[str, int] = {}
+    for row in outcomes:
+        tool = str(row.get("receptor_prep_tool") or "").strip().lower()
+        if not tool:
+            continue
+        tally[tool] = tally.get(tool, 0) + 1
+    ranked = [t for t in order if t in tally]
+    ranked += sorted(t for t in tally if t not in order)
+    return {t: tally[t] for t in ranked}
 
 
 def render_markdown_report(payload: dict[str, Any]) -> str:
@@ -519,6 +555,19 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
         f"{settings.get('success_rmsd_angstrom', SUCCESS_RMSD_ANGSTROM)} A vs. the crystal pose"
     )
     lines.append(f"- Wall clock: {payload.get('wall_clock_seconds', 0)} s")
+    prep_counts = count_receptor_prep_tools(payload.get("outcomes") or [])
+    if prep_counts:
+        lines.append(
+            "- Receptor prep: "
+            + ", ".join(f"{tool} {count}" for tool, count in prep_counts.items())
+        )
+        if len(prep_counts) > 1:
+            lines.append(
+                "  - **This figure mixes receptor-preparation toolchains.** They are not "
+                "equivalent: OpenBabel does not assign AutoDock atom types the way Meeko "
+                "does, so a complex prepared by the fallback is not measuring the same "
+                "pipeline as one prepared by Meeko."
+            )
     lines.append("")
 
     lines.append("## Docking power")
@@ -549,18 +598,19 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
 
     lines.append("## Per-complex results")
     lines.append("")
-    lines.append("| PDB | Ligand | Engine | Status | RMSD (A) | Note |")
-    lines.append("|---|---|---|---|---|---|")
+    lines.append("| PDB | Ligand | Engine | Prep | Status | RMSD (A) | Note |")
+    lines.append("|---|---|---|---|---|---|---|")
     for row in payload.get("outcomes") or []:
         rmsd = row.get("rmsd_angstrom")
         note = str(row.get("detail") or "")
         if len(note) > 90:
             note = note[:87] + "..."
         lines.append(
-            "| {pdb} | {lig} | {engine} | {status} | {rmsd} | {note} |".format(
+            "| {pdb} | {lig} | {engine} | {prep} | {status} | {rmsd} | {note} |".format(
                 pdb=row.get("pdb_id", ""),
                 lig=row.get("native_ligand_resname") or "-",
                 engine=row.get("engine", ""),
+                prep=row.get("receptor_prep_tool") or "-",
                 status=row.get("status", ""),
                 rmsd=f"{float(rmsd):.2f}" if rmsd is not None else "-",
                 note=note.replace("|", "/"),

@@ -11,7 +11,18 @@ or that it did not record at all, so nothing would have told us if they changed.
    is content-only, so it survives a workspace rebuild, and that it reaches both
    published artefacts.
 
-2. RDKit's stereoisomer sampler — ``enumerate_stereoisomers`` asks for a *subset*
+2. ``benchmark_redocking``'s ``receptor_prep_tool`` — the receptor PDBQT toolchain is
+   chosen from ``PATH`` at run time (Meeko -> ADFR -> OpenBabel per receptor), so it is a
+   property of the *image*, not of the benchmark set or the seed, and the run record said
+   nothing about it. ``docs/VALIDATION.md`` has five of the nineteen 2026-12-06 receptors
+   falling back to OpenBabel because ADFR was absent from the image — reconstructed from
+   prose after the fact, which is the discrimination those figures turn on. These tests
+   pin that the tool reaches all three published artefacts, and that a run which mixed
+   toolchains says so rather than presenting one number as though it were one pipeline.
+   The link from real receptor prep to the field is covered end to end in
+   ``tests/test_redocking_validation.py``, which runs the real prep with a faked Vina.
+
+3. RDKit's stereoisomer sampler — ``enumerate_stereoisomers`` asks for a *subset*
    whenever a ligand has more undefined centres than ``max_isomers`` (the shipped
    default cap is 8, so 4 undefined centres is enough), and it passes no ``rand=``.
    RDKit 2025.09.6 and 2026.09.1 self-seed deterministically from the molecule's
@@ -36,7 +47,9 @@ from docking_pro.chemistry.enantiomer_tools import (
 )
 from docking_pro.validation.benchmark_redocking import (
     RedockOutcome,
+    count_receptor_prep_tools,
     outcomes_to_csv,
+    render_markdown_report,
     source_pdb_sha256,
 )
 
@@ -103,9 +116,10 @@ def test_the_fingerprint_reaches_both_published_artefacts() -> None:
     header, row = csv.strip().splitlines()
     assert "source_pdb_sha256" in header.split(",")
     columns = header.split(",")
-    # The free-text detail is quoted and last, so a positional read of the
-    # fingerprint column is safe.
-    assert columns.index("source_pdb_sha256") == len(columns) - 2
+    # The free-text detail is quoted and stays last, so a positional read of any
+    # earlier column is safe. Asserting *that*, rather than the fingerprint's
+    # index, so adding a column does not make this test fail for no reason.
+    assert columns[-1] == "detail"
     assert row.split(",")[columns.index("source_pdb_sha256")] == "deadbeef"
 
 
@@ -156,3 +170,100 @@ def test_stereoisomer_subset_does_not_depend_on_the_process_rng() -> None:
         "isomers customers dock, so it is a deliberate behaviour change, not a "
         "silent fix."
     )
+
+
+def _outcome(pdb_id: str, prep_tool: str, **kw) -> RedockOutcome:
+    return RedockOutcome(
+        pdb_id=pdb_id,
+        engine="vina",
+        status="pass",
+        rmsd_angstrom=0.95,
+        native_ligand_resname="STI",
+        receptor_prep_tool=prep_tool,
+        detail="ok",
+        **kw,
+    )
+
+
+def test_the_prep_tool_reaches_all_three_published_artefacts() -> None:
+    """JSON, CSV and the human-readable summary. Dropping any one hides it."""
+    outcome = _outcome("1ABC", "openbabel")
+    assert outcome.as_dict()["receptor_prep_tool"] == "openbabel"
+
+    payload = {"outcomes": [outcome.as_dict()], "summary": {}, "settings": {"engines": ["vina"]}}
+
+    csv = outcomes_to_csv(payload)
+    header, row = csv.strip().splitlines()
+    columns = header.split(",")
+    assert row.split(",")[columns.index("receptor_prep_tool")] == "openbabel"
+    # Free-text detail stays last and quoted, so positional reads stay safe.
+    assert columns[-1] == "detail"
+
+    report = render_markdown_report(payload)
+    assert "| Prep |" in report
+    assert "openbabel" in report
+
+
+def test_a_run_that_mixed_prep_toolchains_says_so() -> None:
+    """The 2026-12-06 case: 14 Meeko, 5 OpenBabel, published as one number."""
+    outcomes = [_outcome(f"M{i}", "meeko") for i in range(14)]
+    outcomes += [_outcome(f"O{i}", "openbabel") for i in range(5)]
+    payload = {
+        "outcomes": [o.as_dict() for o in outcomes],
+        "summary": {},
+        "settings": {"engines": ["vina"]},
+    }
+
+    report = render_markdown_report(payload)
+    assert "- Receptor prep: meeko 14, openbabel 5" in report
+    assert "mixes receptor-preparation toolchains" in report
+
+
+def test_a_single_toolchain_run_is_not_warned_about() -> None:
+    """The probe can fail: the warning must key on the mixture, not just appear.
+
+    Without this, a warning hard-coded into every report would pass the test
+    above while telling a reader nothing.
+    """
+    payload = {
+        "outcomes": [_outcome(f"M{i}", "meeko").as_dict() for i in range(19)],
+        "summary": {},
+        "settings": {"engines": ["vina"]},
+    }
+    report = render_markdown_report(payload)
+    assert "- Receptor prep: meeko 19" in report
+    assert "mixes receptor-preparation toolchains" not in report
+
+
+def test_prep_tool_tally_is_ordered_by_fidelity_and_skips_complexes_with_no_prep() -> None:
+    """Best fidelity first, and a complex prep never ran for is not a tool.
+
+    Bucketing a no-ligand complex as ``"unknown"`` would overstate how much of a
+    run is unaccounted for, and ``"unknown"`` already means something specific:
+    a receptor cached before the prep sidecar existed.
+    """
+    rows = [
+        {"receptor_prep_tool": "openbabel"},
+        {"receptor_prep_tool": "meeko"},
+        {"receptor_prep_tool": ""},
+        {"receptor_prep_tool": None},
+        {},
+        {"receptor_prep_tool": "unknown"},
+        {"receptor_prep_tool": "adfr"},
+        {"receptor_prep_tool": "MEEKO"},
+    ]
+    assert list(count_receptor_prep_tools(rows).items()) == [
+        ("meeko", 2),
+        ("adfr", 1),
+        ("openbabel", 1),
+        ("unknown", 1),
+    ]
+
+
+def test_an_unrecognised_prep_tool_is_counted_rather_than_dropped() -> None:
+    """A tool name this code does not know about must still be visible."""
+    tally = count_receptor_prep_tools(
+        [{"receptor_prep_tool": "meeko"}, {"receptor_prep_tool": "some_new_tier"}]
+    )
+    assert tally == {"meeko": 1, "some_new_tier": 1}
+    assert list(tally) == ["meeko", "some_new_tier"]
