@@ -113,6 +113,21 @@ command -v gh >/dev/null 2>&1 || fail "gh is not installed; it is how this publi
 gh auth status >/dev/null 2>&1 || fail "gh is not logged in (gh auth login)"
 command -v python3 >/dev/null 2>&1 || fail "python3 is not on PATH"
 
+# The window is checked HERE rather than where it is used. update-customer.sh owns
+# the refusal, but it runs after verify-release.sh -- so without this an operator
+# cutting a paid release with no window waits through the whole verify step to be
+# told something that was knowable before anything started.
+if [[ -z "${MAINTENANCE_END}" ]]; then
+  fail "--maintenance-end=YYYY-MM-DD is required: every paid key this cuts needs an update window"
+fi
+if [[ ! "${MAINTENANCE_END}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+   || [[ "$(date -d "${MAINTENANCE_END}" +%Y-%m-%d 2>/dev/null || true)" != "${MAINTENANCE_END}" ]]; then
+  fail "--maintenance-end '${MAINTENANCE_END}' is not a real calendar date (YYYY-MM-DD)"
+fi
+if [[ "${MAINTENANCE_END}" < "$(date -u +%Y-%m-%d)" ]]; then
+  fail "--maintenance-end '${MAINTENANCE_END}' is already past; the pack would be born outside its own window"
+fi
+
 if [[ -f vendor.env ]]; then
   # shellcheck disable=SC1091
   set -a; source vendor.env; set +a

@@ -30,6 +30,18 @@ if [[ ! "${EXPIRY}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
   echo "[generate-customer-license] ERROR: maintenance end must be YYYY-MM-DD, got '${EXPIRY}'" >&2
   exit 2
 fi
+# Shape is not the date: 2028-02-31 is well-formed and not a day. A key signed with
+# it grants no tier, so the install refuses to start.
+if [[ "$(date -d "${EXPIRY}" +%Y-%m-%d 2>/dev/null || true)" != "${EXPIRY}" ]]; then
+  echo "[generate-customer-license] ERROR: '${EXPIRY}' is not a real calendar date." >&2
+  echo "  A key signed with it verifies as no tier at all." >&2
+  exit 2
+fi
+if [[ "${EXPIRY}" < "$(date -u +%Y-%m-%d)" ]]; then
+  echo "[generate-customer-license] ERROR: '${EXPIRY}' is already past." >&2
+  echo "  Pass a future date, or the key is born outside its own update window." >&2
+  exit 2
+fi
 
 # The signing key lives in vendor.env only. There is no HMAC fallback any more:
 # its default secret shipped inside src/, so HMAC keys were customer-mintable.

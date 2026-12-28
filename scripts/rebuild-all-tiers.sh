@@ -30,8 +30,9 @@ done
 extra=()
 [[ "${BROWSER_ONLY}" -eq 1 ]] && extra+=(--browser-only)
 [[ "${WITH_GPU}" -eq 1 ]] && extra+=(--with-gpu)
-# Passed through even when empty, so update-customer.sh -- which cuts the packs
-# and owns the refusal -- is the single place the rule is stated.
+# Passed through only when set: update-customer.sh cuts the packs and owns the
+# refusal, so an absent flag must reach it as an absent flag rather than as an
+# empty value it would have to special-case.
 [[ -n "${MAINTENANCE_END}" ]] && extra+=("--maintenance-end=${MAINTENANCE_END}")
 
 ./scripts/update-customer.sh "${VERSION}" --all-tiers "${extra[@]}"

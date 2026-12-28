@@ -235,3 +235,120 @@ def test_the_callers_can_express_the_window(script: str, flag: str) -> None:
     text = (SCRIPTS / script).read_text(encoding="utf-8")
     assert flag in text, f"{script} cannot pass a maintenance window"
     assert "update-customer.sh" in text
+
+
+# ── the shape is not the date ────────────────────────────────────────────────
+#
+# Found by MASTER 4 reviewing the first version of this branch, whose only check
+# was the regex above. 2028-02-31 matches it and is not a day, and the failure is
+# silent in the worst direction: datetime.fromisoformat refuses it, _signed_tier
+# then returns None, and the key grants NO TIER. The pack assembles, passes
+# assert-customer-pack.sh (which only checks the key is non-empty), the script
+# exits 0 -- and the install refuses to start, because enforce_production_deploy()
+# sees a key that verifies as nothing. A paying lab gets a pack that will not boot.
+
+
+def test_an_impossible_date_is_refused_before_anything_changes(tmp_path) -> None:
+    result = _run_assembler(tmp_path, "--tier=pro", "--maintenance-end=2028-02-31")
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "not a real" in (result.stdout + result.stderr)
+    assert not (tmp_path / "VERSION").exists(), "refused after a side effect"
+
+
+def test_a_month_that_does_not_exist_is_refused(tmp_path) -> None:
+    result = _run_assembler(tmp_path, "--tier=pro", "--maintenance-end=2028-13-01")
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert not (tmp_path / "VERSION").exists()
+
+
+def test_a_window_that_has_already_closed_is_refused(tmp_path) -> None:
+    """A pack whose update window ended before it was cut contradicts itself."""
+    result = _run_assembler(tmp_path, "--tier=pro", "--maintenance-end=2020-01-01")
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "already past" in (result.stdout + result.stderr)
+    assert not (tmp_path / "VERSION").exists()
+
+
+def test_a_real_leap_day_is_accepted(tmp_path) -> None:
+    """Control: the calendar check must let a real date through.
+
+    2028-02-29 exists and 2028-02-31 does not, so a checker that merely rejected
+    February dates, or everything, would pass the three tests above and fail here.
+    Getting past the check means dying at the missing launcher with VERSION
+    written, which is what makes the absence of VERSION above evidence.
+    """
+    result = _run_assembler(tmp_path, "--tier=pro", "--maintenance-end=2028-02-29")
+    assert result.returncode != 2, result.stdout + result.stderr
+    assert "not a real" not in (result.stdout + result.stderr)
+    assert (tmp_path / "VERSION").exists(), "did not reach the first side effect"
+
+
+def test_the_mint_itself_refuses_a_date_the_verifier_cannot_read() -> None:
+    """The layer no caller can bypass with its own format check."""
+    from docking_pro.licensing.license_manager import generate_license_key
+    from docking_pro.licensing.tier_manager import ProductTier
+
+    for bad in ("2028-02-31", "2028-13-01", "not-a-date", ""):
+        with pytest.raises(ValueError, match="not a date this product can read"):
+            generate_license_key(ProductTier.PRO, bad)
+
+
+def test_the_mint_accepts_a_real_date() -> None:
+    """Control for the test above: it must be able to pass, not only to raise."""
+    from docking_pro.licensing.license_manager import generate_license_key, verify_license
+    from docking_pro.licensing.tier_manager import ProductTier
+
+    key = generate_license_key(ProductTier.PRO, "2099-01-01")
+    assert verify_license(key) == ProductTier.PRO
+
+
+def test_the_release_script_refuses_the_window_before_it_verifies() -> None:
+    """Knowable before anything starts, so it must not wait on verify-release.sh."""
+    text = (SCRIPTS / "release.sh").read_text(encoding="utf-8")
+    refusal = text.find("--maintenance-end=YYYY-MM-DD is required")
+    verify = text.find("verify-release.sh ||")
+    assert refusal != -1, "preflight refusal not found"
+    assert verify != -1, "verify-release.sh invocation not found"
+    assert refusal < verify, "the window is checked only after verify-release.sh has run"
+
+
+def test_the_powershell_caller_can_express_a_window() -> None:
+    """``-Packs`` calls --all-tiers, which now refuses without one, so it could only throw."""
+    text = (SCRIPTS / "apply-ui-everywhere.ps1").read_text(encoding="utf-8")
+    assert "$MaintenanceEnd" in text, "no parameter with which to pass a window"
+    assert "--maintenance-end=" in text, "--all-tiers is still called with no window"
+
+
+def test_no_shipped_text_shows_the_mint_without_a_window() -> None:
+    """Docs that print a command which now exits 2 teach the reader a broken one."""
+    bare = re.compile(
+        r"generate-customer-license\.sh\s+(?:pro|enterprise|academic)"
+        r"(?!\s*[0-9<])"
+    )
+    offenders = []
+    for rel in (
+        "docs/VENDOR_LICENSE_KEYS.md", "docs/UPDATES.md",
+        "CUSTOMER_INSTALL.md", ".env.example",
+        "src/docking_pro/licensing/license_manager.py",
+        "scripts/publish-image.sh",
+    ):
+        path = ROOT / rel
+        if not path.exists():
+            continue
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if bare.search(line):
+                offenders.append(f"{rel}:{n}: {line.strip()}")
+    assert not offenders, "a command that now exits 2:\n" + "\n".join(offenders)
+
+
+def test_the_bare_command_pattern_can_match_something() -> None:
+    """Control: the sweep above is empty because the text was fixed, not because
+    the pattern cannot match."""
+    bare = re.compile(
+        r"generate-customer-license\.sh\s+(?:pro|enterprise|academic)"
+        r"(?!\s*[0-9<])"
+    )
+    assert bare.search("./scripts/generate-customer-license.sh pro")
+    assert bare.search("run generate-customer-license.sh enterprise | grep KEY")
+    assert not bare.search("./scripts/generate-customer-license.sh pro 2027-12-31")
+    assert not bare.search("./scripts/generate-customer-license.sh pro <window-end>")
