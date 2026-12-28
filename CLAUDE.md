@@ -96,6 +96,18 @@ guard makes the wrong answer a different outcome from the right one.
   records no path" — the field is called `artifact_dir`. Empty is indistinguishable from a real
   absence, so run the control that proves the probe can find something before reporting that it
   found nothing.
+- **Writing a claim into a document launders it.** A document is where a claim stops being
+  attributed and starts being assumed — nobody re-derives a sentence that is already written down,
+  and the "per X" that made it checkable is the first thing lost. On 2026-12-28 two chats each put
+  a relayed misreading into a document, and both said afterwards that writing it was the step that
+  made it worse than saying it. Before a claim of someone else's enters a document, re-derive it or
+  carry the attribution into the document with it.
+- **Read the declaring class's docstring, not the file name.** `prep_policy.py` declares both
+  `ReceptorPrepPolicy` (a frozen request, which has no `protonation_engine` at all) and
+  `ReceptorPrepRecord` (*"what receptor preparation actually did to one structure"*, which does).
+  Two chats agreed the field was a request because the module is named for policies; one grep
+  settled it. A file name is evidence, and much weaker evidence than it feels, because a module
+  named for one concept routinely holds the record of the other.
 - **Agreement between two readings of the same wrong artefact is not corroboration.** Ask what
   *source* each confirmation rests on, not how many there are. Two implementations over one source
   are one measurement, and the shared source belongs in the claim.
