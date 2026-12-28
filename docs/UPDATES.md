@@ -164,7 +164,7 @@ Dev installs with `./start.sh` (bind-mounted `src/`) already include these fixes
 3. Build all tier bundles: `./scripts/rebuild-all-tiers.sh`
 4. Verify Windows desktop binary exists in each `release/docking-pro-*-v<VERSION>/bin/`
 5. Verify `.env.example` documents `DOCKING_PRO_API_KEY`, `DOCKING_PRO_LICENSE_SECRET`, `DOCKING_PRO_LICENSE_KEY`, and tier notes
-6. Run `./scripts/generate-customer-license.sh pro` when assembling Pro bundles (`./scripts/update-customer.sh VERSION --tier=pro`)
+6. Run `./scripts/generate-customer-license.sh pro 2027-12-31` when assembling Pro bundles (`./scripts/update-customer.sh VERSION --tier=pro --maintenance-end=2027-12-31`) — the update-window date is required, with no default, and must be a real future calendar date
 7. Customer smoke (optional): `docker compose -f docker-compose.customer.yml up -d` then `curl -s http://localhost:8000/health`
 8. Bump [`VERSION`](../VERSION), publish image, zip each `release/docking-pro-{tier}-v{VERSION}/`, ship to customer
 

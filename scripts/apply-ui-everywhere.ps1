@@ -24,6 +24,7 @@ param(
     [switch]$SkipDesktop,
     [switch]$SkipLinuxDesktop,
     [string]$LinuxDistro = "Ubuntu",
+    [string]$MaintenanceEnd = "",
     [string[]]$AppDistros = @("AreneDocking", "AreneDocking-spike")
 )
 $ErrorActionPreference = "Stop"
@@ -182,7 +183,13 @@ Step "6/6 Release packs"
 if (-not $Packs) { Skip "release packs (add -Packs to rebuild them)" }
 elseif ((Get-Distros) -notcontains $LinuxDistro) { Skip "release packs ($LinuxDistro WSL distro not installed)" }
 else {
-    & wsl.exe -d $LinuxDistro -e bash -lc "cd '$WslRoot' && ./scripts/update-customer.sh $Version --all-tiers"
+    # --all-tiers cuts paid packs, so update-customer.sh requires a window. Without
+    # -MaintenanceEnd this step can only throw, so name the missing flag here rather
+    # than surfacing an exit 2 from two layers down.
+    if (-not $MaintenanceEnd) {
+        throw "release packs need -MaintenanceEnd YYYY-MM-DD (--all-tiers cuts Pro and Enterprise packs, and every paid key needs an update window)"
+    }
+    & wsl.exe -d $LinuxDistro -e bash -lc "cd '$WslRoot' && ./scripts/update-customer.sh $Version --all-tiers --maintenance-end='$MaintenanceEnd'"
     if ($LASTEXITCODE -ne 0) { throw "pack build failed (exit $LASTEXITCODE)" }
     Done "release packs v$Version rebuilt for all tiers (nothing published)"
 }
