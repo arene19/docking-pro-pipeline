@@ -68,10 +68,14 @@ merges the other's PRs**, even when the delta looks trivially disjoint.
   (`docs/reviews/AGENDA-2026-12-29.md`, items A1–A11), PR #201, the CI-deferral and
   empty-file sweeps, and every future review or sweep chat. Owns `CLAUDE.md`.
 - **MASTER 4 — the licence and compliance line.** Session
-  `local_71d82c69-e4c4-495c-adb2-a8b735b5d562`, `claude-opus-5-6` at extra high. PRs #188
-  and #189, the IQ/OQ tier reporting, the 2099 maintenance window, the compliance pack and
-  the `is_production_deploy()` predicate finding. The compliance and licensing layers have
-  never tripped the bio classifier, which is why this line is not on Opus 5.
+  `local_71d82c69-e4c4-495c-adb2-a8b735b5d562`, **`claude-opus-5` at extra high — observed,
+  not the `claude-opus-5-6` this line claimed until 2026-12-29.** `get_session` on it at
+  23:42Z reports `"model": "claude-opus-5"`. The intent was 5.6, because the compliance and
+  licensing layers have never tripped the bio classifier; that intent is not in force. Only
+  MASTER 4 may change its own model — neither master re-models the other's chats, so this
+  line records the fact and nothing was done to it. PRs #188 and #189, the IQ/OQ tier
+  reporting, the 2099 maintenance window, the compliance pack and the
+  `is_production_deploy()` predicate finding.
 - **Each master enumerates the OTHER's open PRs before it merges.** Two masters landing into
   one `main` is a second source of base movement, invisible in your own queue: "only the
   first merge lands on the main each was verified against" now has a cause you did not
@@ -364,19 +368,29 @@ unexamined diffs.
   A session inherits its parent's model, so a master on Opus 5 silently puts every chat it
   starts on Opus 5 — read-only sweeps and `tests/`-only work the classifier never touches
   included. The rule above is a narrow exemption for `pipeline/` and `viz/`, **not a
-  default.** **`start_session`'s `model` CANNOT RAISE a session above its parent, and is dropped in
-  silence when you try.** It takes the parent's family or cheaper, so from an Opus 5 chat
-  `model: claude-opus-5-6` is ignored with no error and the child inherits Opus 5.
-  Verified 2026-12-29: MASTER 4 was started with that argument and `get_session` reported
-  `"model": "claude-opus-5"`, while `effort: xhigh` on the same call applied — one
-  argument of two taking effect, with nothing to tell them apart. **The only thing that
-  works is `set_session_model` AFTER starting**, which does raise it, from the target's
-  NEXT turn — a chat caught mid-turn finishes on the wrong model, so do it before it
-  starts work. **Confirm with `get_session`, NOT `list_sessions`: a list entry carries no
-  model field at all**, so "I checked the list" is a check that cannot fail. Both halves
-  of this bullet were wrong when first committed — a parameter that silently does nothing
-  and a tool that cannot answer the question — and a worker trying to do what it said is
-  what caught it. Decide by the DIFF, not the subject: a chat reviewing pipeline behaviour but editing
+  default.** **`start_session`'s `model` is UNRELIABLE for a raise: tried twice from an
+  Opus 5 parent with `model: claude-opus-5-6`, it was dropped once and honoured once.**
+  - **Dropped:** MASTER 4, started by MASTER 3 at 22:32Z. `get_session` reported
+    `"model": "claude-opus-5"` then, and still reports it at 23:42Z.
+  - **Honoured:** the A6 findings-tracker chat, started by MASTER 5 at 23:39Z —
+    `get_session` reports `"model": "claude-opus-5-6"`. Same-call control: the A2 chat,
+    started a minute later with `model: claude-opus-5`, reports `claude-opus-5`.
+
+  **Nothing has isolated what differs between those two starts, and this file does not
+  guess.** The text here until 2026-12-29 said the parameter "CANNOT RAISE a session above
+  its parent, and is dropped in silence when you try" — false as written, and committed off
+  the single dropped case. Do not replace it with a fresh mechanism: a correct conclusion
+  with a fabricated mechanism is this project's most expensive failure class, and the only
+  claim both observations support is that the argument sometimes takes effect.
+
+  **So check it every time: `get_session <id>` right after the start, and compare `model`
+  to what you passed.** Two seconds, and it fails loudly. `set_session_model` AFTER
+  starting does work, and is the remedy when that check shows a drop — from the target's
+  NEXT turn, so a chat caught mid-turn finishes on the wrong model. **Confirm with
+  `get_session`, NOT `list_sessions`: a list entry carries no model field at all**, so "I
+  checked the list" is a check that cannot fail. `effort` is a separate argument and was
+  honoured on all three starts above; it is still not inherited, so still pass it.
+  Decide by the DIFF, not the subject: a chat reviewing pipeline behaviour but editing
   only `tests/` is not exempt, and a one-line edit to `viz/` is.
   On 2026-12-28 the master started four chats, set `effort: xhigh` on each and `model` on
   none; three were `tests/`- and `docs/`-only and ran on Opus 5 purely because the master
