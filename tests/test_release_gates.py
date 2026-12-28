@@ -86,6 +86,7 @@ def _env(tmp_path: Path, fake: Path, **extra: str) -> dict[str, str]:
     env["HOME"] = str(tmp_path)
     env["FAKE_DOCKER_LOG"] = str(tmp_path / "docker.log")
     env["DOCKING_PRO_DEV"] = "1"
+    env["SKIP_WEB_BUILD"] = "1"
     env.update(extra)
     return env
 
@@ -102,6 +103,12 @@ def _tree(tmp_path: Path) -> Path:
     (tree / "tests").mkdir()
     (tree / "tests" / "test_placeholder.py").write_text("def test_ok():\n    pass\n", encoding="utf-8")
     (tree / "VERSION").write_text("9.9.9\n", encoding="utf-8")
+    # The Dockerfiles COPY web/dist, so publish-image.sh now gates on it. These
+    # tests are about the smoke gate, not the web build, so they ship a bundle
+    # and set SKIP_WEB_BUILD=1; the web-build gate has its own tests below.
+    (tree / "web" / "dist").mkdir(parents=True)
+    (tree / "web" / "dist" / "index.html").write_text("<html>stub</html>\n", encoding="utf-8")
+    (tree / "web" / "package.json").write_text('{"name":"web"}\n', encoding="utf-8")
     for rel in (
         "scripts/publish-image.sh",
         "scripts/smoke-test-image.sh",
@@ -132,6 +139,75 @@ def _run(tree: Path, env: dict[str, str], *args: str) -> subprocess.CompletedPro
     return subprocess.run(
         ["bash", *args], cwd=tree, env=env, capture_output=True, text=True, check=False, timeout=120
     )
+
+
+# ── The image's UI: web/dist is gitignored, so the build must make it ───────
+
+FAKE_NODE = '#!/bin/sh\n[ "$1" = "--version" ] && echo "v%s"\nexit 0\n'
+# Runs with cwd=<tree>/web, where `cd web && npm ci && npm run build` leaves it.
+FAKE_NPM_BUILDS = (
+    '#!/bin/sh\nprintf "npm %s\\n" "$*" >> "${FAKE_DOCKER_LOG}"\n'
+    'if [ "$1" = "run" ]; then mkdir -p dist && echo "<html>built</html>" > dist/index.html; fi\nexit 0\n'
+)
+FAKE_NPM_BUILDS_NOTHING = '#!/bin/sh\nprintf "npm %s\\n" "$*" >> "${FAKE_DOCKER_LOG}"\nexit 0\n'
+
+
+def _web_bin(tmp_path: Path, *, node: str = "22.22.1", npm: str = FAKE_NPM_BUILDS) -> Path:
+    fake = _fake_bin(tmp_path)
+    _exe(fake / "node", FAKE_NODE % node)
+    _exe(fake / "npm", npm)
+    return fake
+
+
+@posix_only
+def test_publish_image_builds_the_web_bundle_before_the_image(tmp_path: Path) -> None:
+    """A fresh clone has no web/dist (it is gitignored), so the build must make one."""
+    tree = _tree(tmp_path)
+    shutil.rmtree(tree / "web" / "dist")
+    env = _env(tmp_path, _web_bin(tmp_path), SKIP_WEB_BUILD="")
+    result = _run(tree, env, "scripts/publish-image.sh")
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = _calls(tmp_path)
+    install = next(i for i, c in enumerate(calls) if c == "npm ci")
+    built = next(i for i, c in enumerate(calls) if c.startswith("npm run build"))
+    image = next(i for i, c in enumerate(calls) if c.startswith(("build", "compose build")))
+    assert install < built < image, calls
+    assert (tree / "web" / "dist" / "index.html").is_file()
+
+
+@posix_only
+def test_publish_image_refuses_a_node_too_old_for_the_web_build(tmp_path: Path) -> None:
+    """undici needs Node >= 22.19.0; on Node 20 the web build fails like a network fault."""
+    tree = _tree(tmp_path)
+    env = _env(tmp_path, _web_bin(tmp_path, node="20.11.0"), SKIP_WEB_BUILD="")
+    result = _run(tree, env, "scripts/publish-image.sh")
+    assert result.returncode != 0
+    assert "22.19.0" in result.stderr, result.stderr
+    assert not any(c.startswith(("build", "compose build", "save", "push")) for c in _calls(tmp_path))
+
+
+@posix_only
+def test_publish_image_refuses_to_skip_the_web_build_with_no_bundle(tmp_path: Path) -> None:
+    """SKIP_WEB_BUILD must not ship an image with no UI in it at all."""
+    tree = _tree(tmp_path)
+    shutil.rmtree(tree / "web" / "dist")
+    env = _env(tmp_path, _web_bin(tmp_path), SKIP_WEB_BUILD="1")
+    result = _run(tree, env, "scripts/publish-image.sh")
+    assert result.returncode != 0
+    assert "web/dist/index.html" in result.stderr, result.stderr
+    assert not any(c.startswith(("build", "compose build", "save")) for c in _calls(tmp_path))
+
+
+@posix_only
+def test_publish_image_refuses_a_web_build_that_produced_nothing(tmp_path: Path) -> None:
+    """A build that exits 0 having written no bundle would ship an image serving no UI."""
+    tree = _tree(tmp_path)
+    shutil.rmtree(tree / "web" / "dist")
+    env = _env(tmp_path, _web_bin(tmp_path, npm=FAKE_NPM_BUILDS_NOTHING), SKIP_WEB_BUILD="")
+    result = _run(tree, env, "scripts/publish-image.sh")
+    assert result.returncode != 0
+    assert "index.html is missing" in result.stderr, result.stderr
+    assert not any(c.startswith(("build", "compose build", "save")) for c in _calls(tmp_path))
 
 
 # ── 16#3: publish-image.sh tests the image it ships ─────────────────────────
