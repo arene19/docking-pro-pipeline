@@ -23,6 +23,48 @@ VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.0")"
 # edits/deletes runtime env vars or compose file lines (H-06). This script is
 # the *only* place that should ever pass customer as the build mode — never
 # set it in docker-compose.yml, CI, or switch-tier.sh.
+# Both Dockerfiles do `COPY web/dist ./web/dist` from the build context, and
+# web/dist is gitignored (.gitignore: "dist/ web/dist"), so a fresh clone has
+# nothing to copy: the GPU build fails outright, and a CPU build that finds a
+# leftover dist from an earlier checkout bakes a stale UI into the image without
+# saying so. The second case is the dangerous one, so build the bundle here
+# rather than trusting whatever is on disk. Found while rebuilding the v1.0.4
+# packs from a clean worktree on 2026-12-28, where the tree had no web/dist.
+build_web_bundle() {
+  if [[ "${SKIP_WEB_BUILD:-}" == "1" ]]; then
+    if [[ ! -f web/dist/index.html ]]; then
+      echo "[publish-image] ERROR: SKIP_WEB_BUILD=1 but web/dist/index.html does not exist." >&2
+      echo "  There is no UI to copy into the image. Drop SKIP_WEB_BUILD and build it." >&2
+      exit 1
+    fi
+    echo "[publish-image] WARN: SKIP_WEB_BUILD=1 — shipping web/dist as it stands, which may be stale" >&2
+    return
+  fi
+  if ! command -v npm >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
+    echo "[publish-image] ERROR: node and npm are required to build web/dist." >&2
+    echo "  Install Node >= 22.19.0, or pass SKIP_WEB_BUILD=1 with a web/dist you trust." >&2
+    exit 1
+  fi
+  # undici (a web dependency) requires Node >= 22.19.0. CI pins Node 24; a Node 20
+  # box fails the web build with an engine error that reads like a network fault.
+  local node_version node_floor="22.19.0"
+  node_version="$(node --version 2>/dev/null | tr -d 'v \n\r')"
+  if [[ -z "${node_version}" ]] || \
+     [[ "$(printf '%s\n%s\n' "${node_floor}" "${node_version}" | sort -V | head -1)" != "${node_floor}" ]]; then
+    echo "[publish-image] ERROR: Node ${node_version:-unknown} is too old; web/dist needs >= ${node_floor} (undici)." >&2
+    exit 1
+  fi
+  echo "[publish-image] Building web/dist with Node ${node_version}..."
+  ( cd web && npm ci && npm run build )
+  if [[ ! -f web/dist/index.html ]]; then
+    echo "[publish-image] ERROR: the web build finished but web/dist/index.html is missing." >&2
+    echo "  Do not ship this image: it would serve no UI." >&2
+    exit 1
+  fi
+}
+
+build_web_bundle
+
 if [[ "${GPU_BUILD}" -eq 1 ]]; then
   IMAGE="${DOCKING_PRO_IMAGE:-docking-pro-gpu:${VERSION}}"
   TAR_NAME="docking-pro-gpu-image.tar"
