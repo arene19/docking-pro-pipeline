@@ -15,11 +15,16 @@ author hours after merging them.
 
 **Owner rule, 2026-12-28, standing.** The owner does not supervise chats one by one.
 
-- **The master chat is "MASTER 3 — Docking Pro decisions"**, session
-  `local_35a16041-64df-474c-a52f-ad1f0d7979b2`, Opus 5 at extra high. It took the role on
-  2026-12-28 from `local_b80dfa3c` (MASTER 2), which handed on after a day of merges had
-  filled its context; MASTER 2 had taken it the same day from `local_56c59cf9`. It owns the work
-  queue, sequencing, which chats exist, who uses the machine, and every merge.
+- **There are two master chats, and the section below splits the lines between them.**
+  **MASTER 5 — Docking Pro decisions (review line)**, session
+  `local_4cb83369-2c37-4d74-ba25-de03708e9ec6`, and **MASTER 4 — licence & compliance
+  line**, session `local_71d82c69-e4c4-495c-adb2-a8b735b5d562`. Between them they own
+  the work queue, sequencing, which chats exist, who uses the machine, and every merge.
+  The role has moved five times in two days, each time because a chat's context filled:
+  `local_56c59cf9` → `local_b80dfa3c` (MASTER 2) → `local_35a16041` (MASTER 3) →
+  MASTER 5, with MASTER 4 split off from MASTER 3 on 2026-12-29. **An archived session
+  cannot receive messages, so a session id here that is not in `list_sessions` is a dead
+  address: check before you write to one.**
 - **Every other chat reports to the master, not the owner.** Finished, blocked, found a
   defect, needs the machine: `SendMessage` the master. Never put a question to the owner
   that the master can answer.
@@ -57,9 +62,11 @@ author hours after merging them.
 The work split into two lines that do not share files, so there are two masters. **Neither
 merges the other's PRs**, even when the delta looks trivially disjoint.
 
-- **MASTER 3 — the review line.** Session `local_35a16041-64df-474c-a52f-ad1f0d7979b2`,
-  Opus 5 at extra high. Review scoping and the review agenda, the CI-deferral sweep, PR
-  #184, the rank-polarity work, and every future review or sweep chat. Owns `CLAUDE.md`.
+- **MASTER 5 — the review line.** Session `local_4cb83369-2c37-4d74-ba25-de03708e9ec6`,
+  Opus 5 at extra high. Took the role on 2026-12-29 from `local_35a16041` (MASTER 3),
+  which archived itself once its context filled. The review agenda
+  (`docs/reviews/AGENDA-2026-12-29.md`, items A1–A11), PR #201, the CI-deferral and
+  empty-file sweeps, and every future review or sweep chat. Owns `CLAUDE.md`.
 - **MASTER 4 — the licence and compliance line.** Session
   `local_71d82c69-e4c4-495c-adb2-a8b735b5d562`, `claude-opus-5-6` at extra high. PRs #188
   and #189, the IQ/OQ tier reporting, the 2099 maintenance window, the compliance pack and
