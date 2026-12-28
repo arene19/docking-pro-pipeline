@@ -113,19 +113,47 @@ def scan(path: Path) -> dict:
     return found
 
 
-def image_tar_config_digest(path: Path) -> str | None:
-    """The config digest of a ``docker save`` tar, as ``sha256:<hex>``."""
+def _as_digest(ref: str) -> str:
+    """``blobs/sha256/<hex>``, ``<hex>.json`` or ``sha256:<hex>`` -> ``sha256:<hex>``."""
+    name = posixpath.basename(ref)
+    if name.endswith(".json"):
+        name = name[: -len(".json")]
+    return name if name.startswith("sha256:") else f"sha256:{name}"
+
+
+def image_tar_identities(path: Path) -> dict[str, str] | None:
+    """Every digest that names the image in a ``docker save`` tar.
+
+    Which one ``docker image inspect --format '{{.Id}}'`` reports -- and so
+    which one ``export-rootfs.sh`` records -- depends on the image store. The
+    classic store reports the CONFIG digest, which ``manifest.json`` names. The
+    containerd store reports the OCI INDEX digest, which ``index.json`` names,
+    and its ``manifest.json`` still names the config. Both identify the same
+    image; an index digest commits to the manifests, which commit to the config
+    and every layer, so it is if anything the stronger of the two.
+
+    Comparing one kind against the other refused an honest pack on the first
+    real export, with a message claiming two different builds. Returns
+    ``{digest: kind}``, or None for a tar with no ``manifest.json``.
+    """
+    manifest = index = None
     with tarfile.open(path, "r:") as tf:
         for member in tf:
-            if posixpath.basename(member.name) != "manifest.json":
-                continue
-            manifest = json.loads(_read(tf, member).decode("utf-8"))
-            config = manifest[0]["Config"]
-            digest = posixpath.basename(config)
-            if digest.endswith(".json"):
-                digest = digest[: -len(".json")]
-            return digest if digest.startswith("sha256:") else f"sha256:{digest}"
-    return None
+            name = member.name[2:] if member.name.startswith("./") else member.name
+            if name == "manifest.json":
+                manifest = json.loads(_read(tf, member).decode("utf-8"))
+            elif name == "index.json":
+                index = json.loads(_read(tf, member).decode("utf-8"))
+            if manifest is not None and index is not None:
+                break
+    if manifest is None:
+        return None
+    ids = {_as_digest(manifest[0]["Config"]): "config"}
+    for entry in (index or {}).get("manifests", []):
+        digest = entry.get("digest", "")
+        if digest.startswith("sha256:"):
+            ids.setdefault(digest, "index")
+    return ids
 
 
 def check(rootfs: Path, image_tar: Path | None, version: str | None,
@@ -177,19 +205,21 @@ def check(rootfs: Path, image_tar: Path | None, version: str | None,
             f.ok(f"version {version}")
 
     if image_tar is not None:
-        digest = image_tar_config_digest(image_tar)
-        if digest is None:
+        ids = image_tar_identities(image_tar)
+        recorded = manifest.get("image_id") if manifest is not None else None
+        if ids is None:
             f.fail(f"{image_tar.name} has no manifest.json; is it a docker save tar?")
         elif manifest is None:
             pass  # already reported
-        elif manifest.get("image_id") != digest:
+        elif recorded not in ids:
+            held = ", ".join(f"{d} ({k})" for d, k in ids.items())
             f.fail(
-                f"the rootfs was exported from {manifest.get('image_id')} but "
-                f"{image_tar.name} holds {digest}: the two routes would ship different "
+                f"the rootfs was exported from {recorded} but "
+                f"{image_tar.name} holds {held}: the two routes would ship different "
                 "binaries and so different scores"
             )
         else:
-            f.ok(f"same image as {image_tar.name}")
+            f.ok(f"same image as {image_tar.name} (matched its {ids[recorded]} digest)")
 
     # --- what the export drops, and what we put back -------------------------
     for tool, mode in (("serve", found["serve_mode"]), ("init-data", found["init_data_mode"])):

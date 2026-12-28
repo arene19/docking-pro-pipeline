@@ -124,10 +124,28 @@ def make_rootfs(path: Path, **changes) -> Path:
     return path
 
 
-def make_image_tar(path: Path, image_id: str = IMAGE_ID) -> Path:
+def make_image_tar(path: Path, image_id: str = IMAGE_ID, *, index_id: str | None = None) -> Path:
+    """A ``docker save`` tar. ``image_id`` is the config digest.
+
+    With ``index_id`` it is laid out the way the containerd image store writes
+    one -- the shape this machine produced: ``oci-layout``, an ``index.json``
+    naming the image by its OCI index digest, and a ``manifest.json`` whose
+    ``Config`` is a ``blobs/sha256/`` path. Without it, the classic layout.
+    """
+    config_hex = image_id.split(":", 1)[1]
     with tarfile.open(path, "w:") as tf:
+        if index_id is None:
+            config_ref = f"{config_hex}.json"
+        else:
+            config_ref = f"blobs/sha256/{config_hex}"
+            _add(tf, "oci-layout", json.dumps({"imageLayoutVersion": "1.0.0"}))
+            _add(tf, "index.json", json.dumps({"schemaVersion": 2, "manifests": [{
+                "mediaType": "application/vnd.oci.image.index.v1+json",
+                "digest": index_id,
+                "annotations": {"io.containerd.image.name": f"docker.io/library/docking-pro:{VERSION}"},
+            }]}))
         _add(tf, "manifest.json", json.dumps(
-            [{"Config": f"{image_id.split(':', 1)[1]}.json", "RepoTags": [f"docking-pro:{VERSION}"]}]
+            [{"Config": config_ref, "RepoTags": [f"docking-pro:{VERSION}"]}]
         ))
     return path
 
@@ -188,6 +206,41 @@ def test_a_rootfs_from_another_image_is_refused(tmp_path: Path) -> None:
     result = run_checker(str(rootfs), "--image-tar", str(other), "--version", VERSION)
     assert result.returncode == 1
     assert "different binaries" in result.stderr
+
+
+INDEX_ID = "sha256:" + "6f" * 32
+
+
+def test_a_containerd_store_export_matches_its_own_image_tar(tmp_path: Path) -> None:
+    """The first real export was refused here, with a message claiming two builds.
+
+    On the containerd image store ``docker image inspect .Id`` -- which
+    export-rootfs.sh records -- is the OCI index digest, while the tar's
+    ``manifest.json`` names the config digest. Same image, two identifiers.
+    """
+    rootfs = make_rootfs(tmp_path / "arene-rootfs-1.0.4.tar.gz", image_id=INDEX_ID)
+    tar = make_image_tar(tmp_path / "docking-pro-image.tar", IMAGE_ID, index_id=INDEX_ID)
+    result = run_checker(str(rootfs), "--image-tar", str(tar), "--version", VERSION)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "matched its index digest" in result.stdout
+
+
+def test_a_classic_store_export_matches_an_oci_image_tar(tmp_path: Path) -> None:
+    rootfs = make_rootfs(tmp_path / "arene-rootfs-1.0.4.tar.gz")  # records the config digest
+    tar = make_image_tar(tmp_path / "docking-pro-image.tar", IMAGE_ID, index_id=INDEX_ID)
+    result = run_checker(str(rootfs), "--image-tar", str(tar), "--version", VERSION)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "matched its config digest" in result.stdout
+
+
+def test_another_image_is_still_refused_against_an_oci_tar(tmp_path: Path) -> None:
+    """Accepting a second kind of identifier must not make the gate accept anything."""
+    rootfs = make_rootfs(tmp_path / "arene-rootfs-1.0.4.tar.gz", image_id="sha256:" + "cd" * 32)
+    tar = make_image_tar(tmp_path / "docking-pro-image.tar", IMAGE_ID, index_id=INDEX_ID)
+    result = run_checker(str(rootfs), "--image-tar", str(tar), "--version", VERSION)
+    assert result.returncode == 1
+    assert "different binaries" in result.stderr
+    assert f"{INDEX_ID} (index)" in result.stderr and f"{IMAGE_ID} (config)" in result.stderr
 
 
 def test_certifi_style_pem_outside_app_is_not_a_secret(tmp_path: Path) -> None:
