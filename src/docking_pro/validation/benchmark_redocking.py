@@ -19,11 +19,17 @@ Honesty rules baked into the summary:
 * every complex that was attempted appears in the per-complex table with its
   outcome, including failures;
 * the ligand residue the harness chose is recorded per complex, so a reader
-  can check it docked what they think it docked.
+  can check it docked what they think it docked;
+* the SHA-256 of the structure each complex was docked against is recorded per
+  complex, so a reader can tell a changed *input* from a changed *pipeline*;
+* the receptor-prep toolchain that actually ran is recorded per complex, so a
+  figure measured on a Meeko prep is not compared with one measured on an
+  OpenBabel fallback without anyone noticing.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import statistics
 import time
@@ -87,6 +93,24 @@ class BenchmarkSet:
         }
 
 
+def source_pdb_sha256(path: str | Path) -> str | None:
+    """SHA-256 of a structure file's bytes, or ``None`` when it cannot be read.
+
+    Deliberately *not*
+    :func:`docking_pro.workflow.cache_fingerprint.file_content_fingerprint`, which
+    mixes ``size`` and ``st_mtime_ns`` into its digest. That is right for a cache
+    key — a touched file should re-prepare — and wrong here: this value exists to
+    answer "were the two runs docking the same structure?", and a file restored
+    from a backup or re-copied into the workspace is the same structure. Content
+    only, so the answer survives a workspace rebuild.
+    """
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError as exc:  # noqa: BLE001 - an unreadable input is a data problem
+        logger.warning("Could not fingerprint %s: %s", path, exc)
+        return None
+
+
 @dataclass
 class RedockOutcome:
     """Result of redocking one complex with one engine."""
@@ -99,6 +123,33 @@ class RedockOutcome:
     native_ligand_chain: str | None = None
     ligand_heavy_atoms: int | None = None
     ligand_chemistry_source: str = ""
+    #: SHA-256 of the structure file this complex was docked against.
+    #:
+    #: ``download_pdb`` fetches ``files.rcsb.org/download/{ID}.pdb`` with no
+    #: version pin, and ``run-validation-benchmark.sh`` passes ``--fresh``, so
+    #: every published figure is measured against whatever RCSB served that day.
+    #: Without this, a re-run that disagrees with a published number cannot be
+    #: told apart from a re-run whose *input* was revised in the meantime, and
+    #: the published record held nothing that would say which it was. ``None``
+    #: when the structure could not be fetched or read.
+    source_pdb_sha256: str | None = None
+    #: Which receptor-prep toolchain prepared the receptor this complex docked
+    #: against — ``"meeko"``, ``"adfr"``, ``"openbabel"``, ``"unknown"`` for a
+    #: pre-sidecar cache hit, or ``""`` when prep never ran.
+    #:
+    #: Chosen from ``PATH`` at run time, so it is a property of the *image*, not
+    #: of the benchmark set or the seed. `docs/VALIDATION.md` records five of the
+    #: nineteen 2026-12-06 receptors falling back to OpenBabel because ADFR was
+    #: not installed, and the run record held nothing that said so: the fallback
+    #: had to be reconstructed from prose afterwards. This is the discrimination
+    #: those figures turn on, so it belongs beside the RMSD.
+    receptor_prep_tool: str = ""
+    #: Which engine protonated the receptor: ``"pdbfixer"`` or ``"openbabel"``.
+    #: The second silent fallback -- ``add_hydrogens_pdbfixer`` catches
+    #: ``ImportError`` and protonates with OpenBabel, warning that missing
+    #: residues and atoms will not be rebuilt, which is upstream of the receptor
+    #: that Meeko then types. ``""`` means not recorded, never "OpenBabel".
+    protonation_engine: str = ""
     detail: str = ""
     seconds: float | None = None
 
@@ -288,6 +339,10 @@ def run_redocking_benchmark(
                     )
                 )
             continue
+        # Taken once, here, rather than per engine: every engine in this run
+        # docks the file that was just fetched, and taking it after the run
+        # would fingerprint whatever prep left behind instead of the input.
+        source_fp = source_pdb_sha256(raw_pdb)
 
         ligand = None
         if entry.native_ligand_resname:
@@ -301,6 +356,7 @@ def run_redocking_benchmark(
                         pdb_id=entry.pdb_id,
                         engine=engine,
                         status="no_native_ligand",
+                        source_pdb_sha256=source_fp,
                         detail=(
                             "No drug-like co-crystal ligand found "
                             f"(>= {MIN_LIGAND_HEAVY_ATOMS} heavy atoms, excluding solvent/buffer)"
@@ -339,10 +395,13 @@ def run_redocking_benchmark(
                     engine=engine,
                     status=result.status,
                     rmsd_angstrom=result.rmsd_angstrom,
+                    source_pdb_sha256=source_fp,
                     native_ligand_resname=result.native_ligand_resname or ligand["resname"],
                     native_ligand_chain=result.native_ligand_chain or ligand.get("chain"),
                     ligand_heavy_atoms=ligand.get("n_heavy"),
                     ligand_chemistry_source=result.ligand_chemistry_source,
+                    receptor_prep_tool=result.receptor_prep_tool,
+                    protonation_engine=result.protonation_engine,
                     detail=result.detail,
                 )
             except Exception as exc:  # noqa: BLE001 - one bad complex must not abort the set
@@ -350,6 +409,7 @@ def run_redocking_benchmark(
                     pdb_id=entry.pdb_id,
                     engine=engine,
                     status="error",
+                    source_pdb_sha256=source_fp,
                     native_ligand_resname=ligand["resname"],
                     native_ligand_chain=ligand.get("chain"),
                     ligand_heavy_atoms=ligand.get("n_heavy"),
@@ -435,7 +495,8 @@ def outcomes_to_csv(payload: dict[str, Any]) -> str:
     """Flat per-complex CSV of a benchmark run."""
     header = (
         "pdb_id,engine,status,rmsd_angstrom,success,native_ligand_resname,"
-        "native_ligand_chain,ligand_heavy_atoms,ligand_chemistry_source,seconds,detail"
+        "native_ligand_chain,ligand_heavy_atoms,ligand_chemistry_source,seconds,"
+        "source_pdb_sha256,receptor_prep_tool,protonation_engine,detail"
     )
     lines = [header]
     for row in payload.get("outcomes") or []:
@@ -454,11 +515,49 @@ def outcomes_to_csv(payload: dict[str, Any]) -> str:
                     str(row.get("ligand_heavy_atoms") or ""),
                     str(row.get("ligand_chemistry_source") or ""),
                     "" if row.get("seconds") is None else str(row.get("seconds")),
+                    str(row.get("source_pdb_sha256") or ""),
+                    str(row.get("receptor_prep_tool") or ""),
+                    str(row.get("protonation_engine") or ""),
                     f'"{detail}"',
                 ]
             )
         )
     return "\n".join(lines) + "\n"
+
+
+def _count_tools(
+    outcomes: Iterable[dict[str, Any]], field_name: str, order: list[str]
+) -> dict[str, int]:
+    """Tally one toolchain field over a run's outcomes, best fidelity first.
+
+    Outcomes with no recorded value are left out rather than bucketed as
+    ``"unknown"``: prep legitimately never ran for a complex that had no usable
+    ligand, and counting those as an unknown toolchain would overstate how much
+    of a run is unaccounted for.
+
+    One function for both toolchains on purpose. Two tallies written separately
+    drift, and the property that matters -- that tiers are never collapsed into
+    each other -- has to hold for both of them.
+    """
+    tally: dict[str, int] = {}
+    for row in outcomes:
+        tool = str(row.get(field_name) or "").strip().lower()
+        if not tool:
+            continue
+        tally[tool] = tally.get(tool, 0) + 1
+    ranked = [t for t in order if t in tally]
+    ranked += sorted(t for t in tally if t not in order)
+    return {t: tally[t] for t in ranked}
+
+
+def count_receptor_prep_tools(outcomes: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Tally the receptor PDBQT toolchains a run used, best fidelity first."""
+    return _count_tools(outcomes, "receptor_prep_tool", ["meeko", "adfr", "openbabel", "unknown"])
+
+
+def count_protonation_engines(outcomes: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Tally the protonation engines a run used, best fidelity first."""
+    return _count_tools(outcomes, "protonation_engine", ["pdbfixer", "openbabel", "unknown"])
 
 
 def render_markdown_report(payload: dict[str, Any]) -> str:
@@ -479,6 +578,32 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
         f"{settings.get('success_rmsd_angstrom', SUCCESS_RMSD_ANGSTROM)} A vs. the crystal pose"
     )
     lines.append(f"- Wall clock: {payload.get('wall_clock_seconds', 0)} s")
+    prep_counts = count_receptor_prep_tools(payload.get("outcomes") or [])
+    if prep_counts:
+        lines.append(
+            "- Receptor prep: "
+            + ", ".join(f"{tool} {count}" for tool, count in prep_counts.items())
+        )
+        if len(prep_counts) > 1:
+            lines.append(
+                "  - **This figure mixes receptor-preparation toolchains.** They are not "
+                "equivalent: OpenBabel does not assign AutoDock atom types the way Meeko "
+                "does, so a complex prepared by the fallback is not measuring the same "
+                "pipeline as one prepared by Meeko."
+            )
+    proton_counts = count_protonation_engines(payload.get("outcomes") or [])
+    if proton_counts:
+        lines.append(
+            "- Protonation: "
+            + ", ".join(f"{tool} {count}" for tool, count in proton_counts.items())
+        )
+        if len(proton_counts) > 1:
+            lines.append(
+                "  - **This figure mixes protonation engines.** The OpenBabel fallback "
+                "does not rebuild missing residues or atoms, so a complex protonated by "
+                "it was docked into a structure with gaps the PDBFixer path would have "
+                "modelled -- and it is the protonated receptor that Meeko then types."
+            )
     lines.append("")
 
     lines.append("## Docking power")
@@ -509,18 +634,19 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
 
     lines.append("## Per-complex results")
     lines.append("")
-    lines.append("| PDB | Ligand | Engine | Status | RMSD (A) | Note |")
-    lines.append("|---|---|---|---|---|---|")
+    lines.append("| PDB | Ligand | Engine | Prep | Status | RMSD (A) | Note |")
+    lines.append("|---|---|---|---|---|---|---|")
     for row in payload.get("outcomes") or []:
         rmsd = row.get("rmsd_angstrom")
         note = str(row.get("detail") or "")
         if len(note) > 90:
             note = note[:87] + "..."
         lines.append(
-            "| {pdb} | {lig} | {engine} | {status} | {rmsd} | {note} |".format(
+            "| {pdb} | {lig} | {engine} | {prep} | {status} | {rmsd} | {note} |".format(
                 pdb=row.get("pdb_id", ""),
                 lig=row.get("native_ligand_resname") or "-",
                 engine=row.get("engine", ""),
+                prep=row.get("receptor_prep_tool") or "-",
                 status=row.get("status", ""),
                 rmsd=f"{float(rmsd):.2f}" if rmsd is not None else "-",
                 note=note.replace("|", "/"),
