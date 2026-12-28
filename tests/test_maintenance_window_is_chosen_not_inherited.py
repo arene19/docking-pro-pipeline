@@ -293,11 +293,22 @@ def test_the_mint_itself_refuses_a_date_the_verifier_cannot_read() -> None:
             generate_license_key(ProductTier.PRO, bad)
 
 
-def test_the_mint_accepts_a_real_date() -> None:
-    """Control for the test above: it must be able to pass, not only to raise."""
+def test_the_mint_accepts_a_real_date(monkeypatch) -> None:
+    """Control for the test above: it must be able to pass, not only to raise.
+
+    This needs a signing keypair and the refusal test does not, which is worth
+    saying rather than smoothing over: the date check runs BEFORE the private-key
+    check, so a bad date raises ValueError whether or not a key is available. That
+    ordering is deliberate -- a vendor with no key should still be told the date is
+    wrong -- but it means the refusal test alone cannot show the mint works. Only
+    this one does, and the first version of it had no keypair and failed in the
+    leg for that reason, not for anything about dates.
+    """
     from docking_pro.licensing.license_manager import generate_license_key, verify_license
     from docking_pro.licensing.tier_manager import ProductTier
+    from license_test_keys import install_test_keypair
 
+    install_test_keypair(monkeypatch)
     key = generate_license_key(ProductTier.PRO, "2099-01-01")
     assert verify_license(key) == ProductTier.PRO
 
