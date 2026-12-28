@@ -144,6 +144,12 @@ class RedockOutcome:
     #: had to be reconstructed from prose afterwards. This is the discrimination
     #: those figures turn on, so it belongs beside the RMSD.
     receptor_prep_tool: str = ""
+    #: Which engine protonated the receptor: ``"pdbfixer"`` or ``"openbabel"``.
+    #: The second silent fallback -- ``add_hydrogens_pdbfixer`` catches
+    #: ``ImportError`` and protonates with OpenBabel, warning that missing
+    #: residues and atoms will not be rebuilt, which is upstream of the receptor
+    #: that Meeko then types. ``""`` means not recorded, never "OpenBabel".
+    protonation_engine: str = ""
     detail: str = ""
     seconds: float | None = None
 
@@ -395,6 +401,7 @@ def run_redocking_benchmark(
                     ligand_heavy_atoms=ligand.get("n_heavy"),
                     ligand_chemistry_source=result.ligand_chemistry_source,
                     receptor_prep_tool=result.receptor_prep_tool,
+                    protonation_engine=result.protonation_engine,
                     detail=result.detail,
                 )
             except Exception as exc:  # noqa: BLE001 - one bad complex must not abort the set
@@ -489,7 +496,7 @@ def outcomes_to_csv(payload: dict[str, Any]) -> str:
     header = (
         "pdb_id,engine,status,rmsd_angstrom,success,native_ligand_resname,"
         "native_ligand_chain,ligand_heavy_atoms,ligand_chemistry_source,seconds,"
-        "source_pdb_sha256,receptor_prep_tool,detail"
+        "source_pdb_sha256,receptor_prep_tool,protonation_engine,detail"
     )
     lines = [header]
     for row in payload.get("outcomes") or []:
@@ -510,6 +517,7 @@ def outcomes_to_csv(payload: dict[str, Any]) -> str:
                     "" if row.get("seconds") is None else str(row.get("seconds")),
                     str(row.get("source_pdb_sha256") or ""),
                     str(row.get("receptor_prep_tool") or ""),
+                    str(row.get("protonation_engine") or ""),
                     f'"{detail}"',
                 ]
             )
@@ -517,24 +525,39 @@ def outcomes_to_csv(payload: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def count_receptor_prep_tools(outcomes: Iterable[dict[str, Any]]) -> dict[str, int]:
-    """Tally the prep toolchains a run used, best fidelity first.
+def _count_tools(
+    outcomes: Iterable[dict[str, Any]], field_name: str, order: list[str]
+) -> dict[str, int]:
+    """Tally one toolchain field over a run's outcomes, best fidelity first.
 
-    Outcomes with no recorded tool are left out rather than bucketed as
+    Outcomes with no recorded value are left out rather than bucketed as
     ``"unknown"``: prep legitimately never ran for a complex that had no usable
     ligand, and counting those as an unknown toolchain would overstate how much
     of a run is unaccounted for.
+
+    One function for both toolchains on purpose. Two tallies written separately
+    drift, and the property that matters -- that tiers are never collapsed into
+    each other -- has to hold for both of them.
     """
-    order = ["meeko", "adfr", "openbabel", "unknown"]
     tally: dict[str, int] = {}
     for row in outcomes:
-        tool = str(row.get("receptor_prep_tool") or "").strip().lower()
+        tool = str(row.get(field_name) or "").strip().lower()
         if not tool:
             continue
         tally[tool] = tally.get(tool, 0) + 1
     ranked = [t for t in order if t in tally]
     ranked += sorted(t for t in tally if t not in order)
     return {t: tally[t] for t in ranked}
+
+
+def count_receptor_prep_tools(outcomes: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Tally the receptor PDBQT toolchains a run used, best fidelity first."""
+    return _count_tools(outcomes, "receptor_prep_tool", ["meeko", "adfr", "openbabel", "unknown"])
+
+
+def count_protonation_engines(outcomes: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Tally the protonation engines a run used, best fidelity first."""
+    return _count_tools(outcomes, "protonation_engine", ["pdbfixer", "openbabel", "unknown"])
 
 
 def render_markdown_report(payload: dict[str, Any]) -> str:
@@ -567,6 +590,19 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
                 "equivalent: OpenBabel does not assign AutoDock atom types the way Meeko "
                 "does, so a complex prepared by the fallback is not measuring the same "
                 "pipeline as one prepared by Meeko."
+            )
+    proton_counts = count_protonation_engines(payload.get("outcomes") or [])
+    if proton_counts:
+        lines.append(
+            "- Protonation: "
+            + ", ".join(f"{tool} {count}" for tool, count in proton_counts.items())
+        )
+        if len(proton_counts) > 1:
+            lines.append(
+                "  - **This figure mixes protonation engines.** The OpenBabel fallback "
+                "does not rebuild missing residues or atoms, so a complex protonated by "
+                "it was docked into a structure with gaps the PDBFixer path would have "
+                "modelled -- and it is the protonated receptor that Meeko then types."
             )
     lines.append("")
 

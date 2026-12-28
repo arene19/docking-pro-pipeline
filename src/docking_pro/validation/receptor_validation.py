@@ -367,6 +367,11 @@ class RedockingResult:
     #: ``"unknown"`` for a receptor cached by a pipeline that predates the
     #: sidecar; ``""`` when preparation did not run in this attempt.
     receptor_prep_tool: str = ""
+    #: Which engine protonated the receptor -- ``"pdbfixer"`` or ``"openbabel"``.
+    #: A second silent fallback: ``add_hydrogens_pdbfixer`` catches ``ImportError``
+    #: and protonates with OpenBabel, warning that missing residues and atoms will
+    #: not be rebuilt. Empty means not recorded, which is not the same as OpenBabel.
+    protonation_engine: str = ""
 
     @property
     def passed(self) -> bool:
@@ -808,10 +813,11 @@ def _validate_target_redocking(
     # than passed at each call site: there are three error returns after prep and
     # wiring them one by one is how one gets missed, which would report a blank
     # prep tool for exactly the failures where knowing it matters most.
-    prep_tool_used: dict[str, str] = {"tool": ""}
+    prep_tool_used: dict[str, str] = {"tool": "", "protonation": ""}
 
     def _error(detail: str, **extra: Any) -> RedockingResult:
         extra.setdefault("receptor_prep_tool", prep_tool_used["tool"])
+        extra.setdefault("protonation_engine", prep_tool_used["protonation"])
         return RedockingResult(target_name=target_name, status="error", detail=detail, checked_at=now, **extra)
 
     docking_mode = str(receptor_info.get("docking_mode", "standard")).lower().strip()
@@ -960,6 +966,12 @@ def _validate_target_redocking(
     # better tool has since appeared, so a stale weaker artefact is not reported
     # as a fresh one.
     prep_tool_used["tool"] = str(prep_result.tool or "")
+    # The engine that actually protonated this receptor, from the prep record --
+    # ``ReceptorPrepRecord.protonation_engine``, set to "pdbfixer" and overwritten
+    # with "openbabel" when the import fails. Empty when ``preparation`` is, which
+    # happens for prep with no explicit policy and for a cache sidecar that could
+    # not be read; empty therefore means "not recorded", never "OpenBabel".
+    prep_tool_used["protonation"] = str(prep_result.preparation.get("protonation_engine") or "")
 
     docked_dir = validation_dir / "docked_poses"
     # Match production docking: allow rigid fallback when flexible prep fails
@@ -1060,6 +1072,7 @@ def _validate_target_redocking(
         checked_at=now,
         ligand_chemistry_source=chemistry_source,
         receptor_prep_tool=prep_tool_used["tool"],
+        protonation_engine=prep_tool_used["protonation"],
     )
 
 

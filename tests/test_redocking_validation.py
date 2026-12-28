@@ -436,9 +436,37 @@ def test_a_real_redock_records_the_receptor_prep_tool_that_ran(monkeypatch, tmp_
         f"a real receptor prep reported {result.receptor_prep_tool!r}"
     )
 
+    # The protonation engine is the other half, and it must AGREE with what the
+    # environment snapshot says is installed. This is the cross-check between the
+    # two records: if PDBFixer cannot be imported the run must say "openbabel",
+    # and if it can the run must not claim the fallback. Asserting a literal here
+    # would pin whichever machine happened to run it -- this host has no PDBFixer
+    # and the image does, so the pair is the invariant and the value is not.
+    from docking_pro.workflow.run_manager import (
+        PROTONATION_LIBRARY_MISSING,
+        snapshot_environment_versions,
+    )
+
+    env = snapshot_environment_versions()
+    pdbfixer_usable = env.get("pdbfixer") != PROTONATION_LIBRARY_MISSING
+    assert result.protonation_engine in {"pdbfixer", "openbabel"}, (
+        f"a real receptor prep reported {result.protonation_engine!r}"
+    )
+    if pdbfixer_usable:
+        assert result.protonation_engine == "pdbfixer", (
+            "PDBFixer is importable but the run reported the OpenBabel fallback"
+        )
+    else:
+        assert result.protonation_engine == "openbabel", (
+            "PDBFixer is not importable, so the run cannot have protonated with it"
+        )
+
     # And it survives the round-trip the station persists results through, so a
     # saved figure keeps the discrimination it was measured with.
     save_redocking_result(result)
+    assert load_redocking_result("HIV_Protease_PrepTool").protonation_engine == (
+        result.protonation_engine
+    )
     assert load_redocking_result("HIV_Protease_PrepTool").receptor_prep_tool == (
         result.receptor_prep_tool
     )

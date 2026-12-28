@@ -49,6 +49,7 @@ from docking_pro.chemistry.enantiomer_tools import (
 )
 from docking_pro.validation.benchmark_redocking import (
     RedockOutcome,
+    count_protonation_engines,
     count_receptor_prep_tools,
     outcomes_to_csv,
     render_markdown_report,
@@ -435,3 +436,79 @@ def test_a_version_is_reported_when_the_distribution_has_one(monkeypatch) -> Non
 
     assert env["pdbfixer"] == "9.9.9-pdbfixer"
     assert env["openmm"] == "9.9.9-openmm"
+
+
+def _outcome2(pdb_id: str, prep_tool: str, protonation: str) -> RedockOutcome:
+    return RedockOutcome(
+        pdb_id=pdb_id,
+        engine="vina",
+        status="pass",
+        rmsd_angstrom=0.95,
+        native_ligand_resname="STI",
+        receptor_prep_tool=prep_tool,
+        protonation_engine=protonation,
+        detail="ok",
+    )
+
+
+def test_the_protonation_engine_reaches_all_three_published_artefacts() -> None:
+    """JSON, CSV and the summary. Dropping any one hides the second fallback."""
+    outcome = _outcome2("1ABC", "meeko", "openbabel")
+    payload = {
+        "outcomes": [outcome.as_dict()],
+        "summary": {},
+        "settings": {"engines": ["vina"]},
+    }
+
+    assert outcome.as_dict()["protonation_engine"] == "openbabel"
+
+    csv = outcomes_to_csv(payload)
+    columns = csv.splitlines()[0].split(",")
+    assert "protonation_engine" in columns
+    assert csv.splitlines()[1].split(",")[columns.index("protonation_engine")] == "openbabel"
+    assert columns[-1] == "detail"
+
+    assert "- Protonation: openbabel 1" in render_markdown_report(payload)
+
+
+def test_a_run_that_mixed_protonation_engines_says_so() -> None:
+    """The OpenBabel fallback does not rebuild missing residues or atoms."""
+    outcomes = [_outcome2(f"P{i}", "meeko", "pdbfixer") for i in range(3)]
+    outcomes += [_outcome2("B0", "meeko", "openbabel")]
+    payload = {
+        "outcomes": [o.as_dict() for o in outcomes],
+        "summary": {},
+        "settings": {"engines": ["vina"]},
+    }
+
+    report = render_markdown_report(payload)
+    assert "- Protonation: pdbfixer 3, openbabel 1" in report
+    assert "mixes protonation engines" in report
+    # The probe can fail: a single-engine run must not be warned about.
+    single = {
+        "outcomes": [_outcome2("P0", "meeko", "pdbfixer").as_dict()],
+        "summary": {},
+        "settings": {"engines": ["vina"]},
+    }
+    assert "mixes protonation engines" not in render_markdown_report(single)
+
+
+def test_an_unrecorded_protonation_engine_is_not_counted_as_openbabel() -> None:
+    """Empty means "not recorded", and the two must never be merged.
+
+    ``preparation`` is empty for prep with no explicit policy and for a cache
+    sidecar that could not be read. Bucketing those as the fallback would assert
+    that a run docked into un-rebuilt structures -- a false claim about the
+    chemistry, not a gap in the record, which is the worse of the two errors.
+    """
+    rows = [
+        _outcome2("A", "meeko", "").as_dict(),
+        _outcome2("B", "meeko", "").as_dict(),
+    ]
+    assert count_protonation_engines(rows) == {}
+    assert "- Protonation:" not in render_markdown_report(
+        {"outcomes": rows, "summary": {}, "settings": {"engines": ["vina"]}}
+    )
+    # and the receptor tally over the same rows is unaffected, so the two
+    # toolchain fields are read independently
+    assert count_receptor_prep_tools(rows) == {"meeko": 2}
