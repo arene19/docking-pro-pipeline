@@ -355,7 +355,20 @@ export type ClientConfig = {
 };
 
 export type LicenseStatus = {
-  state: "valid" | "missing" | "invalid" | "expired" | "not_required" | "downgraded";
+  /**
+   * Every value `license_status()` can return, checked against the server
+   * rather than assumed: "unlicensed" was added with PR #140 and never reached
+   * this union, so a client narrowing on `state` had no branch for a paid tier
+   * running with no key behind it - the one state that most wants handling.
+   */
+  state:
+    | "valid"
+    | "missing"
+    | "invalid"
+    | "expired"
+    | "not_required"
+    | "downgraded"
+    | "unlicensed";
   severity: "ok" | "info" | "warning" | "error";
   message: string;
   reason_code?: string;
@@ -364,6 +377,10 @@ export type LicenseStatus = {
   licensed_tier?: string | null;
   expiry?: string | null;
   customer_build?: boolean;
+  /** Whether this install reads as a customer deployment. */
+  production?: boolean;
+  /** Set when the build-mode marker shows signs of having been shadowed. */
+  build_marker_tampered?: boolean;
 };
 
 export type DesktopExchangeResult = {
