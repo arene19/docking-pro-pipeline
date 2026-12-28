@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from docking_pro.export.report_export import binder_band_value
+from docking_pro.export.report_export import binder_band_value, plip_cell_text
 from docking_pro.paths import rel
 from docking_pro.ui.session_keys import station_key
 
@@ -64,7 +64,15 @@ def render_ligand_detail_drawer(df: pd.DataFrame, *, station_id: str | None = No
         c3.metric("Interaction score", str(row.get("Interaction_Score", "n/a")))
         st.write(f"**Target:** {row.get('Target', '')}")
         st.write(f"**SMILES:** `{row.get('SMILES', '')}`")
-        st.write(f"**PLIP:** {row.get('Key_Interactions_PLIP', 'None')}")
+        # Falls back to PLIP_Status, not to "None": on a row nothing profiled --
+        # the shipped default -- "None" read as "we looked and found no
+        # contacts". The status says which absence it is.
+        plip_readout = (
+            plip_cell_text(row.get("Key_Interactions_PLIP"))
+            or plip_cell_text(row.get("PLIP_Status"))
+            or "not recorded"
+        )
+        st.write(f"**PLIP:** {plip_readout}")
         st.write(
             f"**ADMET:** MW={row.get('MW')} LogP={row.get('LogP')} QED={row.get('QED')} "
             f"Lipinski={row.get('Lipinski_Pass')}"

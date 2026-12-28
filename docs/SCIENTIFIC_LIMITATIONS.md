@@ -111,6 +111,18 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 
 - PLIP reports **predicted** non-covalent contacts for docked poses. Crystallography or MD may disagree.
 - PLIP is **Pro/Enterprise only**. Pro/Enterprise analyze up to **three ranked poses** per ligand; Academic does not run PLIP.
+- **PLIP is off by default on every tier** (`workflow.run_enable_plip` is `False`), so a Pro or Enterprise run that did not ask for it has no interaction profile either. Holding the feature is not the same as having run it, and the bullet above is about that run too.
+- **An empty interaction cell is not a finding of "no contacts."** `Key_Interactions_PLIP` and `H_Bond_Residues` are left empty whenever nothing was measured, and `PLIP_Status` on the same row says which case it is:
+
+  | `PLIP_Status` | What it means | Are the interaction cells a measurement? |
+  |---|---|---|
+  | `ok` | Profiling ran and reported on this pose | **Yes** — residues, or `none detected` where it found none |
+  | `failed` | Profiling ran and errored (`PLIP_Error` in the profile) | No — nothing was measured |
+  | `not run` | Profiling was not part of this run | No — nothing was attempted |
+  | `no profile` | Profiling ran, but produced no row for this pose | No — a gap, worth chasing |
+  | `not recorded` | The run predates the flag that would say | Unknown — stated rather than guessed |
+
+  Only `none detected` is a measured absence. The status is read from what the run **recorded** (`manifest.workflow.plip_profiled`, written after the tier gate), never from what its config **asked for** — the same rule the methods paragraph's PLIP clause follows.
 - Required H-bond pharmacophore filters are **AND across residues** (all listed contacts must be present). Tokens may be `chain:resnum` (`A:217`) or `RESNAME+num` (`ASP217`); `chain:resnum` matches bare resnum against PLIP `RESNAME+num` cells.
 
 ## Reproducibility
