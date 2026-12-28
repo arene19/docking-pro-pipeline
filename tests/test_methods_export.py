@@ -420,3 +420,25 @@ def test_no_run_context_keeps_the_gnina_tier_gate(monkeypatch) -> None:
     ).split("Size-normalised ranking metrics")[0]
     assert "GNINA" not in methods
     assert "Configured scoring engine: AutoDock Vina." in methods
+
+
+def test_no_run_context_names_the_configured_box_policy(monkeypatch) -> None:
+    """The run path reports the co-crystal box; the configured voice must too."""
+    monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
+    monkeypatch.setattr(
+        "docking_pro.export.methods_export.latest_run_id",
+        lambda: None,
+    )
+    methods = build_methods_paragraph(
+        {
+            "ligands": {"a": {"smiles": "CCO"}},
+            "receptors": {"T1": {"active": True, "native_ligand_resname": "SWF"}},
+            "docking_params": {"scoring_engine": "vina"},
+            "workflow": {"physiological_protonation": True},
+        }
+    ).split("Size-normalised ranking metrics")[0]
+    assert (
+        "Configured receptor preparation: protonation; grid boxes centered on "
+        "co-crystal ligands unless manually overridden." in methods
+    )
+    assert "were centered" not in methods

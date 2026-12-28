@@ -498,8 +498,21 @@ def _configured_settings_sentences(
     if prep_bits:
         sentences.append("Configured ligand preparation: " + "; ".join(prep_bits) + ".")
 
+    receptor_bits: list[str] = []
     if workflow.get("physiological_protonation"):
-        sentences.append("Configured receptor preparation: protonation.")
+        receptor_bits.append("protonation")
+    if any(
+        info.get("native_ligand_resname")
+        or info.get("box_center")
+        or info.get("box_center_x") is not None
+        for info in ctx["receptors"].values()
+        if isinstance(info, dict)
+    ):
+        receptor_bits.append(
+            "grid boxes centered on co-crystal ligands unless manually overridden"
+        )
+    if receptor_bits:
+        sentences.append("Configured receptor preparation: " + "; ".join(receptor_bits) + ".")
     if workflow.get("run_enable_plip"):
         sentences.append("Configured interaction profiling: PLIP.")
 
