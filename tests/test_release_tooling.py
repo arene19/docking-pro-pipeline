@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from _bash import resolve_posix_bash
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "scripts"
@@ -383,48 +386,51 @@ def test_the_manifest_url_redirect_is_inside_the_signed_body(tmp_path, keypair):
 # ------------------------------------------------------------ release.sh
 
 
-def _bash_works() -> bool:
-    """Git Bash on Windows is not always what ``bash`` resolves to.
+# Resolved, never the bare name: on Windows a bare ``bash`` is System32's WSL
+# launcher (R-001). This gate used to probe the bare name, so a machine with
+# Git's bash skipped the three tests below as having none.
+_POSIX_BASH = resolve_posix_bash()
 
-    On this developer's machine ``bash`` reaches WSL's relay, which cannot see
-    /bin/bash, so these three tests would fail for a reason that has nothing
-    to do with the script. In the container and in CI they run.
+needs_bash = pytest.mark.skipif(
+    _POSIX_BASH is None,
+    reason="no POSIX bash on PATH (the Windows WSL launcher does not count)",
+)
+
+
+def _release_sh(tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
+    """Run the real script with ``gh`` logged out.
+
+    A developer's machine has a live ``gh`` login, so if a refusal under test
+    ever stopped refusing, the script would carry on towards publishing.
     """
-    try:
-        return subprocess.run(["bash", "-c", "true"], capture_output=True, timeout=30).returncode == 0
-    except Exception:
-        return False
-
-
-needs_bash = pytest.mark.skipif(not _bash_works(), reason="no usable bash on this machine")
-
-
-def _release_sh(*args: str) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if k not in {"GH_TOKEN", "GITHUB_TOKEN"}}
+    env["GH_CONFIG_DIR"] = str(tmp_path / "gh-logged-out")
     return subprocess.run(
-        ["bash", str(SCRIPTS / "release.sh"), *args],
+        [_POSIX_BASH, str(SCRIPTS / "release.sh"), *args],
         capture_output=True,
         text=True,
         timeout=120,
         cwd=REPO,
+        env=env,
     )
 
 
 @needs_bash
 def test_release_sh_is_valid_bash():
-    assert subprocess.run(["bash", "-n", str(SCRIPTS / "release.sh")]).returncode == 0
+    assert subprocess.run([_POSIX_BASH, "-n", str(SCRIPTS / "release.sh")]).returncode == 0
 
 
 @needs_bash
-def test_release_sh_explains_itself():
-    result = _release_sh("--help")
+def test_release_sh_explains_itself(tmp_path):
+    result = _release_sh(tmp_path, "--help")
     assert result.returncode == 0
     for flag in ("--channel", "--dry-run", "--promote", "--pull", "--download-url", "--maintenance-exempt"):
         assert flag in result.stdout
 
 
 @needs_bash
-def test_release_sh_refuses_a_channel_it_does_not_have():
-    result = _release_sh("1.0.6", "--channel", "nightly")
+def test_release_sh_refuses_a_channel_it_does_not_have(tmp_path):
+    result = _release_sh(tmp_path, "1.0.6", "--channel", "nightly")
     assert result.returncode != 0
     assert "stable or beta" in result.stderr
 

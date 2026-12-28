@@ -39,7 +39,8 @@ def test_compliance_pack_doc_has_admin_paths_and_env_vars() -> None:
 def test_enterprise_env_template_has_retention_placeholders() -> None:
     env_file = ROOT / ".env.customer.enterprise"
     if not env_file.is_file():
-        # .env.customer.* are local, gitignored templates: absent on a clean checkout (CI).
+        # Gitignored, so no worktree has it, nor the container leg that mounts
+        # one. Only a run in the main checkout covers this; no routine leg does.
         pytest.skip(".env.customer.enterprise not present (gitignored local template)")
     text = env_file.read_text(encoding="utf-8")
     assert "DOCKING_PRO_AUDIT_HMAC_KEY" in text

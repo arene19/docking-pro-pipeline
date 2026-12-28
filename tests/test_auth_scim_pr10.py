@@ -2,7 +2,8 @@
 
 The DB-level tests (last-Admin guard, API-key expiry) run anywhere. The SCIM
 and admin-route tests build FastAPI apps; the SCIM ones go through
-``api.server``, which imports ``fcntl`` and so only runs on Linux (CI).
+``api.server``, which imports ``fcntl`` and so runs only on Linux: the container
+leg, never a Windows host.
 """
 
 from __future__ import annotations
@@ -238,7 +239,7 @@ def test_scim_roles_admin_echo_names_no_assignable_role() -> None:
 
 @pytest.fixture
 def scim_client(tmp_path, monkeypatch):
-    pytest.importorskip("fcntl")  # api.server needs it; runs in CI (Linux)
+    pytest.importorskip("fcntl")  # api.server needs it; runs in the Linux container
     from fastapi.testclient import TestClient
 
     from docking_pro.db.workspace_db import init_team_db

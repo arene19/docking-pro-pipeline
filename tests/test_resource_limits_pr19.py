@@ -30,8 +30,9 @@ from unittest.mock import patch
 HEADERS = {"X-API-Key": "test-workspace-key"}
 
 # docking_pro.api.server imports the job store, which needs POSIX fcntl for its
-# file locks. CI runs on Linux; on Windows these three tests cannot import the
-# module at all, exactly like the existing test_api_server.py suite.
+# file locks. The Docker container leg runs on Linux and collects them there;
+# on Windows these three tests cannot import the module at all, exactly like
+# the existing test_api_server.py suite.
 needs_fcntl = pytest.mark.skipif(
     importlib.util.find_spec("fcntl") is None,
     reason="the API job store needs POSIX fcntl",
