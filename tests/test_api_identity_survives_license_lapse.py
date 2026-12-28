@@ -239,3 +239,28 @@ def test_identity_stays_enforced_through_either_route(monkeypatch, tmp_path, exp
         assert license_lapsed() is True
         assert auth.api_rbac_active() is False
     assert auth.api_identity_enforced() is True
+
+
+def test_an_out_of_date_pro_key_enforces_exactly_what_a_current_one_does(monkeypatch, tmp_path) -> None:
+    """Raised by the trust-tests chat. Pro has no SSO/RBAC (``sso_active`` needs
+    Enterprise), so ``api_identity_enforced()`` falls to ``license_lapsed()``.
+
+    Before perpetual licensing an out-of-date Pro key dropped to Academic, the
+    lapse branch fired, and the install enforced identity *more* than a current
+    Pro key does. After it, the out-of-date key keeps Pro and enforces exactly
+    what a current Pro key enforces. #140's rule is that expiry must not loosen
+    access relative to the licensed state; equality is that rule, met.
+    """
+    from docking_pro.api import auth
+    from docking_pro.licensing.license_manager import generate_license_key
+    from docking_pro.licensing.tier_manager import ProductTier, TierManager
+
+    _enterprise_pack(monkeypatch, tmp_path, expiry=VALID)
+    results = {}
+    for expiry in (VALID, EXPIRED):
+        install_test_keypair(monkeypatch)
+        monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", generate_license_key(ProductTier.PRO, expiry=expiry))
+        monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
+        assert TierManager.resolve_tier() is ProductTier.PRO
+        results[expiry] = (auth.api_rbac_active(), auth.api_identity_enforced())
+    assert results[EXPIRED] == results[VALID]
