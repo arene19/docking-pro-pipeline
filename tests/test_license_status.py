@@ -72,7 +72,7 @@ def test_diagnosis_matches_verify_license(monkeypatch):
     foreign = _key(ProductTier.ENTERPRISE)
     cases = {
         good: "valid",
-        expired: "expired",
+        expired: "maintenance_expired",
         foreign: "bad_signature",
         "": "missing",
         "!!!not base64": "malformed",
@@ -84,13 +84,29 @@ def test_diagnosis_matches_verify_license(monkeypatch):
         assert (tier is not None) == (verify_license(key) is not None)
 
 
-def test_hmac_key_rejected_on_customer_build_with_reason(monkeypatch, tmp_path):
-    monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", "test-secret")
-    hmac_key = _key(ProductTier.PRO)
-    monkeypatch.delenv("DOCKING_PRO_LICENSE_SECRET")
-    _customer_build(tmp_path)
+def _old_style_hmac_key(tier: str) -> str:
+    """A key as the removed HMAC path minted it, with the secret that shipped in src/."""
+    import hashlib
+    import hmac
+
+    payload = f"{tier}:2099-12-31"
+    sig = hmac.new(b"docking-pro-dev-secret", payload.encode(), hashlib.sha256).hexdigest()[:32]
+    return base64.urlsafe_b64encode(f"{payload}:{sig}".encode()).decode("ascii")
+
+
+@pytest.mark.parametrize("customer", [False, True])
+def test_hmac_key_rejected_everywhere_with_reason(monkeypatch, tmp_path, customer):
+    """Was customer-build only (``hmac_rejected``). The HMAC path is gone, so an
+    old-style key is refused in a development tree too, and the reason says why."""
+    hmac_key = _old_style_hmac_key("pro")
+    if customer:
+        _customer_build(tmp_path)
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", hmac_key)
     assert verify_license(hmac_key) is None
-    assert diagnose_license_key(hmac_key)[1] == "hmac_rejected"
+    assert diagnose_license_key(hmac_key)[1] == "legacy_rejected"
+    st = license_status()
+    assert st["state"] == "invalid" and st["effective_tier"] == "academic"
+    assert "could be forged" in st["message"]
 
 
 # ── license_status on a customer build ───────────────────────────────────────
@@ -113,16 +129,22 @@ def test_customer_build_invalid_key_is_loud(monkeypatch, tmp_path):
     _no_secret_in(st, bad)
 
 
-def test_customer_build_expired_key_names_date(monkeypatch, tmp_path):
+def test_customer_build_out_of_maintenance_key_keeps_tier_and_names_date(monkeypatch, tmp_path):
+    """Inverted 2026-12-28 for perpetual licensing: this asserted state
+    ``expired``, severity ``error`` and an Academic effective tier. A past date
+    now ends the update window only, so the tier stands and the message says
+    that updates, not features, have stopped."""
     install_test_keypair(monkeypatch)
     old = _key(ProductTier.PRO, expiry="2020-05-01")
     monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY")
     _customer_build(tmp_path)
     monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", old)
     st = license_status()
-    assert st["state"] == "expired" and st["severity"] == "error"
+    assert st["state"] == "maintenance_expired" and st["severity"] == "warning"
     assert "2020-05-01" in st["message"]
-    assert st["effective_tier"] == "academic"
+    assert "will not install" in st["message"]
+    assert st["effective_tier"] == "pro" and st["licensed_tier"] == "pro"
+    assert lm.first_run_licence_notice() is None
 
 
 def test_customer_build_paid_tier_without_key_is_error(monkeypatch, tmp_path):
@@ -164,23 +186,39 @@ def test_expiring_soon_warns(monkeypatch, tmp_path):
     assert soon in st["message"]
 
 
-def test_dev_build_without_key_is_disclosed_not_silent(monkeypatch):
-    """Revised 2026-12-28: this asserted ``severity == "ok"`` (see F1).
-
-    Only two kinds of install reach a paid tier with no license key: a
-    development tree, and one that defeated build-mode detection — a customer
-    pack can shadow the build marker from its own compose file, and that bypass
-    reported "ok" exactly like a dev box. Since no in-image signal can tell the
-    two apart (``license_manager``'s module docstring says why), the honest
-    behaviour is to disclose the state in both rather than stay quiet in both.
-    A licensed deployment has a key and never sees this.
-    """
+def test_dev_build_without_key_is_academic_and_says_so(monkeypatch, no_development_licence):
+    """Revised again 2026-12-28 (tier hardening). This asserted that a dev tree
+    with ``DOCKING_PRO_TIER=pro`` and no key ran as Pro and was *disclosed* as
+    unlicensed. ``DOCKING_PRO_TIER`` no longer grants anything anywhere, so the
+    same install is Academic, and the status says the requested tier is locked
+    instead of saying it is running unlicensed."""
     monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
     st = license_status()
-    assert st["customer_build"] is False
-    assert st["effective_tier"] == "pro"
-    assert st["state"] == "unlicensed" and st["severity"] == "warning"
-    assert "development/unlicensed build" in str(st["message"])
+    assert st["customer_build"] is False and st["production"] is False
+    assert st["effective_tier"] == "academic"
+    assert st["state"] == "missing" and st["severity"] == "error"
+    assert "stay locked" in str(st["message"])
+    assert st["provenance"] == "none"
+
+
+def test_first_run_notice_without_a_licence(monkeypatch, no_development_licence):
+    """Requirement 3: a lab with no verified licence is told on the first screen."""
+    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
+    notice = lm.first_run_licence_notice()
+    assert notice is not None
+    assert "running as Academic" in notice["headline"]
+    assert "DOCKING_PRO_LICENSE_KEY" in notice["body"] and ".env" in notice["body"]
+    assert "Nothing of yours is deleted" in notice["body"]
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", "garbage-key-value")
+    notice = lm.first_run_licence_notice()
+    assert notice is not None and "was not accepted" in notice["body"]
+    assert "garbage-key-value" not in str(notice)
+
+
+def test_first_run_notice_absent_with_a_verified_licence(monkeypatch):
+    install_test_keypair(monkeypatch)
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", _key(ProductTier.PRO))
+    assert lm.first_run_licence_notice() is None
 
 
 # ── logging ──────────────────────────────────────────────────────────────────

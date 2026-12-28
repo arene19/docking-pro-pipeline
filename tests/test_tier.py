@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from license_test_keys import install_test_keypair
+
 from docking_pro.licensing import tier as tier_module
 from docking_pro.licensing.tier_manager import TierManager, get_tier_manager
 
@@ -65,7 +67,7 @@ def test_shim_force_downgrade_ignores_license(monkeypatch) -> None:
     from docking_pro.licensing.license_manager import generate_license_key
     from docking_pro.licensing.tier_manager import ProductTier
 
-    monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", "test-secret")
+    install_test_keypair(monkeypatch)
     monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", generate_license_key(ProductTier.ENTERPRISE))
     monkeypatch.setenv("DOCKING_PRO_FORCE_DOWNGRADE", "1")
     monkeypatch.setenv("DOCKING_PRO_TIER", "academic")

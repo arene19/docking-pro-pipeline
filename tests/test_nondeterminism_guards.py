@@ -377,6 +377,44 @@ def test_the_december_image_reconstructed_records_itself_as_such(monkeypatch) ->
     assert env["receptor_prep_preference"] == "openbabel"
 
 
+def test_a_tool_that_exists_but_is_unreachable_reports_the_sentinel(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Installed and reachable are different facts, and this field reports the second.
+
+    ``clean_subprocess_env`` pins the PATH the pipeline dispatches on: on POSIX
+    the virtualenv's ``bin``, ``/opt/venv/bin`` when present, then
+    ``/usr/local/bin``, ``/usr/bin``, ``/bin``, with nothing inherited. An ADFR
+    suite at ``/opt/ADFRsuite/bin`` -- its ordinary layout -- is therefore on
+    disk and off that PATH at once, and the snapshot must report the sentinel,
+    because the sentinel is what decides which tier runs.
+
+    The case was untested when the field shipped, and the gap was not academic:
+    the wording then read "not found on PATH", which states a conclusion about
+    existence that this function has no way to reach. A test naming the
+    distinction is what keeps the next reader from "clarifying" it back.
+    """
+    installed = tmp_path / "ADFRsuite" / "bin" / "prepare_receptor"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("#!/bin/sh\n", encoding="utf-8")
+    # The premise, asserted rather than assumed: the binary really is on disk.
+    assert installed.is_file()
+
+    monkeypatch.setattr(
+        "docking_pro.workflow.run_manager.resolve_tool_path", lambda name: None
+    )
+    env = snapshot_environment_versions()
+
+    assert env["adfr_prepare_receptor"] == PREP_TIER_MISSING
+    # Deliberately a claim about the wording, which is what was wrong. "found"
+    # asserts the tool is not there; the function only ever learns that the
+    # resolver returned nothing.
+    assert "found" not in PREP_TIER_MISSING, (
+        f"{PREP_TIER_MISSING!r} claims the tool was not found, which is a claim "
+        "about existence this snapshot cannot make"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Hazard 5: the other silent fallback. ``add_hydrogens_pdbfixer`` catches
 # ImportError and protonates with OpenBabel instead, warning that missing

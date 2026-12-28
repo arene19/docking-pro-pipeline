@@ -174,13 +174,12 @@ EOF
     chmod 600 "${release_dir}/.env"
   else
     local license_key
-    if [[ -z "${DOCKING_PRO_LICENSE_PRIVATE_KEY:-}" && -z "${DOCKING_PRO_LICENSE_SECRET:-}" ]]; then
+    if [[ -z "${DOCKING_PRO_LICENSE_PRIVATE_KEY:-}" ]]; then
       echo "[update-customer] ERROR: set DOCKING_PRO_LICENSE_PRIVATE_KEY in vendor.env to sign ${tier} keys" >&2
       return 1
     fi
     license_key="$(
       DOCKING_PRO_LICENSE_PRIVATE_KEY="${DOCKING_PRO_LICENSE_PRIVATE_KEY:-}" \
-      DOCKING_PRO_LICENSE_SECRET="${DOCKING_PRO_LICENSE_SECRET:-}" \
       PYTHONPATH=src python3 -c "
 from docking_pro.licensing.license_manager import generate_license_key
 from docking_pro.licensing.tier_manager import ProductTier

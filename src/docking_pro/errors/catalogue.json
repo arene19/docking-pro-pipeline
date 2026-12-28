@@ -15,7 +15,11 @@
     "    sign-in, E9xxx unexpected.",
     "  * \"hint\" has to stand on its own with no network and no help page: the start-up",
     "    codes are exactly the case where the user has neither.",
-    "  * \"legacy\" carries the name open.bat used, so an old launch.log still matches."
+    "  * \"legacy\" carries the name open.bat used, so an old launch.log still matches.",
+    "  * \"severity\" is optional: \"security\" or \"data-loss\". A release that fixes a",
+    "    code with a severity may be delivered to an install outside its update period",
+    "    (docking_pro.updates.maintenance). Absent means ordinary. Set it only for a",
+    "    defect that exposes data or loses it; it is a promise to every lapsed customer."
   ],
   "codes": {
     "E1001": {
@@ -359,6 +363,8 @@
       "since": "1.0.5"
     },
     "E5002": {
+      "retired": true,
+      "retired_note": "Retired in 1.0.5: under perpetual licensing a past date no longer withdraws features, so this hint became false. See E5004.",
       "title": "The licence has expired",
       "hint": "Arene Docking keeps working with Academic features. Contact us for a renewed key; your data and results are untouched.",
       "area": "licence",
@@ -370,6 +376,20 @@
       "hint": "Your licence does not include this feature. The Help menu shows which tier does.",
       "area": "licence",
       "status": 403,
+      "since": "1.0.5"
+    },
+    "E5004": {
+      "title": "This release is outside your licence's update period",
+      "hint": "Nothing stops working: your edition's features stay on the version you have, for good. Releases built after your update period ended need a maintenance renewal, so ask us for one; security and data-loss fixes for your version still install without it.",
+      "area": "licence",
+      "status": 403,
+      "since": "1.0.5"
+    },
+    "E5005": {
+      "title": "The computer's clock is earlier than this install has already seen",
+      "hint": "Set the computer's date and time correctly, then try the update again. If the clock really was reset and is now right, an administrator can re-anchor it once with: python -m docking_pro.updates.maintenance reanchor --reason \"why\" (inside the app container).",
+      "area": "licence",
+      "status": 409,
       "since": "1.0.5"
     },
     "E5010": {
