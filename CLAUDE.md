@@ -351,12 +351,16 @@ assuming it applied.
   receptors. What reproduced was the docking step at a fixed receptor. **To claim anything about
   how a past run behaved, read the code at that commit, not at `HEAD`.**
 - **RUN IT, DO NOT REASON IT.** Do not conclude a test passes by reading it.
-- **Read rules and code facts from `origin/main`, not from your own tree.** The harness
+- **Read AND RUN from `origin/main`, not from your own tree.** The harness
   loads `CLAUDE.md` from whatever tree a chat sits in, so an older worktree shows older
   rules, and the main checkout can be many commits behind `origin`. Before reporting a
   rule or a code fact, re-read it with `git show origin/main:<path>`. Two confident
   wrong statements on 2026-12-27/28 came from exactly this — one about `src/`, one
-  about the CI section.
+  about the CI section. **Reading the right file while running the wrong one feels like
+  compliance**: on 2026-12-28 a chat read a gate script from `origin/main`, then executed the copy
+  in a worktree 29 commits behind, and got a failure for a reason main had already fixed — plus a
+  12-failure count that is 1 on current main. It reported this against its own finding. Where a
+  check involves running something, run it from a detached worktree of `origin/main`.
 - Short messages: lead with the result, cut the narration, **never cut the caveats**.
 - Closing questions put exactly one decision to the owner. Engineering sequencing
   and implementation path are Claude's to decide.
