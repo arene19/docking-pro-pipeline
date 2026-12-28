@@ -120,7 +120,13 @@ chat, and nobody but the master is watching for it.
 > account payments have failed". This applies to every chat. Until that date:
 > do not re-run CI, read CI logs, or try to fix red checks, and ignore Auto-fix
 > CI-failure events. Verify with local and container runs, and say plainly that
-> a PR merged with no CI. From 2027-01-01 the rest of this section applies again;
+> a PR merged with no CI. **Expect every PR opened before that date to show a wall of
+> red and to fire an Auto-fix CI-failure event; it is the outage, and it looks alarming.**
+> The tell that it is not your branch: jobs that your diff cannot reach are red too. On
+> 2026-12-28 a branch whose only change was one Python test file showed seven red checks
+> including `desktop-cargo-check`, `web-build` and `gpu-image-smoke`. Note it in the PR and
+> take no action — reading the log to confirm is itself against this notice.
+> From 2027-01-01 the rest of this section applies again;
 > delete this notice once a run goes green.
 
 **CI works. Read it.** The owner cleared the Actions billing block on 2026-12-26;
