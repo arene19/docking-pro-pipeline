@@ -7,8 +7,8 @@ text. That is weak: it pins the shape of a fix rather than its behaviour.
 
 Where the behaviour could be made testable it has been. 14#7's decision is a
 pure function in `web/src/filterReconcile.ts`, and the tests below run it
-through node, which CI already has (`.github/workflows` installs node 20 and
-runs `npm run build`). 13#9 and 14#8 are React state-lifetime bugs that cannot
+through node. The container image has no node, so they run on the host and skip
+in the container. 13#9 and 14#8 are React state-lifetime bugs that cannot
 be reached without a renderer, so those remain source assertions and say so.
 """
 
@@ -34,7 +34,7 @@ def _reconcile(previous, options, selected):
     """Run reconcileFilterSelection in node and return its result."""
     node = shutil.which("node")
     if node is None:
-        pytest.skip("node is not available; CI installs node 20 for the web build")
+        pytest.skip("no node on PATH (the container image has none; the host leg runs this)")
     source = (WEB / "filterReconcile.ts").read_text(encoding="utf-8")
     # The function is plain ES5-compatible JS once the type annotations go; strip
     # them rather than pulling a TypeScript toolchain into the Python suite.

@@ -11,9 +11,10 @@ request in the API / Streamlit process).
 
 Every test here is portable except the ``api.server`` ones, which need
 ``fcntl`` (``api/job_store.py`` imports it at module level) and so run only on
-POSIX — CI. None of them signal real processes: subprocesses are fakes and
-``terminate_subprocess_tree`` is replaced by a recorder, because
-``os.getpgid`` / ``os.killpg`` do not exist on Windows.
+POSIX: the container leg. None of them signal real
+processes: subprocesses are fakes and ``terminate_subprocess_tree`` is
+replaced by a recorder, because ``os.getpgid`` / ``os.killpg`` do not
+exist on Windows.
 """
 
 from __future__ import annotations
@@ -45,7 +46,10 @@ from docking_pro.pipeline.run_lock import (
 _HAS_FCNTL = "fcntl" in sys.modules or importlib.util.find_spec("fcntl") is not None
 _needs_api_server = pytest.mark.skipif(
     not _HAS_FCNTL,
-    reason="docking_pro.api.server imports api/job_store.py, which needs fcntl (POSIX only); runs in CI",
+    reason=(
+        "docking_pro.api.server imports api/job_store.py, which needs fcntl "
+        "(POSIX only); runs in the Linux container"
+    ),
 )
 _needs_rdkit = pytest.mark.skipif(
     importlib.util.find_spec("rdkit") is None,
@@ -675,7 +679,7 @@ def test_starting_a_batch_does_not_clear_another_stations_pending_cancel(
 
 
 # ---------------------------------------------------------------------------
-# D4 — 02#4, 04#8, 06#11 through the API job worker (needs fcntl: CI only)
+# D4 — 02#4, 04#8, 06#11 through the API job worker (needs fcntl: Linux container)
 # ---------------------------------------------------------------------------
 
 

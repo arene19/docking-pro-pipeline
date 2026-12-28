@@ -327,7 +327,7 @@ def test_matrix_keeps_best_cnn_row_per_ligand_and_target(workspace) -> None:
     assert "_rank_key" not in table.columns
 
 
-# --- API routes (03#6 compare, 03#8 overview). Need fcntl + rdkit: Docker/CI. -------
+# --- API routes (03#6 compare, 03#8 overview). Need fcntl + rdkit: Docker. ---------
 
 _API_SKIP = pytest.mark.skipif(
     importlib.util.find_spec("fcntl") is None or importlib.util.find_spec("rdkit") is None,
