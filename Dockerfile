@@ -95,12 +95,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 
-COPY requirements-docker.txt requirements.txt pyproject.toml README.md VERSION ./
+# Only what the dependency install reads. VERSION, pyproject.toml and README.md
+# come after it: copied here, every version bump threw away this layer and
+# reinstalled every Python dependency (docs/validation/2026-12-28/
+# install_update_e2e.md, finding 5).
+COPY requirements-docker.txt requirements.txt ./
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     pip install --no-cache-dir openbabel-wheel==3.1.1.23 && \
     pip install --no-cache-dir -r requirements-docker.txt && \
     pip install --no-cache-dir plip --no-build-isolation
 
+COPY pyproject.toml README.md VERSION ./
 COPY src ./src
 RUN pip install --no-cache-dir -e . --no-deps
 

@@ -441,7 +441,18 @@ def test_resume_drops_the_previous_attempts_failed_rows(batch_station, monkeypat
         "docking_params:\n  num_conformers: 1\nreceptors: {}\nligands: {}\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr("docking_pro.batch.queue_runner.run_pipeline", lambda **k: {})
+    def fake_pipeline(**kwargs):
+        # 12#2: the retry has to produce a score, or "b" comes back unscored and
+        # the checkpoint rightly survives -- this test is about a resume in
+        # which every ligand really did finish.
+        import pandas as pd
+
+        csv = rel("results", "docked_poses", "T1", "T1_screening_results.csv")
+        csv.parent.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame([{"ligand_name": "b", "best_affinity": -6.1}]).to_csv(csv, index=False)
+        return {}
+
+    monkeypatch.setattr("docking_pro.batch.queue_runner.run_pipeline", fake_pipeline)
     monkeypatch.setattr(
         "docking_pro.batch.queue_runner.validate_pipeline_config",
         lambda *a, **k: DryRunResult(messages=["ok"]),

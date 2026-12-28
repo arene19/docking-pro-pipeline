@@ -22,6 +22,14 @@ Three payload kinds, one mechanism:
     Everything, including the WSL rootfs. Big, and what an install takes when
     it is too far behind for a code update, or when the base does not match.
 
+Announce-only
+    No payload at all, only ``--download-url``: the manifest tells an install
+    that a version exists and where to get it, and nothing is applied. This is
+    how a Docker-pack release reaches the labs already running one - they take
+    it with ``update-from-pack``, because a pack is not something an install
+    swaps for itself. A manifest with neither a payload nor a link is still
+    refused: it would announce a version nobody can get.
+
 The ``fixes`` list is collected from ``Fixes: E2104`` trailers in the commits
 since the previous tag, so an error view can say *Already fixed in 1.0.6*
 without anybody maintaining a second list. A trailer naming a code the
@@ -173,9 +181,18 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             entry["base_sha256"] = args.base_sha256
         payloads[kind] = entry
 
+    download_url = str(args.download_url or "").strip()
+    if download_url and not re.match(r"^https://[^\s/?#]+[^\s]*$", download_url, re.IGNORECASE):
+        sys.exit(f"--download-url must be an https:// address, got {download_url!r}")
+    if not payloads and not download_url:
+        sys.exit(
+            "No payloads. A manifest with nothing to download is not a release. "
+            "For a Docker-pack release that installs take with update-from-pack, "
+            "give --download-url instead: an announce-only manifest."
+        )
     if not payloads:
-        sys.exit("No payloads. A manifest with nothing to download is not a release.")
-    if "full" not in payloads:
+        print(f"announce-only: no payloads; installs are pointed at {download_url}", file=sys.stderr)
+    elif "full" not in payloads:
         print(
             "warning: no full payload. An install too far behind for a code update, or "
             "whose base does not match, will have nothing it can apply.",
@@ -192,6 +209,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "payloads": payloads,
         "fixes": fixes,
         "notes_url": args.notes_url or None,
+        "download_url": download_url or None,
         "message": args.message or None,
         "minimum_version": args.minimum_version or None,
     }
@@ -206,7 +224,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build and sign latest.json.")
     parser.add_argument("version")
     parser.add_argument("--channel", default="stable", choices=["stable", "beta"])
-    parser.add_argument("--base-url", required=True, help="Where the payloads will be downloadable.")
+    parser.add_argument("--base-url", default="", help="Where the payloads will be downloadable.")
+    parser.add_argument(
+        "--download-url",
+        default="",
+        help="https:// page or file a person downloads this release from. With no --payload "
+        "this makes an announce-only manifest (Docker-pack releases).",
+    )
     parser.add_argument(
         "--payload",
         action="append",
@@ -241,6 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.\-]+)?", args.version):
         sys.exit(f"Not a version: {args.version!r}")
 
+    if args.payload and not args.base_url:
+        parser.error("--base-url is required when a --payload is given")
     manifest = build(args)
     if not args.unsigned:
         import os

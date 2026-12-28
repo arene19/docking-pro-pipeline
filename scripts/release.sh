@@ -33,13 +33,14 @@ PROMOTE=""
 PULL=0
 SKIP_VERIFY=0
 NOTES_URL=""
+DOWNLOAD_URL=""
 MESSAGE=""
 
 usage() {
   cat <<'USAGE'
 Usage:
   release.sh VERSION [--channel stable|beta] [--dry-run] [--skip-verify]
-             [--notes-url URL] [--message TEXT]
+             [--notes-url URL] [--message TEXT] [--download-url URL]
   release.sh --promote VERSION [--dry-run]
   release.sh --pull [--channel stable|beta] [--dry-run]
 
@@ -48,6 +49,10 @@ Usage:
   --skip-verify  skip verify-release.sh (for a re-run after it has passed)
   --promote      publish an existing beta release to stable, unchanged
   --pull         stop offering the current release on a channel
+  --download-url https:// address of the customer pack. With no update
+                 payloads built, this cuts an announce-only release: the
+                 manifest tells installs the version exists and links the
+                 pack, which labs apply with update-from-pack.
 
 Environment:
   DOCKING_PRO_UPDATE_PRIVATE_KEY   signing key, from vendor.env
@@ -65,6 +70,7 @@ while [[ $# -gt 0 ]]; do
     --pull) PULL=1; shift ;;
     --notes-url) NOTES_URL="${2:-}"; shift 2 ;;
     --message) MESSAGE="${2:-}"; shift 2 ;;
+    --download-url) DOWNLOAD_URL="${2:-}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     -*) fail "unknown option: $1" ;;
     *) [[ -z "${VERSION}" ]] && VERSION="$1" || fail "unexpected argument: $1"; shift ;;
@@ -211,13 +217,23 @@ for kind in code desktop full; do
     warn "${kind}: ${candidate} is not there"
   fi
 done
-if [[ ${#payload_args[@]} -eq 0 ]]; then
-  fail "No update payloads were built.
+if [[ -n "${DOWNLOAD_URL}" && ! "${DOWNLOAD_URL}" =~ ^https:// ]]; then
+  fail "--download-url must be an https:// address: ${DOWNLOAD_URL}"
+fi
+if [[ ${#payload_args[@]} -eq 0 && -n "${DOWNLOAD_URL}" ]]; then
+  pass "announce-only: no payloads; the manifest links ${DOWNLOAD_URL}"
+  info "  Installs will show ${VERSION} as available with that link and apply nothing;"
+  info "  labs take it with update-from-pack."
+elif [[ ${#payload_args[@]} -eq 0 ]]; then
+  fail "No update payloads were built, and no --download-url was given.
 
-  Building them is plan steps 2-10 (the WSL rootfs, the serve script, the
-  desktop shell and the installer), and none of those exist yet. Until they
-  do, this script can assemble and check customer packs but cannot publish an
-  update. Run it with --dry-run to exercise everything up to that point."
+  A Docker-pack release is announced, not applied: pass --download-url with
+  the https:// address of the pack, and installs will show the new version
+  with that link (labs then run update-from-pack).
+
+  Payloads an install applies itself are plan steps 2-10 (the WSL rootfs, the
+  serve script, the desktop shell and the installer), and none of those exist
+  yet. Run with --dry-run to exercise everything up to the upload."
 fi
 
 step "Manifest"
@@ -240,12 +256,13 @@ manifest_args=(--channel "${CHANNEL}" --base-url "${BASE_URL}" --output "${RELEA
 manifest_args+=(--manifest-url "${MANIFEST_URL}")
 [[ -n "${PREVIOUS_TAG}" ]] && manifest_args+=(--since "${PREVIOUS_TAG}")
 [[ -n "${NOTES_URL}" ]] && manifest_args+=(--notes-url "${NOTES_URL}")
+[[ -n "${DOWNLOAD_URL}" ]] && manifest_args+=(--download-url "${DOWNLOAD_URL}")
 [[ -n "${MESSAGE}" ]] && manifest_args+=(--message "${MESSAGE}")
 if [[ -f "${RELEASE_DIR}/arene-docking-${VERSION}-code.areneupdate" ]]; then
   base_sha="$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' VERSION)"
   manifest_args+=(--base-sha256 "${base_sha}")
 fi
-python3 scripts/build_update_manifest.py "${VERSION}" "${payload_args[@]}" "${manifest_args[@]}" \
+python3 scripts/build_update_manifest.py "${VERSION}" ${payload_args[@]+"${payload_args[@]}"} "${manifest_args[@]}" \
   || fail "could not build the manifest"
 # Signed with the key the app will check it against, not merely signed: a
 # mismatch here is a release every install refuses.
@@ -267,7 +284,7 @@ fi
 if [[ "${DRY_RUN}" -eq 1 ]]; then
   step "--dry-run: nothing was published"
   info "would create ${RELEASES_REPO} release v${VERSION} (${CHANNEL}) with:"
-  for arg in "${payload_args[@]}"; do [[ "${arg}" == *.areneupdate ]] && info "  ${arg#*:}"; done
+  for arg in ${payload_args[@]+"${payload_args[@]}"}; do [[ "${arg}" == *.areneupdate ]] && info "  ${arg#*:}"; done
   info "  ${RELEASE_DIR}/latest.json"
   info "and would point the ${CHANNEL_TAG} tag at that manifest."
   exit 0

@@ -58,6 +58,7 @@ from docking_pro.updates.signing import verify_manifest
 from docking_pro.updates.source import (
     SHIPPED_MANIFEST_URL,
     SHIPPED_PUBLIC_KEY,
+    manifest_fetch_url,
     record_redirect,
     redirect_in,
     resolve_manifest_url,
@@ -336,6 +337,15 @@ def check_for_update(
     }
     if not asked:
         return {**base, "status": "not_configured", "message": "Update checks are not configured for this install."}
+    if not manifest_fetch_url(asked):
+        return {
+            **base,
+            "status": "error",
+            "message": (
+                "The update address must start with https:// (http:// is accepted only for "
+                "an address on this computer), so it was not asked."
+            ),
+        }
     request = urllib.request.Request(
         asked,
         headers={"Accept": "application/json", "User-Agent": f"AreneDocking/{current}"},
