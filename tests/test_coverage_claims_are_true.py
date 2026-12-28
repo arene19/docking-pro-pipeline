@@ -13,7 +13,7 @@ caller out of three.
 
 That is not a bug in the product: the API only ever runs on Linux, and the
 Docker-free Windows route bundles a WSL distribution for exactly this reason.
-The problem is what the suite *says*. Nine other test files in this repo
+The problem is what the suite *says*. Other test files in this repo
 declare their ``fcntl`` dependence with a ``skipif`` or an ``importorskip`` and
 a reason; this one declares nothing, so its six parametrisations fail on
 Windows and land in the pile of known host failures that everybody has learned
@@ -30,10 +30,12 @@ own, which is what this file is. The rule it mechanises:
     and a count that cannot distinguish "covered" from "never ran", is what
     turns a platform gap into a coverage claim nobody checked.
 
-What it does not see: it checks that each caller's own imports resolve, and only
-for the tables registered in ``CLAIMS``. It does not look at whether the claiming
-tests ran, so a ``skip`` or a deselection on them leaves this file green. A new
-test that names a complete set is not covered until somebody registers it.
+An import that resolves is not a test that ran, so the claiming test is also run
+here, in a child session, and every caller this host can import has to come back
+as something other than skipped.
+
+What it does not see: only the tests registered in ``CLAIMS`` are held to this. A
+new test that names a complete set is not covered until somebody registers it.
 
 It is deliberately additive: it reads the claiming module and changes nothing
 in it, so it cannot collide with work in flight.
@@ -44,19 +46,25 @@ from __future__ import annotations
 import ast
 import importlib
 import inspect
+import json
+import os
+import subprocess
 import sys
 import textwrap
 import warnings
+from pathlib import Path
 from typing import Callable
 
 import pytest
 
 #: Each entry is a claim some test makes about covering a complete set:
-#: module to import, the attribute holding the set, and the claim in words.
-CLAIMS: dict[str, tuple[str, str]] = {
+#: module to import, the attribute holding the set, the claim in words, and the
+#: test that makes it, parametrised by the set's keys.
+CLAIMS: dict[str, tuple[str, str, str]] = {
     "tests.test_tier_downgrade_disclosure_real_callers": (
         "CALLERS",
         "a tier downgrade is disclosed through every shipped caller",
+        "test_academic_plip_request_is_disclosed_through_every_shipped_caller",
     ),
 }
 
@@ -135,8 +143,12 @@ def _why_not_exercisable(builder: Callable) -> str | None:
 def _survey() -> dict[str, dict[str, str | None]]:
     """``{attribute: {entry: reason-it-cannot-run or None}}`` for every claim."""
     results: dict[str, dict[str, str | None]] = {}
-    for module_name, (attribute, _claim) in CLAIMS.items():
-        module = importlib.import_module(module_name)
+    for module_name, (attribute, _claim, _test) in CLAIMS.items():
+        try:
+            module = importlib.import_module(module_name)
+        except pytest.skip.Exception as exc:
+            # Left alone, the skip would become this file's own: green, silent.
+            pytest.fail(f"{module_name} skips itself on import, so it proves nothing here: {exc}")
         collection = getattr(module, attribute, None)
         assert isinstance(collection, dict) and collection, (
             f"{module_name} has no non-empty `{attribute}` to check. If it was "
@@ -147,6 +159,47 @@ def _survey() -> dict[str, dict[str, str | None]]:
             entry: _why_not_exercisable(builder) for entry, builder in collection.items()
         }
     return results
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+#: Runs one test in a session of its own and prints ``{parameter: outcome}``.
+_CHILD = """
+import json, sys
+import pytest
+
+class Recorder:
+    outcomes = {}
+    def pytest_runtest_logreport(self, report):
+        name = report.nodeid.partition("[")[2].rstrip("]")
+        if report.outcome != "passed" or name not in self.outcomes:
+            self.outcomes[name] = report.outcome
+
+pytest.main([sys.argv[1], "-q", "-p", "no:cacheprovider"], plugins=[Recorder()])
+print("\\nOUTCOMES " + json.dumps(Recorder.outcomes))
+"""
+
+
+def _outcomes_of(test_id: str) -> dict[str, str]:
+    """``{parameter: "passed" | "failed" | "skipped"}`` for one parametrised test.
+
+    A child session, so the answer does not depend on what the outer run
+    selected or on this file sorting before the one it audits. A module that
+    skips itself collects nothing and comes back empty.
+    """
+    env = {key: value for key, value in os.environ.items() if key != "PYTEST_ADDOPTS"}
+    child = subprocess.run(
+        [sys.executable, "-c", _CHILD, test_id],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=600,
+    )
+    reported = [line for line in child.stdout.splitlines() if line.startswith("OUTCOMES ")]
+    assert reported, f"the child session for {test_id} reported nothing:\n{child.stdout}{child.stderr}"
+    return json.loads(reported[-1].removeprefix("OUTCOMES "))
 
 
 # --------------------------------------------------------------- the controls
@@ -181,6 +234,34 @@ def test_the_guard_can_fail() -> None:
     assert reason is not None and "a_module_that_does_not_exist" in reason, reason
 
 
+def test_the_child_session_tells_a_skip_from_a_run(tmp_path: Path) -> None:
+    """Both controls for ``_outcomes_of``: every kind of outcome, exactly."""
+    sample = tmp_path / "test_sample.py"
+    sample.write_text(
+        textwrap.dedent(
+            """
+            import pytest
+
+            @pytest.mark.parametrize(
+                "case",
+                ["runs", "breaks", "skips_inside", pytest.param("marked", marks=pytest.mark.skip)],
+            )
+            def test_sample(case):
+                if case == "skips_inside":
+                    pytest.skip("control")
+                assert case == "runs"
+            """
+        ),
+        encoding="utf-8",
+    )
+    assert _outcomes_of(f"{sample}::test_sample") == {
+        "runs": "passed",
+        "breaks": "failed",
+        "skips_inside": "skipped",
+        "marked": "skipped",
+    }
+
+
 # ------------------------------------------------------------------ the rule
 
 
@@ -202,6 +283,25 @@ def test_no_claim_counts_a_caller_it_could_not_import() -> None:
         "reason. Do not leave it to a reader to notice that 'N passed' did not "
         "include them."
     )
+
+
+def test_every_caller_that_can_run_here_did_run() -> None:
+    """An importable caller whose test is skipped is not covered either.
+
+    A failure is left alone: the claiming test already reports that itself.
+    """
+    survey = _survey()
+    unproved: list[str] = []
+    for module_name, (attribute, claim, test) in CLAIMS.items():
+        outcomes = _outcomes_of(f"{module_name.replace('.', '/')}.py::{test}")
+        for entry, reason in survey[attribute].items():
+            outcome = outcomes.get(entry, "not collected")
+            if reason is None and outcome not in ("passed", "failed"):
+                unproved.append(f"  {attribute}::{entry} -- {outcome} in {test}")
+        assert not unproved, (
+            f"the claim '{claim}' is not proved for callers this host can "
+            "import, because their test did not run:\n" + "\n".join(unproved)
+        )
 
 
 def test_a_declared_gap_has_not_quietly_been_fixed() -> None:
@@ -231,7 +331,7 @@ def test_the_shortfall_is_announced_in_the_run_output() -> None:
         missing = sorted(entry for entry, reason in entries.items() if reason is not None)
         if not missing:
             continue
-        claim = next(c for a, c in CLAIMS.values() if a == attribute)
+        claim = next(c for a, c, _test in CLAIMS.values() if a == attribute)
         message = (
             f"COVERAGE SHORTFALL: {len(entries) - len(missing)} of {len(entries)} "
             f"{attribute} exercised in this environment. Not covered: "
