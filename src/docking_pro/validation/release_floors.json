@@ -27,7 +27,7 @@
       "rmsd_decimals": 3,
       "max_drifted_complexes": 0,
       "set_on": "2026-12-26",
-      "reason": "Two clean-workspace runs of the published set agreed on all 19 RMSDs to three decimals on 2026-12-06, and getting there took three separate fixes to nondeterminism in receptor preparation (see docs/VALIDATION.md). That exact reproducibility is the strongest quality claim this product makes, so any drift at all is a failure, not a tolerance."
+      "reason": "Two clean-workspace runs of the published set agreed on all 19 RMSDs to three decimals on 2026-12-06, and getting there took three separate fixes to nondeterminism in receptor preparation (see docs/VALIDATION.md). The gate checks same-machine repeatability only: two runs on one machine at one thread. Across machines, loads and configurations it has not been established and this gate does not test it. Within that scope any drift at all is a failure, not a tolerance."
     },
     "performance": {
       "baseline_seconds_per_complex": 33.0,

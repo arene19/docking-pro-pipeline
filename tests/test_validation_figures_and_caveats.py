@@ -346,3 +346,19 @@ def test_the_release_gate_section_does_not_point_confidence_at_the_unsupported_c
     assert "same-machine repeatability" in gate
     assert "has not been established" in gate and "does not test it" in gate
     assert "strongest" not in gate
+
+
+def test_the_same_superlative_is_gone_from_the_floors_file_and_the_workflow_comment() -> None:
+    """The release-gate section was not the only place that said exact reproducibility
+    is the product's strongest claim: the determinism entry's ``reason`` and a comment in
+    ci.yml did too, and CI is off, so the comment would otherwise sit unread for weeks.
+    Only prose changed. The gate reads ``rmsd_decimals`` and ``max_drifted_complexes``
+    from that entry and nothing else, so this pins that those two did not move."""
+    determinism = json.loads(FLOORS.read_text(encoding="utf-8"))["redocking"]["determinism"]
+    assert "strongest" not in determinism["reason"]
+    assert "same-machine repeatability only" in determinism["reason"]
+    assert "has not been established" in determinism["reason"]
+    assert determinism["rmsd_decimals"] == 3 and determinism["max_drifted_complexes"] == 0
+    workflow = _read(REPO_ROOT / ".github" / "workflows" / "ci.yml")
+    assert "strongest quality claim" not in workflow
+    assert "TWICE ON ONE MACHINE" in workflow
