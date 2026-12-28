@@ -105,6 +105,12 @@ guard makes the wrong answer a different outcome from the right one.
   instance in one day of the same failure**, committed by the chat that had merged the rule against
   it that morning and cited it at four others — which is the argument for these guards being
   mechanical rather than remembered.
+- **A pipe REPLACES the exit status, so a failed run is reported as a success.**
+  `bash runner.sh | tail -20` reports `tail`'s status, not the runner's. On 2026-12-28 a chat's
+  confirm run aborted with exit 9 on lock contention and the harness recorded exit code 0 — the
+  false-success direction, found and reported by the chat it happened to. Read `${PIPESTATUS[0]}`,
+  or do not pipe a command whose exit code you intend to believe. Verified here:
+  `(exit 9) | tail -1` yields `$?=0`, while `(exit 9)` yields 9.
 - **A control catches a broken instrument. Nothing but naming the units catches a working
   instrument aimed at the wrong quantity.** This is the limit of every "run a control" rule above,
   and it was found by a chat whose control *passed* while its answer was still wrong. The machine
@@ -306,7 +312,16 @@ assuming it applied.
 - From Git Bash, `docker exec -e VAR=/path` is mangled unless **both**
   `MSYS_NO_PATHCONV=1` and `MSYS2_ARG_CONV_EXCL='*'` are set.
 - Serialize suite runs. Never two at once; give each leg a private `TMPDIR`/`TEMP`/`TMP`.
-- **A fixture that models one of two real layouts tests the fixture, not the code.** On
+- **A fixture that models one of two real layouts tests the fixture, not the code.**
+- **A targeted leg's pass count is evidence only about the files you can PROVE were collected.**
+  "0 failed" cannot show that your own file ran: a file that imports cleanly but collects nothing
+  contributes zero silently, and the aggregate is identical either way. On 2026-12-28 a chat ran 52
+  PLIP files to 689 passed / 0 failed against a pre-registration that held, and then said in its own
+  PR that the per-file count was NOT separately confirmed on the merged tree, because the arithmetic
+  proving its file contributes 25 came from a pre-merge leg. **If your question is "did my thing
+  run" rather than "did anything break", the aggregate is the wrong instrument** — pair it with
+  `--collect-only` or a per-file count. Same shape as a green conformance suite over a false
+  sentence: the number is true and answers a different question. On
   2026-12-28, 23 green tests missed a release gate that would have refused every honest Windows
   pack built on this machine, because the fixture modelled only the layout that passed.
 - **A probe built from tools the image does not have prints success for a thing that never
