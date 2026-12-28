@@ -17,8 +17,9 @@ measured 2026-12-06 — see
 It is a real measurement and this page does not dispute it. It is also too
 small to tune against:
 
-* On 15/19 the 95 % Wilson interval is **56–92 %**. Any lever worth a single
-  complex moves the headline 5.3 points and is invisible inside that interval.
+* On 15/19 the 95 % interval is **54.4–93.9 %** (Clopper-Pearson; 56.7–91.5 %
+  by Wilson). Any lever worth a single complex moves the headline 5.3 points
+  and is invisible inside either of them.
 * Tuning a setting until those 19 improve, and then reporting those same 19,
   measures how well the settings were fitted to the test set. A professor who
   asks "how many complexes, and were they the ones you tuned on?" gets an
@@ -73,25 +74,76 @@ Three consequences worth stating plainly.
    [`docs/validation/2026-12-06/default_results.json`](../validation/2026-12-06/default_results.json),
    whose `failed_complexes` is exactly `["10GS", "1H23", "1SLN", "4TMN"]`.)
 2. **It makes the interval worse, not better.** 15/19 already carries a 95 %
-   Wilson interval of 56–92 %. Treating correlated complexes as independent
-   draws is the direction that *understates* an interval, so the true
-   uncertainty on this protocol is at least that wide.
+   interval of 54.4–93.9 % (Clopper-Pearson) or 56.7–91.5 % (Wilson).
+   Treating correlated complexes as independent draws is the direction that
+   *understates* an interval, so the true uncertainty on this protocol is at
+   least as wide as the wider of those two.
 3. **It is the reason the expanded set groups by system at all.** The held-out
    subset takes exactly one complex per system precisely so that its n and its
    number of independent systems are the same number, and nobody has to do
    this arithmetic again.
 
-**Recommendation on how to disclose it: a caveat beside the figure, not a
-footnote.** The denominator is part of the claim, so it belongs wherever the
-claim is printed — "78.9 % (15/19 complexes, 13 protein systems; 95 % CI
-56–92 %)" — rather than in a note a slide or a one-page labs summary can quote
-the headline without. A footnote is what lets the strong reading travel
+### Recommended disclosure: a caveat beside the figure, not a footnote
+
+The denominator is part of the claim, so it belongs wherever the claim is
+printed, not in a note that a slide or a one-page labs summary can quote the
+headline without. A footnote is what lets the strong reading travel
 unaccompanied, which is the whole problem. The figure itself needs no change
-and no re-run.
+and no re-run — that is the argument *for* a caveat rather than against one:
+one parenthesis changes, nothing is withdrawn and nothing is re-measured.
+
+> **78.9 % (15/19 complexes, 13 protein systems; 95 % CI 54.4–93.9 %,
+> Clopper-Pearson)**
+
+Keep near it the part a reader cannot reconstruct alone: **three of the four
+misses share a protein system with a pass** — 10GS with 2GSS, 1H23 with 1E66
+and 1GPK, 1SLN with 1HFS — so the per-system picture is coarser than the
+per-complex table in both directions.
+
+What should *not* change: the figure is a correct measurement of a real
+protocol and must keep reading as one. Do not retitle it, and do not call it
+provisional. The correction is to the denominator's apparent weight, not to
+the number.
+
+#### Name the estimator, and why this one
+
+| | 15/19 = 78.9 % | 46/58, for comparison |
+|---|---|---|
+| Wilson score | 56.7 – 91.5 % | 67.2 – 87.7 % |
+| Clopper-Pearson ("exact") | **54.4 – 93.9 %** | 66.6 – 88.8 % |
+
+Both computed by `pose_levers.wilson_interval` and
+`pose_levers.clopper_pearson_interval`, the second by bisection on the
+binomial CDF so the harness needs no SciPy. `tests/test_pose_levers.py` pins
+both numbers and, where SciPy is installed, cross-checks the bisection against
+`scipy.stats.beta.ppf`'s exact quantiles, so this claim stays true rather than
+staying written down. An **unlabelled** interval is the
+thing to avoid: the two disagree by more than two points at each end on n = 19,
+so a reader who recomputes the other one reads the difference as a thumb on
+the scale.
+
+Clopper-Pearson is the recommendation, for two reasons and one
+non-reason.
+
+* **It is the bound that cannot be argued with.** A reader who recomputes
+  Wilson lands *inside* it. Printing the narrower of two intervals while
+  saying in the same breath that the true interval is wider than both is
+  internally awkward; printing the wider one is not.
+* **It costs almost nothing where it will matter.** The two estimators
+  diverge by 2.3 and 2.4 points at n = 19 and by 0.6 and 1.1 points at n = 58,
+  the held-out size. So adopting it as the house estimator for every published
+  rate buys the argument away now at close to zero cost on the figure that
+  will actually be published later.
+* **The non-reason:** its extra width comes from the discreteness of the
+  binomial, **not** from any allowance for correlated complexes. It is not a
+  clustering correction and must not be presented as one. Whichever estimator
+  is printed, the 13-systems point still has to be stated in words, because
+  no binomial interval knows about it.
 
 Where that disclosure lands is not decided here. `VALIDATION.md` and the labs
 guide were being edited by another chat when this was written, and this page
-deliberately leaves them alone.
+deliberately leaves them alone, so the assignment needs no interpretation
+beyond the box above.
 
 ## 1. The expanded set
 
@@ -218,7 +270,7 @@ stored ensemble:
 | Success | Top-selected pose RMSD **< 2.0 Å**, symmetry-corrected — the CASF criterion, the same constant the published figure uses |
 | Denominator | Complexes that produced an RMSD. Errors and missing ligands are counted and named, never dropped. |
 | Baseline settings | Exactly the published protocol: 6.0 Å padding, exhaustiveness 16, 9 modes, 20 conformers, seed 42, `n_cpu` at the app default, ions removed |
-| Interval | 95 % Wilson, reported with every success rate |
+| Interval | 95 %, **named**, reported with every success rate: Wilson and Clopper-Pearson are both computed and both stored (`success_rate_ci95_wilson_pct`, `success_rate_ci95_clopper_pearson_pct`) |
 
 Deltas against the baseline are quoted **in complexes**, not in percentage
 points: on 36 complexes one complex is 2.8 points, and a reader shown

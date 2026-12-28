@@ -768,6 +768,12 @@ def wilson_interval(passed: int, total: int, z: float = 1.959963985) -> tuple[fl
     Reported with every success rate because on these set sizes the interval
     is wide enough to decide whether a difference means anything, and a bare
     percentage invites a reader to believe it does.
+
+    **Name the estimator wherever the interval is printed.** Wilson and
+    Clopper-Pearson disagree by several points at n = 19 (56.7-91.5 against
+    54.4-93.9 for 15/19), so an unlabelled interval invites a reader to
+    recompute, get the other one, and conclude the narrower was chosen on
+    purpose. :func:`clopper_pearson_interval` is the other one.
     """
     if total == 0:
         return (0.0, 0.0)
@@ -778,14 +784,74 @@ def wilson_interval(passed: int, total: int, z: float = 1.959963985) -> tuple[fl
     return (round(100 * max(0.0, centre - half), 1), round(100 * min(1.0, centre + half), 1))
 
 
+def _binomial_cdf(k: int, n: int, p: float) -> float:
+    """P(X <= k) for X ~ Binomial(n, p)."""
+    import math
+
+    if k < 0:
+        return 0.0
+    if k >= n:
+        return 1.0
+    return math.fsum(
+        math.comb(n, i) * (p ** i) * ((1.0 - p) ** (n - i)) for i in range(0, k + 1)
+    )
+
+
+def clopper_pearson_interval(
+    passed: int, total: int, alpha: float = 0.05
+) -> tuple[float, float]:
+    """95 % Clopper-Pearson ("exact") interval, in percent.
+
+    Wider than Wilson, and guaranteed never to under-cover.  Its extra width
+    comes from the discreteness of the binomial, **not** from any allowance
+    for correlated complexes - so it is not a clustering correction and must
+    not be presented as one.  It is offered because on a published product
+    claim the conservative bound is the one that cannot be argued with: a
+    reader who recomputes Wilson lands inside it.
+
+    Solved by bisection on the binomial CDF rather than through an incomplete
+    beta, so this needs no SciPy; the values agree with
+    ``scipy.stats.beta.ppf`` to the precision anything here prints.
+    """
+    if total <= 0:
+        return (0.0, 0.0)
+
+    def _bisect(func: Callable[[float], float]) -> float:
+        low, high = 1e-12, 1.0 - 1e-12
+        for _ in range(200):
+            mid = (low + high) / 2.0
+            if func(low) * func(mid) <= 0:
+                high = mid
+            else:
+                low = mid
+        return (low + high) / 2.0
+
+    lower = 0.0
+    if passed > 0:
+        lower = _bisect(lambda p: (1.0 - _binomial_cdf(passed - 1, total, p)) - alpha / 2.0)
+    upper = 1.0
+    if passed < total:
+        upper = _bisect(lambda p: _binomial_cdf(passed, total, p) - alpha / 2.0)
+    return (round(100 * lower, 1), round(100 * upper, 1))
+
+
 def summarize_arm(payload: dict[str, Any], policies: Sequence[str] = POLICIES) -> dict[str, Any]:
     """Every selection policy scored against one arm's poses."""
     results = {}
     for policy in policies:
         scored = score_policy(payload, policy)
         if scored["n_evaluated"]:
-            low, high = wilson_interval(scored["n_pass"], scored["n_evaluated"])
-            scored["success_rate_ci95_pct"] = [low, high]
+            # Both, each named. Printing one unlabelled is what invites a
+            # reader to recompute the other and read the difference as a
+            # thumb on the scale.
+            scored["success_rate_ci95_wilson_pct"] = list(
+                wilson_interval(scored["n_pass"], scored["n_evaluated"])
+            )
+            scored["success_rate_ci95_clopper_pearson_pct"] = list(
+                clopper_pearson_interval(scored["n_pass"], scored["n_evaluated"])
+            )
+            scored["success_rate_ci95_pct"] = scored["success_rate_ci95_wilson_pct"]
+            scored["success_rate_ci95_estimator"] = "wilson"
         results[policy] = scored
     timings = [r["seconds"] for r in payload["runs"] if r.get("seconds") is not None]
     rescore_seconds = [
@@ -863,7 +929,8 @@ def render_lever_table(summaries: Sequence[dict[str, Any]], baseline_arm: str = 
             text = f"{rate:.1f} % ({scored['n_pass']}/{scored['n_evaluated']})"
             if summary["arm"] == baseline_arm and scored.get("success_rate_ci95_pct"):
                 low, high = scored["success_rate_ci95_pct"]
-                text += f"<br>95 % CI {low:.0f}–{high:.0f}"
+                estimator = scored.get("success_rate_ci95_estimator", "wilson")
+                text += f"<br>95 % CI {low:.1f}–{high:.1f} ({estimator})"
             elif base is not None and policy in base["policies"]:
                 reference = base["policies"][policy].get("n_pass")
                 if reference is not None and scored.get("n_pass") is not None:

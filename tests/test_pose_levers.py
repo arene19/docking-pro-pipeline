@@ -19,6 +19,7 @@ from docking_pro.validation.pose_levers import (
     SUCCESS_RMSD_ANGSTROM,
     _ranks,
     assert_tuning_only,
+    clopper_pearson_interval,
     load_split,
     mode_affinities,
     score_policy,
@@ -353,10 +354,48 @@ def test_success_criterion_matches_the_published_one() -> None:
 
 
 def test_wilson_interval_matches_the_published_figure() -> None:
-    """15/19 is the published 78.9 %; its 95 % interval is about 56-92 %."""
-    low, high = wilson_interval(15, 19)
-    assert 54.0 <= low <= 58.0
-    assert 91.0 <= high <= 94.0
+    """15/19 is the published 78.9 %. Pinned, because the doc prints it."""
+    assert wilson_interval(15, 19) == (56.7, 91.5)
+
+
+def test_clopper_pearson_matches_the_exact_beta_quantiles() -> None:
+    """Pinned to the published figure's exact interval, cross-checked on SciPy.
+
+    The bisection exists so the harness needs no SciPy; this asserts it gets
+    the same answer where SciPy happens to be installed, so the doc's claim
+    that the two agree stays true rather than staying written down.
+    """
+    assert clopper_pearson_interval(15, 19) == (54.4, 93.9)
+    beta = pytest.importorskip("scipy.stats").beta
+    for passed, total in ((15, 19), (26, 36), (46, 58), (1, 3)):
+        low = float(beta.ppf(0.025, passed, total - passed + 1)) * 100
+        high = float(beta.ppf(0.975, passed + 1, total - passed)) * 100
+        ours = clopper_pearson_interval(passed, total)
+        assert abs(ours[0] - low) < 0.06, (passed, total, ours, low)
+        assert abs(ours[1] - high) < 0.06, (passed, total, ours, high)
+
+
+def test_clopper_pearson_is_never_narrower_than_wilson() -> None:
+    """It is the conservative one; that is the whole reason to offer it."""
+    for passed, total in ((0, 10), (1, 3), (15, 19), (26, 36), (46, 58), (10, 10)):
+        low_w, high_w = wilson_interval(passed, total)
+        low_c, high_c = clopper_pearson_interval(passed, total)
+        assert low_c <= low_w + 1e-9, (passed, total)
+        assert high_c >= high_w - 1e-9, (passed, total)
+
+
+def test_clopper_pearson_edges_are_closed() -> None:
+    assert clopper_pearson_interval(0, 10)[0] == 0.0
+    assert clopper_pearson_interval(10, 10)[1] == 100.0
+    assert clopper_pearson_interval(0, 0) == (0.0, 0.0)
+
+
+def test_the_two_estimators_nearly_agree_once_n_is_the_held_out_size() -> None:
+    """The divergence that forces a label is a small-n artefact, not a habit."""
+    low_w, high_w = wilson_interval(46, 58)
+    low_c, high_c = clopper_pearson_interval(46, 58)
+    assert abs(low_c - low_w) < 1.5 and abs(high_c - high_w) < 1.5
+    assert abs(clopper_pearson_interval(15, 19)[0] - wilson_interval(15, 19)[0]) > 2.0
 
 
 def test_wilson_interval_narrows_as_n_grows() -> None:
@@ -687,3 +726,37 @@ def test_per_complex_table_names_the_status_of_a_complex_with_no_rmsd() -> None:
     }
     table = render_per_complex_table(payload)
     assert "(error)" in table
+
+
+def test_a_scored_policy_carries_both_intervals_each_named() -> None:
+    """An unlabelled interval invites a reader to recompute the other one."""
+    from docking_pro.validation.pose_levers import summarize_arm
+
+    payload = {
+        "arm": "baseline", "set": "casf2013_pose_v1", "subset": "tuning",
+        "pdb_ids": ["A", "B"], "settings": {}, "wall_clock_seconds": 1.0,
+        "runs": [
+            {"pdb_id": "A", "status": "pass", "detail": "", "seconds": 1.0,
+             "poses": [{"mode_index": 1, "rmsd_angstrom": 1.0, "rescores": {}}]},
+            {"pdb_id": "B", "status": "pass", "detail": "", "seconds": 1.0,
+             "poses": [{"mode_index": 1, "rmsd_angstrom": 3.0, "rescores": {}}]},
+        ],
+    }
+    scored = summarize_arm(payload)["policies"]["vina_top"]
+    assert scored["success_rate_ci95_estimator"] == "wilson"
+    assert scored["success_rate_ci95_wilson_pct"] == list(wilson_interval(1, 2))
+    assert scored["success_rate_ci95_clopper_pearson_pct"] == list(
+        clopper_pearson_interval(1, 2)
+    )
+
+
+def test_the_lever_table_names_the_estimator_it_prints() -> None:
+    from docking_pro.validation.pose_levers import render_lever_table
+
+    summaries = [
+        _summary("baseline", {"vina_top": 7, "consensus": 7, "valid_vina_top": 7,
+                              "oracle": 9}),
+    ]
+    summaries[0]["policies"]["vina_top"]["success_rate_ci95_estimator"] = "wilson"
+    table = render_lever_table(summaries)
+    assert "(wilson)" in table
