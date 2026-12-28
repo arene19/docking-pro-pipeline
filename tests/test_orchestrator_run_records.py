@@ -118,7 +118,29 @@ def _seed_station_artifacts(station_id: str, tmp_path: Path) -> Path:
     return station_root / "config.yaml"
 
 
-def _run(config_path: Path, station_root: Path, *, enable_plip: bool, real_admet: bool):
+#: What a PLIP call returns when it profiled something. ``run_plip_analysis``
+#: returns ``dict | None``; ``None`` is what an install without the PLIP package
+#: gets, which is every install that is not the Docker image.
+PLIP_RESULT = {"Ligand": "lig_a", "Interaction_Score": 3.0}
+
+
+def _run(
+    config_path: Path,
+    station_root: Path,
+    *,
+    enable_plip: bool,
+    real_admet: bool,
+    plip_result: object = PLIP_RESULT,
+):
+    """Run the real pipeline with the slow parts mocked.
+
+    ``plip_result`` is what ``run_plip_analysis`` returns, and it has to be
+    stated rather than left to ``MagicMock``'s default: an unconfigured patch
+    returns a truthy mock, so every test here looked like a run in which PLIP
+    had profiled successfully. That is why these tests passed while
+    ``plip_profiled`` was recording the tier gate's answer instead of the
+    outcome -- the two are indistinguishable when the mock always produces.
+    """
     screening_df = pd.DataFrame(
         [
             {
@@ -137,7 +159,10 @@ def _run(config_path: Path, station_root: Path, *, enable_plip: bool, real_admet
             "docking_pro.pipeline.orchestrator.resolve_docking_box",
             return_value={"center": [11.0, 10.0, 10.0], "size": [20.0, 20.0, 20.0]},
         ),
-        patch("docking_pro.pipeline.orchestrator.run_plip_analysis"),
+        patch(
+            "docking_pro.pipeline.orchestrator.run_plip_analysis",
+            return_value=plip_result,
+        ),
         patch("docking_pro.pipeline.orchestrator.plot_binding_affinities"),
         patch("docking_pro.pipeline.orchestrator.generate_interaction_heatmap"),
     ]
@@ -202,6 +227,122 @@ def test_a_pro_run_records_that_plip_profiled(pro_station) -> None:
     from docking_pro.export.methods_export import build_methods_paragraph
 
     assert PLIP_CLAIM in build_methods_paragraph(None, run_id=run_id)
+
+
+def test_a_pro_run_without_plip_installed_records_that_nothing_was_profiled(
+    pro_station,
+) -> None:
+    """The defect: PLIP allowed by the tier, absent from the environment.
+
+    ``run_plip_analysis`` returns None when ``plip`` is not importable, and that
+    is the normal state of every install that is not the Docker image -- PLIP is
+    deliberately absent from requirements.txt and pyproject.toml because it
+    cannot be installed before openbabel-wheel without --no-build-isolation.
+    Before this fix the manifest recorded ``plip_profiled: True`` from
+    ``bool(enable_plip)`` and the methods paragraph asserted "Interaction
+    profiling used PLIP." over a run that profiled nothing.
+    """
+    station_id, tmp_path = pro_station
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, _run_config(protonation=False))
+    station_root = tmp_path / "workspaces" / station_id
+
+    _run(config_path, station_root, enable_plip=True, real_admet=False, plip_result=None)
+    run_id, manifest = _latest_manifest(station_root)
+
+    assert manifest["workflow"]["plip_profiled"] is False
+    # The request is still recorded, so the clause can tell this from "nobody asked".
+    assert manifest["workflow"]["plip_requested"] is True
+
+    from docking_pro.export.methods_export import build_methods_paragraph
+
+    text = build_methods_paragraph(None, run_id=run_id)
+    assert PLIP_CLAIM not in text
+    assert PLIP_DID_NOT_RUN in text
+
+
+def test_a_pro_run_without_plip_reaches_the_run_caveats(pro_station) -> None:
+    """A log line dies with the process; the lab reads the caveats.
+
+    fpocket and P2Rank raise when missing and PoseBusters carries a reason
+    string. PLIP alone degraded to a ``logger.warning`` and a None -- and it is
+    the one the methods paragraph makes a claim about.
+    """
+    station_id, tmp_path = pro_station
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, _run_config(protonation=False))
+    station_root = tmp_path / "workspaces" / station_id
+
+    _run(config_path, station_root, enable_plip=True, real_admet=False, plip_result=None)
+    run_id, manifest = _latest_manifest(station_root)
+
+    warnings = manifest.get("warnings") or []
+    assert any("PLIP" in str(w) for w in warnings), warnings
+
+    # build_run_caveats returns a dict, and it is the one helper the PDF, CSV,
+    # Excel and methods text all read, so reaching its ``warnings`` is what
+    # "reaches the surfaces a lab reads" means.
+    from docking_pro.export.report_export import build_run_caveats
+
+    caveats = build_run_caveats(run_id)
+    text = " ".join(str(w) for w in caveats["warnings"])
+    assert "PLIP" in text
+    assert "no pose in this report has recorded protein-ligand contacts" in text
+
+
+def test_a_successful_plip_run_still_records_and_claims_it(pro_station) -> None:
+    """The fix must not silence a run that genuinely profiled."""
+    station_id, tmp_path = pro_station
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, _run_config(protonation=False))
+    station_root = tmp_path / "workspaces" / station_id
+
+    _run(
+        config_path,
+        station_root,
+        enable_plip=True,
+        real_admet=False,
+        plip_result=PLIP_RESULT,
+    )
+    run_id, manifest = _latest_manifest(station_root)
+
+    assert manifest["workflow"]["plip_profiled"] is True
+    warnings = " ".join(str(w) for w in (manifest.get("warnings") or []))
+    assert "not installed in this environment" not in warnings
+
+    from docking_pro.export.methods_export import build_methods_paragraph
+
+    assert PLIP_CLAIM in build_methods_paragraph(None, run_id=run_id)
+
+
+# ---------------------------------------------------------------------------
+# The disclosure text itself
+# ---------------------------------------------------------------------------
+
+
+def test_the_absence_warning_names_the_package_and_how_to_install_it() -> None:
+    from docking_pro.pipeline.run_defaults import plip_unavailable_warning
+
+    text = plip_unavailable_warning(installed=False, attempted=0)
+    assert "not installed in this environment" in text
+    assert "--no-build-isolation" in text
+    assert "no pose in this report has recorded protein-ligand contacts" in text
+    # A blank column must not read as a measured absence of contacts.
+    assert "because nothing was measured, not because nothing was found" in text
+
+
+def test_the_absence_warning_separates_no_poses_from_a_failed_profile() -> None:
+    """Three different situations, three different things for a lab to do."""
+    from docking_pro.pipeline.run_defaults import plip_unavailable_warning
+
+    missing = plip_unavailable_warning(installed=False, attempted=0)
+    no_poses = plip_unavailable_warning(installed=True, attempted=0)
+    failed = plip_unavailable_warning(installed=True, attempted=4)
+
+    assert "no docked pose was available to profile" in no_poses
+    assert "not installed" not in no_poses
+    assert "produced no result for any of the 4 pose(s)" in failed
+    assert len({missing, no_poses, failed}) == 3
 
 
 # ---------------------------------------------------------------------------

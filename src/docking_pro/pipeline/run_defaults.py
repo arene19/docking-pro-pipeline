@@ -177,6 +177,50 @@ def plip_tier_downgrade_warning() -> str:
     )
 
 
+def plip_unavailable_warning(*, installed: bool, attempted: int) -> str:
+    """The user-facing line for PLIP that the tier allowed but that produced nothing.
+
+    The tier gate already had two disclosures (:func:`plip_tier_downgrade_warning`
+    and :func:`plip_hbond_tier_downgrade_warning`). Neither covers the commoner
+    case: a tier that *includes* PLIP on an install where PLIP is not importable.
+    PLIP is deliberately absent from ``requirements.txt`` and ``pyproject.toml``
+    -- it cannot be installed before openbabel-wheel without
+    ``--no-build-isolation``, so declaring it would break installs -- and only
+    the Dockerfile installs it. Every install that is not the Docker image is
+    therefore in this state, and until this line existed it produced a log
+    message and nothing else, while the methods paragraph asserted that
+    interaction profiling had used PLIP.
+
+    ``installed`` says whether ``plip`` was importable at all; ``attempted`` is
+    how many poses the run offered it. The three cases read differently on
+    purpose: a lab that cannot install a package needs different advice from a
+    lab whose run produced no pose to profile.
+    """
+    if not installed:
+        return (
+            "PLIP interaction profiling was enabled for this run, but the PLIP "
+            "package is not installed in this environment. No interaction profile "
+            "was generated: no pose in this report has recorded protein-ligand "
+            "contacts, and any pharmacophore or contact-based column is blank "
+            "because nothing was measured, not because nothing was found. PLIP "
+            "must be installed after openbabel-wheel with "
+            "`pip install plip --no-build-isolation`; the shipped Docker image "
+            "already has it."
+        )
+    if attempted == 0:
+        return (
+            "PLIP interaction profiling was enabled for this run, but no docked "
+            "pose was available to profile. No interaction profile was generated "
+            "for this run."
+        )
+    return (
+        "PLIP interaction profiling was enabled and ran, but produced no result "
+        f"for any of the {attempted} pose(s) offered to it. No interaction "
+        "profile was generated: no pose in this report has recorded "
+        "protein-ligand contacts."
+    )
+
+
 def pipeline_options_from_workflow(
     workflow: dict[str, Any] | None,
     *,
