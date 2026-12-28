@@ -10,7 +10,7 @@ import random
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -168,12 +168,96 @@ def preferred_receptor_prep_tool() -> str:
     return "openbabel"
 
 
-_RECEPTOR_PREP_TOOL_RANK = {"meeko": 3, "adfr": 2, "openbabel": 1, "unknown": 0}
+#: Receptor prep toolchains, **best fidelity first**. This tuple is the only
+#: place the fidelity order lives: :data:`_RECEPTOR_PREP_TOOL_RANK` is derived
+#: from it, so reordering these entries reorders the ranking.
+#:
+#: ``"unknown"`` is deliberately **not** a member. It is the sentinel
+#: ``orchestrator._read_prep_result_cache`` injects when a workspace's
+#: ``.prep_tool.json`` sidecar is missing or unreadable — the absence of a
+#: record, not a toolchain — so it must rank exactly as every other name this
+#: table does not know: not at all.
+_RECEPTOR_PREP_TOOLS: tuple[str, ...] = ("meeko", "adfr", "openbabel")
+
+#: Fidelity rank of a receptor prep toolchain, **higher = better prepared**.
+#: One scale, one polarity, written down once.
+#:
+#: Until 2026-12-29 ``orchestrator`` held a *second* table over these same names
+#: with the opposite polarity — ``_PREP_TOOL_RANK = {"meeko": 0, "adfr": 1,
+#: "openbabel": 2, "unknown": 3}``, higher = *worse* — seven lines below its
+#: import of this one, and read both through a bare ``.get(name, N)``. The
+#: integer ``3`` meant "the best tool there is" in this table and "the worst tool
+#: there is" in that one, and the two call sites were visually identical. Neither
+#: default was wrong — both happened to fail safe — but a third table copied
+#: from them was not: see ``export/methods_export.py``.
+_RECEPTOR_PREP_TOOL_RANK: dict[str, int] = {
+    tool: rank for rank, tool in enumerate(reversed(_RECEPTOR_PREP_TOOLS), start=1)
+}
 
 
-def receptor_prep_tool_rank(tool: str) -> int:
-    """Rank receptor prep tools (higher = preferred)."""
-    return _RECEPTOR_PREP_TOOL_RANK.get(str(tool).strip().lower(), 0)
+def receptor_prep_tool_rank(tool: str) -> int | None:
+    """Fidelity rank of *tool*, **higher = better prepared**, or ``None``.
+
+    ``None`` means this scale does not rank *tool*: the ``"unknown"`` sentinel a
+    workspace with no prep sidecar yields, or any name no release of this
+    pipeline writes. **There is deliberately no default**, because a default is
+    how a rank scale lies — a caller reading an integer out of a bare
+    ``.get(name, N)`` cannot tell a ranked tool from an unranked one, and the
+    ``N`` it picked means opposite things under opposite polarities.
+
+    Callers must therefore decide for themselves what an unranked tool means.
+    Both callers in this codebase decide "treat it as the lowest fidelity there
+    is", but in opposite mechanical directions, which is why they go through
+    :func:`receptor_prep_tool_is_at_least` and
+    :func:`lowest_fidelity_receptor_prep` rather than compare these integers.
+    """
+    return _RECEPTOR_PREP_TOOL_RANK.get(str(tool).strip().lower())
+
+
+def receptor_prep_tool_is_at_least(candidate: str, required: str) -> bool:
+    """Is *candidate* at least as high-fidelity a prep toolchain as *required*?
+
+    ``False`` whenever either name is unranked, which is the cautious direction
+    on both sides: a cached receptor of unknown provenance is never good enough
+    to reuse, and an unranked *required* tool is not a bar anything can clear.
+    Under the old bare ``.get(name, 0)`` an unranked *required* tool ranked
+    ``0`` and was therefore cleared by everything, ``"unknown"`` included —
+    unreachable today only because :func:`preferred_receptor_prep_tool` returns
+    a closed set of three ranked names.
+    """
+    candidate_rank = receptor_prep_tool_rank(candidate)
+    required_rank = receptor_prep_tool_rank(required)
+    if candidate_rank is None or required_rank is None:
+        return False
+    return candidate_rank >= required_rank
+
+
+def _receptor_prep_fidelity_key(tool: str) -> tuple[int, int]:
+    """Sort key over prep toolchains, **lowest fidelity first**.
+
+    ``(0, 0)`` for an unranked tool puts it below every ranked one, so ``min``
+    over this key picks it; ranked tools sort by rank inside ``(1, ...)``.
+    """
+    rank = receptor_prep_tool_rank(tool)
+    return (0, 0) if rank is None else (1, rank)
+
+
+def lowest_fidelity_receptor_prep(
+    results: Sequence[ReceptorPrepResult],
+) -> ReceptorPrepResult:
+    """The lowest-fidelity result in *results*; the first of them, on a tie.
+
+    An unranked ``tool`` — ``"unknown"`` included — is the lowest fidelity
+    there is, so a target whose prep provenance is partly unrecorded is reported
+    at that provenance rather than at its best member's. That is the cautious
+    direction, and it is decided here rather than by a table default.
+
+    Raises :exc:`ValueError` on an empty sequence, as the ``max`` it replaced
+    did.
+    """
+    if not results:
+        raise ValueError("lowest_fidelity_receptor_prep() given no results")
+    return min(results, key=lambda result: _receptor_prep_fidelity_key(result.tool))
 
 
 def run_system_command(cmd: list[str], **kwargs):
