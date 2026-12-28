@@ -101,9 +101,18 @@ chat, and nobody but the master is watching for it.
 **CI works. Read it.** The owner cleared the Actions billing block on 2026-12-26;
 run 51983938775 went green on all 13 jobs at 17:39. Before that, Actions had
 refused every job since 2026-12-14 ("recent account payments have failed or your
-spending limit needs to be increased"), which is why **PRs #79 to #103 merged with
-no CI at all**. #104 was main plus two lines and went green, so that history is
-retroactively covered — but no individual PR in that range was ever checked.
+spending limit needs to be increased").
+
+**The gap is far wider than #79-#103, which this file used to claim.** Of 130
+merged PRs, exactly two ever merged with Actions working: #1 (2026-09-10) and #4
+(2026-12-06). Every PR from #5 onward merged on or after 2026-12-14, so **#5 to
+#99 merged with no CI at all** - about 95 pull requests, not 25. Only the PRs
+merged on 2026-12-26 and on 2026-12-27 before about 21:00 UTC (#100 to roughly
+#111) fell inside the window when billing was clear, and #112 onward merged in
+the second blackout. #104 was main plus two lines and went green, which shows the
+tree built at that moment; it does not retroactively check 95 unexamined diffs,
+and this file should never have implied that it did. Counted from
+`gh pr list --state merged --json number,mergedAt` on 2026-12-28.
 
 If Actions stops again for billing, that is the owner's problem and **only** the
 owner's: say so and carry on, do not debug it, do not work around it. Any other
