@@ -4,6 +4,12 @@
 #
 # Usage: ./scripts/assert-customer-pack.sh release/docking-pro-pro-v1.0.1
 #        ./scripts/assert-customer-pack.sh release/<wsl pack> --wsl
+#        ./scripts/assert-customer-pack.sh some-renamed-dir --tier enterprise
+#
+# The tier comes from the pack directory name. A name this script cannot place
+# is a usage error (exit 2), not a pass: every tier-specific check is guarded by
+# the tier, so an unplaceable name would skip that whole half of the gate.
+# --tier checks a deliberately renamed pack.
 #
 # Pack .env must be mode 600 (not world-readable). update-customer.sh chmods
 # 600 after writing; this script fails if the other-read bit is set.
@@ -28,19 +34,27 @@ set -euo pipefail
 PACK=""
 PACK_MODE=""
 IMAGE_TAR_FOR_ROOTFS=""
+TIER_OVERRIDE=""
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
     --wsl) PACK_MODE=wsl ;;
     --docker) PACK_MODE=docker ;;
     --image-tar) shift; IMAGE_TAR_FOR_ROOTFS="${1:-}" ;;
-    -*) echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--image-tar PATH]" >&2; exit 2 ;;
+    --tier) shift; TIER_OVERRIDE="${1:-}" ;;
+    -*) echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--tier academic|pro|enterprise] [--image-tar PATH]" >&2; exit 2 ;;
     *) PACK="$1" ;;
   esac
   shift
 done
 if [[ -z "${PACK}" || ! -d "${PACK}" ]]; then
-  echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--image-tar PATH]" >&2
+  echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--tier academic|pro|enterprise] [--image-tar PATH]" >&2
   exit 2
+fi
+if [[ -n "${TIER_OVERRIDE}" ]]; then
+  case "${TIER_OVERRIDE}" in
+    academic|pro|enterprise) ;;
+    *) echo "Usage: --tier takes academic, pro or enterprise (got '${TIER_OVERRIDE}')" >&2; exit 2 ;;
+  esac
 fi
 
 shopt -s nullglob
@@ -73,13 +87,43 @@ if ! command -v python3 >/dev/null 2>&1 && command -v python >/dev/null 2>&1; th
   fi
 fi
 
-tier="unknown"
+# The tier comes from the pack directory name, and every tier-specific check
+# below is guarded by it: the Academic no-GPU checks, the three Enterprise .env
+# settings (AUDIT_HMAC_KEY, AUDIT_STRICT=1, API_REDACT_JOBS=1) and the
+# Pro/Enterprise LICENSE_KEY check.
+#
+# "unknown" used to be the default for "the name matched nothing" AND the value
+# for which no tier-specific check applies, so a pack whose directory had been
+# renamed or copied -- "pack/", "docking-pro-pro-v1.0.4 (1)", a dir extracted
+# from a zip, or a future fourth pack kind that release.sh's
+# docking-pro-*-v${VERSION} glob still picks up -- skipped that whole half of
+# the gate and printed PASS. Measured: one fixture Enterprise pack with no
+# DOCKING_PRO_AUDIT_STRICT=1 failed as itself and PASSED renamed, same bytes.
+#
+# This script's own rule, from the no-arguments branch above: "a gate that
+# checks nothing must not pass". An unrecognised name is now a usage error, and
+# --tier says it explicitly for a pack that is deliberately named something
+# else. Both kinds of pack reach this, because the WSL branch is further down.
 base="$(basename "${PACK}")"
-case "${base}" in
-  docking-pro-academic-*) tier=academic ;;
-  docking-pro-enterprise-*) tier=enterprise ;;
-  docking-pro-pro-*) tier=pro ;;
-esac
+if [[ -n "${TIER_OVERRIDE}" ]]; then
+  tier="${TIER_OVERRIDE}"
+else
+  tier=""
+  case "${base}" in
+    docking-pro-academic-*) tier=academic ;;
+    docking-pro-enterprise-*) tier=enterprise ;;
+    docking-pro-pro-*) tier=pro ;;
+  esac
+  if [[ -z "${tier}" ]]; then
+    echo "[assert-customer-pack] FAIL: cannot tell which tier '${base}' is, so the" \
+      "Academic GPU checks, the Enterprise .env checks (AUDIT_HMAC_KEY," \
+      "AUDIT_STRICT, API_REDACT_JOBS) and the Pro/Enterprise LICENSE_KEY check" \
+      "would all be skipped silently. Name the pack" \
+      "docking-pro-{academic,pro,enterprise}-v<version> as update-customer.sh does," \
+      "or pass --tier <academic|pro|enterprise> to check it deliberately." >&2
+    exit 2
+  fi
+fi
 
 # Image-pin upgrade guard (update-from-pack.{bat,sh}, set-env-image, launcher
 # image checks) is required from v1.0.4 on. Packs shipped before it (v1.0.1 -
