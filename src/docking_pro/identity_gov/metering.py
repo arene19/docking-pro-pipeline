@@ -68,6 +68,12 @@ def count_jobs_this_utc_month() -> int:
     return len(runs)
 
 
+#: Fixed prefix on the run-record warning for a job allowed under an unreadable
+#: quota. Grep run manifests for it to answer "which runs were unmetered?".
+#: Changing it breaks that query, so it is a constant and a test pins the string.
+UNMETERED_RUN_MARKER = "Licence quota unreadable:"
+
+
 def assert_can_add_seat() -> None:
     """Raise PermissionError when adding a billable seat would exceed quota.
 
@@ -120,6 +126,31 @@ def assert_can_start_job() -> None:
             "Seat approval is refused until the entitlements configuration is fixed.",
             entitlements.error,
         )
+        # ... and the allowance is marked in the RUN RECORD, not only in a log.
+        # Without this, a run that proceeded under an unreadable quota is
+        # indistinguishable afterwards from one that proceeded under a satisfied
+        # quota -- which would make this very fallback an instance of the class it
+        # was written to fix. A log line is read by nobody and rotates; the
+        # manifest is what anyone asks later. The marker is a fixed prefix so
+        # "which runs were unmetered?" is one grep over run manifests.
+        #
+        # Imported inside the function on purpose: identity_gov must not import
+        # pipeline at module scope (pipeline imports identity_gov), and this is
+        # the channel orchestrator.py already uses for exactly this reason --
+        # see its comment at the rigid-receptor downgrade: the fact "has to reach
+        # the artefact, not just stderr".
+        try:
+            from docking_pro.pipeline.docking_engine import add_run_warning
+
+            add_run_warning(
+                f"{UNMETERED_RUN_MARKER} this run started without a readable "
+                f"licence entitlement ({entitlements.error}), so it was not "
+                "counted against any monthly job quota."
+            )
+        except Exception as exc:  # pragma: no cover - never block a run on this
+            logger.warning(
+                "Could not mark this run as unmetered in the run record: %s", exc
+            )
         return
     limit = entitlements.jobs_per_month
     if limit is None:

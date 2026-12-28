@@ -235,3 +235,108 @@ def test_the_metric_tile_says_unknown_not_unlimited() -> None:
     assert _format_quota(9, None, unknown=True) == "9 / unknown"
     assert _format_quota(9, None) == "9 / unlimited"
     assert _format_quota(9, 25) == "9 / 25"
+
+
+# --------------------------------------------------------------------------
+# the run record: an unmetered run must be distinguishable afterwards
+#
+# MASTER 2's condition on approving the seat/job asymmetry: a run that proceeded
+# under an unreadable quota must not be indistinguishable afterwards from one
+# that proceeded under a satisfied quota. A log line is read by nobody and
+# rotates; the run record is what anyone asks later.
+#
+# These exercise the real channel in the real order orchestrator.py uses it:
+#   clear_run_warnings()    orchestrator.py:609
+#   assert_can_start_job()  orchestrator.py:617
+#   consume_run_warnings()  orchestrator.py:1656, passed to the manifest writer
+# The final hop -- a run warning reaching manifest.json on disk and the Run
+# Caveats every export surface reads -- is covered by the pre-existing
+# tests/test_tier_downgrade_disclosure_real_callers.py, which drives the real
+# orchestrator through every shipped caller. Not duplicated here.
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def run_warning_channel():
+    from docking_pro.pipeline.docking_engine import clear_run_warnings, consume_run_warnings
+
+    clear_run_warnings()
+    yield consume_run_warnings
+    clear_run_warnings()
+
+
+def _marked(warnings) -> list[str]:
+    from docking_pro.identity_gov.metering import UNMETERED_RUN_MARKER
+
+    return [w for w in (warnings or []) if UNMETERED_RUN_MARKER in w]
+
+
+def test_an_unmetered_run_is_marked_in_the_run_record(
+    monkeypatch, tmp_path, enterprise_metering, run_warning_channel
+) -> None:
+    monkeypatch.setenv(
+        "DOCKING_PRO_LICENSE_ENTITLEMENTS_JSON", str(tmp_path / "absent.json")
+    )
+    monkeypatch.setattr(enterprise_metering, "count_jobs_this_utc_month", lambda: 1)
+
+    enterprise_metering.assert_can_start_job()
+
+    marked = _marked(run_warning_channel())
+    assert marked, "the run record says nothing about having skipped the job quota"
+    assert "not counted against any monthly job quota" in marked[0]
+
+
+def test_a_satisfied_quota_marks_nothing(
+    monkeypatch, tmp_path, enterprise_metering, run_warning_channel
+) -> None:
+    """The negative control. A marker on every run answers no question at all."""
+    path = tmp_path / "entitlements.json"
+    path.write_text(json.dumps({"seats": 25, "jobs_per_month": 500}), encoding="utf-8")
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_ENTITLEMENTS_JSON", str(path))
+    monkeypatch.setattr(enterprise_metering, "count_billable_seats", lambda: 1)
+    monkeypatch.setattr(enterprise_metering, "count_jobs_this_utc_month", lambda: 1)
+
+    enterprise_metering.assert_can_start_job()
+
+    assert not _marked(run_warning_channel())
+
+
+def test_an_unconfigured_licence_marks_nothing(
+    monkeypatch, enterprise_metering, run_warning_channel
+) -> None:
+    """The other negative control: genuinely unlimited is not 'unreadable'."""
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_ENTITLEMENTS_JSON", raising=False)
+    enterprise_metering.assert_can_start_job()
+    assert not _marked(run_warning_channel())
+
+
+def test_the_marker_prefix_is_stable() -> None:
+    """It is the grep that answers "which runs were unmetered?" across manifests.
+
+    Pinned as a literal on purpose: if someone reworded it, every saved manifest
+    would stop matching the query and nothing else would fail.
+    """
+    from docking_pro.identity_gov.metering import UNMETERED_RUN_MARKER
+
+    assert UNMETERED_RUN_MARKER == "Licence quota unreadable:"
+
+
+def test_marking_cannot_stop_a_run(
+    monkeypatch, tmp_path, enterprise_metering, caplog
+) -> None:
+    """The fallback exists so a blipped mount does not become an outage; the
+    marking must not reintroduce one."""
+    import docking_pro.pipeline.docking_engine as docking_engine
+
+    def _boom(_message):
+        raise RuntimeError("run-warning channel unavailable")
+
+    monkeypatch.setattr(docking_engine, "add_run_warning", _boom)
+    monkeypatch.setenv(
+        "DOCKING_PRO_LICENSE_ENTITLEMENTS_JSON", str(tmp_path / "absent.json")
+    )
+    monkeypatch.setattr(enterprise_metering, "count_jobs_this_utc_month", lambda: 1)
+
+    with caplog.at_level("WARNING"):
+        enterprise_metering.assert_can_start_job()  # must not raise
+    assert "Could not mark this run as unmetered" in caplog.text
