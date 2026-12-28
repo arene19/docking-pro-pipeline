@@ -134,19 +134,17 @@ from docking_pro.pipeline.protein_prep import (
     chain_suffix,
     clean_protein,
     download_pdb,
+    lowest_fidelity_receptor_prep,
     minimize_sterics,
     normalize_chain_selection,
     preferred_receptor_prep_tool,
     protein_to_pdbqt,
     receptor_basename,
-    receptor_prep_tool_rank,
+    receptor_prep_tool_is_at_least,
     strip_disulfide_bonds,
 )
 
 logger = get_logger(__name__)
-
-
-_PREP_TOOL_RANK = {"meeko": 0, "adfr": 1, "openbabel": 2, "unknown": 3}
 
 
 def _summarize_receptor_prep(results: list[ReceptorPrepResult]) -> dict[str, Any]:
@@ -155,8 +153,16 @@ def _summarize_receptor_prep(results: list[ReceptorPrepResult]) -> dict[str, Any
     Reports the worst (lowest-fidelity) tool used across ensemble members —
     since that is the fidelity a user should trust for the target overall —
     and the union of all heterogens stripped across members.
+
+    The fidelity order lives in one place, :mod:`docking_pro.pipeline.protein_prep`,
+    and is applied here through :func:`lowest_fidelity_receptor_prep` rather than
+    by ranking tool names locally. This module used to carry its own table over
+    the same names with the polarity *inverted* against the one it imported for
+    the prep-cache gate below — two visually identical ``.get(name, N)``
+    reads, seven lines apart, in which the integer ``3`` meant the best tool in
+    one scale and the worst tool in the other.
     """
-    worst = max(results, key=lambda r: _PREP_TOOL_RANK.get(r.tool, 3))
+    worst = lowest_fidelity_receptor_prep(results)
     heterogens: set[str] = set()
     for result in results:
         heterogens.update(result.heterogens_stripped)
@@ -382,8 +388,8 @@ def _prepare_receptor_conformer(
             stored_inputs = stored.rsplit("|tool=", 1)[0]
         else:
             stored_inputs = stored
-        if stored_inputs == input_meta and receptor_prep_tool_rank(cached_tool) >= receptor_prep_tool_rank(
-            preferred_tool
+        if stored_inputs == input_meta and receptor_prep_tool_is_at_least(
+            cached_tool, preferred_tool
         ):
             cached_result = _read_prep_result_cache(prep_info_path, str(expected_pdbqt))
             return str(expected_pdbqt), protonated_pdb, raw_pdb, cached_result

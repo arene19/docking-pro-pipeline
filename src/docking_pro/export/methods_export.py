@@ -119,13 +119,20 @@ _PREP_TOOLS: tuple[tuple[str, str], ...] = (
 _PREP_TOOL_NAMES: dict[str, str] = dict(_PREP_TOOLS)
 
 #: Worst fidelity first, for the per-target list: the reverse of the declaration
-#: order. No default and no ``unknown`` entry, deliberately. This codebase holds
-#: two other ``*_TOOL_RANK`` tables over these same names with OPPOSITE polarity
-#: -- ``orchestrator._PREP_TOOL_RANK`` (higher = worse, feeding the ``max`` that
-#: produces the value read here) and ``protein_prep._RECEPTOR_PREP_TOOL_RANK``
-#: (higher = better, gating the prep cache), both in scope in ``orchestrator`` at
-#: once -- so a copied ``.get(tool, 3)`` means "worst" in one and "best" in the
-#: other. A tool absent from this map must never reach it.
+#: order. No default and no ``unknown`` entry, deliberately: a position in this
+#: list is itself a fidelity claim, so a rank must never be handed out by
+#: omission. A tool absent from this map must never reach it.
+#:
+#: That rule was written while this codebase still held two other
+#: ``*_TOOL_RANK`` tables over these same names with OPPOSITE polarity --
+#: ``orchestrator._PREP_TOOL_RANK`` (higher = worse, feeding the ``max`` that
+#: produced the value read here) and ``protein_prep._RECEPTOR_PREP_TOOL_RANK``
+#: (higher = better, gating the prep cache), both in scope in ``orchestrator``
+#: at once -- so that a copied ``.get(tool, 3)`` meant "worst" in one and "best"
+#: in the other. Those two were collapsed into the single best-first scale in
+#: ``protein_prep`` on 2026-12-29 and ``_PREP_TOOL_RANK`` no longer exists. The
+#: no-default rule stays: it is about what a place in THIS list asserts, which
+#: the collapse did not change.
 _WORST_FIRST: dict[str, int] = {
     key: index for index, (key, _) in enumerate(reversed(_PREP_TOOLS))
 }
