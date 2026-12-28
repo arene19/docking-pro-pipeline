@@ -13,7 +13,7 @@ caller out of three.
 
 That is not a bug in the product: the API only ever runs on Linux, and the
 Docker-free Windows route bundles a WSL distribution for exactly this reason.
-The problem is what the suite *says*. Nine other test files in this repo
+The problem is what the suite *says*. Other test files in this repo
 declare their ``fcntl`` dependence with a ``skipif`` or an ``importorskip`` and
 a reason; this one declares nothing, so its six parametrisations fail on
 Windows and land in the pile of known host failures that everybody has learned
