@@ -52,6 +52,29 @@ author hours after merging them.
 - **This is a committed rule, not a relay.** A chat told of it by another chat checks it
   on `origin/main`. **A rule against relays cannot be lifted by a relay.**
 
+### Two masters, two lines (2026-12-29)
+
+The work split into two lines that do not share files, so there are two masters. **Neither
+merges the other's PRs**, even when the delta looks trivially disjoint.
+
+- **MASTER 3 — the review line.** Session `local_35a16041-64df-474c-a52f-ad1f0d7979b2`,
+  Opus 5 at extra high. Review scoping and the review agenda, the CI-deferral sweep, PR
+  #184, the rank-polarity work, and every future review or sweep chat. Owns `CLAUDE.md`.
+- **MASTER 4 — the licence and compliance line.** Session
+  `local_71d82c69-e4c4-495c-adb2-a8b735b5d562`, `claude-opus-5-6` at extra high. PRs #188
+  and #189, the IQ/OQ tier reporting, the 2099 maintenance window, the compliance pack and
+  the `is_production_deploy()` predicate finding. The compliance and licensing layers have
+  never tripped the bio classifier, which is why this line is not on Opus 5.
+- **Each master enumerates the OTHER's open PRs before it merges.** Two masters landing into
+  one `main` is a second source of base movement, invisible in your own queue: "only the
+  first merge lands on the main each was verified against" now has a cause you did not
+  create. Re-check your head against `main` immediately before merging, as ever.
+- A chat reports to the master that started it. Cross-line sequencing goes master to master;
+  neither master asks the owner what the other can answer.
+- **Owner-only items are unchanged and belong to whichever master the owner addresses.** The
+  parked pair — the `s3:PutObject` role and the support mailbox/domain — stays parked for
+  both.
+
 ## Git
 
 - **Worktrees only.** Never the main checkout. `.claude/worktrees/<name>` or the scratchpad.
@@ -133,6 +156,29 @@ reading files.
   - A ticket may declare itself **not yet ready**, holding a place without starving anyone.
   - Re-tag only by stopping the waiter, removing the ticket and restarting on the new path,
     in one step.
+  - **STAND OFF ONLY FOR AN OLDER TICKET. A waiter that is polite to nobody just loses.**
+    The stand-off cycle — waiting once after first seeing the lock free, so a holder that
+    releases and re-takes is not cut in front of — is exactly where a bare `mkdir` lands.
+    On 2026-12-28 `343bea34` took the lock at 22:24:55Z ahead of `d02d6d80`'s OLDER ready
+    ticket: that waiter had deferred for 27 straight cycles, saw free at 22:24:32Z, stood
+    off, and found it taken at 22:25:33Z. **The politeness is what lost it**, and the
+    ordering in `ORDER-from-master.txt` is advisory against any waiter that races. So:
+    defer while an older ready ticket under 3 hours exists; **once you are the oldest ready
+    ticket, acquire the moment you see it free** — no stand-off, because there is no one
+    left to be early on. This is the "longest job starves" hazard above reached from the
+    other side, and a queue where the compliant waiter finishes last teaches every chat to
+    stop complying.
+  - **Anchor the readiness test, and never write the sentinel in prose.**
+    `grep -qi "READY: NOT YET"` over a whole ticket matches a ticket that merely *discusses*
+    the sentinel, so a ready waiter reads as not-ready and is skipped. Use
+    `grep -qiE '^READY:[[:space:]]*NOT YET'`. Controls, both verified: a file whose only line
+    is `READY: NOT YET` reads 1 unanchored / 1 anchored, and a file reading `I removed the
+    READY: NOT YET string from my prose` reads **1 unanchored / 0 anchored** — that gap is
+    the bug, and the second line is the control proving the anchor can still miss. Two live
+    waiters carried the unanchored form; one never fired only because the ticket it tested
+    had been rewritten in place, so nothing was there to mis-match. **A ticket must also keep
+    the literal string out of its prose**, since that protects every waiter that still has
+    the bug rather than only the one you patched — and you do not know which others have it.
 - **Killing a runner does not kill its container or release its lock.** `docker run` outlives the
   shell that started it, and a `kill -9` runs no trap — so you are left with an orphaned container
   holding the machine and a lock whose owner pid is dead, which is the genuinely-stranded case the
