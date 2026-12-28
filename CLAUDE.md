@@ -357,11 +357,19 @@ unexamined diffs.
   A session inherits its parent's model, so a master on Opus 5 silently puts every chat it
   starts on Opus 5 — read-only sweeps and `tests/`-only work the classifier never touches
   included. The rule above is a narrow exemption for `pipeline/` and `viz/`, **not a
-  default.** Pass `model: claude-opus-5-6` on every `start_session` whose diff stays out of
-  those two directories; confirm it with `list_sessions` rather than with your own brief, and
-  correct it with `set_session_model`, which takes effect from the target's NEXT turn — a
-  chat caught mid-turn finishes on the wrong model, so check before it starts work, not
-  after. Decide by the DIFF, not the subject: a chat reviewing pipeline behaviour but editing
+  default.** **`start_session`'s `model` CANNOT RAISE a session above its parent, and is dropped in
+  silence when you try.** It takes the parent's family or cheaper, so from an Opus 5 chat
+  `model: claude-opus-5-6` is ignored with no error and the child inherits Opus 5.
+  Verified 2026-12-29: MASTER 4 was started with that argument and `get_session` reported
+  `"model": "claude-opus-5"`, while `effort: xhigh` on the same call applied — one
+  argument of two taking effect, with nothing to tell them apart. **The only thing that
+  works is `set_session_model` AFTER starting**, which does raise it, from the target's
+  NEXT turn — a chat caught mid-turn finishes on the wrong model, so do it before it
+  starts work. **Confirm with `get_session`, NOT `list_sessions`: a list entry carries no
+  model field at all**, so "I checked the list" is a check that cannot fail. Both halves
+  of this bullet were wrong when first committed — a parameter that silently does nothing
+  and a tool that cannot answer the question — and a worker trying to do what it said is
+  what caught it. Decide by the DIFF, not the subject: a chat reviewing pipeline behaviour but editing
   only `tests/` is not exempt, and a one-line edit to `viz/` is.
   On 2026-12-28 the master started four chats, set `effort: xhigh` on each and `model` on
   none; three were `tests/`- and `docs/`-only and ran on Opus 5 purely because the master
