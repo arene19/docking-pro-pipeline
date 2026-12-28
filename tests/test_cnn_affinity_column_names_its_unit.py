@@ -34,8 +34,8 @@ HIT_SORT_TS = ROOT / "web" / "src" / "hitSort.ts"
 CNN_SOURCE = "best_cnn_affinity"
 
 
-def _module_constants(tree: ast.Module, source: str) -> dict[str, str]:
-    """Module-level ``NAME = "literal"`` assignments, so a key given as a name resolves."""
+def _local_constants(tree: ast.Module) -> dict[str, str]:
+    """Module-level ``NAME = "literal"`` assignments in one parsed module."""
     constants: dict[str, str] = {}
     for node in tree.body:
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
@@ -43,6 +43,49 @@ def _module_constants(tree: ast.Module, source: str) -> dict[str, str]:
                 for target in node.targets:
                     if isinstance(target, ast.Name):
                         constants[target.id] = node.value.value
+    return constants
+
+
+def _import_source_file(node: ast.ImportFrom, path: Path) -> Path | None:
+    """The file ``from ... import ...`` reads a name from, by path arithmetic."""
+    parts = (node.module or "").split(".") if node.module else []
+    if node.level:                      # from .derived_columns import X
+        base = path.parent
+        for _ in range(node.level - 1):
+            base = base.parent
+        return base.joinpath(*parts).with_suffix(".py") if parts else None
+    if not parts:                       # pragma: no cover - `from . import x`
+        return None
+    for ancestor in path.parents:       # from docking_pro.export.derived_columns import X
+        if ancestor.name == parts[0]:
+            return ancestor.joinpath(*parts[1:]).with_suffix(".py")
+    return None
+
+
+def _module_constants(tree: ast.Module, path: Path) -> dict[str, str]:
+    """String constants a key in *path* can name: local, plus ONE import hop.
+
+    The import hop is the half that was missing, and the gap was invisible
+    because the control that was meant to cover it planted the constant in the
+    file under test. ``report_export.py`` does not define
+    ``CNN_AFFINITY_COLUMN`` -- it imports it from ``derived_columns`` -- so the
+    resolver reached its "cannot resolve" branch on the real module while every
+    control passed. Sound instrument, narrower than the sentence it supported.
+
+    One hop only, and no recursion: a constant re-exported through a chain would
+    still raise below rather than be skipped, which is the direction to fail in.
+    """
+    constants = _local_constants(tree)
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        source_file = _import_source_file(node, path)
+        if source_file is None or not source_file.is_file():
+            continue
+        imported = _local_constants(ast.parse(source_file.read_text(encoding="utf-8")))
+        for alias in node.names:
+            if alias.name in imported:
+                constants.setdefault(alias.asname or alias.name, imported[alias.name])
     return constants
 
 
@@ -56,7 +99,7 @@ def _columns_fed_from_cnn(path: Path) -> set[str]:
     """
     source = path.read_text(encoding="utf-8")
     tree = ast.parse(source)
-    constants = _module_constants(tree, source)
+    constants = _module_constants(tree, path)
     found: set[str] = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Dict):
@@ -74,7 +117,10 @@ def _columns_fed_from_cnn(path: Path) -> set[str]:
             else:  # pragma: no cover - a key shape this probe cannot name
                 raise AssertionError(
                     f"{path.name}: a column fed from {CNN_SOURCE} has a key this test "
-                    f"cannot resolve: {ast.dump(key)}. Resolve it rather than skipping it."
+                    f"cannot resolve: {ast.dump(key)}. Local assignments and one "
+                    f"`from ... import` hop were both tried. Resolve it rather than "
+                    f"skipping it -- a skipped key leaves the exact-set assertion "
+                    f"passing while it names one column fewer than the module has."
                 )
     return found
 
@@ -120,6 +166,64 @@ def test_the_probe_resolves_a_key_given_as_a_constant(tmp_path) -> None:
         encoding="utf-8",
     )
     assert _columns_fed_from_cnn(planted) == {"CNN_Affinity_kcal_mol"}
+
+
+def test_the_probe_resolves_a_key_imported_from_another_module(tmp_path) -> None:
+    """The shape the control above does NOT cover, and the one the real code uses.
+
+    ``report_export.py`` imports ``CNN_AFFINITY_COLUMN`` from ``derived_columns``
+    rather than assigning it, so a resolver that reads only local assignments
+    raises on the real module while the local-constant control passes. That is
+    how this test first failed: instrument sound, control narrower than the
+    sentence. Both forms are planted here, so neither half can rot unnoticed.
+    """
+    (tmp_path / "sibling.py").write_text(
+        'CNN_AFFINITY_COLUMN = "CNN_Affinity_kcal_mol"\n', encoding="utf-8"
+    )
+    relative = tmp_path / "relative.py"
+    relative.write_text(
+        "from .sibling import CNN_AFFINITY_COLUMN\n"
+        'd = {CNN_AFFINITY_COLUMN: row.get("best_cnn_affinity")}\n',
+        encoding="utf-8",
+    )
+    assert _columns_fed_from_cnn(relative) == {"CNN_Affinity_kcal_mol"}
+
+    package = tmp_path / "pkgroot" / "export"
+    package.mkdir(parents=True)
+    (package / "derived.py").write_text(
+        'GNINA_COLUMN = "GNINA_Ranking_Score_kcal_mol"\n', encoding="utf-8"
+    )
+    absolute = package / "absolute.py"
+    absolute.write_text(
+        "from pkgroot.export.derived import GNINA_COLUMN\n"
+        'd = {GNINA_COLUMN: row.get("best_cnn_affinity")}\n',
+        encoding="utf-8",
+    )
+    assert _columns_fed_from_cnn(absolute) == {"GNINA_Ranking_Score_kcal_mol"}
+
+
+def test_the_probe_still_refuses_a_key_it_cannot_name(tmp_path) -> None:
+    """The resolver must fail loudly, not skip -- including after the import hop.
+
+    A silent skip is the whole hazard: an unresolvable key would drop out of the
+    set and the exact-set assertion below would pass while naming one column
+    fewer than the module really has.
+    """
+    planted = tmp_path / "opaque.py"
+    planted.write_text(
+        'd = {prefix + "_pK": row.get("best_cnn_affinity")}\n', encoding="utf-8"
+    )
+    with pytest.raises(AssertionError, match="cannot resolve"):
+        _columns_fed_from_cnn(planted)
+
+    missing = tmp_path / "missing.py"
+    missing.write_text(
+        "from .nowhere import ABSENT_COLUMN\n"
+        'd = {ABSENT_COLUMN: row.get("best_cnn_affinity")}\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="cannot resolve"):
+        _columns_fed_from_cnn(missing)
 
 
 def test_the_probe_is_silent_on_a_module_with_no_cnn_column(tmp_path) -> None:
