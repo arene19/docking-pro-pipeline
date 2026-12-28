@@ -55,6 +55,14 @@ pass() { echo "[assert-customer-pack] OK: $*"; }
 
 echo "[assert-customer-pack] ${PACK} (${PACK_MODE} pack)"
 
+# Git Bash on Windows ships `python` and no `python3`. The checks below are
+# written as `python3 - "${PACK}/..."` and tests/test_release_tooling_pr23.py
+# reads those exact call sites out of this file to run the embedded program on
+# its own fixtures, so bridge the name instead of renaming the calls.
+if ! command -v python3 >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
+  python3() { python "$@"; }
+fi
+
 tier="unknown"
 base="$(basename "${PACK}")"
 case "${base}" in
@@ -104,11 +112,21 @@ finally:
     os.unlink(probe)
 sys.exit(1 if can_store_perms else 3)
 PY
+  # 0 not world-readable, 1 world-readable on a filesystem that stores
+  # permissions, 3 world-readable where it cannot be fixed (chmod is a no-op).
+  # Anything else means the probe did not run, which is not a verdict: with no
+  # python3 on PATH the shell returns 127 and this used to read as
+  # "world-readable", so the gate rejected a good pack for a reason that was
+  # not true and said nothing about the missing interpreter. A check that
+  # cannot run still fails the gate -- it is a release gate -- but it has to
+  # say what actually happened.
   case "${perm_rc}" in
     0) pass ".env not world-readable (prefer chmod 600)" ;;
+    1) fail ".env is world-readable (other-read); chmod 600 required" ;;
     3) echo "[assert-customer-pack] WARN: .env mode not enforceable on this filesystem" \
          "(Unix permissions are not stored, e.g. a Windows drive under WSL); chmod 600 it on the customer's Linux host." ;;
-    *) fail ".env is world-readable (other-read); chmod 600 required" ;;
+    127) fail "the .env mode check could not run: no python3 (or python) on PATH. This is not a verdict on the pack; install Python and run the gate again" ;;
+    *) fail "the .env mode check could not run (exit ${perm_rc}); this is not a verdict on the pack" ;;
   esac
 fi
 
