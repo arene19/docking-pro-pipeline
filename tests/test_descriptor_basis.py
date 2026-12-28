@@ -23,10 +23,14 @@ from docking_pro.export.derived_columns import (
     LIPE_COLUMN,
     apply_derived_columns,
 )
-from docking_pro.pipeline.analysis import (
-    DESCRIPTOR_BASIS_PARENT,
-    DESCRIPTOR_BASIS_PREPARED,
-    compute_admet_profile,
+from docking_pro.pipeline.analysis import compute_admet_profile
+
+#: Pinned as literals, not imported, so this module still collects against a
+#: tree without the constants -- which is the tree the before/after run needs.
+#: ``test_the_basis_constants_are_the_ones_pinned_here`` keeps them honest.
+DESCRIPTOR_BASIS_PARENT = "parent compound as supplied"
+DESCRIPTOR_BASIS_PREPARED = (
+    "prepared species as docked - no parent SMILES was recorded for this run"
 )
 
 ASPIRIN = "CC(=O)Oc1ccccc1C(=O)O"
@@ -219,6 +223,13 @@ def test_the_sa_column_agrees_with_the_pre_dock_gate() -> None:
 # ---------------------------------------------------------------------------
 # The disclosure that travels with the export
 # ---------------------------------------------------------------------------
+
+
+def test_the_basis_constants_are_the_ones_pinned_here() -> None:
+    from docking_pro.pipeline import analysis
+
+    assert analysis.DESCRIPTOR_BASIS_PARENT == DESCRIPTOR_BASIS_PARENT
+    assert analysis.DESCRIPTOR_BASIS_PREPARED == DESCRIPTOR_BASIS_PREPARED
 
 
 def test_the_limitations_block_names_the_descriptor_molecule() -> None:
