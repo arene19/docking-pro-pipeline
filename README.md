@@ -35,6 +35,7 @@ python tests/dev_licensed_run.py pro -m streamlit run src/docking_pro/ui/app.py
 ```bash
 cd ~/docking_pro_pipeline
 
+# Pro/Enterprise need DOCKING_PRO_LICENSE_KEY in .env; DOCKING_PRO_TIER alone stays Academic.
 # Standard CPU stack (Vina + Vinardo on CPU; carries no GNINA)
 DOCKING_PRO_TIER=pro ./start.sh
 
