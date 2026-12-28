@@ -212,25 +212,49 @@ PLIP_NONE_DETECTED = "none detected"
 #: forgot to switch it on, when they switched it on and it degraded silently.
 #: A cell must not assert what nobody established; that is F4's own mistake.
 #: What False always guarantees is that nothing was measured, so say that, and
-#: leave WHICH cause to the run warnings. Enumerated rather than counted, because
-#: a tally in a comment rots and this one is the contract between two PRs --
-#: #156's author caught an earlier draft saying "which-of-the-two", and checking
-#: against the orchestrator showed even their own count of three was only their
-#: own function's branches. Post-#156 a False means one of:
-#:   1. nobody asked -- ``run_enable_plip: False``, the shipped default; no
-#:      warning, and none is wanted, or every run would carry one;
-#:   2. a direct request the tier refused -> ``plip_tier_downgrade_warning``;
-#:   3. the H-bond filter path the tier refused ->
-#:      ``plip_hbond_tier_downgrade_warning``;
-#:   4. enabled, but the PLIP package is absent -- every install that is not the
-#:      Docker image -> ``plip_unavailable_warning(installed=False)``;
-#:   5. enabled, but no pose was available to profile -> the same warning's
-#:      ``attempted == 0`` branch;
-#:   6. enabled, ran, produced nothing for any pose -> its third branch.
-#: Every one but the first names itself in ``manifest.json``'s warnings, which
-#: ``build_run_caveats`` reads back into the CSV, PDF and methods text. Checked
-#: against ``origin/claude/plip-profiled-records-the-outcome``, not assumed:
-#: both downgrades fire under ``not enable_plip``, so they land here too.
+#: leave WHICH cause to the run warnings. Enumerated rather than counted: a tally
+#: in a comment rots, and this comment is the contract between two PRs. #156's
+#: author caught an earlier draft saying "which-of-the-two"; checking the
+#: orchestrator showed their own three was only their own function's branches;
+#: and they then found the list was the wrong SHAPE, not just short -- it had
+#: flattened two independent axes into one row each. A False is a point on both
+#: of the axes below. They are not #156's doing -- axis A is ``main``'s behaviour
+#: today (``run_defaults.effective_enable_plip:116-119``); what #156 changes is
+#: that a False finally reflects the OUTCOME rather than the gate's answer, which
+#: is what makes axis B reachable at all. Checked against ``origin/main`` and
+#: ``origin/claude/plip-profiled-records-the-outcome``, not assumed:
+#:
+#: A. how ``enable_plip`` came to be what it is (``orchestrator.py:715-740``):
+#:    - never asked, stayed off -- ``run_enable_plip: False``, the shipped
+#:      default, so this is what most rows say. SILENT, deliberately: a warning
+#:      here would ride on every run ever made.
+#:    - asked, tier refused -> ``plip_tier_downgrade_warning``.
+#:    - an H-bond pharmacophore filter was set and the tier refused PLIP
+#:      OUTRIGHT -> ``plip_hbond_tier_downgrade_warning``. Not "PLIP ran and the
+#:      filter was dropped": that branch is ``elif not enable_plip``, so the
+#:      enforcement went with the refusal.
+#:    - never asked, but an H-bond filter AUTO-ENABLED it (``:722``,
+#:      ``if enable_plip and not plip_requested``; the mechanism is
+#:      ``effective_enable_plip`` forcing ``want = True`` at
+#:      ``run_defaults.py:116``, then gating on ``Feature.PLIP``). Logged only,
+#:      not added to the manifest -- so when such a run then produces nothing,
+#:      the disclosure that reaches the artefact comes from axis B, and reaches a
+#:      user who never ticked PLIP at all. They set a pharmacophore filter, and
+#:      the filter needs contacts to enforce. Found by #156's author against this
+#:      list, which is what an enumeration is for.
+#:
+#: B. when ``enable_plip`` is True, why nothing was produced -- all three route
+#:    through ``plip_unavailable_warning``: the PLIP package is absent (every
+#:    install that is not the Docker image), no pose was available to profile
+#:    (``attempted == 0``), or it ran and produced nothing for any pose.
+#:
+#: The property that makes the two axes safe to enumerate, and which neither
+#: chat had stated: B's warning is guarded by ``if enable_plip and not
+#: plip_produced`` (``orchestrator.py:1678``), so it CANNOT fire in either
+#: refusal case, where ``enable_plip`` is already False. Every cause therefore
+#: produces exactly one disclosure, or for the silent default none. **Relaxing
+#: that guard to ``if not plip_produced`` would make a tier-refused row carry two
+#: warnings that say different things.**
 PLIP_STATUS_NOT_MEASURED = "not measured"
 PLIP_STATUS_NO_PROFILE = "no profile"
 PLIP_STATUS_UNRECORDED = "not recorded"
