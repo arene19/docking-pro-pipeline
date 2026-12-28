@@ -56,7 +56,12 @@ No Docker, no compose, no terminal, no `open.bat`, no per-customer pack.
 - Imported as `AreneDocking-<version>`; its disk lives at
   `%LOCALAPPDATA%\AreneDocking\distros\<version>\ext4.vhdx`. `wsl --import` needs no
   admin once WSL itself is enabled.
-- Add a `wsl` stage to the Dockerfiles (`FROM runtime`) that bakes in:
+- A `wsl` stage, `Dockerfile.wsl`, built `FROM` the published customer image (CPU or
+  GPU) that bakes in. *(Not `FROM runtime` at the foot of the Dockerfile as first
+  written: `runtime` is the last stage and no build names a target, so a stage
+  appended there becomes the default and every Docker customer image turns into the
+  WSL one. As its own file the Dockerfiles are untouched and the rootfs sits on the
+  exact image that ships.)*
   - user `arene`, uid/gid 1000, matching compose's `user: 1000:1000`;
   - `/etc/wsl.conf`: `[user] default=arene`, `[boot] systemd=false`,
     `[interop] appendWindowsPath=false`. The last one matters for science parity:
@@ -419,7 +424,7 @@ None of these are code, and each can hold up a release for weeks if left to the 
 | # | Step | Estimate |
 |---|---|---|
 | 1 | **Spike, go/no-go.** Settled on the developer machine *(spike: pass)*: export and import, the API with no Docker, tool paths, the memory cap, stop/leave-running, SQLite on `/mnt/c`, the **full validation benchmark with identical scores** to Docker, and Defender scanning `ext4.vhdx` unexcluded. Still needs machines this developer does not have: a clean Windows 11 PC (**Leave running** with ours as the only distro, first-run WSL), one locked-down corporate image (policy, AppLocker on `wsl.exe`, a managed EDR product), mirrored networking with a VPN, and an NVIDIA machine for GNINA. Probes are written: `scripts/spike/`. | 1 week |
-| 2 | `wsl` Dockerfile stage, CI export, WSL-pack mode in `assert-customer-pack.sh` *(built except the stage itself, which waits on the Dockerfile being free: `scripts/wsl/distro-setup.sh` is the stage's body -- the `arene` user, `/etc/wsl.conf`, the launcher, the seed and the data symlinks -- and `scripts/wsl/export-rootfs.sh` exports the rootfs with the image ENV `docker export` drops and the source image id in it. The gate is `scripts/wsl/check_rootfs.py` plus `--wsl` mode in `assert-customer-pack.sh`, tested in `tests/test_wsl_pack_gate.py`.)* | 3–4 days |
+| 2 | `wsl` Dockerfile stage, CI export, WSL-pack mode in `assert-customer-pack.sh` *(built: `Dockerfile.wsl` is the stage, built on the customer image; `scripts/wsl/distro-setup.sh` is its body -- the `arene` user, `/etc/wsl.conf`, the launcher, the seed and the data symlinks -- and `scripts/wsl/export-rootfs.sh --apply-setup` builds it, refuses unless its layers begin with the customer image's own, and exports the rootfs with the image ENV `docker export` drops and the customer image's id in it. CI does not yet run the export. The gate is `scripts/wsl/check_rootfs.py` plus `--wsl` mode in `assert-customer-pack.sh`, tested in `tests/test_wsl_pack_gate.py`.)* | 3–4 days |
 | 3 | `serve` script and the env-allowlist parity test against the compose file *(built: `scripts/wsl/serve.sh`, `scripts/wsl/init-data.sh`, and `tests/test_wsl_serve_parity.py`, which runs `serve --print-env` and compares it with both customer compose files -- names, defaults, the memory cap, the run user and the data directories, with one documented difference, the listen address.)* | 2 days |
 | 4 | Desktop `LocalWsl` mode: spawn, health, port and stale-distro checks, quit/stop, diagnostics | 1 week |
 | 5 | Installer: WSL check, import, data folder, shortcuts, signing | 1 week |

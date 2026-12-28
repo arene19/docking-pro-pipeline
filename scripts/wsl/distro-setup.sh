@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Turn the customer runtime filesystem into the exportable WSL rootfs.
 #
-# This is the body of the `wsl` stage in the Dockerfile (plan step 2). It lives
-# in a script rather than in RUN lines so that it can be read, reviewed and run
-# on its own -- and so the rootfs can be built before the Dockerfile stage
-# lands, by running it inside a container of the runtime image
-# (scripts/wsl/export-rootfs.sh --apply-setup).
+# This is the body of the `wsl` stage, Dockerfile.wsl (plan step 2), which
+# runs it on top of the customer image; scripts/wsl/export-rootfs.sh
+# --apply-setup builds that stage and exports it. It lives in a script rather
+# than in RUN lines so that it can be read, reviewed and run on its own.
 #
 # It is idempotent: running it twice changes nothing.
 #
@@ -40,13 +39,11 @@
 # The symlinks dangle until the installer points /var/lib/arene at the Windows
 # data folder. That is deliberate: this image is for exporting, not running.
 #
-# As a Dockerfile stage (plan step 2) it is four lines:
-#
-#   FROM runtime AS wsl
-#   COPY scripts/wsl/serve.sh /opt/arene/bin/serve
-#   COPY scripts/wsl/init-data.sh /opt/arene/bin/init-data
-#   COPY scripts/wsl/distro-setup.sh /tmp/distro-setup.sh
-#   RUN bash /tmp/distro-setup.sh && rm -f /tmp/distro-setup.sh
+# Dockerfile.wsl bind-mounts scripts/wsl and runs this with ARENE_SERVE_SRC and
+# ARENE_INIT_SRC pointing into the mount, so no layer keeps a delivery copy.
+# Its header says why the stage is a file of its own rather than
+# `FROM runtime AS wsl` at the foot of the Dockerfile: there it would become
+# the default build target and turn every Docker customer image into this one.
 
 set -euo pipefail
 

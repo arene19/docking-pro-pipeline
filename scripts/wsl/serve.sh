@@ -2,7 +2,7 @@
 # Start the Arene Docking API inside the WSL distro, with no Docker at all.
 #
 # Installed into the rootfs as /opt/arene/bin/serve (plan step 2, the `wsl`
-# Dockerfile stage). The desktop app launches it as
+# stage in Dockerfile.wsl). The desktop app launches it as
 #
 #   wsl.exe -d AreneDocking-<version> -u root --exec /opt/arene/bin/serve
 #
