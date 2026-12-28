@@ -122,7 +122,23 @@ _PREP_TIER_BINARIES = (
 #: What a tier's entry says when the binary does not resolve. A definite
 #: negative, not an omitted key: a reader cannot tell "absent" from "the probe
 #: did not look" when the key simply is not there.
-PREP_TIER_MISSING = "not found on PATH"
+#:
+#: It says "the prep PATH" rather than "PATH" because those are two different
+#: sets, and the difference is the whole reason this field resolves the way it
+#: does. :func:`clean_subprocess_env` builds the PATH the pipeline dispatches
+#: on: on POSIX the virtualenv's ``bin``, ``/opt/venv/bin`` when it exists, then
+#: ``/usr/local/bin``, ``/usr/bin``, ``/bin`` -- and *nothing inherited*, since
+#: ``_cleaned_path``'s POSIX branch never reads its ``inherited`` argument. Off
+#: POSIX it is the virtualenv's ``bin`` followed by the inherited PATH.
+#:
+#: So a tool installed anywhere else is installed and unreachable at the same
+#: time -- ``/opt/ADFRsuite/bin/prepare_receptor`` is the ordinary ADFR layout,
+#: and nothing puts it on the list above. The previous wording, "not found on
+#: PATH", was accurate about that PATH and read as "not installed" to everyone
+#: but its author, which is the same two-vocabularies defect this field exists
+#: to remove from the artefacts. Being right about what runs is the property
+#: worth keeping; sounding right about what exists is not worth losing for it.
+PREP_TIER_MISSING = "not on the prep PATH"
 
 
 #: Protonation runs PDBFixer when it can and silently falls back to OpenBabel when
@@ -198,8 +214,10 @@ def _receptor_prep_tier_snapshot() -> dict[str, str]:
     Presence rather than a version string on purpose: ADFR's ``prepare_receptor``
     takes no ``--version``, so a version probe would hand back its usage banner
     and report a version for a binary it never successfully ran. A resolved path
-    can only come from a tool that is there, and :data:`PREP_TIER_MISSING` can
-    only come from one that is not.
+    can only come from a tool that is there; :data:`PREP_TIER_MISSING` says only
+    that the tool is not on the PATH this pipeline dispatches on, which is a
+    strictly smaller claim than "not installed" -- see that constant for how the
+    two come apart.
 
     Resolved through :func:`resolve_tool_path`, the same resolver the pipeline
     dispatches on, so this cannot report a tool from a different installation
