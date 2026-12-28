@@ -13,6 +13,7 @@ BROWSER_ONLY=0
 ALL_TIERS=0
 SKIP_IMAGE_BUILD=0
 WITH_GPU=0
+MAINTENANCE_END=""
 
 for arg in "$@"; do
   case "$arg" in
@@ -21,9 +22,14 @@ for arg in "$@"; do
     --all-tiers) ALL_TIERS=1 ;;
     --skip-image) SKIP_IMAGE_BUILD=1 ;;
     --with-gpu) WITH_GPU=1 ;;
+    --maintenance-end=*) MAINTENANCE_END="${arg#--maintenance-end=}" ;;
     --help|-h)
-      echo "Usage: $0 [VERSION] [--tier=academic|pro|enterprise] [--all-tiers] [--browser-only] [--skip-image] [--with-gpu]"
+      echo "Usage: $0 [VERSION] [--tier=academic|pro|enterprise] [--all-tiers] [--browser-only] [--skip-image] [--with-gpu] [--maintenance-end=YYYY-MM-DD]"
       echo ""
+      echo "  --maintenance-end=DATE  Last date these customers may install a NEW release."
+      echo "                Required whenever a Pro or Enterprise pack is cut. Their tier"
+      echo "                never expires -- it comes from the signature -- so this governs"
+      echo "                paid updates only. There is deliberately no default."
       echo "  --all-tiers   Build release/docking-pro-{academic,pro,enterprise}-vVERSION/"
       echo "  --skip-image  Assemble bundles only (image tar must already exist)"
       echo "  --with-gpu    Also build/ship docking-pro-gpu-image.tar + customer GPU compose"
@@ -41,6 +47,44 @@ done
 
 if [[ -z "${VERSION}" ]]; then
   VERSION="$(tr -d ' \n\r' < VERSION 2>/dev/null || echo "1.0.0")"
+fi
+
+# Checked HERE, before VERSION is rewritten and before any launcher is generated,
+# so a refusal leaves the tree exactly as it found it. A check placed after the
+# first side effect would stop the build having already bumped VERSION.
+if [[ "${ALL_TIERS}" -eq 1 || "${CUSTOMER_TIER}" != "academic" ]]; then
+  if [[ -z "${MAINTENANCE_END}" ]]; then
+    echo "[update-customer] ERROR: --maintenance-end=YYYY-MM-DD is required when a Pro or" >&2
+    echo "  Enterprise pack is cut. It is the last date these customers may install a NEW" >&2
+    echo "  release; their tier itself never expires. Every pack cut before this check" >&2
+    echo "  carried a window ending 2099-12-31, because the mint inherited a default that" >&2
+    echo "  no operator had chosen and no flag could override." >&2
+    echo "  Nothing has been changed. Re-run with, for example, --maintenance-end=2028-01-31" >&2
+    exit 2
+  fi
+  if [[ ! "${MAINTENANCE_END}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    echo "[update-customer] ERROR: --maintenance-end must be YYYY-MM-DD, got '${MAINTENANCE_END}'" >&2
+    echo "  Nothing has been changed." >&2
+    exit 2
+  fi
+  # The shape is not the date. 2028-02-31 matches the pattern above, and
+  # datetime.fromisoformat refuses it -- which makes the signed key grant NO tier,
+  # so the pack assembles, passes assert-customer-pack, and the install then
+  # refuses to start. Ask the calendar, not the regex.
+  normalised="$(date -d "${MAINTENANCE_END}" +%Y-%m-%d 2>/dev/null || true)"
+  if [[ "${normalised}" != "${MAINTENANCE_END}" ]]; then
+    echo "[update-customer] ERROR: --maintenance-end '${MAINTENANCE_END}' is not a real" >&2
+    echo "  calendar date. A key signed with it verifies as no tier at all, so the pack" >&2
+    echo "  would assemble and then refuse to start. Nothing has been changed." >&2
+    exit 2
+  fi
+  today="$(date -u +%Y-%m-%d)"
+  if [[ "${MAINTENANCE_END}" < "${today}" ]]; then
+    echo "[update-customer] ERROR: --maintenance-end '${MAINTENANCE_END}' is already past" >&2
+    echo "  (today is ${today} UTC). A pack whose update window closed before it was cut" >&2
+    echo "  contradicts itself. Nothing has been changed." >&2
+    exit 2
+  fi
 fi
 
 IMAGE="${DOCKING_PRO_IMAGE:-docking-pro:${VERSION}}"
@@ -183,9 +227,25 @@ EOF
       PYTHONPATH=src python3 -c "
 from docking_pro.licensing.license_manager import generate_license_key
 from docking_pro.licensing.tier_manager import ProductTier
-print(generate_license_key(ProductTier('${tier}')))
+print(generate_license_key(ProductTier('${tier}'), expiry='${MAINTENANCE_END}'))
 "
     )"
+    if [[ -z "${license_key}" ]]; then
+      echo "[update-customer] ERROR: minting a ${tier} key produced nothing" >&2
+      return 1
+    fi
+    # Verify what was just minted, with the product's own verifier. The mint
+    # refusing is loud; a key that signs and then grants nothing is not, and that
+    # is the failure this pack would carry to a customer.
+    DOCKING_PRO_LICENSE_KEY="${license_key}" PYTHONPATH=src python3 -c "
+import sys
+from docking_pro.licensing.license_manager import diagnose_license_key
+import os
+tier, code, expiry = diagnose_license_key(os.environ['DOCKING_PRO_LICENSE_KEY'])
+if tier is None or code != 'valid':
+    sys.exit(f'minted key does not verify: code={code!r} expiry={expiry!r}')
+print(f'[update-customer] minted key verifies: {tier.value}, window ends {expiry}', file=sys.stderr)
+" || { echo "[update-customer] ERROR: refusing to ship an unverifiable key" >&2; return 1; }
     license_key_line="DOCKING_PRO_LICENSE_KEY=${license_key}"
     if [[ "${tier}" == "enterprise" ]]; then
       audit_line="DOCKING_PRO_AUDIT_HMAC_KEY=${audit_hmac}

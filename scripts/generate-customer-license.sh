@@ -5,15 +5,43 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TIER="${1:-pro}"
-EXPIRY="${2:-2099-12-31}"
+# No default. This used to be "${2:-2099-12-31}", so every key minted without a
+# second argument carried a 75-year maintenance window -- and because this script
+# PASSES an expiry, making the Python parameter required would not have caught it.
+# The window is a commercial decision and belongs to whoever cuts the key.
+EXPIRY="${2:-}"
 
 case "${TIER}" in
   pro|enterprise) ;;
   *)
-    echo "Usage: $0 [pro|enterprise] [maintenance-end-YYYY-MM-DD]" >&2
+    echo "Usage: $0 pro|enterprise MAINTENANCE_END_YYYY-MM-DD" >&2
     exit 1
     ;;
 esac
+
+if [[ -z "${EXPIRY}" ]]; then
+  echo "[generate-customer-license] ERROR: the maintenance-window end date is required." >&2
+  echo "  Usage: $0 ${TIER} YYYY-MM-DD" >&2
+  echo "  It is the last date on which this customer may install a NEW release." >&2
+  echo "  ${TIER^} features themselves never expire: the tier comes from the signature." >&2
+  exit 2
+fi
+if [[ ! "${EXPIRY}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+  echo "[generate-customer-license] ERROR: maintenance end must be YYYY-MM-DD, got '${EXPIRY}'" >&2
+  exit 2
+fi
+# Shape is not the date: 2028-02-31 is well-formed and not a day. A key signed with
+# it grants no tier, so the install refuses to start.
+if [[ "$(date -d "${EXPIRY}" +%Y-%m-%d 2>/dev/null || true)" != "${EXPIRY}" ]]; then
+  echo "[generate-customer-license] ERROR: '${EXPIRY}' is not a real calendar date." >&2
+  echo "  A key signed with it verifies as no tier at all." >&2
+  exit 2
+fi
+if [[ "${EXPIRY}" < "$(date -u +%Y-%m-%d)" ]]; then
+  echo "[generate-customer-license] ERROR: '${EXPIRY}' is already past." >&2
+  echo "  Pass a future date, or the key is born outside its own update window." >&2
+  exit 2
+fi
 
 # The signing key lives in vendor.env only. There is no HMAC fallback any more:
 # its default secret shipped inside src/, so HMAC keys were customer-mintable.

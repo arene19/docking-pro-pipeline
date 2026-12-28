@@ -567,7 +567,7 @@ def enforce_production_deploy() -> None:
             "DOCKING_PRO_LICENSE_KEY is required for Pro/Enterprise tiers in production deployments.",
             fix_hint=(
                 "Add DOCKING_PRO_LICENSE_KEY from your vendor to .env, then restart. "
-                "Vendors: run ./scripts/generate-customer-license.sh pro"
+                "Vendors: run ./scripts/generate-customer-license.sh pro <update-window-end>"
             ),
         )
     if verify_license(license_key) is None:
@@ -631,9 +631,23 @@ def generate_license_key(tier: ProductTier, expiry: str = "2099-12-31") -> str:
     entitles the install to a new version. It does not end the tier: see the
     module docstring.
 
+    It must be a date :func:`_parse_expiry` can read, and this raises when it is
+    not. ``2028-02-31`` is the case that motivated the check: it is the right
+    shape, so a format check passes it, and ``datetime.fromisoformat`` then
+    refuses it — which makes :func:`_signed_tier` return ``None`` and the key
+    grant **nothing**. A vendor could sign such a key, ship it in a customer
+    pack, and the install would refuse to start. Failing at the mint is the only
+    place that cannot be bypassed by a caller with its own format check.
+
     There is no HMAC fallback. The old one keyed off a secret that ships inside
     ``src/``, so any customer could mint keys with it.
     """
+    if _parse_expiry(expiry) is None:
+        raise ValueError(
+            f"Maintenance-window end {expiry!r} is not a date this product can read, "
+            "so a key signed with it would verify as no tier at all and the install "
+            "would refuse to start. Use YYYY-MM-DD with a real calendar date."
+        )
     payload = f"{tier.value}:{expiry}"
     private_key = _ed25519_private_key()
     if private_key is None:

@@ -96,7 +96,7 @@ DOCKING_PRO_TIER=pro
 DOCKING_PRO_LICENSE_KEY=<vendor-signed-key>
 ```
 
-Vendors mint keys with `./scripts/generate-customer-license.sh pro` on a **vendor-only** machine (`vendor.env` with `DOCKING_PRO_LICENSE_PRIVATE_KEY`). Customer packs never include that script or any signing secret.
+Vendors mint keys with `./scripts/generate-customer-license.sh pro <update-window-end>` on a **vendor-only** machine (`vendor.env` with `DOCKING_PRO_LICENSE_PRIVATE_KEY`). Customer packs never include that script or any signing secret.
 
 Do **not** set `DOCKING_PRO_LICENSE_SECRET` or `DOCKING_PRO_LICENSE_PRIVATE_KEY` in a customer `.env` — production startups reject them.
 

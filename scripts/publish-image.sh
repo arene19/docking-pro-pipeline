@@ -131,7 +131,10 @@ echo "  DOCKING_PRO_USE_PREBUILT=true"
 echo "  DOCKING_PRO_IMAGE=${IMAGE}"
 echo "  DOCKING_PRO_TIER=pro   # Pro customers"
 echo "  # Pro also requires (vendor generates):"
-echo "  # DOCKING_PRO_LICENSE_KEY=\$(./scripts/generate-customer-license.sh pro | grep LICENSE_KEY)"
+# Not piped into grep: the mint can refuse (no window, impossible date, past date),
+# and a refusal inside a pipeline becomes an empty key with a zero exit rather than a
+# visible error.
+echo "  # DOCKING_PRO_LICENSE_KEY=\$(./scripts/generate-customer-license.sh pro 2027-12-31)"
 echo "  ./start-desktop.sh     # recommended — native desktop window"
 echo "  # or ./start.sh        # browser mode"
 
