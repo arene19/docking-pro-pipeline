@@ -125,7 +125,13 @@ from docking_pro.ui.tab_nav import (
 from docking_pro.licensing.license_manager import validate_deploy_secrets
 from docking_pro.identity import enterprise_unauthenticated_attribution_warnings
 from docking_pro.licensing.tier import enterprise_feature_label, pro_feature_label
-from docking_pro.licensing.tier_manager import Feature, get_limits, get_tier_manager, sanitize_tier_artifacts
+from docking_pro.licensing.tier_manager import (
+    Feature,
+    get_limits,
+    get_tier_manager,
+    sanitize_tier_artifacts,
+    withheld_tier_artifacts,
+)
 from docking_pro.licensing.rbac import Permission
 from docking_pro.ui.auth import can, current_identity, enforce_sso_gate, render_identity_sidebar
 from docking_pro.ui.components.admin_tab import render_admin_tab
@@ -2470,9 +2476,13 @@ def _count_ligands(master: dict[str, Any]) -> tuple[int, int]:
 def _render_status_dots() -> None:
     if not st.session_state.get("active_station"):
         return
+    withheld = {str(path) for path in withheld_tier_artifacts()}
     for label, rel_path in STATUS_FILES:
         path = rel(rel_path)
-        exists = path.is_file()
+        # A withheld paid-tier artifact stays on disk (it is the lab's own
+        # result) but must not be advertised as ready on a tier that cannot
+        # open it.
+        exists = path.is_file() and str(path) not in withheld
         icon = "●" if exists else "○"
         color = "#34D399" if exists else "#8699B0"
         st.markdown(

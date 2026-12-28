@@ -11,6 +11,11 @@ from enum import Enum
 from pathlib import Path
 from typing import Iterator
 
+from docking_pro.logging_config import get_logger
+
+logger = get_logger(__name__)
+
+
 class ProductTier(str, Enum):
     ACADEMIC = "academic"
     PRO = "pro"
@@ -281,53 +286,187 @@ _PRO_ONLY_SCREENING_COLUMNS = {
     "all_cnn_affinities",
 }
 
+# Opt-in, off by default. Set it only where a paid artifact must physically
+# leave the machine when the tier lapses; everything is copied into
+# ``results/tier_quarantine/<UTC stamp>/`` first and the removal is logged.
+PURGE_PAID_ARTIFACTS_ENV = "DOCKING_PRO_PURGE_PAID_ARTIFACTS"
 
-def _strip_pro_screening_columns() -> None:
+_QUARANTINE_DIRNAME = "tier_quarantine"
+
+
+def _purge_paid_artifacts_requested() -> bool:
+    return os.environ.get(PURGE_PAID_ARTIFACTS_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _pro_columns_in(df) -> list[str]:
+    return [
+        col
+        for col in df.columns
+        if col in _PRO_ONLY_SCREENING_COLUMNS or "cnn" in str(col).lower()
+    ]
+
+
+def _screening_csvs_with_pro_columns() -> list[Path]:
+    """Cumulative screening CSVs that still carry GNINA/CNN columns (read-only)."""
     from docking_pro.paths import rel
 
     try:
         import pandas as pd
     except Exception:
-        return
+        return []
 
+    found: list[Path] = []
     pattern = rel("results", "docked_poses", "*", "*_screening_results.csv")
-    for csv_path in glob.glob(str(pattern)):
+    for csv_path in sorted(glob.glob(str(pattern))):
         path = Path(csv_path)
         try:
             df = pd.read_csv(path)
         except Exception:
             continue
-        if df.empty:
-            continue
-        drop_cols = [
-            col
-            for col in df.columns
-            if col in _PRO_ONLY_SCREENING_COLUMNS or "cnn" in str(col).lower()
-        ]
-        if not drop_cols:
-            continue
-        df = df.drop(columns=drop_cols, errors="ignore")
-        try:
-            df.to_csv(path, index=False)
-        except PermissionError:
-            # Some deployments (and some test environments) mount `workspaces/`
-            # read-only or with restricted permissions.
-            continue
+        if not df.empty and _pro_columns_in(df):
+            found.append(path)
+    return found
 
 
-def sanitize_tier_artifacts() -> None:
-    """Remove paid-tier artifacts when current tier cannot access them."""
+def withheld_tier_artifacts() -> list[Path]:
+    """Paid-tier artifacts on disk that the current tier may not read.
+
+    Read-only: nothing is moved, rewritten or deleted. These files stay where
+    the run that produced them wrote them; the export layer and the UI gate on
+    the same feature flags, so a withheld artifact is not shown, exported or
+    re-published while the tier lacks the feature.
+    """
     from docking_pro.paths import rel
 
     manager = get_tier_manager()
+    withheld: list[Path] = []
     if not manager.is_feature_enabled(Feature.ADMET_DASHBOARD):
         admet_csv = rel("results", "admet_profile.csv")
         if admet_csv.is_file():
-            try:
-                admet_csv.unlink(missing_ok=True)
-            except PermissionError:
-                # Some deployments (and some test environments) mount `workspaces/`
-                # read-only or with restricted permissions.
-                pass
+            withheld.append(admet_csv)
     if not manager.is_feature_enabled(Feature.GNINA):
-        _strip_pro_screening_columns()
+        withheld.extend(_screening_csvs_with_pro_columns())
+    return withheld
+
+
+def _quarantine_copy(paths: list[Path]) -> Path | None:
+    """Copy ``paths`` under ``results/tier_quarantine/<UTC stamp>/``; return the dir."""
+    import shutil
+    from datetime import datetime, timezone
+
+    from docking_pro.paths import rel
+
+    if not paths:
+        return None
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    target = rel("results", _QUARANTINE_DIRNAME, stamp)
+    results_root = rel("results")
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        logger.error(
+            "Refusing to remove paid-tier artifacts: could not create %s (%s)", target, exc
+        )
+        return None
+    for path in paths:
+        try:
+            relative = path.relative_to(results_root)
+        except ValueError:
+            relative = Path(path.name)
+        destination = target / relative
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, destination)
+        except OSError as exc:
+            logger.error(
+                "Refusing to remove paid-tier artifacts: could not copy %s to %s (%s)",
+                path,
+                destination,
+                exc,
+            )
+            return None
+    return target
+
+
+def _purge_paid_artifacts(withheld: list[Path]) -> None:
+    """Remove withheld artifacts after a verified copy exists. Opt-in only."""
+    from docking_pro.paths import rel
+
+    quarantine = _quarantine_copy(withheld)
+    if quarantine is None:
+        # No copy, no deletion. The artifacts stay; the error is already logged.
+        return
+    logger.warning(
+        "%s is set: removing %d paid-tier artifact(s) after copying them to %s",
+        PURGE_PAID_ARTIFACTS_ENV,
+        len(withheld),
+        quarantine,
+    )
+    admet_csv = rel("results", "admet_profile.csv")
+    try:
+        import pandas as pd
+    except Exception:
+        pd = None
+    for path in withheld:
+        if path == admet_csv:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.warning("Could not remove %s: %s", path, exc)
+            continue
+        if pd is None:
+            continue
+        try:
+            df = pd.read_csv(path)
+        except Exception:
+            continue
+        drop_cols = _pro_columns_in(df)
+        if not drop_cols:
+            continue
+        try:
+            df.drop(columns=drop_cols, errors="ignore").to_csv(path, index=False)
+        except OSError as exc:
+            # Some deployments (and some test environments) mount `workspaces/`
+            # read-only or with restricted permissions.
+            logger.warning("Could not rewrite %s: %s", path, exc)
+
+
+def sanitize_tier_artifacts() -> None:
+    """Disclose paid-tier artifacts the current tier cannot read. Deletes nothing.
+
+    This used to delete ``results/admet_profile.csv`` and rewrite every
+    ``*_screening_results.csv`` in the station with the GNINA/CNN columns
+    dropped, at UI boot, at API boot and at every ``run_pipeline()`` entry. A
+    lab whose Pro licence lapsed therefore lost the cumulative campaign table it
+    had paid to produce by doing nothing more than opening the app — no warning,
+    no copy, and the per-run ``runs/<id>/`` archives were the only survivors.
+
+    Gating *access* to a paid feature is the product; destroying results the
+    customer already produced is not. The access gates are elsewhere and are
+    unaffected: ``export/report_export.py`` omits the ADMET sheet and drops the
+    CNN columns when the feature is off, the REST export routes call
+    ``_require_feature(Feature.ADMET_DASHBOARD)``, and the Streamlit panels check
+    ``is_feature_enabled`` before rendering anything. So the files can stay on
+    disk without any paid feature becoming readable, and they are there again
+    the moment the licence is renewed.
+
+    Set ``DOCKING_PRO_PURGE_PAID_ARTIFACTS=1`` where an artifact really must
+    leave the machine on a downgrade: every file is copied into
+    ``results/tier_quarantine/<UTC stamp>/`` and the removal is logged first,
+    and nothing is removed if the copy fails.
+    """
+    withheld = withheld_tier_artifacts()
+    if not withheld:
+        return
+    if _purge_paid_artifacts_requested():
+        _purge_paid_artifacts(withheld)
+        return
+    logger.info(
+        "%d paid-tier artifact(s) stay on disk but are withheld on the %s tier "
+        "(not shown, not exported): %s. Nothing was deleted; renew the licence to "
+        "read them again, or set %s=1 to remove them after a quarantine copy.",
+        len(withheld),
+        get_tier_manager().display_name(),
+        ", ".join(str(path) for path in withheld),
+        PURGE_PAID_ARTIFACTS_ENV,
+    )

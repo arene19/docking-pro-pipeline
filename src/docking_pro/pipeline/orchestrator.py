@@ -953,11 +953,17 @@ def _run_pipeline_locked(
                 except Exception:
                     admet_old = None
         elif admet_csv.is_file():
-            try:
-                admet_csv.unlink(missing_ok=True)
-                logger.info("Removed stale ADMET profile — requires Pro tier (ADMET dashboard)")
-            except OSError as exc:
-                logger.warning("Could not remove stale ADMET profile %s: %s", admet_csv, exc)
+            # Withheld, not deleted. This run writes no ADMET rows and nothing
+            # reads the file while the feature is off (export, REST and UI all
+            # gate on ADMET_DASHBOARD), so the lab keeps the profile it paid to
+            # produce and gets it back when the licence is renewed. Deleting it
+            # here destroyed a licensed customer's own results on the first run
+            # after a lapse.
+            logger.info(
+                "ADMET profile %s stays on disk but is withheld — requires Pro tier "
+                "(ADMET dashboard); this run adds no ADMET rows",
+                admet_csv,
+            )
 
         ligand_cache_keys: dict[str, str] = {}
         ligand_embed_records: dict[str, dict[str, Any]] = {}

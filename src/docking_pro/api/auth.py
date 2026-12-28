@@ -13,6 +13,10 @@ any key holder bypass per-station RBAC. This module connects the two models:
   User Management. The shared env key is **rejected with 403** so automation
   cannot bypass station grants. Each per-user key inherits the user's global
   role and ``station_access`` grants.
+* **Enterprise + SSO enabled, license lapsed:** identity stays enforced
+  (:func:`api_identity_enforced`). Paid features lapse with the tier; who may do
+  what does not. Expiry must never make an install less restricted than it was
+  while licensed, and must never lock out the per-user keys already minted.
 * **Job read semantics (Enterprise RBAC active):** a caller may read a job when
   they have station access to the job's ``station_id`` **and** either they
   submitted it (``submitted_by_email``) **or** they hold Admin/Manager role.
@@ -49,7 +53,7 @@ from docking_pro.licensing.rbac import (
 )
 from docking_pro.licensing.tier_manager import ProductTier, get_tier_manager
 from docking_pro.logging_config import get_logger
-from docking_pro.shared.sso import sso_active
+from docking_pro.shared.sso import sso_active, sso_opt_in_enabled
 
 logger = get_logger(__name__)
 
@@ -75,9 +79,65 @@ class ApiCaller:
     rbac_enforced: bool = True
 
 
+_SHARED_KEY_LICENSE_LAPSED_MSG = (
+    "This install authenticates per user and its license has lapsed. The shared "
+    "DOCKING_PRO_API_KEY is still not accepted; keep using your per-user API key, and "
+    "renew the license to re-enable paid features."
+)
+
+_UNIDENTIFIED_CALLER_MSG = (
+    "API identity is enforced on this install and this request has no resolved user. "
+    "Use a per-user API key from Admin → User Management."
+)
+
+
 def api_rbac_active() -> bool:
     """True when per-station RBAC should gate REST API calls."""
     return sso_active(get_tier_manager())
+
+
+def api_identity_enforced() -> bool:
+    """True when per-user identity must be proved, whatever the license says.
+
+    :func:`api_rbac_active` follows the *tier*, so a license that expires used to
+    switch per-user RBAC off: the shared ``DOCKING_PRO_API_KEY`` started being
+    accepted, per-user keys started being refused with 401, and every gate that
+    reads ``caller is None`` as "unrestricted" opened. An expired Enterprise
+    install was therefore *less* restricted than a licensed one, and its users
+    were locked out at the same moment.
+
+    Expiry must never loosen access control. Identity enforcement follows the
+    admin's own opt-in (``DOCKING_PRO_SSO_ENABLED``) and survives the lapse;
+    only paid *features* lapse. The lapse is required — not the bare opt-in — so
+    an install that never had a license, and so could never mint per-user keys,
+    is not locked out of its own shared key.
+    """
+    if api_rbac_active():
+        return True
+    if not sso_opt_in_enabled():
+        return False
+    from docking_pro.licensing.license_manager import license_lapsed
+
+    return license_lapsed()
+
+
+def _identity_gate_bypassed(caller: "ApiCaller | None") -> bool:
+    """Whether a gate may pass without an identity.
+
+    ``None`` means "RBAC inactive, nothing to check" on a Pro / SSO-off install,
+    which is why every gate below starts with ``caller is None``. Where identity
+    *is* enforced, an unresolved caller is a missing authorization decision, not
+    permission to proceed: fail closed instead. Reaching this means an endpoint
+    skipped :func:`verify_and_resolve_api_caller`, which never returns ``None``
+    under enforcement.
+    """
+    if caller is not None and caller.rbac_enforced:
+        return False
+    if api_identity_enforced():
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=403, detail=_UNIDENTIFIED_CALLER_MSG)
+    return True
 
 
 def _api_key_required() -> bool:
@@ -127,7 +187,7 @@ def resolve_api_caller(x_api_key: str | None) -> ApiCaller | None:
     Does not validate the key — call :func:`verify_and_resolve_api_caller` at
     endpoint boundaries.
     """
-    if not api_rbac_active():
+    if not api_identity_enforced():
         return None
     if not x_api_key:
         return None
@@ -146,7 +206,7 @@ def verify_and_resolve_api_caller(x_api_key: str | None) -> ApiCaller | None:
 
     require_key = _api_key_required()
     expected_env = _env_api_key()
-    rbac = api_rbac_active()
+    rbac = api_identity_enforced()
 
     if rbac:
         if not x_api_key:
@@ -155,7 +215,12 @@ def verify_and_resolve_api_caller(x_api_key: str | None) -> ApiCaller | None:
         if row is not None:
             return _caller_from_row(email=row["email"], api_key=x_api_key)
         if expected_env and hmac.compare_digest(x_api_key, expected_env):
-            raise HTTPException(status_code=403, detail=_SHARED_KEY_ENTERPRISE_SSO_MSG)
+            detail = (
+                _SHARED_KEY_ENTERPRISE_SSO_MSG
+                if api_rbac_active()
+                else _SHARED_KEY_LICENSE_LAPSED_MSG
+            )
+            raise HTTPException(status_code=403, detail=detail)
         revoked_owner = lookup_revoked_user_api_key_owner(x_api_key)
         if revoked_owner:
             owner = get_user(revoked_owner)
@@ -188,7 +253,9 @@ def startup_api_security_error() -> str | None:
         return sso_err
     if not _api_key_required():
         return None
-    if api_rbac_active():
+    if api_identity_enforced():
+        # Per-user keys are the credential here; a missing shared key is not an
+        # error, and a license lapse must not turn that into a refusal to boot.
         return None
     if _env_api_key():
         return None
@@ -261,7 +328,7 @@ def _record_station_access_denied(caller: ApiCaller, station_id: str, *, context
 
 def assert_station_id_required(caller: ApiCaller | None, station_id: str | None) -> None:
     """Raise HTTP 400 when Enterprise RBAC is active but ``station_id`` is missing."""
-    if caller is None or not caller.rbac_enforced:
+    if _identity_gate_bypassed(caller):
         return
     from fastapi import HTTPException
 
@@ -275,7 +342,7 @@ def assert_station_id_required(caller: ApiCaller | None, station_id: str | None)
 
 def assert_api_caller_can_run(caller: ApiCaller | None) -> None:
     """Raise HTTP 403 when the caller cannot submit or poll jobs (pending / no RUN_JOBS)."""
-    if caller is None or not caller.rbac_enforced:
+    if _identity_gate_bypassed(caller):
         return
     from fastapi import HTTPException
 
@@ -293,7 +360,7 @@ def assert_api_caller_can_run(caller: ApiCaller | None) -> None:
 
 def assert_api_caller_can_export(caller: ApiCaller | None) -> None:
     """Raise HTTP 403 when the caller cannot export results (pending / no EXPORT_DATA)."""
-    if caller is None or not caller.rbac_enforced:
+    if _identity_gate_bypassed(caller):
         return
     from fastapi import HTTPException
 
@@ -318,14 +385,16 @@ def visible_station_ids(caller: ApiCaller | None, station_ids: list[str]) -> lis
     including on an install with no grant rows at all).
     """
     ids = [sid for sid in station_ids if sid]
-    if caller is None or not caller.rbac_enforced:
+    if _identity_gate_bypassed(caller):
         return ids
     return filter_accessible_stations(caller.role, ids, caller.granted_station_ids)
 
 
 def assert_station_access(caller: ApiCaller | None, station_id: str | None) -> None:
     """Raise HTTP 403 if the caller lacks access to ``station_id``."""
-    if caller is None or not caller.rbac_enforced or not station_id:
+    if not station_id:
+        return
+    if _identity_gate_bypassed(caller):
         return
     from fastapi import HTTPException
 
@@ -363,7 +432,7 @@ def assert_job_readable(caller: ApiCaller | None, job: dict, *, api_key: str | N
     """Authorize read/cancel/SSE access to a job."""
     from fastapi import HTTPException
 
-    if caller is None or not caller.rbac_enforced:
+    if _identity_gate_bypassed(caller):
         assert_job_owner_legacy(job, api_key=api_key)
         return
 

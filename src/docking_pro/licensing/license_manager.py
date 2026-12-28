@@ -8,6 +8,33 @@ Legacy HMAC keys (`DOCKING_PRO_LICENSE_SECRET`) remain verifiable **only in
 non-production** (dev/tests). Customer/prebuilt deploys reject HMAC verify and
 refuse to start with ``DOCKING_PRO_LICENSE_SECRET`` **or**
 ``DOCKING_PRO_LICENSE_PRIVATE_KEY`` set (BETA-SEC-001).
+
+What build-mode detection can and cannot do
+-------------------------------------------
+``is_production_deploy()`` decides whether ``DOCKING_PRO_TIER`` alone may grant a
+paid tier. It reads a build marker, evidence that the marker was shadowed, and
+two runtime env vars — all of them inside a container whose compose file the
+customer owns. **None of that can prevent tier escalation, and no in-image signal
+can.** A compose file sets ``command:`` as freely as it sets ``volumes:``, so
+whoever can edit it can run arbitrary Python in the container:
+
+    command: ["python", "-c", "import docking_pro.licensing.license_manager as lm;
+              lm.is_production_deploy = lambda: False; ..."]
+
+That grants Enterprise with every marker intact and no mounts at all. Software
+license enforcement on hardware the customer controls is defeatable in principle,
+and claiming otherwise in this module would be the real defect.
+
+What these checks are for is therefore narrower and worth stating:
+
+* the **license key** is the control that matters — an Ed25519 signature the
+  customer cannot mint, verified against a public key compiled into the source;
+* build-mode detection stops the *cheap* bypasses — deleting a line from
+  ``.env``, shadowing the marker — that need no knowledge of the product;
+* anything beyond that is **detected and recorded, not prevented**:
+  :func:`build_marker_tamper_evidence` and :func:`license_status` make an
+  unlicensed paid tier visible in the startup log and in ``/ui/client-config``
+  rather than silent, which is what a dispute later turns on.
 """
 
 from __future__ import annotations
@@ -118,14 +145,82 @@ def _is_customer_build() -> bool:
     return False
 
 
+_MOUNTINFO_PATH = Path("/proc/self/mountinfo")
+
+
+def _mount_targets() -> frozenset[str]:
+    """Mount points of this process's own mount namespace, or empty off Linux.
+
+    Field 5 of ``/proc/self/mountinfo`` is the mount point, with spaces, tabs,
+    newlines and backslashes written as octal escapes.
+    """
+    try:
+        raw = _MOUNTINFO_PATH.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return frozenset()
+    targets: set[str] = set()
+    for line in raw.splitlines():
+        fields = line.split(" ")
+        if len(fields) < 5:
+            continue
+        target = fields[4]
+        for escape, char in (("\\040", " "), ("\\011", "\t"), ("\\012", "\n"), ("\\134", "\\")):
+            target = target.replace(escape, char)
+        targets.add(target)
+    return frozenset(targets)
+
+
+def build_marker_tamper_evidence() -> tuple[str, ...]:
+    """Build-marker paths that are themselves bind-mount targets.
+
+    The H-06 marker is defeated by shadowing it: bind-mount an empty file over
+    ``/app/.docking_pro_build_mode`` and ``/app/src/docking_pro/_build_mode``,
+    drop the ``DOCKING_PRO_DEPLOY=customer`` line, and ``is_production_deploy()``
+    goes False, which makes ``DOCKING_PRO_TIER=enterprise`` grant every paid
+    feature with no license key at all. Both are lines in a file the customer
+    owns by design, so the marker cannot defend itself by content.
+
+    A shadowed marker does leave one trace the mount itself cannot hide: the
+    marker *path* appears as a mount point in this process's mount namespace.
+    That distinguishes the bypass from the two legitimate cases, which is the
+    whole point:
+
+    * **Customer pack as shipped** — no mounts under ``/app``; markers read
+      ``customer`` from the image layer.
+    * **A development tree bind-mounted at /app** (our own container suite, and
+      ``docker-compose.yml``'s ``./src:/app/src``) — the mount point is the
+      *directory*, ``/app`` or ``/app/src``, and the marker paths inside it are
+      absent rather than shadowed. A dev tree still reads as development, which
+      is what keeps ``is_production_deploy()`` False for tests (PR #115's
+      mis-mount guard in ``tests/conftest.py`` depends on it).
+
+    This detects the shadowing; it cannot prevent tampering, and nothing in the
+    image can — see the module docstring.
+    """
+    targets = _mount_targets()
+    if not targets:
+        return ()
+    # ``as_posix`` so the comparison holds when the suite runs on a Windows host
+    # with a stubbed mountinfo; mount targets are POSIX paths either way.
+    return tuple(
+        marker.as_posix() for marker in _build_mode_marker_paths() if marker.as_posix() in targets
+    )
+
+
 def is_production_deploy() -> bool:
     """True when running a customer/prebuilt deployment (not local dev bind-mount).
 
-    Checks both the tamper-resistant build-time image marker (authoritative
-    for any image built via scripts/publish-image.sh) and the legacy runtime
-    env vars (kept for dev/CI/switch-tier.sh, which never bake the marker).
+    Checks the tamper-resistant build-time image marker (authoritative for any
+    image built via scripts/publish-image.sh), evidence that the marker has been
+    shadowed, and the legacy runtime env vars (kept for dev/CI/switch-tier.sh,
+    which never bake the marker).
     """
     if _is_customer_build():
+        return True
+    if build_marker_tamper_evidence():
+        # The marker was shadowed, so its content proves nothing. Fail closed:
+        # treat this as a customer deployment, which means no paid tier without
+        # a vendor-signed key and no legacy HMAC keys.
         return True
     if os.environ.get("DOCKING_PRO_DEPLOY", "").strip().lower() == "customer":
         return True
@@ -144,9 +239,63 @@ def _is_enterprise_production_tier() -> bool:
     return False
 
 
+def license_lapsed() -> bool:
+    """True when a license key is installed but no longer grants any paid tier.
+
+    Tells "this install was licensed and the key has expired or stopped
+    verifying" apart from "this install never had a key" (dev tree, Academic
+    pack). Access control keys off this, never off the tier: a lapse must not
+    loosen anything (see :func:`docking_pro.api.auth.api_identity_enforced`).
+    """
+    key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "").strip()
+    if not key:
+        return False
+    return verify_license(key) is None
+
+
+def unlicensed_paid_tier() -> bool:
+    """True when a paid tier is active with no verified license key behind it.
+
+    The honest name for a development build, and for any install that reached a
+    paid tier by defeating build-mode detection. Never prevented here — only
+    stated, every boot, in the log and in ``license_status()``.
+    """
+    from docking_pro.licensing.tier_manager import TierManager
+
+    if TierManager.resolve_tier() is ProductTier.ACADEMIC:
+        return False
+    key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "").strip()
+    if not key:
+        return True
+    return verify_license(key) is None
+
+
 def validate_deploy_secrets() -> list[str]:
-    """Return warning messages for insecure production secret defaults."""
+    """Return warning messages for insecure production secret defaults.
+
+    The first two are reported on *every* deployment, production or not: they are
+    how an unlicensed paid tier stops being silent. Everything after them is
+    production-only.
+    """
     warnings: list[str] = []
+    tamper = build_marker_tamper_evidence()
+    if tamper:
+        warnings.append(
+            "Build-mode marker is shadowed by a bind mount ("
+            + ", ".join(tamper)
+            + ") so its content proves nothing; treating this as a customer deployment. "
+            "Paid tiers need a vendor-signed DOCKING_PRO_LICENSE_KEY. Remove the mount "
+            "from your compose file if this was not deliberate."
+        )
+    if unlicensed_paid_tier():
+        from docking_pro.licensing.tier_manager import TierManager
+
+        warnings.append(
+            f"Running as {_DISPLAY[TierManager.resolve_tier().value]} with no verified "
+            "license key: this is a development/unlicensed build, and paid features are "
+            "enabled without a license. A licensed deployment sets DOCKING_PRO_LICENSE_KEY "
+            "and shows a license expiry."
+        )
     if not is_production_deploy():
         return warnings
     secret = os.environ.get("DOCKING_PRO_LICENSE_SECRET", "").strip()
@@ -387,6 +536,7 @@ def verify_license(license_key: str) -> ProductTier | None:
 # Never include the key itself in any message.
 
 _PAID_TIER_ALIASES = {"pro": "pro", "biotech": "pro", "premium": "pro", "enterprise": "enterprise"}
+_DISPLAY = {"academic": "Academic", "pro": "Pro", "enterprise": "Enterprise"}
 _EXPIRY_WARNING_DAYS = 30
 
 _REASON_TEXT = {
@@ -461,7 +611,7 @@ def license_status() -> dict[str, object]:
     effective = TierManager.resolve_tier().value
     key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "")
     licensed, code, expiry = diagnose_license_key(key)
-    name = {"academic": "Academic", "pro": "Pro", "enterprise": "Enterprise"}
+    name = _DISPLAY
 
     state, severity, message = "valid", "ok", ""
     force_downgrade = os.environ.get(TierManager.FORCE_DOWNGRADE_ENV_VAR, "").strip().lower() in {
@@ -484,7 +634,17 @@ def license_status() -> dict[str, object]:
                 "Ask your vendor for a renewal key before then."
             )
     elif code == "missing":
-        if not production:
+        if not production and unlicensed_paid_tier():
+            # A development build, or one that defeated build-mode detection.
+            # Either way it is running paid features with nothing behind them,
+            # and that must be on the record rather than reported as fine.
+            state, severity = "unlicensed", "warning"
+            message = (
+                f"Running as {name[effective]} with no license key. This is a "
+                "development/unlicensed build: paid features are enabled without a "
+                "license. A licensed deployment sets DOCKING_PRO_LICENSE_KEY."
+            )
+        elif not production:
             state, severity = "not_required", "ok"
         elif requested == "academic":
             state, severity = "missing", "info"
@@ -514,6 +674,7 @@ def license_status() -> dict[str, object]:
         "expiry": expiry,
         "customer_build": customer_build,
         "production": production,
+        "build_marker_tampered": bool(build_marker_tamper_evidence()),
     }
 
 
