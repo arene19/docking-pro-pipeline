@@ -463,6 +463,27 @@ def _configured_engine_text(dock_params: dict[str, Any]) -> str:
     )
 
 
+def _configured_search_sentence(dock_params: dict[str, Any]) -> str:
+    """The search settings as *settings*, for a context with no run.
+
+    Shared with :func:`docking_pro.export.medchem_pack.build_medchem_methods_block`
+    so the two paragraphs cannot drift into describing the same configuration in
+    two different voices.
+    """
+    search_bits: list[str] = []
+    if "exhaustiveness" in dock_params:
+        search_bits.append(f"exhaustiveness {dock_params['exhaustiveness']}")
+    if "num_modes" in dock_params:
+        search_bits.append(f"up to {dock_params['num_modes']} poses retained per ligand")
+    if "energy_range" in dock_params:
+        search_bits.append(f"a {dock_params['energy_range']} kcal/mol energy window")
+    if "min_rmsd" in dock_params:
+        search_bits.append(f"a minimum inter-pose RMSD of {dock_params['min_rmsd']} Å")
+    if not search_bits:
+        return ""
+    return "Configured search settings: " + ", ".join(search_bits) + "."
+
+
 def _configured_settings_sentences(
     ctx: dict[str, Any], *, collapse_by_parent: bool | None
 ) -> list[str]:
@@ -475,17 +496,9 @@ def _configured_settings_sentences(
     if engine_text:
         sentences.append(engine_text)
 
-    search_bits: list[str] = []
-    if "exhaustiveness" in dock_params:
-        search_bits.append(f"exhaustiveness {dock_params['exhaustiveness']}")
-    if "num_modes" in dock_params:
-        search_bits.append(f"up to {dock_params['num_modes']} poses retained per ligand")
-    if "energy_range" in dock_params:
-        search_bits.append(f"a {dock_params['energy_range']} kcal/mol energy window")
-    if "min_rmsd" in dock_params:
-        search_bits.append(f"a minimum inter-pose RMSD of {dock_params['min_rmsd']} Å")
-    if search_bits:
-        sentences.append("Configured search settings: " + ", ".join(search_bits) + ".")
+    search_sentence = _configured_search_sentence(dock_params)
+    if search_sentence:
+        sentences.append(search_sentence)
 
     if "random_seed" in dock_params or "num_conformers" in dock_params:
         conformer = "Configured 3D conformer generation: RDKit ETKDGv3"
