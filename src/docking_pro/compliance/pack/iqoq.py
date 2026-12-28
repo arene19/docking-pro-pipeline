@@ -255,6 +255,16 @@ def _iq_critical_packages() -> list[IqCheck]:
     FastAPI is genuinely optional (the REST API is a Pro add-on and the unit-test
     environment does without it), so ``skip`` is the honest answer there and
     stays.
+
+    PoseBusters is the third kind: pinned in ``requirements-docker.txt`` and
+    deliberately **not** in ``requirements.txt``, because route B's whole premise
+    is a Docker-free Windows install and PoseBusters is a heavyweight dependency.
+    Shipping without it is a product decision, not a defect -- ``pose_validity``
+    records ``None`` ("not checked"), never ``True``, when it is absent
+    (``pose_validity.py:47``). What is not acceptable is the gap being
+    discoverable only by noticing an absence in a results table, so IQ names it
+    here. ``skip``, like FastAPI, with the consequence spelt out: the grade is a
+    claim about consequence, not about presence.
     """
     checks: list[IqCheck] = []
     try:
@@ -305,7 +315,51 @@ def _iq_critical_packages() -> list[IqCheck]:
                 f"add-on and the desktop/UI install does not need it: {exc}",
             )
         )
+    checks.append(_iq_posebusters())
     return checks
+
+
+def _iq_posebusters() -> IqCheck:
+    """IQ for PoseBusters, so a pose-validity gap is named at install time.
+
+    Deliberately asks ``pose_validity.posebusters_available()`` rather than
+    importing ``posebusters`` here: one answer about availability, from the module
+    that acts on it. Two copies of an availability check is how a report comes to
+    disagree with the pipeline it describes.
+    """
+    try:
+        from docking_pro.pipeline.pose_validity import posebusters_available
+    except Exception as exc:  # pragma: no cover - import of a first-party module
+        return _check(
+            IqCheck,
+            "iq_posebusters",
+            "PoseBusters pose validity available",
+            "fail",
+            "Could not determine whether PoseBusters is available, because "
+            f"docking_pro.pipeline.pose_validity would not import: {exc}",
+        )
+    if posebusters_available():
+        return _check(
+            IqCheck,
+            "iq_posebusters",
+            "PoseBusters pose validity available",
+            "pass",
+            "posebusters imported successfully; pose validity will run the "
+            "full PoseBusters battery.",
+        )
+    return _check(
+        IqCheck,
+        "iq_posebusters",
+        "PoseBusters pose validity available",
+        "skip",
+        "PoseBusters is not installed, so this installation reports pose "
+        "validity from the built-in geometry fallback only. The PoseBusters-only "
+        "checks are recorded as \"not checked\" for every pose -- never as "
+        "passing. This is a skip rather than a failure because posebusters==0.6.5 "
+        "is pinned in requirements-docker.txt and intentionally omitted from "
+        "requirements.txt: the Docker-free install ships without it by design. "
+        "Install it if your workflow needs PoseBusters-grade pose filtering.",
+    )
 
 
 def run_iq_checks(*_args: Any, **_kwargs: Any) -> list[IqCheck]:
