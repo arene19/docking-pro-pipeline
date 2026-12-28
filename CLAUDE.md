@@ -200,6 +200,13 @@ assuming it applied.
   cycle instead of grabbing. Remove your ticket when your run ends, in the same trap that
   releases the lock. A ticket is a courtesy with teeth, not a lock: it cannot stop a grab,
   it only makes starving someone a visible choice rather than an accident.
+- **Never edit a script a shell is still running.** Bash reads a script lazily by byte
+  offset, so inserting lines near the top of a live script can make it resume at a stale
+  offset and execute garbage — silently, with plausible output. Kill the process first,
+  then edit, then restart. The master did this to its own verification runner on
+  2026-12-28 while that runner held the lock; the result was self-consistent and matched
+  the predicted count, but it was luck, and a result produced this way is evidence only
+  once something independent reproduces it.
 - **Take the lock and start your first container in one process.** A gap between the grab
   and the first container is where a third chat cuts in.
 - **Never read a lock's age off the directory stamp alone.** A lock released and retaken
