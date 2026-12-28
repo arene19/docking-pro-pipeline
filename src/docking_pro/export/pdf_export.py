@@ -33,6 +33,7 @@ from docking_pro.export.report_export import (
     resolve_scope_run_id,
     build_export_dataframe,
     build_run_caveats,
+    plip_cell_is_empty,
     run_caveats_lines,
     sort_export_dataframe,
 )
@@ -552,8 +553,7 @@ def _plip_compact_counts(
             parts.append(f"{short}:{len(residues)}")
     if parts:
         return " ".join(parts)
-    raw = str(row.get("Key_Interactions_PLIP") or "").strip()
-    if raw and raw.lower() not in {"none", "nan", ""}:
+    if not plip_cell_is_empty(row.get("Key_Interactions_PLIP")):
         return "yes"
     return "n/a"
 
@@ -573,7 +573,7 @@ def _plip_detail_line(
     if chunks:
         return "; ".join(chunks)
     raw = str(row.get("Key_Interactions_PLIP") or "").strip()
-    if raw and raw.lower() not in {"none", "nan", ""}:
+    if not plip_cell_is_empty(raw):
         filtered_chunks: list[str] = []
         for section in raw.split(";"):
             section = section.strip()

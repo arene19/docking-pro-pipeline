@@ -117,6 +117,12 @@ def build_run_caveats(run_id: str | None) -> dict[str, Any]:
         "status": None,
         "error": None,
         "post_dock_hbond_skips": [],
+        # Whether PLIP actually ran, AFTER the tier gate -- the run's own record,
+        # not its request. ``None`` means the run did not record it. Read by
+        # ``_plip_absent_status`` so an export can say which of "not profiled",
+        # "profiled, no row for this pose" and "not recorded" an empty
+        # interaction cell means.
+        "plip_profiled": None,
     }
     if not run_id:
         return caveats
@@ -133,6 +139,7 @@ def build_run_caveats(run_id: str | None) -> dict[str, Any]:
     caveats["error"] = manifest.get("error")
     workflow_meta = manifest.get("workflow") or {}
     caveats["post_dock_hbond_skips"] = [str(s) for s in (workflow_meta.get("post_dock_hbond_skips") or [])]
+    caveats["plip_profiled"] = workflow_meta.get("plip_profiled")
     return caveats
 
 
@@ -182,12 +189,161 @@ def run_caveats_lines(caveats: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _row_run_id(row: Any) -> str:
+    """The row's run id as a usable string, or "" when it has none."""
+    raw = row.get("run_id") if hasattr(row, "get") else None
+    run_id = str(raw).strip() if raw is not None and not (isinstance(raw, float) and pd.isna(raw)) else ""
+    return "" if run_id.lower() == "nan" else run_id
+
+
+#: Written into an interaction cell when profiling RAN for this pose and found
+#: no contact of that kind. A measured absence is not the same fact as a cell
+#: left empty because nothing was profiled, and the two used to read identically
+#: -- worse than identically, inverted: see ``_plip_absent_status``.
+PLIP_NONE_DETECTED = "none detected"
+
+#: ``PLIP_Status`` when no interaction-profile row covers this export row. Three
+#: outcomes, never collapsed into one, and each keyed to what the run recorded.
+#:
+#: ``not measured`` and not ``not run``: #156 (merged as ``bfa6ce7``) makes
+#: ``plip_profiled`` record the OUTCOME rather than the gate's answer, so a
+#: False also covers a run that enabled profiling, attempted it, and produced
+#: nothing -- which is every install without the PLIP package. "not run" would
+#: tell that Pro user they forgot to switch it on, when they switched it on and
+#: it degraded silently. A cell must not assert what nobody established; that is
+#: F4's own mistake. What False always guarantees is that nothing was measured,
+#: so say that, and leave WHICH cause to the run warnings. Enumerated rather
+#: than counted: a tally in a comment rots. #156's author caught an earlier
+#: draft saying "which-of-the-two"; checking the orchestrator showed their own
+#: three was only their own function's branches; and they then found the list
+#: was the wrong SHAPE, not just short -- it had flattened two independent axes
+#: into one row each. A False is a point on both of the axes below. Axis A is
+#: NOT #156's doing: it is the tier gate inside ``effective_enable_plip``
+#: (``run_defaults.py:104-119``), which long predates it. What #156 changed is
+#: that a False finally reflects the OUTCOME rather than the gate's answer,
+#: which is what makes axis B reachable at all. Re-read against ``main`` after
+#: #156 merged, rather than carried forward from when it was a branch:
+#:
+#: A. how ``enable_plip`` came to be what it is (``orchestrator.py:715-740``):
+#:    - never asked, stayed off -- ``run_enable_plip: False``, the shipped
+#:      default, so this is what most rows say. SILENT, deliberately: a warning
+#:      here would ride on every run ever made.
+#:    - asked, tier refused -> ``plip_tier_downgrade_warning``.
+#:    - an H-bond pharmacophore filter was set and the tier refused PLIP
+#:      OUTRIGHT -> ``plip_hbond_tier_downgrade_warning``. Not "PLIP ran and the
+#:      filter was dropped": that branch is ``elif not enable_plip``, so the
+#:      enforcement went with the refusal.
+#:    - never asked, but an H-bond filter AUTO-ENABLED it (``:722``,
+#:      ``if enable_plip and not plip_requested``; the mechanism is
+#:      ``effective_enable_plip`` forcing ``want = True`` at
+#:      ``run_defaults.py:117``, then gating on ``Feature.PLIP``). Logged only,
+#:      not added to the manifest -- so when such a run then produces nothing,
+#:      the disclosure that reaches the artefact comes from axis B, and reaches a
+#:      user who never ticked PLIP at all. They set a pharmacophore filter, and
+#:      the filter needs contacts to enforce. Found by #156's author against this
+#:      list, which is what an enumeration is for.
+#:
+#: B. when ``enable_plip`` is True, why nothing was produced -- all three route
+#:    through ``plip_unavailable_warning``: the PLIP package is absent (every
+#:    install that is not the Docker image), no pose was available to profile
+#:    (``attempted == 0``), or it ran and produced nothing for any pose.
+#:
+#: The property that makes the two axes safe to enumerate, and which neither
+#: chat had stated: B's warning is guarded by ``if enable_plip and not
+#: plip_produced`` (``orchestrator.py:1678``), so it CANNOT fire in either
+#: refusal case, where ``enable_plip`` is already False. Every cause therefore
+#: produces exactly one disclosure, or for the silent default none. **Relaxing
+#: that guard to ``if not plip_produced`` would make a tier-refused row carry two
+#: warnings that say different things.**
+PLIP_STATUS_NOT_MEASURED = "not measured"
+PLIP_STATUS_NO_PROFILE = "no profile"
+PLIP_STATUS_UNRECORDED = "not recorded"
+
+
+def _plip_absent_status(row: Any, cache: dict[str, bool | None]) -> str:
+    """``PLIP_Status`` for a row that no interaction profile covers.
+
+    Keyed to ``manifest.workflow.plip_profiled`` -- what the run RECORDED, after
+    the tier gate -- never to ``run_enable_plip``, which is only the request and
+    which ``config_snapshot.yaml`` keeps from before any gate. Same rule as the
+    methods paragraph's PLIP clause and ``used_features``: a request is not a
+    record of what happened.
+
+    The three answers are kept apart because they are three different facts, and
+    a reader can act on each: *not measured* means no interaction profile exists
+    for this run at all -- either nobody asked for one (the shipped default on
+    every tier is ``run_enable_plip: False``, so this is what most rows say) or
+    profiling was enabled and produced none, which the run warnings name; *no
+    profile* means profiling ran and produced profiles but not for this pose,
+    which is a gap worth chasing; *not recorded* means the run predates the flag
+    and the export cannot tell -- stated rather than guessed.
+
+    ``manifest.workflow.plip_requested`` would split the first of those into
+    "nobody asked" and "asked and got nothing", and this could gain a fourth
+    answer. It deliberately does not -- but NOT for the reason an earlier draft
+    of this docstring gave. That draft said the key "is not on ``main``", which
+    was simply false: ``542264f`` put ``plip_requested`` in the manifest before
+    this branch was cut, and nobody re-checked the claim before writing it down
+    as the justification. Recorded here rather than quietly deleted, because a
+    wrong reason attached to a right decision is how the next person inherits
+    the wrongness.
+
+    The reasons that do hold: this change was asked to key the cell off what the
+    run RECORDED rather than what it was ASKED for, and ``plip_requested`` is
+    the request; and the cause a fourth answer would name already reaches the
+    artefact through ``plip_tier_downgrade_warning`` and
+    ``plip_unavailable_warning``, so the cell would be restating a disclosure
+    rather than adding one. A sixth status word also changes a user-facing
+    vocabulary that ``limitations.py`` and ``SCIENTIFIC_LIMITATIONS.md`` now
+    pin, so it wants its own PR and its own review.
+    """
+    run_id = _row_run_id(row)
+    if not run_id:
+        return PLIP_STATUS_UNRECORDED
+    if run_id not in cache:
+        cache[run_id] = build_run_caveats(run_id).get("plip_profiled")
+    profiled = cache[run_id]
+    if profiled is False:
+        return PLIP_STATUS_NOT_MEASURED
+    if profiled is True:
+        return PLIP_STATUS_NO_PROFILE
+    return PLIP_STATUS_UNRECORDED
+
+
+def plip_cell_text(value: Any) -> str:
+    """An interaction cell's text, with every "nothing here" spelling flattened.
+
+    ``interaction_profile.csv`` stores the literal string ``"None"`` for an
+    absent contact (``analysis.key_interactions_from_row``), and ``"None"`` is
+    in pandas' default NA list -- so it is read back as ``NaN``. ``NaN`` is
+    truthy, which is why ``pl.get("Key_Interactions") or <fallback>`` used to
+    put a bare ``NaN`` in the export and never reach its own fallback.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, float) and pd.isna(value):
+        return ""
+    text = str(value).strip()
+    return "" if text.lower() in {"", "none", "nan", "<na>"} else text
+
+
+def plip_cell_is_empty(value: Any) -> bool:
+    """True when an interaction cell has no residue to show.
+
+    Includes :data:`PLIP_NONE_DETECTED`, which is a measured absence and so has
+    nothing to render. Shared with ``pdf_export`` so this vocabulary is defined
+    once: it used to be a ``{"none", "nan", ""}`` literal in two PDF helpers,
+    and a third spelling would have read as a contact and printed "yes".
+    """
+    text = plip_cell_text(value)
+    return not text or text.lower() == PLIP_NONE_DETECTED
+
+
 def _row_status(row: Any, cache: dict[str, str | None]) -> str:
     """Ligand status, qualified by its run's status when that run did not complete."""
     base = "Success" if row.get("success", True) else "Failed"
-    raw = row.get("run_id") if hasattr(row, "get") else None
-    run_id = str(raw).strip() if raw is not None and not (isinstance(raw, float) and pd.isna(raw)) else ""
-    if not run_id or run_id.lower() == "nan":
+    run_id = _row_run_id(row)
+    if not run_id:
         return base
     if run_id not in cache:
         cache[run_id] = build_run_caveats(run_id).get("status")
@@ -634,6 +790,7 @@ def build_export_dataframe(
 
     rows: list[dict] = []
     run_status_cache: dict[str, str | None] = {}
+    plip_profiled_cache: dict[str, bool | None] = {}
     for _, row in screening.iterrows():
         ligand_id = str(row.get("ligand_name", ""))
         parent_id, enum_type = derive_ligand_provenance(ligand_id)
@@ -675,12 +832,21 @@ def build_export_dataframe(
             "SMILES": "",
             "Stereocenters": "",
             "Stereo_Warning": "",
-            "Key_Interactions_PLIP": "None",
-            "H_Bond_Residues": "None",
+            # Seeded EMPTY, never "None". A row reaches the overwrite below only
+            # when an interaction profile covers it; for every other row these
+            # cells are unmeasured, and "None" asserted a measured absence --
+            # which a lab reads as "we looked and found no contacts". The shipped
+            # default is ``run_enable_plip: False`` on every tier, so that
+            # assertion was on by default, on a paying customer's hit list.
+            # ``PLIP_Status`` carries which of the three absences this is; same
+            # rule as ``Pose_Valid``, where a check that could not be run is
+            # named rather than left to a blank that reads as a pass.
+            "Key_Interactions_PLIP": "",
+            "H_Bond_Residues": "",
             "Weighted_Contact_Count": None,
             "Interaction_Score": None,
             "Num_Total_Contacts": None,
-            "PLIP_Status": "",
+            "PLIP_Status": _plip_absent_status(row, plip_profiled_cache),
             # The pipeline's raw pose-validity output. The derived columns
             # below turn it into Pose_Valid / Pose_Validity_Failures; it is
             # exported alongside them so a re-read of the CSV can derive the
@@ -776,12 +942,28 @@ def build_export_dataframe(
             )
             if not match.empty:
                 pl = match.iloc[-1].to_dict()
-                record["Key_Interactions_PLIP"] = pl.get("Key_Interactions") or key_interactions_from_row(pl)
-                record["H_Bond_Residues"] = pl.get("H_Bond_Residues", "None")
+                status = plip_cell_text(pl.get("PLIP_Status")) or "ok"
+                record["PLIP_Status"] = status
+                if status == "ok":
+                    # Profiling ran and reported on this pose, so an empty cell
+                    # here IS a measurement: say so instead of leaving a blank
+                    # that is indistinguishable from never having looked.
+                    key = plip_cell_text(pl.get("Key_Interactions")) or plip_cell_text(
+                        key_interactions_from_row(pl)
+                    )
+                    record["Key_Interactions_PLIP"] = key or PLIP_NONE_DETECTED
+                    record["H_Bond_Residues"] = (
+                        plip_cell_text(pl.get("H_Bond_Residues")) or PLIP_NONE_DETECTED
+                    )
+                else:
+                    # "failed" and anything else: the profile row exists but
+                    # records that nothing was measured, so assert nothing. The
+                    # status is the finding, and PLIP_Error is in the profile.
+                    record["Key_Interactions_PLIP"] = ""
+                    record["H_Bond_Residues"] = ""
                 record["Weighted_Contact_Count"] = pl.get("Weighted_Contact_Count", pl.get("Interaction_Score"))
                 record["Interaction_Score"] = record["Weighted_Contact_Count"]
                 record["Num_Total_Contacts"] = pl.get("Num_Total_Contacts")
-                record["PLIP_Status"] = pl.get("PLIP_Status", "ok")
 
         # Derived ranking metrics last: they read the score, engine, SMILES, MW
         # and LogP this record has just collected, and never recompute them.
@@ -915,6 +1097,7 @@ def diversity_csv_comment_lines(
     worth more to a chemist than the columns it is derived from, and a reader
     opening the file months later cannot recompute it.
     """
+    lines: list[str] = []
     try:
         from docking_pro.chemistry.diversity import diversity_summary, summary_lines
 
@@ -923,10 +1106,19 @@ def diversity_csv_comment_lines(
         else:
             lines = summary_lines(diversity_summary(df.to_dict("records")))
     except Exception as exc:  # pragma: no cover - defensive
+        # The summary and the selection note are independent facts that happened
+        # to share one failure path: ``return []`` here threw away an already
+        # computed, already correct note saying how many rows the selection left
+        # out, so a thinned CSV went out saying nothing about having been
+        # thinned. The summary is a nicety; the note is the record of what was
+        # dropped, and an export that silently omits rows is not a record of a
+        # run. Losing the summary must not take the note with it.
         logger.warning("Diversity summary omitted from CSV: %s", exc)
-        return []
+        lines = []
     if selection_note:
         lines = [*lines, selection_note]
+    if not lines:
+        return []
     return [f"{prefix} {line}" for line in lines]
 
 

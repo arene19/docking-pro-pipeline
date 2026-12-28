@@ -111,6 +111,20 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 
 - PLIP reports **predicted** non-covalent contacts for docked poses. Crystallography or MD may disagree.
 - PLIP is **Pro/Enterprise only**. Pro/Enterprise analyze up to **three ranked poses** per ligand; Academic does not run PLIP.
+- **PLIP is off by default on every tier** (`workflow.run_enable_plip` is `False`), so a Pro or Enterprise run that did not ask for it has no interaction profile either. Holding the feature is not the same as having run it, and the bullet above is about that run too.
+- **An empty interaction cell is not a finding of "no contacts."** `Key_Interactions_PLIP` and `H_Bond_Residues` are left empty whenever nothing was measured, and `PLIP_Status` on the same row says which case it is:
+
+  | `PLIP_Status` | What it means | Are the interaction cells a measurement? |
+  |---|---|---|
+  | `ok` | Profiling ran and reported on this pose | **Yes** — residues, or `none detected` where it found none |
+  | `failed` | Profiling ran and errored (`PLIP_Error` in the profile) | No — nothing was measured |
+  | `not measured` | No interaction profile exists for this run at all: nobody asked for one (the default), or the tier refused the one that was asked for, or profiling was enabled — by request, or automatically because an H-bond pharmacophore filter needs it — and produced none (no PLIP package, no pose to profile, or no result for any pose). Every case but the default names itself in this run's warnings | No — nothing was measured |
+  | `no profile` | Profiling produced profiles, but none for this pose | No — a gap, worth chasing |
+  | `not recorded` | The run predates the flag that would say | Unknown — stated rather than guessed |
+
+  Only `none detected` is a measured absence. The status is read from what the run **recorded** (`manifest.workflow.plip_profiled`, written after the tier gate), never from what its config **asked for** — the same rule the methods paragraph's PLIP clause follows. It says `not measured` rather than `not run` on purpose: a run can enable profiling and still produce none, on any install without the PLIP package, and telling that user "not run" would send them to look for a switch they had already set. What the record guarantees is that nothing was measured; the run warnings say why.
+
+  Setting a post-dock H-bond pharmacophore filter enables PLIP on its own, so a run that never asked for interaction profiling can still carry one of these warnings. That is not a mistake in your configuration: the filter needs contacts to enforce, so asking for the filter asks for the profiling.
 - Required H-bond pharmacophore filters are **AND across residues** (all listed contacts must be present). Tokens may be `chain:resnum` (`A:217`) or `RESNAME+num` (`ASP217`); `chain:resnum` matches bare resnum against PLIP `RESNAME+num` cells.
 
 ## Reproducibility
