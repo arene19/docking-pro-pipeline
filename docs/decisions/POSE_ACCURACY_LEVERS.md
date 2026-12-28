@@ -469,7 +469,7 @@ runs of the same code on the same inputs - about ten percentage points at
 n=19.** Any lever whose effect is smaller than that cannot be distinguished
 from noise on this subset, however carefully it is measured.
 
-#### It is not nondeterminism in the code: December repeated itself exactly
+#### What the December repeat actually shows, which is less than it looks
 
 `docs/validation/2026-12-06/default_results.json` and
 `default_repeat_results.json` are two runs of the same 19, eleven minutes apart
@@ -478,11 +478,36 @@ ids, `settings` equal, `environment` equal, and **every RMSD agrees to three
 decimals** - 4TMN at 3.481 and 1H23 at 2.570 included. Both ran `n_cpu: null`,
 so both took `cpu_count()` on one machine: the same count.
 
-So the pipeline was bit-reproducible in December, and whatever moves 3 of 19
-today is not a per-run coin flip. **A repeat at a fixed thread count is
-therefore the one experiment that cannot discriminate here** - it is the case
-that already agreed. The informative axis is *varying* the count, which is what
-the next window runs.
+**An earlier draft of this section read that as "the pipeline was
+bit-reproducible in December". That is withdrawn.** The benchmark wrapper had
+no cleaning step when those two runs ran - `--fresh` landed about an hour
+afterwards - so the repeat **docked the first run's receptors**. Preparation
+ran once and was never repeated. What those two runs establish is narrower and
+still useful: **Vina is deterministic at a fixed receptor and a fixed thread
+count.** They say nothing about whether preparing the same receptor twice gives
+the same receptor.
+
+Two consequences, and the second is a flaw in these arms rather than in the
+document:
+
+1. A repeat at a fixed thread count still cannot discriminate for the *docking*
+   step - that part already agreed. The informative axis is *varying* the count.
+2. **Preparation has never been tested twice, and these arms re-run it.**
+   `target_name` is `f"lever_{arm}_{pdb_id}"`, so every arm prepares its own
+   receptor from scratch, PDBFixer protonation and loop rebuilding included
+   (`prep_rebuild_missing_loops` is true in the shipped workflow). If
+   preparation is not byte-deterministic then `ncpu16_rep` differs from
+   `ncpu16` for reasons that have nothing to do with threads, the calibration
+   gate fails for the wrong reason, and no arm isolates anything. So the window
+   runs a prep-determinism check **before** any arm - two preparations of one
+   complex, byte-compared - and if they differ the arms do not run and the
+   difference is the result.
+
+This also narrows a claim made further up. 4TMN and 10GS were Meeko in both
+runs, which is established; "same tool, **same inputs**, different answer" was
+not. Same tool and same policy are verified. Whether the two preparations
+produced the same receptor is exactly what was never tested, and December's
+receptors are gone, so it cannot be tested backwards - only forwards.
 
 #### And it is not the receptor-preparation path either - measured, not assumed
 
