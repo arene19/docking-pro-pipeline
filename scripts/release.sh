@@ -35,6 +35,7 @@ SKIP_VERIFY=0
 NOTES_URL=""
 DOWNLOAD_URL=""
 MAINTENANCE_EXEMPT=0
+MAINTENANCE_END=""
 MESSAGE=""
 
 usage() {
@@ -42,7 +43,7 @@ usage() {
 Usage:
   release.sh VERSION [--channel stable|beta] [--dry-run] [--skip-verify]
              [--notes-url URL] [--message TEXT] [--download-url URL]
-             [--maintenance-exempt]
+             [--maintenance-exempt] [--maintenance-end YYYY-MM-DD]
   release.sh --promote VERSION [--dry-run]
   release.sh --pull [--channel stable|beta] [--dry-run]
 
@@ -60,6 +61,11 @@ Usage:
                  whose maintenance has lapsed. Refused unless it is a patch
                  over the previous tag and some fix since then is marked
                  security or data-loss in the error catalogue.
+  --maintenance-end
+                 last date the Pro/Enterprise packs cut by this release may
+                 install a NEW version. Required, because update-customer.sh
+                 refuses to mint a paid key without one. Not the tier's expiry:
+                 the tier comes from the signature and never lapses.
 
 Environment:
   DOCKING_PRO_UPDATE_PRIVATE_KEY   signing key, from vendor.env
@@ -79,6 +85,8 @@ while [[ $# -gt 0 ]]; do
     --message) MESSAGE="${2:-}"; shift 2 ;;
     --download-url) DOWNLOAD_URL="${2:-}"; shift 2 ;;
     --maintenance-exempt) MAINTENANCE_EXEMPT=1; shift ;;
+    --maintenance-end) MAINTENANCE_END="${2:-}"; shift 2 ;;
+    --maintenance-end=*) MAINTENANCE_END="${1#*=}"; shift ;;
     -h|--help) usage; exit 0 ;;
     -*) fail "unknown option: $1" ;;
     *) [[ -z "${VERSION}" ]] && VERSION="$1" || fail "unexpected argument: $1"; shift ;;
@@ -201,7 +209,9 @@ else
 fi
 
 step "Assembling the customer packs"
-./scripts/update-customer.sh "${VERSION}" --all-tiers || fail "update-customer.sh failed"
+./scripts/update-customer.sh "${VERSION}" --all-tiers \
+  ${MAINTENANCE_END:+--maintenance-end="${MAINTENANCE_END}"} \
+  || fail "update-customer.sh failed"
 
 step "Refusing to ship secrets"
 shopt -s nullglob
