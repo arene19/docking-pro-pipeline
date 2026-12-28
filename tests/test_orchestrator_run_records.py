@@ -283,3 +283,57 @@ def test_an_api_style_plip_request_is_not_lost_when_the_snapshot_never_held_it(
     text = build_methods_paragraph(None, run_id=run_id)
     assert PLIP_CLAIM not in text
     assert PLIP_DID_NOT_RUN in text
+
+
+def test_a_mixed_admet_file_reaches_the_run_caveats(pro_station) -> None:
+    """A lab that already has results gets told, on every export surface.
+
+    Seeds a pre-change row for a compound this run does not re-dock, so it
+    cannot be refreshed, then checks the caveat is in the manifest and comes
+    back out of ``build_run_caveats`` -- which the PDF, CSV, Excel and methods
+    text all read.
+    """
+    from docking_pro.export.report_export import build_run_caveats
+
+    station_id, tmp_path = pro_station
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, _run_config(protonation=False))
+    station_root = tmp_path / "workspaces" / station_id
+
+    results = station_root / "results"
+    results.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        [{"Name": "warfarin", "SMILES": ASPIRIN_ANION, "MW": 179.15, "LogP": -0.025}]
+    ).to_csv(results / "admet_profile.csv", index=False)
+
+    _run(config_path, station_root, enable_plip=False, real_admet=True)
+    run_id, manifest = _latest_manifest(station_root)
+
+    merged = pd.read_csv(results / "admet_profile.csv")
+    assert set(merged["Name"].astype(str)) == {"warfarin", "lig_a"}
+
+    caveat = [
+        w for w in (manifest.get("warnings") or []) if "admet_profile.csv" in str(w)
+    ]
+    assert caveat, f"no mixed-basis caveat in {manifest.get('warnings')}"
+    assert "1 of 2 row(s)" in caveat[0]
+    assert "are not recomputed by this run" in caveat[0]
+
+    from_exports = [
+        w for w in build_run_caveats(run_id)["warnings"] if "admet_profile.csv" in str(w)
+    ]
+    assert from_exports == caveat
+
+
+def test_a_clean_run_records_no_mixed_basis_caveat(pro_station) -> None:
+    station_id, tmp_path = pro_station
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, _run_config(protonation=False))
+    station_root = tmp_path / "workspaces" / station_id
+
+    _run(config_path, station_root, enable_plip=False, real_admet=True)
+    _, manifest = _latest_manifest(station_root)
+
+    assert not [
+        w for w in (manifest.get("warnings") or []) if "admet_profile.csv" in str(w)
+    ]
