@@ -859,6 +859,43 @@ POLICIES = (
 )
 
 
+def count_protein_systems(
+    pdb_ids: Sequence[str], set_name: str = "casf2013_pose_v1"
+) -> int | None:
+    """How many distinct proteins these complexes actually test.
+
+    A binomial interval over *n* complexes assumes *n* independent trials.  The
+    same binding site with a different ligand is substantially the same test, so
+    repeated proteins break that assumption and the true interval is wider than
+    any correctly computed one over the complex count.  Reporting the protein
+    count beside the complex count is what stops a reader taking the interval at
+    face value; computing a cluster-corrected interval instead would be a
+    statistics decision with its own assumptions, and is deliberately not made
+    here.
+
+    The grouping is the set file's ``protein_system``, built by connected
+    components over shared UniProt accessions - so two entries are one protein if
+    they share *any* accession, which merges multi-chain complexes that grouping
+    by the exact accession set would split (thrombin's 1BCU and 1OYT were split
+    that way during construction).  It is therefore the *looser* grouping and
+    gives the lower, more conservative protein count.  ``None`` when the set file
+    cannot be read, never a guess.
+    """
+    try:
+        payload = json.loads(
+            (BENCHMARK_SETS_DIR / f"{set_name}.json").read_text(encoding="utf-8")
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    system_of = {
+        complex_["pdb_id"]: complex_.get("protein_system")
+        for complex_ in payload.get("complexes", [])
+    }
+    systems = {system_of.get(pdb_id) for pdb_id in pdb_ids}
+    systems.discard(None)
+    return len(systems) or None
+
+
 def score_policy(payload: dict[str, Any], policy: str) -> dict[str, Any]:
     """Success rate and RMSD distribution for one selection policy.
 
@@ -899,6 +936,13 @@ def score_policy(payload: dict[str, Any], policy: str) -> dict[str, Any]:
         "policy": policy,
         "n_complexes": len(payload["pdb_ids"]),
         "n_evaluated": evaluated,
+        # Beside the denominator, never instead of it: the interval below
+        # assumes one independent trial per complex, and the set provides at
+        # most this many independent protein systems.
+        "n_protein_systems": count_protein_systems(
+            [row["pdb_id"] for row in per_complex],
+            str(payload.get("set") or "casf2013_pose_v1"),
+        ),
         "n_pass": passed,
         "success_rate_pct": round(100.0 * passed / evaluated, 1) if evaluated else None,
         "median_rmsd_angstrom": round(statistics.median(rmsds), 2) if rmsds else None,
@@ -1084,6 +1128,10 @@ def render_lever_table(summaries: Sequence[dict[str, Any]], baseline_arm: str = 
             if rate is None:
                 return "—"
             text = f"{rate:.1f} % ({scored['n_pass']}/{scored['n_evaluated']})"
+            systems = scored.get("n_protein_systems")
+            if systems is not None and systems < scored["n_evaluated"]:
+                # The complex count is not the number of independent trials.
+                text += f"<br>{systems} proteins"
             if summary["arm"] == baseline_arm and scored.get("success_rate_ci95_pct"):
                 low, high = scored["success_rate_ci95_pct"]
                 estimator = scored.get("success_rate_ci95_estimator", "wilson")

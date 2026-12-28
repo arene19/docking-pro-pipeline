@@ -327,6 +327,61 @@ Denominator 35, not 36: **1Q8U** docked but its RMSD could not be computed
 ("RMSD could not be computed for the redocked pose"), so it is excluded and
 named rather than scored as a failure.
 
+**35 complexes, but 13 proteins — and the interval assumes 35 independent
+trials.** A binomial interval, Clopper-Pearson included, treats each complex as
+an independent test. The same binding site with a different ligand is
+substantially the same test, so **66.4–93.4 % is narrower than the evidence
+supports**, by an amount this document does not know. Twelve of the thirteen
+proteins appear more than once — ten of them three times — and exactly **one** of
+the 35 complexes is a singleton:
+
+| Protein | Complexes | Top-1 verdicts |
+|---|---|---|
+| Acetylcholinesterase | 1E66, 1GPK, 1H23 | pass, pass, **fail** |
+| Thermolysin | 1OS0, 3FCQ, 4TMN | **fail**, pass, pass |
+| Chk1 | 1NVQ, 2BRB, 3JVS | pass, pass, **fail** |
+| Stromelysin-1 | 1HFS, 1SLN, 2D1O | pass, **fail**, **fail** |
+| Orotidine 5'-monophosphate decarboxylase | 1LOL, 1LOQ, 1LOR | pass, pass, pass |
+| α-Thrombin | 1BCU, 1OYT, 3UTU | pass, pass, pass |
+| Neuraminidase | 1F8B, 1F8C, 1F8D | pass, pass, pass |
+| HSP 90-α | 1YC1, 2XDL, 2YKI | pass, pass, pass |
+| Phenylethanolamine N-methyltransferase | 1HNN, 2G70, 2OBF | pass, pass, pass |
+| α-Mannosidase II | 1PS3, 3D4Z, 3EJR | pass, pass, pass |
+| cAMP-dependent protein kinase | 1Q8T, 3AG9 | pass, **fail** |
+| Glutathione S-transferase P1-1 | 10GS, 2GSS | pass, pass |
+| β-Trypsin | 1O3F | pass |
+
+1O3F is the only complex in the subset that tests a protein nothing else tests.
+The excluded 1Q8U belongs to the cAMP-dependent protein kinase group with 1Q8T
+and 3AG9, which is why dropping it leaves the protein count at 13 rather than
+12.
+
+**Every one of the six misses has a passing sibling in the same protein.** That
+is a stronger version of the same problem the published 19 has, where three of
+four misses did: here it is six of six. Whatever is failing on 1H23, 1OS0, 1SLN,
+2D1O, 3AG9 and 3JVS, it is not that the pipeline cannot dock those proteins.
+
+The grouping is the set file's `protein_system`: connected components over shared
+UniProt accessions, so two entries are one protein if they share *any* accession.
+That is the **looser** grouping — it merges multi-chain entries that grouping by
+the exact accession set would split, as thrombin's 1BCU and 1OYT were during
+construction — and therefore gives the lower, more conservative protein count. A
+stricter grouping by binding site or ligand chemotype could reduce it further;
+13 is a ceiling on independence, not an estimate of it.
+
+**No cluster-corrected interval is computed here, deliberately.** That is a
+statistics decision with assumptions of its own, and it would build a more
+authoritative-looking number on top of a result that does not yet reproduce
+run-to-run (4.3). Stating the limitation is honest and sufficient; correcting it
+numerically would not be.
+
+One consequence in the split's favour, and it is the only good news in this
+section: because the split was drawn to keep whole protein systems on one side,
+the repeats are concentrated **here**, in tuning, while **the held-out 58 are 58
+complexes across 58 proteins — one per system**. The subset that will carry any
+published figure does not inherit this defect; the subset used for tuning does,
+which is the right way round.
+
 **The consensus and validity-filtered columns say "not measured", and that
 matters more than any number in the table.** The arm reported 82.9 % for them
 too - identical to plain Vina, which reads as "these levers do nothing". They

@@ -890,6 +890,44 @@ def test_a_rescore_that_scored_nothing_says_so(
     assert "rescored_with" not in payload
 
 
+def test_the_protein_count_is_reported_beside_the_complex_count() -> None:
+    """A binomial interval over 35 complexes assumes 35 independent trials. The
+    tuning subset provides 13 proteins, so the complex count alone overstates
+    the evidence and must never be printed without the protein count."""
+    from docking_pro.validation.pose_levers import count_protein_systems, load_split
+
+    split = load_split()
+    tuning = split["tuning"]
+    systems = count_protein_systems(tuning)
+    assert systems == 13, systems
+    assert systems < len(tuning)
+    # Held-out was built one complex per system, so there it is one-to-one.
+    held_out = split["held_out"]
+    assert count_protein_systems(held_out) == len(held_out)
+
+
+def test_the_protein_count_declines_rather_than_guesses() -> None:
+    from docking_pro.validation.pose_levers import count_protein_systems
+
+    assert count_protein_systems(["10GS"], "no_such_set_at_all") is None
+    assert count_protein_systems([]) is None
+
+
+def test_the_lever_table_prints_the_protein_count() -> None:
+    """Printed beside the rate, so a reader cannot take 29/35 as 35 independent
+    trials without also seeing that it is 13 proteins."""
+    from docking_pro.validation.pose_levers import render_lever_table
+
+    summaries = [_summary("baseline", {"vina_top": 7, "oracle": 9})]
+    summaries[0]["policies"]["vina_top"]["n_protein_systems"] = 4
+    table = render_lever_table(summaries)
+    assert "4 proteins" in table
+
+    # And it is omitted when it would be noise: one protein per complex.
+    summaries[0]["policies"]["vina_top"]["n_protein_systems"] = 10
+    assert "proteins" not in render_lever_table(summaries)
+
+
 # ---------------------------------------------------------------------------
 # The claims finding, checked rather than asserted in prose
 # ---------------------------------------------------------------------------
