@@ -724,21 +724,25 @@ def _render_retention_section(active_station: str) -> None:
                     st.error(str(exc))
                     return
                 if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
-                    from docking_pro.compliance.audit_events import record_audit_event
+                    from docking_pro.compliance.audit_events import (
+                        record_audit_event_best_effort,
+                    )
 
-                    try:
-                        record_audit_event(
-                            "retention_purge_applied",
-                            _scoped_user_id(),
-                            {
-                                "retention_days": result.retention_days,
-                                "runs_purged": len(result.purged),
-                                "bytes_freed": result.total_bytes_freed,
-                                "station_scope": preview_state.get("station_id") or "all",
-                            },
-                        )
-                    except Exception:
-                        pass
+                    # Was ``except Exception: pass`` with no log line, directly
+                    # above an st.success() telling the user "Audit envelopes and
+                    # manifests were preserved." for a purge whose own audit
+                    # record had just been lost without trace.
+                    record_audit_event_best_effort(
+                        "retention_purge_applied",
+                        _scoped_user_id(),
+                        {
+                            "retention_days": result.retention_days,
+                            "runs_purged": len(result.purged),
+                            "bytes_freed": result.total_bytes_freed,
+                            "station_scope": preview_state.get("station_id") or "all",
+                        },
+                        context="retention purge",
+                    )
                 st.session_state.pop("_retention_preview", None)
                 st.success(
                     f"Purged bulk artifacts from {len(result.purged)} run(s) "

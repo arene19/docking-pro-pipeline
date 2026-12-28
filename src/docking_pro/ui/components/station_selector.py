@@ -6,7 +6,7 @@ import os
 
 import streamlit as st
 
-from docking_pro.compliance.audit_events import record_audit_event
+from docking_pro.compliance.audit_events import record_audit_event_best_effort
 from docking_pro.db.workspace_db import grant_station_access
 from docking_pro.licensing.rbac import Permission, Role
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
@@ -34,17 +34,16 @@ def _record_station_event(event_type: str, station_id: str) -> None:
         return
     identity = current_identity()
     actor = identity.email if identity is not None else "local"
-    try:
-        # Conditional on purpose: with no session this records the literal "local",
-        # which is exactly the unverified case the provenance field exists to mark.
-        record_audit_event(
-            event_type,
-            actor,
-            {"station_id": station_id},
-            user_source="authenticated" if identity is not None else "env_fallback",
-        )
-    except Exception as exc:
-        logger.warning("Could not record audit event %s for %s: %s", event_type, station_id, exc)
+    # Conditional on purpose: with no session this records the literal "local",
+    # which is exactly the unverified case the provenance field exists to mark.
+    record_audit_event_best_effort(
+        event_type,
+        actor,
+        {"station_id": station_id},
+        user_source="authenticated" if identity is not None else "env_fallback",
+        context=f"station {station_id}",
+        logger=logger,
+    )
 
 
 def _auto_grant_own_station(station_id: str) -> None:

@@ -38,6 +38,7 @@ import csv
 import hmac
 import io
 import json
+import logging
 import os
 from datetime import datetime, timezone
 from typing import Any
@@ -48,6 +49,9 @@ from docking_pro.compliance.audit_trail import (
     _sign_record,
 )
 from docking_pro.db.workspace_db import insert_audit_event, query_audit_events
+from docking_pro.logging_config import get_logger
+
+_LOGGER = get_logger(__name__)
 
 
 def is_audit_strict() -> bool:
@@ -120,6 +124,58 @@ def record_audit_event(
         hmac=signature,
     )
     return record
+
+
+def record_audit_event_best_effort(
+    event_type: str,
+    user: str,
+    detail: dict[str, Any],
+    *,
+    user_source: str | None = None,
+    context: str = "",
+    logger: logging.Logger | None = None,
+) -> dict[str, Any] | None:
+    """Record an audit event without letting a bookkeeping failure break the
+    action being audited -- unless ``DOCKING_PRO_AUDIT_STRICT=1``, in which case
+    the failure propagates, which is what that variable means.
+
+    Returns the record, or ``None`` when the write failed and strict mode is off.
+
+    Every call site that wants best-effort behaviour goes through here. Before
+    this existed each one wrote its own ``try``/``except Exception`` + log, and
+    only two of twelve -- ``shared/sso.py`` and ``ui/components/user_management.py``
+    -- remembered to consult :func:`is_audit_strict` first. The other ten
+    swallowed the failure in strict mode too, so a customer's QA could set the
+    variable and still be told an action was recorded when its record was lost.
+    ``ui/components/admin_tab.py`` was the worst of them: ``except Exception:
+    pass``, no log line, and the next statement told the user "Purged bulk
+    artifacts from N run(s) ... Audit envelopes and manifests were preserved."
+
+    ``record_audit_event`` itself deliberately does not swallow, so the decision
+    has always belonged to the caller. The point of this helper is that the
+    decision is now made once, in the module that documents the variable, rather
+    than re-made correctly or incorrectly at each site.
+
+    ``context`` is appended to the log line so a swallowed failure can still be
+    traced to the action it was recording.
+    """
+    try:
+        return record_audit_event(
+            event_type, user, detail, user_source=user_source
+        )
+    except Exception as exc:  # noqa: BLE001 — the swallow is the whole point
+        if is_audit_strict():
+            raise
+        log = logger or _LOGGER
+        suffix = f" ({context})" if context else ""
+        log.warning(
+            "Could not record audit event %s for %s%s: %s",
+            event_type,
+            user,
+            suffix,
+            exc,
+        )
+        return None
 
 
 def verify_audit_event(row: dict[str, Any]) -> dict[str, Any]:
