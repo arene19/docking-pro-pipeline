@@ -563,7 +563,50 @@ def _arm_payload(
 # ---------------------------------------------------------------------------
 
 
-def rescore_arm(payload: dict[str, Any], engines: Sequence[str] = ("vinardo",)) -> dict[str, Any]:
+def _phase_checkpoint(
+    payload: dict[str, Any],
+    phase: str,
+    index: int,
+    total: int,
+    run: dict[str, Any],
+    progress: Callable[[str], None] | None,
+    checkpoint_path: str | Path | None,
+) -> None:
+    """Report and persist after each complex of a post-docking pass.
+
+    The docking pass was given progress output and a per-complex checkpoint
+    early, because losing a 30-minute window hurts.  The rescore and validity
+    passes were not, and that turned out to be the worse omission: on
+    2026-12-28 the validity pass spent 17 minutes inside PoseBusters' conformer
+    generation for one ligand while printing nothing and writing nothing, so
+    from outside it was **indistinguishable from a hang** - not in the log, not
+    in TMPDIR, not in the process's open files.  A master chat sequencing four
+    jobs behind it had to be told "running, position unknown", which is not an
+    answer anyone can plan on.
+
+    A silent pass is therefore a reporting defect, not merely an inconvenience,
+    and the remedy is the same one the docking pass already had: say which
+    complex finished, and leave the partial result on disk so stopping the pass
+    costs the current complex rather than all of them.
+    """
+    payload[f"{phase}_n_done"] = index
+    # Disk first, then the log line.  A reader who sees "[2/3] done" and opens
+    # the checkpoint must find two complexes in it; reporting first would put
+    # the log ahead of the data, which is the same mismatch in miniature.
+    if checkpoint_path is not None:
+        Path(checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(checkpoint_path, json.dumps(payload, indent=1) + "\n")
+    if progress is not None:
+        progress(f"[{index}/{total}] {run.get('pdb_id', '?')}/{phase}: done")
+
+
+def rescore_arm(
+    payload: dict[str, Any],
+    engines: Sequence[str] = ("vinardo",),
+    *,
+    progress: Callable[[str], None] | None = None,
+    checkpoint_path: str | Path | None = None,
+) -> dict[str, Any]:
     """Score every stored pose with one or more Vina-family functions.
 
     This is rescoring, not re-docking and not minimisation: each pose's
@@ -574,41 +617,51 @@ def rescore_arm(payload: dict[str, Any], engines: Sequence[str] = ("vinardo",)) 
     """
     from vina import Vina
 
-    for run in payload["runs"]:
-        if not run.get("poses") or not run.get("receptor_pdbqt") or not run.get("docked_pdbqt"):
-            continue
-        blocks = split_pdbqt_models(run["docked_pdbqt"])
-        center = run.get("box_center")
-        size = run.get("box_size")
-        if not center or not size:
-            continue
-        for engine in engines:
-            started = time.monotonic()
-            try:
-                vina = Vina(sf_name=str(engine), cpu=1, seed=42, verbosity=0)
-                vina.set_receptor(run["receptor_pdbqt"])
-                vina.compute_vina_maps(center=[float(c) for c in center],
-                                       box_size=[float(s) for s in size])
-            except Exception as exc:  # noqa: BLE001
-                run.setdefault("rescore_errors", {})[engine] = str(exc)
+    total = len(payload["runs"])
+    for index, run in enumerate(payload["runs"], start=1):
+        # ``continue`` inside the try still runs the finally, so a complex that
+        # is skipped for want of poses or a box is still reported and still
+        # advances the checkpoint - a pass that goes quiet on the skips looks
+        # exactly like one that has stopped.
+        try:
+            if not run.get("poses") or not run.get("receptor_pdbqt") or not run.get("docked_pdbqt"):
                 continue
-            for pose, block in zip(run["poses"], blocks):
-                handle = tempfile.NamedTemporaryFile(
-                    prefix="rescore_", suffix=".pdbqt", delete=False, mode="w", encoding="utf-8"
-                )
+            blocks = split_pdbqt_models(run["docked_pdbqt"])
+            center = run.get("box_center")
+            size = run.get("box_size")
+            if not center or not size:
+                continue
+            for engine in engines:
+                started = time.monotonic()
                 try:
-                    handle.write(block)
-                    handle.close()
-                    vina.set_ligand_from_file(handle.name)
-                    pose.setdefault("rescores", {})[engine] = round(float(vina.score()[0]), 3)
+                    vina = Vina(sf_name=str(engine), cpu=1, seed=42, verbosity=0)
+                    vina.set_receptor(run["receptor_pdbqt"])
+                    vina.compute_vina_maps(center=[float(c) for c in center],
+                                           box_size=[float(s) for s in size])
                 except Exception as exc:  # noqa: BLE001
-                    pose.setdefault("rescores", {})[engine] = None
                     run.setdefault("rescore_errors", {})[engine] = str(exc)
-                finally:
+                    continue
+                for pose, block in zip(run["poses"], blocks):
+                    handle = tempfile.NamedTemporaryFile(
+                        prefix="rescore_", suffix=".pdbqt", delete=False, mode="w", encoding="utf-8"
+                    )
                     try:
-                        Path(handle.name).unlink()
-                    except OSError:
-                        pass
+                        handle.write(block)
+                        handle.close()
+                        vina.set_ligand_from_file(handle.name)
+                        pose.setdefault("rescores", {})[engine] = round(float(vina.score()[0]), 3)
+                    except Exception as exc:  # noqa: BLE001
+                        pose.setdefault("rescores", {})[engine] = None
+                        run.setdefault("rescore_errors", {})[engine] = str(exc)
+                    finally:
+                        try:
+                            Path(handle.name).unlink()
+                        except OSError:
+                            pass
+                run.setdefault("rescore_seconds", {})[engine] = round(time.monotonic() - started, 2)
+        finally:
+            _phase_checkpoint(payload, "rescore", index, total, run,
+                              progress, checkpoint_path)
             run.setdefault("rescore_seconds", {})[engine] = round(time.monotonic() - started, 2)
     payload.setdefault("rescored_with", []).extend(
         e for e in engines if e not in payload.get("rescored_with", [])
@@ -616,30 +669,50 @@ def rescore_arm(payload: dict[str, Any], engines: Sequence[str] = ("vinardo",)) 
     return payload
 
 
-def validate_arm(payload: dict[str, Any], *, compute_strain: bool = True) -> dict[str, Any]:
-    """Run the shipped pose-validity checks on every stored pose."""
+def validate_arm(
+    payload: dict[str, Any],
+    *,
+    compute_strain: bool = True,
+    progress: Callable[[str], None] | None = None,
+    checkpoint_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Run the shipped pose-validity checks on every stored pose.
+
+    This is the slowest pass in the harness and the least predictable: its cost
+    is set by RDKit's willingness to embed each ligand, not by the number of
+    poses, so one awkward molecule can cost more than the other thirty-five
+    complexes together.  Hence the per-complex progress and checkpoint.
+    """
     from docking_pro.pipeline.pose_validity import check_pose_from_pdbqt, posebusters_available
 
     payload["pose_validity_checker"] = "posebusters" if posebusters_available() else "builtin"
-    for run in payload["runs"]:
-        if not run.get("poses") or not run.get("docked_pdbqt"):
-            continue
-        started = time.monotonic()
-        for pose in run["poses"]:
-            try:
-                verdict = check_pose_from_pdbqt(
-                    run["docked_pdbqt"],
-                    reference_smiles=run.get("native_smiles"),
-                    receptor_path=run.get("receptor_pdbqt"),
-                    box_center=run.get("box_center"),
-                    box_size=run.get("box_size"),
-                    model_index=int(pose["mode_index"]) - 1,
-                    compute_strain=compute_strain,
-                )
-                pose["validity"] = verdict.as_dict()
-            except Exception as exc:  # noqa: BLE001
-                pose["validity"] = {"valid": None, "error": str(exc)}
-        run["validity_seconds"] = round(time.monotonic() - started, 2)
+    total = len(payload["runs"])
+    for index, run in enumerate(payload["runs"], start=1):
+        # ``continue`` inside the try still runs the finally, so a complex
+        # skipped for want of poses is reported too: a pass that goes quiet on
+        # the skips looks exactly like one that has stopped.
+        try:
+            if not run.get("poses") or not run.get("docked_pdbqt"):
+                continue
+            started = time.monotonic()
+            for pose in run["poses"]:
+                try:
+                    verdict = check_pose_from_pdbqt(
+                        run["docked_pdbqt"],
+                        reference_smiles=run.get("native_smiles"),
+                        receptor_path=run.get("receptor_pdbqt"),
+                        box_center=run.get("box_center"),
+                        box_size=run.get("box_size"),
+                        model_index=int(pose["mode_index"]) - 1,
+                        compute_strain=compute_strain,
+                    )
+                    pose["validity"] = verdict.as_dict()
+                except Exception as exc:  # noqa: BLE001
+                    pose["validity"] = {"valid": None, "error": str(exc)}
+            run["validity_seconds"] = round(time.monotonic() - started, 2)
+        finally:
+            _phase_checkpoint(payload, "validity", index, total, run,
+                              progress, checkpoint_path)
     return payload
 
 

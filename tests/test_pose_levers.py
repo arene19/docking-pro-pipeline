@@ -698,6 +698,152 @@ def test_the_checkpoint_is_written_through_the_atomic_writer(
 
 
 # ---------------------------------------------------------------------------
+# The post-docking passes must be visible from outside while they run
+# ---------------------------------------------------------------------------
+
+
+_TWO_MODEL_PDBQT = """\
+MODEL 1
+REMARK VINA RESULT:    -8.1      0.000      0.000
+ATOM      1  C   LIG d   1       1.000   1.000   1.000  0.00  0.00    +0.000 C
+ENDMDL
+MODEL 2
+REMARK VINA RESULT:    -7.2      1.400      2.100
+ATOM      1  C   LIG d   1       2.000   1.000   1.000  0.00  0.00    +0.000 C
+ENDMDL
+"""
+
+
+def _payload_with_runs(tmp_path: Path, n: int) -> dict:
+    docked = tmp_path / "docked.pdbqt"
+    docked.write_text(_TWO_MODEL_PDBQT, encoding="utf-8")
+    receptor = tmp_path / "rec.pdbqt"
+    receptor.write_text("ATOM      1  N   ALA A   1       0.000   0.000   0.000\n",
+                        encoding="utf-8")
+    return {
+        "arm": "t",
+        "runs": [
+            {
+                "pdb_id": f"X{i:03d}",
+                "docked_pdbqt": str(docked),
+                "receptor_pdbqt": str(receptor),
+                "box_center": [0.0, 0.0, 0.0],
+                "box_size": [20.0, 20.0, 20.0],
+                "poses": [
+                    {"mode_index": 1, "vina_affinity": -8.1},
+                    {"mode_index": 2, "vina_affinity": -7.2},
+                ],
+            }
+            for i in range(n)
+        ],
+    }
+
+
+def test_the_validity_pass_reports_and_checkpoints_each_complex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The defect this fixes: on 2026-12-28 the validity pass ran 17 minutes
+    silently and could not be told apart from a hang, because it logged nothing
+    and wrote nothing until it returned.
+    """
+    from docking_pro.pipeline import pose_validity
+    from docking_pro.validation.pose_levers import validate_arm
+
+    class _Verdict:
+        def as_dict(self) -> dict:
+            return {"valid": True, "checks": {}}
+
+    monkeypatch.setattr(pose_validity, "posebusters_available", lambda: True)
+    monkeypatch.setattr(
+        pose_validity, "check_pose_from_pdbqt", lambda *a, **k: _Verdict()
+    )
+
+    payload = _payload_with_runs(tmp_path, 3)
+    checkpoint = tmp_path / "arms" / "t.json"
+    seen: list[str] = []
+    n_done_at_each_step: list[int] = []
+
+    def progress(message: str) -> None:
+        seen.append(message)
+        n_done_at_each_step.append(
+            json.loads(checkpoint.read_text(encoding="utf-8"))["validity_n_done"]
+            if checkpoint.is_file()
+            else -1
+        )
+
+    validate_arm(payload, progress=progress, checkpoint_path=checkpoint)
+
+    assert [m.split()[0] for m in seen] == ["[1/3]", "[2/3]", "[3/3]"]
+    # The checkpoint is written before the next complex starts, not at the end.
+    assert n_done_at_each_step == [1, 2, 3]
+    assert json.loads(checkpoint.read_text(encoding="utf-8"))["validity_n_done"] == 3
+    assert all(p["validity"]["valid"] is True
+               for run in payload["runs"] for p in run["poses"])
+
+
+def test_a_skipped_complex_is_still_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pass that goes quiet on the complexes it skips looks exactly like one
+    that has stopped, so the skip must advance the counter too."""
+    from docking_pro.pipeline import pose_validity
+    from docking_pro.validation.pose_levers import validate_arm
+
+    monkeypatch.setattr(pose_validity, "posebusters_available", lambda: True)
+    monkeypatch.setattr(pose_validity, "check_pose_from_pdbqt",
+                        lambda *a, **k: pytest.fail("should not be called"))
+
+    payload = _payload_with_runs(tmp_path, 2)
+    for run in payload["runs"]:
+        run["poses"] = []
+    seen: list[str] = []
+    validate_arm(payload, progress=seen.append, checkpoint_path=tmp_path / "t.json")
+    assert len(seen) == 2
+    assert payload["validity_n_done"] == 2
+
+
+def test_the_rescore_pass_reports_and_checkpoints_each_complex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same guarantee for the rescore pass, with a stand-in for Vina so the
+    test does not need the engine installed."""
+    import sys
+    import types
+
+    class _FakeVina:
+        def __init__(self, **kwargs: object) -> None:
+            self.kwargs = kwargs
+
+        def set_receptor(self, path: str) -> None:
+            self.receptor = path
+
+        def compute_vina_maps(self, center: list, box_size: list) -> None:
+            self.center = center
+
+        def set_ligand_from_file(self, path: str) -> None:
+            self.ligand = path
+
+        def score(self) -> list[float]:
+            return [-6.25, 0.0, 0.0]
+
+    monkeypatch.setitem(sys.modules, "vina", types.SimpleNamespace(Vina=_FakeVina))
+    from docking_pro.validation.pose_levers import rescore_arm
+
+    payload = _payload_with_runs(tmp_path, 3)
+    checkpoint = tmp_path / "t.json"
+    seen: list[str] = []
+    rescore_arm(payload, engines=["vinardo"], progress=seen.append,
+                checkpoint_path=checkpoint)
+
+    assert [m.split()[0] for m in seen] == ["[1/3]", "[2/3]", "[3/3]"]
+    assert json.loads(checkpoint.read_text(encoding="utf-8"))["rescore_n_done"] == 3
+    # The pass still does its actual job.
+    assert payload["rescored_with"] == ["vinardo"]
+    assert all(p["rescores"]["vinardo"] == -6.25
+               for run in payload["runs"] for p in run["poses"])
+
+
+# ---------------------------------------------------------------------------
 # The claims finding, checked rather than asserted in prose
 # ---------------------------------------------------------------------------
 

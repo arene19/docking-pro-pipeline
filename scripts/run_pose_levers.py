@@ -99,7 +99,12 @@ def cmd_rescore(args: argparse.Namespace) -> int:
     path = _arm_path(args, args.arm)
     payload = json.loads(path.read_text(encoding="utf-8"))
     engines = [e.strip() for e in args.engines.split(",") if e.strip()]
-    payload = rescore_arm(payload, engines=engines)
+    payload = rescore_arm(
+        payload,
+        engines=engines,
+        progress=lambda message: print(message, flush=True),
+        checkpoint_path=path,
+    )
     atomic_write_text(path, json.dumps(payload, indent=1) + "\n")
     print(f"rescored {len(payload['runs'])} complexes with {engines} -> {path}")
     return 0
@@ -111,7 +116,12 @@ def cmd_validity(args: argparse.Namespace) -> int:
 
     path = _arm_path(args, args.arm)
     payload = json.loads(path.read_text(encoding="utf-8"))
-    payload = validate_arm(payload, compute_strain=not args.no_strain)
+    payload = validate_arm(
+        payload,
+        compute_strain=not args.no_strain,
+        progress=lambda message: print(message, flush=True),
+        checkpoint_path=path,
+    )
     atomic_write_text(path, json.dumps(payload, indent=1) + "\n")
     print(f"checked poses with {payload.get('pose_validity_checker')} -> {path}")
     return 0
