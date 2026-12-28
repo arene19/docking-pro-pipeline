@@ -20,7 +20,7 @@
         "measured_median_rmsd_angstrom": 1.07,
         "min_evaluated_fraction": 0.9,
         "set_on": "2026-12-26",
-        "reason": "Measured 78.9 % (15/19) on 2026-12-06 and reproduced to three decimals. The 95 % CI on n=19 is roughly 56-93 %, so the floor sits at 70 %: below the lower end of ordinary sampling noise for this n, but far above the ~50 % a broken prep or box step would produce. Median RMSD is floored at 1.6 A against a measured 1.07 A for the same reason — a pipeline that still passes 15 complexes but drifts every pose half an angstrom has regressed."
+        "reason": "Measured 78.9 % (15/19) on 2026-12-06 and reproduced to three decimals. The 95 % CI on n=19 is roughly 56-93 %, so the floor sits at 70 %: below the lower end of ordinary sampling noise for this n, but far above the ~50 % a broken prep or box step would produce. Median RMSD is floored at 1.6 A against a measured 1.07 A for the same reason \u2014 a pipeline that still passes 15 complexes but drifts every pose half an angstrom has regressed."
       }
     },
     "determinism": {
@@ -66,11 +66,36 @@
       }
     },
     "performance": {
-      "baseline_seconds_per_compound": null,
-      "max_seconds_per_compound": null,
+      "baseline_seconds_per_compound": 9.05,
+      "max_seconds_per_compound": 45.2,
       "slowdown_factor": 5.0,
-      "set_on": "2026-12-26",
-      "reason": "Still null after the first full run, deliberately. Per-chunk throughput on that run varied 3.1-4.9x, and the cause is the chemistry rather than the machine -- seconds per compound correlates with the chunk's mean heavy-atom count at r = +0.92 -- so a single seconds-per-compound figure depends on which molecules a run happens to contain and is not a property of the code. The same run also had two per-compound runtimes rejected as clock artefacts after the host slept. A ceiling off that would be a number we invented. docs/reviews/PROMPT-Q8-timing-baseline.txt exists to produce a median and a spread on a quiet machine; until it runs, the gate reports this as skipped and never as passed."
+      "set_on": "2026-12-28",
+      "reason": "Measured 2026-12-28 on a quiet machine: median 9.05 s/compound over FIVE repeats of the smoke protocol, range 9.00-9.08, a run-to-run spread of 1.01x. No repeat was voided. Ceiling is the median x 5. Q2 left this null because its one run varied 3.1-4.9x between chunks, but that was CHUNK-to-chunk variation over DIFFERENT molecules (s/compound tracks mean heavy-atom count at r = +0.92), not run-to-run variation over the same ones. Holding the compound set fixed removes the chemistry term entirely, and what is left on a quiet box is 1 %. That is why a per-chunk figure could never found a gate and a per-run figure on a pinned cut can. Headroom: the threshold clears the observed noise floor 4.96x over and the ceiling sits 4.99x above the worst counted repeat, against a required 2x for each. One basis note so the arithmetic checks out: this gate divides the benchmark's own wall_clock_seconds by the compound count, which runs 0.091 s/compound lower than the figure above because it excludes interpreter start and imports (gate-basis median 8.96, same 1.01x spread). So the 45.2 ceiling is 5.05x the gate's own metric rather than exactly 5.00x. See docs/decisions/SCREENING_TIMING_BASELINE.md.",
+      "baseline_docking_params": {
+        "exhaustiveness": 8,
+        "num_modes": 9,
+        "num_conformers": 20,
+        "n_cpu": null
+      },
+      "baseline_protocol": {
+        "screening_set": "pdb_ccd_screen_v1",
+        "target_keys": [
+          "cdk2"
+        ],
+        "compounds_per_target_limit": 40
+      },
+      "baseline_host": "One workstation: Windows 11 host, Docker Desktop WSL2, image docking-pro:1.0.4-dev (sha256:4e597251b3e5a4d2565858267b57ad5bff7bd5a17ffcc1e99c05dee9836cee3d), 8 cores visible to the container of 16 logical host cores, tree mounted at /app. The long-lived docking-pro-api service was up and idle throughout; nothing else was running, checked before each repeat and never during one. Never measured on a GitHub-hosted runner, so it guards a gross regression on comparable hardware and nothing finer.",
+      "scope": "THIS CEILING COVERS THE CUT-DOWN cdk2 RUN ONLY, and the comparability check enforces that rather than trusting it. The FULL three-target set is NOT gated for wall clock and is not measured: it took 86 117 s on 2026-12-26, so the three repeats a median needs are about three days of exclusive machine time. Closing that gap costs machine days, not a better harness. Also note that as of 2026-12-28 no CI job runs this protocol: ci.yml has no screening gate at all and the nightly one runs three targets at --limit 300 and exhaustiveness 16, which this check correctly reports as not comparable. Until a nightly leg runs the protocol above with --fail-on-incomparable, this floor guards the command a human runs by hand.",
+      "measured_2026_12_28": {
+        "median_seconds_per_compound": 9.05,
+        "min_seconds_per_compound": 9.0,
+        "max_seconds_per_compound": 9.08,
+        "spread_factor": 1.01,
+        "n_repeats_counted": 5,
+        "n_repeats_void": 0,
+        "gate_basis_median_seconds_per_compound": 8.96,
+        "note": "Median and range, never a mean. Clocks reconciled either side of every repeat: monotonic and wall agreed to under 0.03 s against a ~5.6 s tolerance, and the host's own wall clock put each repeat 1.3-1.8 s longer than the container's monotonic, which is container start and teardown outside the measured interval. No repeat slept."
+      }
     }
   },
   "history": [
@@ -93,6 +118,12 @@
       "date": "2026-12-26",
       "change": "redocking accuracy floors are applied only to runs of at least 20 complexes (accuracy_floors_min_complexes); smaller runs report skip.",
       "reason": "Running the per-PR gate end to end for the first time showed it failing on a clean tree: 66.7 % success and a 0.75 evaluated fraction over 4 complexes, both arithmetic artefacts of the subset rather than regressions. No floor was lowered; the full-set floors are unchanged and still apply nightly."
+    },
+    {
+      "date": "2026-12-28",
+      "change": "screening.performance set from a measured run: baseline 9.05 s/compound, ceiling 45.2, with baseline_docking_params and baseline_protocol recorded so the gate can check comparability instead of assuming it. No floor was lowered - this was null before.",
+      "reason": "Five repeats of the smoke protocol on a quiet machine gave a median of 9.05 s/compound with a 1.01x run-to-run spread, so a 5x ceiling clears the noise floor 4.96x over. Q2's 3.1-4.9x was between chunks of differing chemistry within one run, not between runs of a fixed set, which is why it could not support a gate and this can. The full three-target run stays ungated for wall clock and the scope field says so.",
+      "by": "Q8 timing-baseline workstream"
     }
   ]
 }

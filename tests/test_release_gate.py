@@ -17,6 +17,8 @@ import pytest
 
 from docking_pro.validation.release_gate import (
     DEFAULT_FLOORS_PATH,
+    SKIP_NOT_COMPARABLE,
+    SKIP_NO_FLOOR,
     check_determinism,
     check_redocking,
     check_redocking_performance,
@@ -335,6 +337,101 @@ def test_screening_wall_clock_gate_fires_on_a_large_slowdown() -> None:
     assert not slow.ok
 
 
+def _screening_protocol_floors(**protocol) -> dict:
+    """Floors whose screening ceiling records the protocol it was measured on."""
+    floors = _floors()
+    floors["screening"]["performance"].update(
+        {
+            "baseline_docking_params": {
+                "exhaustiveness": 8,
+                "num_modes": 9,
+                "num_conformers": 20,
+                "n_cpu": None,
+            },
+            "baseline_protocol": {
+                "screening_set": "pdb_ccd_screen_v1",
+                "target_keys": ["cdk2"],
+                "compounds_per_target_limit": 40,
+                **protocol,
+            },
+        }
+    )
+    return floors
+
+
+def _screening_run(
+    *,
+    total_seconds: float = 440.0,
+    n_total: int = 40,
+    exhaustiveness: int = 8,
+    screening_set: str = "pdb_ccd_screen_v1",
+    target_keys: list[str] | None = None,
+    limit: int | None = 40,
+) -> dict:
+    """A screening payload carrying the protocol fields the gate now checks."""
+    payload = _screening_payload(total_seconds=total_seconds, n_total=n_total, n_scored=n_total)
+    payload["screening_set"] = {"name": screening_set}
+    payload["settings"] = {
+        "docking_params": {
+            "exhaustiveness": exhaustiveness,
+            "num_modes": 9,
+            "num_conformers": 20,
+            "n_cpu": None,
+        },
+        "target_keys": target_keys if target_keys is not None else ["cdk2"],
+        "compounds_per_target_limit": limit,
+    }
+    payload["summary"]["per_target"][0]["wall_clock_seconds"] = total_seconds
+    return payload
+
+
+def test_a_matching_screening_protocol_is_judged_against_the_ceiling() -> None:
+    floors = _screening_protocol_floors()
+    ok = check_screening_performance(_screening_run(total_seconds=440.0), floors)
+    assert ok.ok, ok.render()
+    assert not ok.skipped, ok.render()
+    slow = check_screening_performance(_screening_run(total_seconds=4000.0), floors)
+    assert not slow.ok, slow.render()
+
+
+@pytest.mark.parametrize(
+    "difference, expected",
+    [
+        ({"exhaustiveness": 16}, "exhaustiveness"),
+        ({"screening_set": "some_other_set"}, "set"),
+        ({"target_keys": ["cdk2", "thrombin"]}, "targets"),
+        ({"limit": None}, "per-target limit"),
+    ],
+)
+def test_a_screening_run_on_another_protocol_is_skipped_not_compared(
+    difference: dict, expected: str
+) -> None:
+    """Composition drives this number, so a different cut is a different measurement.
+
+    Each of these would otherwise be read as a speed-up or a slowdown. A full
+    run of three targets is slower per compound than a 40-compound cut of cdk2
+    for reasons that have nothing to do with a regression, and the gate must
+    say so rather than congratulate itself.
+    """
+    floors = _screening_protocol_floors()
+    report = check_screening_performance(
+        _screening_run(total_seconds=40000.0, **difference), floors
+    )
+    assert report.ok, "an incomparable run must not fail the gate"
+    assert len(report.skipped) == 1, report.render()
+    detail = report.skipped[0].detail
+    assert "Not comparable" in detail
+    assert expected in detail
+
+
+def test_an_older_floors_file_without_a_screening_protocol_still_applies_its_ceiling() -> None:
+    """Recording no protocol must stop the gate over-claiming, not start failing it."""
+    report = check_screening_performance(
+        _screening_run(total_seconds=40000.0, exhaustiveness=16), _floors()
+    )
+    assert not report.ok, report.render()
+
+
 # --------------------------------------------------------------------------
 # determinism
 # --------------------------------------------------------------------------
@@ -506,7 +603,8 @@ def test_cli_exits_zero_on_a_good_run(tmp_path: Path) -> None:
     repeat = _write(tmp_path, "b.json", _redock_payload())
     result = _run_cli(tmp_path, "--redock", good, "--redock-repeat", repeat)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "All gates passed" in result.stdout
+    assert "that could run passed" in result.stdout
+    assert "NO GATE RAN" not in result.stdout
 
 
 def test_cli_exits_non_zero_when_a_floor_is_breached(tmp_path: Path) -> None:
@@ -573,3 +671,214 @@ def test_cli_rejects_a_results_file_that_is_not_json(tmp_path: Path, flag: str) 
     result = _run_cli(tmp_path, flag, str(broken))
     assert result.returncode != 0
     assert "not valid JSON" in (result.stdout + result.stderr)
+
+
+# --------------------------------------------------------------------------
+# skipped is not passed, and "could not compare" is not "no floor"
+# --------------------------------------------------------------------------
+
+
+def test_a_null_floor_and_an_incomparable_run_skip_for_different_reasons() -> None:
+    """Both skip. Only one of them means a configured gate guarded nothing."""
+    no_floor = _floors()
+    no_floor["screening"]["performance"] = {
+        "baseline_seconds_per_compound": None,
+        "max_seconds_per_compound": None,
+        "slowdown_factor": 5.0,
+    }
+    null_report = check_screening_performance(_screening_run(), no_floor)
+    assert len(null_report.skipped) == 1
+    assert null_report.skipped[0].skip_kind == SKIP_NO_FLOOR
+    assert null_report.incomparable == []
+
+    mismatch = check_screening_performance(
+        _screening_run(exhaustiveness=16), _screening_protocol_floors()
+    )
+    assert len(mismatch.skipped) == 1
+    assert mismatch.skipped[0].skip_kind == SKIP_NOT_COMPARABLE
+    assert len(mismatch.incomparable) == 1
+
+
+def test_the_redocking_comparability_skips_are_also_classified() -> None:
+    """The cut-down smoke run's two by-design skips are comparability skips."""
+    report = check_redocking(_redock_payload(n_attempted=4, n_evaluated=3), _floors())
+    accuracy = [r for r in report.skipped if r.name.endswith(".accuracy")]
+    assert accuracy and accuracy[0].skip_kind == SKIP_NOT_COMPARABLE
+
+    perf = check_redocking_performance(
+        _redock_payload(
+            docking_params={
+                "exhaustiveness": 8,
+                "num_modes": 9,
+                "num_conformers": 4,
+                "n_cpu": 1,
+            }
+        ),
+        _floors(),
+    )
+    assert len(perf.incomparable) == 1
+
+
+def test_a_report_where_nothing_ran_does_not_headline_as_passed() -> None:
+    """The headline is the part that gets quoted out of context.
+
+    ``ok`` stays true — a skip is not a failure and this does not change that —
+    but a reader skimming the top of the output must not come away believing a
+    run was guarded when every single check declined to run.
+    """
+    floors = {
+        "screening": {
+            "engines": {},
+            "performance": {
+                "baseline_seconds_per_compound": None,
+                "max_seconds_per_compound": None,
+            },
+        }
+    }
+    report = check_screening(_screening_run(), floors)
+    check_screening_performance(_screening_run(), floors, report=report)
+    assert report.ok
+    assert not [r for r in report.results if r.status in ("pass", "fail")]
+    rendered = report.render()
+    assert "NO GATE RAN" in rendered
+    assert "All gates passed" not in rendered
+
+
+def test_the_rendered_report_marks_an_incomparable_gate_distinctly() -> None:
+    report = check_screening_performance(
+        _screening_run(target_keys=["cdk2", "thrombin"]), _screening_protocol_floors()
+    )
+    rendered = report.render()
+    assert "NOT COMPARABLE" in rendered
+    assert "guards nothing for ever" in rendered
+
+
+def test_the_verdict_json_counts_incomparable_gates_separately() -> None:
+    report = check_screening_performance(
+        _screening_run(exhaustiveness=16), _screening_protocol_floors()
+    )
+    payload = report.as_dict()
+    assert payload["n_skipped"] == 1
+    assert payload["n_incomparable"] == 1
+    assert payload["results"][0]["skip_kind"] == SKIP_NOT_COMPARABLE
+
+
+def test_cli_fail_on_incomparable_fires_on_a_floor_that_cannot_be_applied(
+    tmp_path: Path,
+) -> None:
+    """The guard against a gate that reports green because it could not compare."""
+    floors = _write(tmp_path, "floors.json", _screening_protocol_floors())
+    run = _write(tmp_path, "screen.json", _screening_run(exhaustiveness=16))
+    result = _run_cli(
+        tmp_path, "--screening", run, "--floors", floors, "--fail-on-incomparable"
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "could not be applied to this run" in result.stderr
+    assert "exhaustiveness" in result.stderr
+
+
+def test_cli_fail_on_incomparable_tolerates_a_floor_that_is_null_on_purpose(
+    tmp_path: Path,
+) -> None:
+    """EF@1% is null by design; that must not fail a step guarding comparability."""
+    floors_payload = _screening_protocol_floors()
+    floors_payload["screening"]["engines"]["vina"]["min_mean_ef_1pct"] = None
+    floors = _write(tmp_path, "floors.json", floors_payload)
+    run = _write(tmp_path, "screen.json", _screening_run())
+    result = _run_cli(
+        tmp_path, "--screening", run, "--floors", floors, "--fail-on-incomparable"
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "No floor set" in result.stdout
+
+
+def test_cli_fail_on_skip_still_fires_on_a_null_floor(tmp_path: Path) -> None:
+    floors_payload = _screening_protocol_floors()
+    floors_payload["screening"]["engines"]["vina"]["min_mean_ef_1pct"] = None
+    floors = _write(tmp_path, "floors.json", floors_payload)
+    run = _write(tmp_path, "screen.json", _screening_run())
+    result = _run_cli(tmp_path, "--screening", run, "--floors", floors, "--fail-on-skip")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "did not run" in result.stderr
+
+
+# --------------------------------------------------------------------------
+# the shipped screening wall-clock floor, measured 2026-12-28
+# --------------------------------------------------------------------------
+
+
+def test_the_shipped_screening_ceiling_records_the_protocol_it_was_measured_on() -> None:
+    """A ceiling with no protocol beside it cannot be checked, and for screening
+    the compound composition is most of the protocol."""
+    perf = load_floors()["screening"]["performance"]
+    assert perf["baseline_seconds_per_compound"] == 9.05
+    assert perf["max_seconds_per_compound"] == 45.2
+    assert perf["baseline_docking_params"]["exhaustiveness"] == 8
+    assert perf["baseline_protocol"] == {
+        "screening_set": "pdb_ccd_screen_v1",
+        "target_keys": ["cdk2"],
+        "compounds_per_target_limit": 40,
+    }
+    # The measured block must carry a median and a spread and no mean.
+    measured = perf["measured_2026_12_28"]
+    assert measured["n_repeats_counted"] >= 3
+    assert measured["spread_factor"] == 1.01
+    assert not any("mean" in key for key in measured)
+
+
+def test_the_shipped_screening_ceiling_is_its_stated_multiple_of_its_baseline() -> None:
+    """Loosening one of the two without the other would otherwise pass quietly."""
+    perf = load_floors()["screening"]["performance"]
+    baseline = perf["baseline_seconds_per_compound"]
+    factor = perf["slowdown_factor"]
+    assert perf["max_seconds_per_compound"] == pytest.approx(baseline * factor, abs=0.05)
+
+
+def test_the_shipped_screening_ceiling_says_the_full_run_is_not_gated() -> None:
+    """The gap is the kind a later reader must not have to rediscover."""
+    perf = load_floors()["screening"]["performance"]
+    assert "full" in perf["scope"].lower()
+    assert "not gated" in perf["scope"].lower() or "NOT gated" in perf["scope"]
+
+
+def test_a_run_at_the_measured_protocol_is_judged_by_the_shipped_floors() -> None:
+    """End to end against the real floors file, in both directions.
+
+    The numbers are the ones actually measured on 2026-12-28: 40 compounds in
+    about 359 s. A run five times slower must fail.
+    """
+    floors = load_floors()
+    ok = check_screening_performance(
+        _screening_run(total_seconds=359.1, n_total=40), floors
+    )
+    assert ok.ok and not ok.skipped, ok.render()
+
+    slow = check_screening_performance(
+        _screening_run(total_seconds=359.1 * 6, n_total=40), floors
+    )
+    assert not slow.ok, slow.render()
+
+
+def test_the_nightly_screening_protocol_is_skipped_by_the_shipped_floors() -> None:
+    """Honest about the live gap: no CI job runs the measured protocol.
+
+    The nightly screening job runs three targets at --limit 300 and app defaults.
+    Against the shipped baseline that is not comparable, and the gate must say so
+    rather than read a different protocol as a slowdown. This test exists so that
+    wiring a nightly leg for the measured protocol later is a deliberate change
+    with a visible diff, not something anybody assumes already happened.
+    """
+    report = check_screening_performance(
+        _screening_run(
+            total_seconds=26000.0,
+            n_total=900,
+            exhaustiveness=16,
+            target_keys=["cdk2", "thrombin", "ca2"],
+            limit=300,
+        ),
+        load_floors(),
+    )
+    assert report.ok, "an incomparable run must not fail the gate"
+    assert len(report.incomparable) == 1, report.render()
+    detail = report.incomparable[0].detail
+    assert "targets" in detail and "per-target limit" in detail
