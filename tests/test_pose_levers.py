@@ -1231,3 +1231,67 @@ def test_the_arm_payload_records_the_prep_toolchain(tmp_path: Path) -> None:
     # Beside the product's snapshot, never merged into it: that one is a
     # published contract and this is the arm's own provenance.
     assert "pdbfixer" not in payload["environment"]
+
+
+def test_run_location_identifies_the_place_without_naming_it() -> None:
+    """The point of the fingerprint is that it answers "same place?" and
+    nothing else. This test is mostly about what must NOT be in the output: an
+    arm file goes to a Git remote, and the literal answer would put the owner's
+    hostname and home directory there."""
+    import socket
+
+    from docking_pro.validation.pose_levers import run_location
+
+    got = run_location()
+    assert set(got) == {
+        "root_fingerprint", "host_fingerprint", "in_container", "note"
+    }
+    for key in ("root_fingerprint", "host_fingerprint"):
+        assert len(got[key]) == 12
+        assert all(c in "0123456789abcdef" for c in got[key]), got[key]
+    assert got["in_container"] in {"True", "False"}
+
+    blob = json.dumps(got)
+    for secret in (socket.gethostname(), os.getcwd(), str(Path.home())):
+        if secret:
+            assert secret not in blob, f"{secret!r} leaked into the arm record"
+    # And the obvious near-misses: no drive letters, no separators, no user name.
+    assert "Users" not in blob and "home/" not in blob
+    assert "\\" not in blob
+
+
+def test_run_location_is_stable_and_discriminating(monkeypatch) -> None:
+    """Equal means the same place; unequal means a different one. A fingerprint
+    that is stable but not discriminating would answer "same place" always."""
+    import socket
+
+    from docking_pro.validation import pose_levers as pl
+
+    first = pl.run_location()
+    assert pl.run_location() == first          # stable across calls
+
+    monkeypatch.setattr(socket, "gethostname", lambda: "some-other-box")
+    moved = pl.run_location()
+    assert moved["host_fingerprint"] != first["host_fingerprint"]
+    assert moved["root_fingerprint"] == first["root_fingerprint"]
+
+
+def test_the_arm_payload_records_where_it_ran() -> None:
+    from datetime import datetime, timezone
+
+    from docking_pro.validation import pose_levers as pl
+
+    payload = pl._arm_payload(
+        arm="x", set_name="casf2013_pose_v1", wanted=["1H23"],
+        runs=[pl.ComplexRun(pdb_id="1H23", status="pass")],
+        started=datetime.now(timezone.utc), started_monotonic=0.0, padding=4.0,
+        box_offset_angstrom=0.0, box_offset_axis="x", force_cubic_size=None,
+        dock_overrides=None, prep_overrides=None, workflow=None, complete=True,
+    )
+    assert payload["run_location"]["root_fingerprint"]
+    # The VALUE must be absent, not the word: `note` says "hostname" on purpose,
+    # and an assertion against the word fails on the field's own documentation
+    # while catching nothing.
+    import socket
+
+    assert socket.gethostname() not in json.dumps(payload["run_location"])
