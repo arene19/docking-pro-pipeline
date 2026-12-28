@@ -517,10 +517,52 @@ Two consequences, and they point opposite ways:
    recording where it was written, once this arm is not the only evidence.
 2. **The movement still needs a cause, and prep is no longer a candidate for
    it.** `rdkit 2025.09.6`, `meeko 0.7.1`, `vina 1.2.7` and `obabel 3.2.1` are
-   byte-identical between the two runs' `environment` blocks, so library drift
-   is out too. What is left unrecorded in both runs is the thread count - and
+   identical between the two runs' `environment` blocks, so chemistry-library
+   drift is out. What is left unrecorded in both runs is the thread count - and
    the three that moved were December's three worst poses (3.481, 2.929,
    2.570), which is where a changed random stream would show and nowhere else.
+
+   Two things that are **not** identical, stated because an earlier draft of
+   this section said "byte-identical" and that was too strong: `python` moved
+   3.11.16 -> 3.11.18, and `gnina` is recorded in December and absent here. The
+   prep *policy* is identical, checked field by field: 26 of 26 workflow fields
+   equal, and `receptor_prep_overrides` equal.
+
+#### The one loose end in the above, and the recording gap it exposes
+
+1BCU went OpenBabel -> **Meeko**, not -> ADFR. The other four went to ADFR.
+`VALIDATION.md:443-460` says Meeko was installed and *failed per receptor* on
+all five - eight RDKit `AtomValenceException`s and two "no template matched",
+after PDBFixer - while ADFR was absent. Filling an empty middle tier should
+therefore have given meeko 14 / adfr 5 among the nineteen, because nothing in
+that account fixed a Meeko failure. The measurement says meeko 15 / adfr 4: one
+of the five Meeko failures went away.
+
+**It cannot be settled from the artefacts, and the reason is a gap worth more
+than the answer.** The prep policy was identical (26/26). RDKit was identical.
+No `.prep_tool.json` from the 2026-12-06 run survives and that run's JSON has no
+per-receptor prep field, so December's tool assignment rests on the document's
+prose rather than on an artefact. And `snapshot_environment_versions` records
+python, platform, rdkit, meeko, vina, gnina and obabel - **not PDBFixer, not
+OpenMM, and not the ADFR `prepare_receptor` binary**. The documented failures
+happened *after PDBFixer prep*; whether PDBFixer changed between the two runs is
+unknowable from either run, because neither recorded it.
+
+So the honest statement is: one Meeko failure recovered, nothing in the recorded
+environment explains it, and the most likely cause is the one tool the snapshot
+omits. Arms now record `prep_path_versions` beside the product's snapshot -
+PDBFixer, OpenMM and `prepare_receptor`, each as `absent` rather than a missing
+key, because a field that vanishes when the tool is missing reads in a diff as a
+field that was never collected. That is how December's missing ADFR became
+invisible instead of recorded. **The same gap in
+`workflow/run_manager.py:snapshot_environment_versions` affects every manifest
+the product writes and is not fixed here** - it is not this branch's file and
+belongs with whoever owns provenance.
+
+None of this touches the refutation above: that pairs per-receptor tools with
+per-receptor RMSDs, so an ADFR-versus-Meeko distinction on 1BCU cannot reach
+it. Four of five got a better tool and did not move; 4TMN and 10GS were Meeko
+in both runs.
 
 That is a hypothesis, not a finding, and it is named as one. The test is
 **different** counts, not repeats: 4TMN, 10GS and 1H23 against two stable

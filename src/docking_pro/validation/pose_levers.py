@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import re
 import statistics
 import tempfile
@@ -617,6 +618,9 @@ def _arm_payload(
             "success_rmsd_angstrom": SUCCESS_RMSD_ANGSTROM,
         },
         "environment": snapshot_environment_versions(),
+        # Beside it, not inside it: the product's snapshot is a published
+        # contract and this is an arm's own provenance.  See prep_path_versions.
+        "prep_path_versions": prep_path_versions(),
         # The thread count Vina actually got.  DEFAULT_DOCKING_PARAMS ships
         # n_cpu: null, which Vina reads as "every core I can see", so the
         # effective number is a property of the box and the container's cpu
@@ -905,6 +909,35 @@ def select_pose(run: dict[str, Any], policy: str) -> int | None:
 POLICIES = (
     "vina_top", "vinardo_top", "consensus", "valid_vina_top", "valid_consensus", "oracle",
 )
+
+
+def prep_path_versions() -> dict[str, str]:
+    """The receptor-prep toolchain, which the product's own snapshot omits.
+
+    ``snapshot_environment_versions`` records python, platform, rdkit, meeko,
+    vina, gnina and obabel - every tool in the *docking* path and two of the
+    tools in the *preparation* path.  It does not record PDBFixer, OpenMM, or
+    the ADFR ``prepare_receptor`` binary, and those are exactly the three that
+    decide what Meeko is handed and whether the middle tier exists at all.
+
+    That gap has already cost an answer.  ``VALIDATION.md:443-460`` records
+    Meeko failing on five receptors in the 2026-12-06 run with RDKit valence
+    exceptions "after PDBFixer prep"; on 2026-12-28 one of those five (1BCU)
+    succeeded under Meeko with an identical prep policy (26 of 26 workflow
+    fields equal) and an identical RDKit.  Whether PDBFixer changed between the
+    two runs is not knowable from either run's records, because neither run
+    recorded it.  An arm that measures receptor preparation and does not record
+    the preparers cannot answer its own question later.
+    """
+    out: dict[str, str] = {}
+    for mod, key in (("pdbfixer", "pdbfixer"), ("openmm", "openmm")):
+        try:
+            out[key] = str(getattr(__import__(mod), "__version__", "unknown"))
+        except Exception:
+            out[key] = "absent"
+    exe = shutil.which("prepare_receptor")
+    out["prepare_receptor"] = exe or "absent"
+    return out
 
 
 def visible_cpu_count() -> int | None:

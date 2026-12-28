@@ -1197,3 +1197,37 @@ def test_the_arm_payload_really_carries_both(monkeypatch, tmp_path: Path) -> Non
         "configured": 1, "visible_to_process": pl.visible_cpu_count(),
         "effective": 1, "source": "config",
     }
+
+
+def test_the_prep_toolchain_is_recorded_even_when_absent() -> None:
+    """Three keys always, "absent" rather than a missing key.
+
+    A key that disappears when the tool is missing reads, in a diff of two arm
+    files, as a field that was never collected - which is how the 2026-12-06
+    run's missing ADFR became invisible rather than recorded.
+    """
+    from docking_pro.validation.pose_levers import prep_path_versions
+
+    got = prep_path_versions()
+    assert set(got) == {"pdbfixer", "openmm", "prepare_receptor"}
+    assert all(isinstance(v, str) and v for v in got.values())
+
+
+def test_the_arm_payload_records_the_prep_toolchain(tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+
+    from docking_pro.validation import pose_levers as pl
+
+    payload = pl._arm_payload(
+        arm="x", set_name="casf2013_pose_v1", wanted=["1H23"],
+        runs=[pl.ComplexRun(pdb_id="1H23", status="pass")],
+        started=datetime.now(timezone.utc), started_monotonic=0.0, padding=4.0,
+        box_offset_angstrom=0.0, box_offset_axis="x", force_cubic_size=None,
+        dock_overrides=None, prep_overrides=None, workflow=None, complete=True,
+    )
+    assert set(payload["prep_path_versions"]) == {
+        "pdbfixer", "openmm", "prepare_receptor"
+    }
+    # Beside the product's snapshot, never merged into it: that one is a
+    # published contract and this is the arm's own provenance.
+    assert "pdbfixer" not in payload["environment"]
