@@ -24,8 +24,12 @@ Examples
         --json-out gate.json --github-summary
 
 Exit status is 0 when every gate that ran passed, 1 when any failed, and 2 on
-a usage or input error. ``--fail-on-skip`` also fails when a gate was skipped
-because its floor is still null — use it once every floor is meant to be set.
+a usage or input error. ``--fail-on-skip`` also fails when any gate was skipped.
+``--fail-on-incomparable`` fails only on the dangerous kind — a gate that *has*
+a floor but could not apply it to this run — while still tolerating floors that
+are null on purpose. A floor whose protocol no run ever matches would otherwise
+skip for ever while every build reported green, which is worse than the null it
+replaced.
 """
 
 from __future__ import annotations
@@ -82,7 +86,18 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--fail-on-skip",
         action="store_true",
-        help="Treat a gate skipped for want of a floor as a failure",
+        help="Treat ANY skipped gate as a failure — both a null floor and a run "
+        "that could not be compared. Use once every floor is meant to be set.",
+    )
+    parser.add_argument(
+        "--fail-on-incomparable",
+        action="store_true",
+        help="Fail when a gate HAS a floor but could not apply it to this run, "
+        "while still tolerating floors that are null on purpose. Pass this on a "
+        "step whose run is supposed to match a floor's protocol: without it, a "
+        "floor no run ever matches skips for ever and every build reports green. "
+        "Do NOT pass it on the cut-down smoke steps, which skip the full-set "
+        "accuracy and wall-clock gates by design.",
     )
     return parser.parse_args(argv)
 
@@ -138,9 +153,18 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.fail_on_skip and report.skipped:
         print(
-            f"\n--fail-on-skip: {len(report.skipped)} gate(s) had no floor set.",
+            f"\n--fail-on-skip: {len(report.skipped)} gate(s) did not run.",
             file=sys.stderr,
         )
+        return 1
+    if args.fail_on_incomparable and report.incomparable:
+        print(
+            f"\n--fail-on-incomparable: {len(report.incomparable)} gate(s) have a "
+            "floor that could not be applied to this run:",
+            file=sys.stderr,
+        )
+        for result in report.incomparable:
+            print(f"  - {result.name}: {result.detail}", file=sys.stderr)
         return 1
     return 0
 

@@ -32,6 +32,20 @@ from typing import Any
 DEFAULT_FLOORS_PATH = Path(__file__).resolve().parent / "release_floors.json"
 
 
+#: A gate skipped because its floor is still ``null``. Nothing was measured
+#: against, and the fix is to measure and set a floor.
+SKIP_NO_FLOOR = "no_floor"
+
+#: A gate skipped because the run it was given cannot be compared with the one
+#: the floor was measured on. The floor exists; it just does not apply here.
+#: This is the dangerous one, and it is kept separate from ``SKIP_NO_FLOOR`` for
+#: that reason: a floor that no run ever matches would skip forever while every
+#: build went green, which is worse than the null floor it replaced. CI can fail
+#: on this kind alone, with ``--fail-on-incomparable``, without also failing on
+#: the floors that are null on purpose.
+SKIP_NOT_COMPARABLE = "not_comparable"
+
+
 @dataclass
 class GateResult:
     """One check's verdict."""
@@ -41,10 +55,16 @@ class GateResult:
     detail: str
     measured: Any = None
     floor: Any = None
+    skip_kind: str = ""  # SKIP_NO_FLOOR | SKIP_NOT_COMPARABLE, when skipped
 
     @property
     def failed(self) -> bool:
         return self.status == "fail"
+
+    @property
+    def incomparable(self) -> bool:
+        """Skipped because the run did not match the floor's protocol."""
+        return self.status == "skip" and self.skip_kind == SKIP_NOT_COMPARABLE
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -53,6 +73,7 @@ class GateResult:
             "detail": self.detail,
             "measured": self.measured,
             "floor": self.floor,
+            "skip_kind": self.skip_kind,
         }
 
 
@@ -71,6 +92,17 @@ class GateReport:
         return [r for r in self.results if r.status == "skip"]
 
     @property
+    def incomparable(self) -> list[GateResult]:
+        """Gates that had a floor but could not be applied to this run.
+
+        Separate from :attr:`skipped` because the two need different responses.
+        A null floor is a known gap. A floor that cannot be compared is a gate
+        that looks configured and guards nothing, and if the protocol it was
+        measured on is never run, it never will.
+        """
+        return [r for r in self.results if r.incomparable]
+
+    @property
     def ok(self) -> bool:
         return not self.failures
 
@@ -84,6 +116,7 @@ class GateReport:
             "n_checks": len(self.results),
             "n_failed": len(self.failures),
             "n_skipped": len(self.skipped),
+            "n_incomparable": len(self.incomparable),
             "results": [r.as_dict() for r in self.results],
         }
 
@@ -94,12 +127,21 @@ class GateReport:
             lines.append(f"[{symbols.get(result.status, '????'):4}] {result.name}")
             lines.append(f"        {result.detail}")
         lines.append("")
+        evaluated = [r for r in self.results if r.status in ("pass", "fail")]
         if self.failures:
             lines.append(f"{len(self.failures)} gate(s) FAILED:")
             for result in self.failures:
                 lines.append(f"  - {result.name}: {result.detail}")
+        elif evaluated:
+            lines.append(f"All {len(evaluated)} gate(s) that could run passed.")
         else:
-            lines.append("All gates passed.")
+            # Never "All gates passed." when none of them ran. A report where
+            # every check skipped is a report that guarded nothing, and the
+            # headline is the part that gets quoted.
+            lines.append(
+                "NO GATE RAN. Every check skipped, so this run was not guarded "
+                "by anything."
+            )
         if self.skipped:
             lines.append("")
             lines.append(
@@ -107,7 +149,19 @@ class GateReport:
                 "nothing; each line above says why it was skipped."
             )
             for result in self.skipped:
-                lines.append(f"  - {result.name}")
+                suffix = " (floor set, but NOT COMPARABLE with this run)" if (
+                    result.incomparable
+                ) else ""
+                lines.append(f"  - {result.name}{suffix}")
+        if self.incomparable:
+            lines.append("")
+            lines.append(
+                f"{len(self.incomparable)} gate(s) have a floor that could not be "
+                "applied to this run. If no run ever matches the protocol a floor "
+                "was measured on, that floor guards nothing for ever while every "
+                "build reports green. Either run the protocol it was measured on, "
+                "or re-measure the one you are running."
+            )
         return "\n".join(lines)
 
 
@@ -149,6 +203,7 @@ def _check_min(
                 detail=f"No floor set for {what or name}. Nothing is being guarded here.",
                 measured=_number(measured),
                 floor=None,
+                skip_kind=SKIP_NO_FLOOR,
             )
         )
         return
@@ -201,6 +256,7 @@ def _check_max(
                 detail=f"No ceiling set for {what or name}. Nothing is being guarded here.",
                 measured=_number(measured),
                 floor=None,
+                skip_kind=SKIP_NO_FLOOR,
             )
         )
         return
@@ -251,6 +307,7 @@ def check_redocking(
                 name="redocking.floors",
                 status="skip",
                 detail="No redocking floors are configured.",
+                skip_kind=SKIP_NO_FLOOR,
             )
         )
         return report
@@ -291,6 +348,7 @@ def check_redocking(
                     ),
                     measured=attempted_now,
                     floor=required,
+                    skip_kind=SKIP_NOT_COMPARABLE,
                 )
             )
             continue
@@ -368,6 +426,7 @@ def check_redocking_performance(
                 name="redocking.performance",
                 status="skip",
                 detail="No redocking performance ceiling is configured.",
+                skip_kind=SKIP_NO_FLOOR,
             )
         )
         return report
@@ -385,6 +444,7 @@ def check_redocking_performance(
                     + "). A cheaper protocol is faster per complex for reasons "
                     "that are not a regression, so no verdict is given."
                 ),
+                skip_kind=SKIP_NOT_COMPARABLE,
             )
         )
         return report
@@ -533,6 +593,7 @@ def check_screening(
                 name="screening.floors",
                 status="skip",
                 detail="No screening floors are configured.",
+                skip_kind=SKIP_NO_FLOOR,
             )
         )
         return report
@@ -667,6 +728,7 @@ def check_screening_performance(
                 name="screening.performance",
                 status="skip",
                 detail="No screening performance ceiling is configured.",
+                skip_kind=SKIP_NO_FLOOR,
             )
         )
         return report
@@ -687,6 +749,7 @@ def check_screening_performance(
                     "is a different measurement, not a faster or slower one. No "
                     "verdict is given."
                 ),
+                skip_kind=SKIP_NOT_COMPARABLE,
             )
         )
         return report

@@ -17,6 +17,8 @@ import pytest
 
 from docking_pro.validation.release_gate import (
     DEFAULT_FLOORS_PATH,
+    SKIP_NOT_COMPARABLE,
+    SKIP_NO_FLOOR,
     check_determinism,
     check_redocking,
     check_redocking_performance,
@@ -601,7 +603,8 @@ def test_cli_exits_zero_on_a_good_run(tmp_path: Path) -> None:
     repeat = _write(tmp_path, "b.json", _redock_payload())
     result = _run_cli(tmp_path, "--redock", good, "--redock-repeat", repeat)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "All gates passed" in result.stdout
+    assert "that could run passed" in result.stdout
+    assert "NO GATE RAN" not in result.stdout
 
 
 def test_cli_exits_non_zero_when_a_floor_is_breached(tmp_path: Path) -> None:
@@ -668,3 +671,132 @@ def test_cli_rejects_a_results_file_that_is_not_json(tmp_path: Path, flag: str) 
     result = _run_cli(tmp_path, flag, str(broken))
     assert result.returncode != 0
     assert "not valid JSON" in (result.stdout + result.stderr)
+
+
+# --------------------------------------------------------------------------
+# skipped is not passed, and "could not compare" is not "no floor"
+# --------------------------------------------------------------------------
+
+
+def test_a_null_floor_and_an_incomparable_run_skip_for_different_reasons() -> None:
+    """Both skip. Only one of them means a configured gate guarded nothing."""
+    no_floor = _floors()
+    no_floor["screening"]["performance"] = {
+        "baseline_seconds_per_compound": None,
+        "max_seconds_per_compound": None,
+        "slowdown_factor": 5.0,
+    }
+    null_report = check_screening_performance(_screening_run(), no_floor)
+    assert len(null_report.skipped) == 1
+    assert null_report.skipped[0].skip_kind == SKIP_NO_FLOOR
+    assert null_report.incomparable == []
+
+    mismatch = check_screening_performance(
+        _screening_run(exhaustiveness=16), _screening_protocol_floors()
+    )
+    assert len(mismatch.skipped) == 1
+    assert mismatch.skipped[0].skip_kind == SKIP_NOT_COMPARABLE
+    assert len(mismatch.incomparable) == 1
+
+
+def test_the_redocking_comparability_skips_are_also_classified() -> None:
+    """The cut-down smoke run's two by-design skips are comparability skips."""
+    report = check_redocking(_redock_payload(n_attempted=4, n_evaluated=3), _floors())
+    accuracy = [r for r in report.skipped if r.name.endswith(".accuracy")]
+    assert accuracy and accuracy[0].skip_kind == SKIP_NOT_COMPARABLE
+
+    perf = check_redocking_performance(
+        _redock_payload(
+            docking_params={
+                "exhaustiveness": 8,
+                "num_modes": 9,
+                "num_conformers": 4,
+                "n_cpu": 1,
+            }
+        ),
+        _floors(),
+    )
+    assert len(perf.incomparable) == 1
+
+
+def test_a_report_where_nothing_ran_does_not_headline_as_passed() -> None:
+    """The headline is the part that gets quoted out of context.
+
+    ``ok`` stays true — a skip is not a failure and this does not change that —
+    but a reader skimming the top of the output must not come away believing a
+    run was guarded when every single check declined to run.
+    """
+    floors = {
+        "screening": {
+            "engines": {},
+            "performance": {
+                "baseline_seconds_per_compound": None,
+                "max_seconds_per_compound": None,
+            },
+        }
+    }
+    report = check_screening(_screening_run(), floors)
+    check_screening_performance(_screening_run(), floors, report=report)
+    assert report.ok
+    assert not [r for r in report.results if r.status in ("pass", "fail")]
+    rendered = report.render()
+    assert "NO GATE RAN" in rendered
+    assert "All gates passed" not in rendered
+
+
+def test_the_rendered_report_marks_an_incomparable_gate_distinctly() -> None:
+    report = check_screening_performance(
+        _screening_run(target_keys=["cdk2", "thrombin"]), _screening_protocol_floors()
+    )
+    rendered = report.render()
+    assert "NOT COMPARABLE" in rendered
+    assert "guards nothing for ever" in rendered
+
+
+def test_the_verdict_json_counts_incomparable_gates_separately() -> None:
+    report = check_screening_performance(
+        _screening_run(exhaustiveness=16), _screening_protocol_floors()
+    )
+    payload = report.as_dict()
+    assert payload["n_skipped"] == 1
+    assert payload["n_incomparable"] == 1
+    assert payload["results"][0]["skip_kind"] == SKIP_NOT_COMPARABLE
+
+
+def test_cli_fail_on_incomparable_fires_on_a_floor_that_cannot_be_applied(
+    tmp_path: Path,
+) -> None:
+    """The guard against a gate that reports green because it could not compare."""
+    floors = _write(tmp_path, "floors.json", _screening_protocol_floors())
+    run = _write(tmp_path, "screen.json", _screening_run(exhaustiveness=16))
+    result = _run_cli(
+        tmp_path, "--screening", run, "--floors", floors, "--fail-on-incomparable"
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "could not be applied to this run" in result.stderr
+    assert "exhaustiveness" in result.stderr
+
+
+def test_cli_fail_on_incomparable_tolerates_a_floor_that_is_null_on_purpose(
+    tmp_path: Path,
+) -> None:
+    """EF@1% is null by design; that must not fail a step guarding comparability."""
+    floors_payload = _screening_protocol_floors()
+    floors_payload["screening"]["engines"]["vina"]["min_mean_ef_1pct"] = None
+    floors = _write(tmp_path, "floors.json", floors_payload)
+    run = _write(tmp_path, "screen.json", _screening_run())
+    result = _run_cli(
+        tmp_path, "--screening", run, "--floors", floors, "--fail-on-incomparable"
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "No floor set" in result.stdout
+
+
+def test_cli_fail_on_skip_still_fires_on_a_null_floor(tmp_path: Path) -> None:
+    floors_payload = _screening_protocol_floors()
+    floors_payload["screening"]["engines"]["vina"]["min_mean_ef_1pct"] = None
+    floors = _write(tmp_path, "floors.json", floors_payload)
+    run = _write(tmp_path, "screen.json", _screening_run())
+    result = _run_cli(tmp_path, "--screening", run, "--floors", floors, "--fail-on-skip")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "did not run" in result.stderr

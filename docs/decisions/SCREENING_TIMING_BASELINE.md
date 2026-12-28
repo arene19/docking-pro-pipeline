@@ -86,6 +86,56 @@ cut would be read as an improvement. The redocking ceiling already checked
 docking parameters this way; screening needs set, target and cut as well, because
 for screening the compound composition *is* most of the protocol.
 
+## Setting the floor is not enough: no CI job runs the protocol it is measured on
+
+Audited 2026-12-28, before measuring, because a floor that cannot be applied is
+worse than the null it replaces.
+
+**No caller anywhere treats a skipped gate as a failure.** `--fail-on-skip`
+exists in `scripts/check_release_gates.py` and is passed by none of the three CI
+call sites (`ci.yml:398`, `validation-nightly.yml:72`, `validation-nightly.yml:134`).
+`GateReport.ok` is `not self.failures`, so a report in which every check skipped
+is `ok`. `scripts/publish_validation_results.py` imports only `rmsd_by_key` and
+reads no verdict, so nothing downstream mistakes a skip for a pass either.
+
+**And the sharper problem.** `ci.yml` has **no screening gate at all** — the
+per-PR job gates redocking determinism only. The one screening gate runs
+nightly, and it runs `--limit 300` over **all three targets at app defaults**
+(no `--exhaustiveness` override, so 16). The baseline in this document is
+measured on cdk2 / 40 compounds / exhaustiveness 8. Those do not match on any of
+the four axes `_screening_comparability` checks, so **setting the floor without
+also running the protocol it was measured on produces a gate that skips for ever
+while every build reports green.**
+
+Measuring the nightly protocol instead is not the way out: 900 compounds at the
+~29 s/compound that Q2's run implies is ~7.3 h per repeat, so three repeats is
+~22 h — the same wall that rules out the full run.
+
+So the floor needs a cheap CI leg that runs exactly the measured protocol, with
+`--fail-on-incomparable`, in the nightly job that has already built the image.
+Cost: about 8 minutes of Actions time a night. **That is an owner-money
+decision, so it is not on this branch** — it is batched with the other
+owner-only items. Until that leg exists, this document's floor, once measured,
+guards the command a human runs by hand and nothing else, and that is the
+honest description of it.
+
+Two changes landed from the audit, neither of them requiring the leg:
+
+- **Skips are classified.** `SKIP_NO_FLOOR` (nothing measured yet — a known
+  gap) is now distinct from `SKIP_NOT_COMPARABLE` (a floor exists and could not
+  be applied — a gate that looks configured and guards nothing). Every one of
+  the nine skip sites in `release_gate.py` carries one, and the verdict JSON
+  counts them separately.
+- **`--fail-on-incomparable`** fails on the second kind only, so a step whose
+  run is supposed to match a floor can demand that it did, while floors that are
+  null on purpose (`min_mean_ef_1pct`) stay tolerated. `--fail-on-skip` still
+  fails on both. The flag is deliberately *not* for the cut-down smoke steps,
+  which skip the full-set accuracy and wall-clock gates by design; its help text
+  says so.
+- **`render()` no longer headlines an all-skip report "All gates passed."** It
+  says `NO GATE RAN` instead. `ok` is unchanged — a skip is still not a failure
+  — but the headline is the line that gets quoted out of context.
+
 ## How the clocks are reconciled, and what voids a run
 
 `src/docking_pro/validation/timing_baseline.py`. Every repeat reads
