@@ -563,3 +563,21 @@ def test_release_sh_passes_the_flag_through():
     script = (Path(__file__).resolve().parents[1] / "scripts" / "release.sh").read_text(encoding="utf-8")
     assert "--maintenance-exempt) MAINTENANCE_EXEMPT=1" in script
     assert 'manifest_args+=(--maintenance-exempt)' in script
+
+
+@needs_git
+def test_a_catalogue_from_before_severity_says_how_to_tag_the_fix(git_repo, tmp_path, monkeypatch):
+    """The answer for pre-severity codes is to tag them in the fixing release."""
+    git_repo("Close a hole\n\nFixes: E3002")
+    _severity_catalogue(tmp_path, monkeypatch, {"E3002": None, "E2104": None})
+    with pytest.raises(SystemExit) as exit_info:
+        _exempt_build(tmp_path, "1.0.6", "--maintenance-exempt")
+    assert "no code" in str(exit_info.value) and '"severity"' in str(exit_info.value)
+
+
+@needs_git
+def test_an_old_code_tagged_in_the_fixing_release_qualifies(git_repo, tmp_path, monkeypatch):
+    """E3002 existed long before severity; tagging it now is enough."""
+    git_repo("Close a hole in an old path\n\nFixes: E3002")
+    _severity_catalogue(tmp_path, monkeypatch, {"E3002": "security", "E2104": None})
+    assert _exempt_build(tmp_path, "1.0.6", "--maintenance-exempt")["maintenance_exempt"]["fixes"] == ["E3002"]

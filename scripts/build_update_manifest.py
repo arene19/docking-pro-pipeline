@@ -196,6 +196,15 @@ def maintenance_exemption(version: str, since: str, fixes: list[str]) -> dict[st
             f"{old_t[0]}.{old_t[1]}.x with a higher patch. A minor or major release is never exempt."
         )
     severity = catalogue_severities()
+    if not severity:
+        # A catalogue from before the severity field. Not "nothing is ever
+        # exempt": the release that fixes the code is the one that tags it,
+        # because the builder reads this checkout's catalogue, not an old one.
+        sys.exit(
+            f"--maintenance-exempt, but no code in {CATALOGUE.name} has a severity yet. "
+            'Add "severity": "security" or "data-loss" to the entry of each code this release '
+            "fixes, in this release's commits, then build again."
+        )
     exempt = [code for code in fixes if code in severity]
     if not exempt:
         sys.exit(
