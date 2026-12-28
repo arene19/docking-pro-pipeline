@@ -140,11 +140,15 @@ def cmd_report(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--workspace", default=None)
-    parser.add_argument("--out-dir", default=None)
+    # --workspace / --out-dir belong to every subcommand, not before it, so
+    # `dock --arm X --workspace Y` reads the way it is written in the docs.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--workspace", default=None)
+    common.add_argument("--out-dir", default=None)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    dock = sub.add_parser("dock", help="Dock the tuning subset once and keep every pose")
+    dock = sub.add_parser("dock", parents=[common],
+                          help="Dock the tuning subset once and keep every pose")
     dock.add_argument("--arm", required=True)
     dock.add_argument("--padding", type=float, default=6.0)
     dock.add_argument("--box-offset", type=float, default=0.0,
@@ -165,17 +169,17 @@ def main() -> int:
     dock.add_argument("--only", default=None, help="Comma-separated PDB ids (tuning subset only)")
     dock.set_defaults(func=cmd_dock)
 
-    rescore = sub.add_parser("rescore", help="Rescore an arm's stored poses - no re-docking")
+    rescore = sub.add_parser("rescore", parents=[common], help="Rescore an arm's stored poses - no re-docking")
     rescore.add_argument("--arm", required=True)
     rescore.add_argument("--engines", default="vinardo")
     rescore.set_defaults(func=cmd_rescore)
 
-    validity = sub.add_parser("validity", help="Pose-validity check an arm's stored poses")
+    validity = sub.add_parser("validity", parents=[common], help="Pose-validity check an arm's stored poses")
     validity.add_argument("--arm", required=True)
     validity.add_argument("--no-strain", action="store_true")
     validity.set_defaults(func=cmd_validity)
 
-    report = sub.add_parser("report", help="Score every selection policy against every arm")
+    report = sub.add_parser("report", parents=[common], help="Score every selection policy against every arm")
     report.add_argument("--out", default=None)
     report.set_defaults(func=cmd_report)
 
