@@ -41,6 +41,13 @@ const LOWER_IS_BETTER = new Set([SCORE_COLUMN]);
  *
  * The Python side was never wrong: `_export_rank_key` negates CNN-ranked rows
  * before sorting, so the exported row order is correct.
+ *
+ * **Deleting these two entries is not the same fix as moving them.**
+ * `bestFirstDirection` ends in `return "asc"`, so a column in no set at all gets
+ * the same ascending first click the wrong `LOWER_IS_BETTER` membership gave it.
+ * Removal would take away the sentence that made the error visible and leave the
+ * behaviour exactly as it was. The direction has to be stated, not merely
+ * un-stated.
  */
 const HIGHER_IS_BETTER = new Set(["CNN_Affinity_pK", "GNINA_Ranking_Score_pK"]);
 
