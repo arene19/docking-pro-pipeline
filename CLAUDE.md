@@ -171,6 +171,21 @@ assuming it applied.
   the lock nor release one it did not take. Never remove a lock you did not take — tell
   the master chat. Label every timing run with whether it ran alone: a run that
   overlapped a foreign container is not a measurement.
+- **The lock covers every heavy use of this machine, not only containers.** A host
+  pytest leg is four to five minutes of full CPU and loads the box exactly as a
+  container run does; so do `docker build`, `docker export` and an image save. Read as
+  "container runs only" on 2026-12-28, this rule let a host suite overlap a build
+  measurement and cost it: the figures had to be retracted and the whole measurement
+  re-run. If it loads the machine, take the lock.
+- **Write an `owner` file inside the lock the moment your `mkdir` succeeds**, naming what
+  you are running, your session and the time. A lock with no owner file cannot be told
+  from a stranded one: on 2026-12-28 two chats read an unlabelled lock as abandoned, and
+  one of them was the master's own run. Nobody can clear what nobody can identify.
+- **Never read a lock's age off the directory stamp alone.** A lock released and retaken
+  seconds later looks identical to one long hold, and that misreading reached the owner
+  as "stranded since 12:57" when the truth was two clean holds in sequence. Read the
+  `owner` file; if there is none and `docker ps` is quiet, ask the master chat before
+  concluding anything.
 
 ## How to report
 
