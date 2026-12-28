@@ -59,8 +59,18 @@ echo "[assert-customer-pack] ${PACK} (${PACK_MODE} pack)"
 # written as `python3 - "${PACK}/..."` and tests/test_release_tooling_pr23.py
 # reads those exact call sites out of this file to run the embedded program on
 # its own fixtures, so bridge the name instead of renaming the calls.
+#
+# The bridge accepts `python` only if it really is Python 3. An unvalidated one
+# trades a Windows failure for a worse failure elsewhere: the probes below use
+# Python 3 syntax (600_000_000), so Python 2 dies with a SyntaxError and exits
+# 1 -- and exit 1 at the image call sites means "this tar is missing Ed25519
+# licensing". That is the same false verdict c62220e removed, reached by a
+# different route. Where `python` is not Python 3, python3 stays unresolved and
+# the 127 arms below say so honestly.
 if ! command -v python3 >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
-  python3() { python "$@"; }
+  if [[ "$(python -c 'import sys; print(sys.version_info[0])' 2>/dev/null)" == "3" ]]; then
+    python3() { python "$@"; }
+  fi
 fi
 
 tier="unknown"
@@ -244,7 +254,14 @@ pass "start.sh has fail-closed banner"
 # GPU tar is skipped here (heavy); rebuild CPU image after license_manager changes.
 [[ -f "${PACK}/docking-pro-image.tar" ]] \
   || fail "pack missing docking-pro-image.tar (CPU image required for all tiers)"
-python3 - "${PACK}/docking-pro-image.tar" <<'PY' || fail "docking-pro-image.tar missing Ed25519 licensing (rebuild image; Jul 13 HMAC-only tars must not ship)"
+# Exit codes, not merely non-zero: 1 is the probe's verdict that the licensing
+# is absent; anything else means the probe reached no verdict. Until 2026-12-28
+# both read as "missing Ed25519 licensing", so a missing interpreter told the
+# operator to rebuild a sound image. c62220e fixed that for the .env check and
+# left these two call sites mapping every non-zero exit onto a specific factual
+# claim about the tar.
+cpu_licensing_rc=0
+python3 - "${PACK}/docking-pro-image.tar" <<'PY' || cpu_licensing_rc=$?
 import gzip, io, sys, tarfile
 
 path = sys.argv[1]
@@ -275,7 +292,12 @@ with tarfile.open(path, "r") as tf:
             pass
 sys.exit(1)
 PY
-pass "CPU image has Ed25519 licensing"
+case "${cpu_licensing_rc}" in
+  0) pass "CPU image has Ed25519 licensing" ;;
+  1) fail "docking-pro-image.tar missing Ed25519 licensing (rebuild image; Jul 13 HMAC-only tars must not ship)" ;;
+  127) fail "the Ed25519 licensing check could not run: no python3, and no python that is Python 3, on PATH. This is not a verdict on the pack; install Python 3 and run the gate again" ;;
+  *) fail "the Ed25519 licensing check could not run (exit ${cpu_licensing_rc}); this is not a verdict on the pack" ;;
+esac
 
 # Customer compose must not pass signing secrets into containers.
 if [[ -f "${PACK}/docker-compose.customer.yml" ]]; then
@@ -293,7 +315,8 @@ if [[ -f "${PACK}/docking-pro-gpu-image.tar" ]]; then
   if [[ "${base}" == *"v1.0.1"* ]]; then
     pass "GPU image SPA check skipped for v1.0.1 packs (stale build artifacts)"
   else
-  python3 - "${PACK}/docking-pro-gpu-image.tar" <<'PY' || fail "docking-pro-gpu-image.tar missing web/dist React SPA (rebuild Dockerfile.gpu with COPY web/dist)"
+  gpu_spa_rc=0
+  python3 - "${PACK}/docking-pro-gpu-image.tar" <<'PY' || gpu_spa_rc=$?
 import gzip, io, sys, tarfile
 
 # 16#6: this used to fall back to a raw byte search for b"web/dist/index.html"
@@ -325,7 +348,12 @@ with tarfile.open(path, "r") as tf:
             pass
 sys.exit(1)
 PY
-  pass "GPU image has React SPA (web/dist)"
+  case "${gpu_spa_rc}" in
+    0) pass "GPU image has React SPA (web/dist)" ;;
+    1) fail "docking-pro-gpu-image.tar missing web/dist React SPA (rebuild Dockerfile.gpu with COPY web/dist)" ;;
+    127) fail "the GPU SPA check could not run: no python3, and no python that is Python 3, on PATH. This is not a verdict on the pack; install Python 3 and run the gate again" ;;
+    *) fail "the GPU SPA check could not run (exit ${gpu_spa_rc}); this is not a verdict on the pack" ;;
+  esac
   fi
 fi
 
