@@ -48,6 +48,12 @@ one. One chat decides for all of them.
 - Verify a batch of PRs **merged together, before merging any of them** — only the
   first merge lands on the main each was verified against.
 - Review and merge in file-disjoint batches, never one PR per conversation cycle.
+- **Check file-disjointness by building the combined tree, not by reading.** A brief says
+  which files a chat was *given*; the diff is what it actually changed. On 2026-12-28 the
+  master told two chats their orchestrator hunks were ~350 lines apart, from the call site
+  it had assigned; the real hunks were four lines apart inside one if/elif, and the chat
+  that merged the tree found it. `git diff origin/main...origin/<branch> -- <path> | grep
+  '^@@'` costs seconds and settles it.
   The test runs are cheap; the per-turn context is what costs.
 - **Take a PR's branch from the PR, never from a chat's session row:**
   `gh pr view <n> --json headRefName`. A chat can hold several worktrees, and the branch
@@ -171,6 +177,43 @@ assuming it applied.
   the lock nor release one it did not take. Never remove a lock you did not take — tell
   the master chat. Label every timing run with whether it ran alone: a run that
   overlapped a foreign container is not a measurement.
+- **The lock covers every heavy use of this machine, not only containers.** A host
+  pytest leg is four to five minutes of full CPU and loads the box exactly as a
+  container run does; so do `docker build`, `docker export` and an image save. Read as
+  "container runs only" on 2026-12-28, this rule let a host suite overlap a build
+  measurement and cost it: the figures had to be retracted and the whole measurement
+  re-run. If it loads the machine, take the lock.
+- **Write an `owner` file inside the lock the moment your `mkdir` succeeds**, naming what
+  you are running, your session and the time. A lock with no owner file cannot be told
+  from a stranded one: on 2026-12-28 two chats read an unlabelled lock as abandoned, and
+  one of them was the master's own run. Nobody can clear what nobody can identify.
+- **Stamp the owner file in both zones, local first:** `14:30:52 +03 (= 11:30:52 UTC)`.
+  This box is UTC+3 and chats have used both conventions, so a three-minute-old lock has
+  read as three hours old — which is how a live hold got reported as stranded.
+- **The lock is a race, not a queue, and the longest job starves.** A 60 s poll loses to
+  whoever happens to try at the moment of release: on 2026-12-28 one chat polled for 90
+  minutes across three other chats' windows and never won a single `mkdir`. So when a
+  chat's job is the long one — an image export, a two-leg suite, a build pair — it writes
+  a ticket into `C:/Users/Admin/AppData/Local/DockingProBuild/suite.queue/` named
+  `<unix-seconds>-<session>`, and every other chat checks that directory before attempting
+  `mkdir`: if a ticket older than yours exists and is under 3 hours old, wait another
+  cycle instead of grabbing. Remove your ticket when your run ends, in the same trap that
+  releases the lock. A ticket is a courtesy with teeth, not a lock: it cannot stop a grab,
+  it only makes starving someone a visible choice rather than an accident.
+- **Never edit a script a shell is still running.** Bash reads a script lazily by byte
+  offset, so inserting lines near the top of a live script can make it resume at a stale
+  offset and execute garbage — silently, with plausible output. Kill the process first,
+  then edit, then restart. The master did this to its own verification runner on
+  2026-12-28 while that runner held the lock; the result was self-consistent and matched
+  the predicted count, but it was luck, and a result produced this way is evidence only
+  once something independent reproduces it.
+- **Take the lock and start your first container in one process.** A gap between the grab
+  and the first container is where a third chat cuts in.
+- **Never read a lock's age off the directory stamp alone.** A lock released and retaken
+  seconds later looks identical to one long hold, and that misreading reached the owner
+  as "stranded since 12:57" when the truth was two clean holds in sequence. Read the
+  `owner` file; if there is none and `docker ps` is quiet, ask the master chat before
+  concluding anything.
 
 ## How to report
 
