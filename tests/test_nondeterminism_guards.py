@@ -37,6 +37,7 @@ or that it did not record at all, so nothing would have told us if they changed.
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import os
 import random
@@ -55,6 +56,8 @@ from docking_pro.validation.benchmark_redocking import (
 )
 from docking_pro.workflow.run_manager import (
     PREP_TIER_MISSING,
+    PROTONATION_LIBRARY_MISSING,
+    PROTONATION_LIBRARY_UNKNOWN_VERSION,
     snapshot_environment_versions,
 )
 
@@ -371,3 +374,64 @@ def test_the_december_image_reconstructed_records_itself_as_such(monkeypatch) ->
     assert env["meeko_mk_prepare_receptor"] == PREP_TIER_MISSING
     assert env["openbabel_obabel"] == "/usr/bin/obabel"
     assert env["receptor_prep_preference"] == "openbabel"
+
+
+# ---------------------------------------------------------------------------
+# Hazard 5: the other silent fallback. ``add_hydrogens_pdbfixer`` catches
+# ImportError and protonates with OpenBabel instead, warning that missing
+# residues and atoms will not be rebuilt. So a run without PDBFixer is a
+# different pipeline, not a broken one -- and neither library appeared in the
+# environment snapshot, while the per-receptor ``record.protonation_engine``
+# that says which actually ran reaches no published artefact.
+# ---------------------------------------------------------------------------
+
+
+def test_both_protonation_libraries_get_an_entry() -> None:
+    """Present or absent, each is stated. An omitted key says nothing."""
+    env = snapshot_environment_versions()
+
+    for name in ("pdbfixer", "openmm"):
+        assert name in env, f"{name} missing: absent and unprobed read identically"
+        assert env[name], f"{name} is blank, which says nothing"
+
+
+def test_a_missing_protonation_library_is_named_as_missing(monkeypatch) -> None:
+    """The branch that matters: the run silently protonates with OpenBabel."""
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
+
+    env = snapshot_environment_versions()
+
+    assert env["pdbfixer"] == PROTONATION_LIBRARY_MISSING
+    assert env["openmm"] == PROTONATION_LIBRARY_MISSING
+
+
+def test_a_library_installed_without_metadata_is_present_not_absent(monkeypatch) -> None:
+    """A conda OpenMM often has no distribution metadata.
+
+    Reporting it as absent would be the worse error of the two: it would say the
+    run fell back to OpenBabel protonation when it did not. Importability is the
+    fact that changes behaviour; the version is provenance on top of it.
+    """
+
+    def _no_metadata(name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+    monkeypatch.setattr("importlib.metadata.version", _no_metadata)
+
+    env = snapshot_environment_versions()
+
+    assert env["openmm"] == PROTONATION_LIBRARY_UNKNOWN_VERSION
+    assert env["pdbfixer"] == PROTONATION_LIBRARY_UNKNOWN_VERSION
+    assert env["openmm"] != PROTONATION_LIBRARY_MISSING
+
+
+def test_a_version_is_reported_when_the_distribution_has_one(monkeypatch) -> None:
+    """The probe can fail: it must not report the sentinel unconditionally."""
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+    monkeypatch.setattr("importlib.metadata.version", lambda name: f"9.9.9-{name}")
+
+    env = snapshot_environment_versions()
+
+    assert env["pdbfixer"] == "9.9.9-pdbfixer"
+    assert env["openmm"] == "9.9.9-openmm"

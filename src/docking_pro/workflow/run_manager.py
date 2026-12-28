@@ -106,6 +106,7 @@ def snapshot_environment_versions() -> dict[str, str]:
     if obabel_cli:
         versions["obabel"] = obabel_cli
     versions.update(_receptor_prep_tier_snapshot())
+    versions.update(_protonation_library_snapshot())
     return versions
 
 
@@ -119,6 +120,63 @@ _PREP_TIER_BINARIES = (
 #: negative, not an omitted key: a reader cannot tell "absent" from "the probe
 #: did not look" when the key simply is not there.
 PREP_TIER_MISSING = "not found on PATH"
+
+
+#: Protonation runs PDBFixer when it can and silently falls back to OpenBabel when
+#: it cannot, so a missing library is a *degraded run*, not a failed one.
+_PROTONATION_LIBRARIES = ("pdbfixer", "openmm")
+
+#: What a library's entry says when it cannot be imported at all.
+PROTONATION_LIBRARY_MISSING = "not importable"
+
+#: What it says when the library is there but its version cannot be determined --
+#: a conda install with no distribution metadata, typically. Importable is the
+#: fact that changes behaviour; the version is provenance on top of it.
+PROTONATION_LIBRARY_UNKNOWN_VERSION = "present, version unknown"
+
+
+def _protonation_library_snapshot() -> dict[str, str]:
+    """Record whether PDBFixer and OpenMM are importable, and at what version.
+
+    These are the *other* silent fallback. ``add_hydrogens_pdbfixer`` catches
+    ``ImportError`` and protonates with OpenBabel instead, warning that "missing
+    residues/atoms will not be rebuilt, which can affect binding-site accuracy" --
+    so a run without them is a different pipeline, not a broken one, in the same
+    way an image without ADFR was. Neither library appeared in this snapshot, and
+    the per-receptor ``record.protonation_engine`` that says which one actually ran
+    reaches no published artefact, so a reader of two disagreeing figures had no
+    way to tell a PDBFixer run from an OpenBabel-protonated one.
+
+    These two are also the tools whose output the 2026-12-06 Meeko failures were
+    raised on: the valence exceptions came from RDKit reading a *protonated*
+    receptor, so the protonation toolchain is upstream of them.
+
+    Deliberately resolved without importing either module. ``find_spec`` answers
+    the question that changes behaviour -- can the import succeed -- and
+    ``importlib.metadata`` reads the version off the installed distribution, so a
+    provenance probe never loads OpenMM's platform plugins as a side effect. That
+    would be safe here (``_deterministic_openmm`` sets the thread count through
+    ``Platform.setPropertyDefaultValue`` precisely because it must work after the
+    plugin has loaded) but a snapshot function should not be the thing that
+    decides when a numerical library initialises.
+    """
+    import importlib.metadata
+    import importlib.util
+
+    snapshot: dict[str, str] = {}
+    for name in _PROTONATION_LIBRARIES:
+        try:
+            found = importlib.util.find_spec(name) is not None
+        except Exception:  # noqa: BLE001 - a broken parent package is "not usable"
+            found = False
+        if not found:
+            snapshot[name] = PROTONATION_LIBRARY_MISSING
+            continue
+        try:
+            snapshot[name] = importlib.metadata.version(name)
+        except Exception:  # noqa: BLE001 - installed without metadata (conda)
+            snapshot[name] = PROTONATION_LIBRARY_UNKNOWN_VERSION
+    return snapshot
 
 
 def _receptor_prep_tier_snapshot() -> dict[str, str]:
