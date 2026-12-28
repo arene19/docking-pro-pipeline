@@ -50,11 +50,62 @@ one. One chat decides for all of them.
 - The scratchpad worktrees under `AppData/Local/Temp/claude/s/*/scratchpad/` are
   live local-only work, not review leftovers. Do not discard them.
 
+## Mechanical guards
+
+Each of these replaced a caution that had already failed. A caution asks people to remember; a
+guard makes the wrong answer a different outcome from the right one.
+
+- **`git rev-parse --verify <ref>` before `--is-ancestor`.** A missing ref makes `--is-ancestor`
+  fail, and `|| echo "not merged in"` then prints a confident false answer. On 2026-12-28 the master
+  built a branch name out of a session tag, tested it this way, and reported that a branch did not
+  contain main when it did. **A non-existent ref fails in the direction of an answer.**
+- **Read a function's first five lines before endorsing it as the mechanism — that is where the
+  writes hide.** Three times in one day the master approved a function as a read-only check when
+  its opening lines created a database (`init_team_db()` atop `list_users`) or a file
+  (`mkdir`/`connect` atop a state reader). One grep each; "run it, do not reason it" catches none
+  of them, because the suite never exercises those paths.
+- **`git fetch origin` immediately before any disjointness check.** A fetch older than the newest
+  merge is not a check. Twice in one hour on 2026-12-28 two chats each reported "no open PR touches
+  `run_manager.py`" while the other was already editing it.
+- **Quote a phrase, never cite a line number.** A line number is an assertion about a file somebody
+  else edits, and a stale one does not fail — it resolves to something that looks like an answer.
+  A batch merged that day added 68 lines to `docs/VALIDATION.md` and silently moved every citation
+  of it in two other documents.
+- **A probe must be verified able to fail AND able to pass.** One that cannot fail prints a false
+  green; one that cannot pass argues against a correct change on no evidence. Both happened that
+  day. Watch for existence checks in particular: **`Path("")` resolves to `.`, so `Path("").exists()`
+  is True** — an existence check on a possibly-empty path always passes. (Stdlib behaviour, not
+  Windows-specific.)
+- **A peer chat's branch-local or in-flight state is not a fact about the tree.** Recording one as
+  shared fact makes it everybody's premise. On 2026-12-28 the master wrote down a stand-down it had
+  only asked for — the chat never agreed, and two chats built the same feature, ~3,800 insertions
+  where one was needed. Re-derive against `origin/main` with one command, or attribute it ("per X",
+  not "X is").
+- **Agreement between two readings of the same wrong artefact is not corroboration.** Ask what
+  *source* each confirmation rests on, not how many there are. Two implementations over one source
+  are one measurement, and the shared source belongs in the claim.
+
 ## Merging
 
 - Verify a batch of PRs **merged together, before merging any of them** — only the
   first merge lands on the main each was verified against.
 - Review and merge in file-disjoint batches, never one PR per conversation cycle.
+- **`gh pr list` cannot see a branch with no PR, so no tree built from it can either.** On
+  2026-12-28 a 33-file branch was absent from every verification tree of the day and conflicted
+  with the next one in a file an open PR had just rewritten. Enumerate `git ls-remote --heads
+  origin` as well, and merge unpublished branches into the tree explicitly.
+- **Announce the SHA a verification tree was built from.** Re-fetching catches a branch that moved
+  *before* the check; nothing catches one that moves *during* it. Naming the base lets a chat tell
+  whether its push landed inside or outside the window, instead of freezing its branch.
+- **Before merging, re-check that every PR's head is still the head the tree verified.** Twice on
+  2026-12-28 PRs moved after their tree was built. Where the delta is docs-only, say so in the merge
+  note and merge; where it is code, it does not merge on that leg's result.
+- **Two PRs can be coupled through a CLAIM rather than a file.** File-disjointness, a clean merge
+  and a green combined tree all pass, and the result compiles, passes every test and tells the
+  customer something untrue — one PR's user-facing string asserts a behaviour another PR changes.
+  The mechanical form: **a string that asserts a behaviour belongs in the same PR as the code that
+  implements it, or it asserts only what it can see.** A message naming what *does* work survives;
+  one describing what does *not* work has to be re-edited every time that answer changes.
 - **Check file-disjointness by building the combined tree, not by reading.** A brief says
   which files a chat was *given*; the diff is what it actually changed. On 2026-12-28 the
   master told two chats their orchestrator hunks were ~350 lines apart, from the call site
@@ -288,6 +339,17 @@ assuming it applied.
 
 - **VERIFY, DO NOT RELAY.** Before saying a PR merged, a suite passed, or a row
   exists, check it yourself. A session's own report is not evidence.
+- **CONFIDENCE FROM AN ARTEFACT THAT RESEMBLES THE THING, INSTEAD OF THE THING.** This is the
+  single cause behind nearly every wrong statement this project has recorded, and the two rules
+  below are special cases of it. A worktree resembles `origin/main`; a diff header resembles the
+  function; a green suite resembles the hunks; a branch name built from a session tag resembles the
+  branch; **a script at `HEAD` resembles the script that ran three weeks ago.** Each stand-in is
+  faithful enough to answer the question, so nothing feels wrong. On 2026-12-28 the master
+  broadcast that the pipeline was bit-reproducible in December, having read `--fresh` in the
+  *current* `run-validation-benchmark.sh`; `--fresh` was added about an hour **after** that run and
+  before it the wrapper had no cleaning step at all, so the repeat docked the first run's cached
+  receptors. What reproduced was the docking step at a fixed receptor. **To claim anything about
+  how a past run behaved, read the code at that commit, not at `HEAD`.**
 - **RUN IT, DO NOT REASON IT.** Do not conclude a test passes by reading it.
 - **Read rules and code facts from `origin/main`, not from your own tree.** The harness
   loads `CLAUDE.md` from whatever tree a chat sits in, so an older worktree shows older
