@@ -7,7 +7,7 @@ import json
 import yaml
 
 from docking_pro.export.limitations import LIMITATIONS_BULLETS
-from docking_pro.export.methods_export import build_methods_paragraph
+from docking_pro.export.methods_export import NO_RUN_PREFIX, build_methods_paragraph
 
 
 def test_methods_paragraph_mentions_gnina_when_configured(monkeypatch) -> None:
@@ -99,6 +99,10 @@ def test_methods_paragraph_prefers_manifest_over_live_config(monkeypatch, tmp_pa
             },
         },
         "random_seed": 99,
+        # The run's own record that PLIP ran. Before this key the clause read
+        # ``run_enable_plip`` out of the snapshot below -- the config the run was
+        # *given* -- so an Academic run that profiled nothing still claimed PLIP.
+        "workflow": {"plip_profiled": True},
     }
     (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     (run_dir / "config_snapshot.yaml").write_text(
@@ -129,6 +133,7 @@ def test_methods_paragraph_prefers_manifest_over_live_config(monkeypatch, tmp_pa
     assert "VKORC1_Human" in text
     assert "Molecular docking used GNINA" not in text
     assert "aspirin" not in text
+    # Earned by ``manifest.workflow.plip_profiled``, not by the snapshot's request.
     assert "Interaction profiling used PLIP." in text
 
 
@@ -215,3 +220,192 @@ def test_methods_paragraph_includes_limitations_block(monkeypatch) -> None:
     assert "Scientific limitations" in text
     snippet = " ".join(LIMITATIONS_BULLETS[0].split()[:6])
     assert snippet in text.replace("\n", " ")
+
+
+# ---------------------------------------------------------------------------
+# The PLIP clause: keyed to the run's record, never to the config request
+#
+# ``_plip_clause`` was the last clause in the paragraph still reading the config
+# snapshot. ``effective_enable_plip`` returns False on a tier without
+# ``Feature.PLIP``, so an Academic run whose own manifest warns "No interaction
+# profile was generated" read "Interaction profiling used PLIP." in the text
+# this project builds to be pasted into a paper.
+# ---------------------------------------------------------------------------
+
+PLIP_CLAIM = "Interaction profiling used PLIP."
+PLIP_DID_NOT_RUN = "PLIP interaction profiling was requested but did not run"
+PLIP_UNRECORDED = "PLIP interaction profiling was configured; whether it ran was not recorded"
+
+
+def _plip_run(monkeypatch, tmp_path, station: str, *, requested: bool, recorded) -> str:
+    """Build the methods text for a run with a given PLIP request/record pair.
+
+    ``recorded`` is what ``manifest.workflow`` holds: ``True``/``False`` for a
+    run that recorded the outcome, or ``None`` for a manifest that predates the
+    key (every run merged before this change).
+    """
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    monkeypatch.setenv("DOCKING_PRO_STATION", station)
+    from docking_pro.paths import clear_paths_cache, get_project_root, set_active_station
+
+    get_project_root.cache_clear()
+    clear_paths_cache()
+    set_active_station(station)
+
+    run_dir = tmp_path / "workspaces" / station / "runs" / f"run_{station}"
+    run_dir.mkdir(parents=True)
+    workflow_meta: dict[str, object] = {"post_dock_hbond_enforced": False}
+    if recorded is not None:
+        workflow_meta["plip_profiled"] = recorded
+    (run_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "run_id": f"run_{station}",
+                "status": "completed",
+                "inputs": {
+                    "active_ligands": ["lig1"],
+                    "active_receptors": ["CA2_Human"],
+                    "docking_params": {"scoring_engine": "vina", "exhaustiveness": 16},
+                },
+                "workflow": workflow_meta,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_dir / "config_snapshot.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "receptors": {"CA2_Human": {"active": True}},
+                "workflow": {"run_enable_plip": requested},
+            }
+        ),
+        encoding="utf-8",
+    )
+    text = build_methods_paragraph(None, run_id=f"run_{station}")
+    set_active_station(None)
+    return text
+
+
+def test_plip_claimed_only_when_the_run_recorded_it(monkeypatch, tmp_path) -> None:
+    text = _plip_run(monkeypatch, tmp_path, "PlipRan", requested=True, recorded=True)
+    assert PLIP_CLAIM in text
+    assert PLIP_DID_NOT_RUN not in text
+    assert PLIP_UNRECORDED not in text
+
+
+def test_plip_requested_but_gated_says_so_instead_of_claiming_it(monkeypatch, tmp_path) -> None:
+    """The Academic case: requested, refused by the tier gate, nothing profiled."""
+    text = _plip_run(monkeypatch, tmp_path, "PlipGated", requested=True, recorded=False)
+    assert PLIP_CLAIM not in text
+    assert PLIP_DID_NOT_RUN in text
+    assert "no protein-ligand contacts were profiled for this run" in text
+
+
+def test_plip_unrecorded_is_reported_as_unrecorded(monkeypatch, tmp_path) -> None:
+    """A manifest predating ``plip_profiled`` claims nothing either way."""
+    text = _plip_run(monkeypatch, tmp_path, "PlipOld", requested=True, recorded=None)
+    assert PLIP_CLAIM not in text
+    assert PLIP_UNRECORDED in text
+
+
+def test_plip_not_requested_makes_no_plip_statement(monkeypatch, tmp_path) -> None:
+    text = _plip_run(monkeypatch, tmp_path, "PlipOff", requested=False, recorded=False)
+    assert "PLIP" not in text.split("Size-normalised ranking metrics")[0]
+
+
+def test_plip_recorded_true_outranks_a_snapshot_that_never_asked(monkeypatch, tmp_path) -> None:
+    """Post-dock H-bond enforcement enables PLIP implicitly (``orchestrator``),
+    so a run can profile without ``run_enable_plip`` in its snapshot. The record
+    is what the clause follows."""
+    text = _plip_run(monkeypatch, tmp_path, "PlipImplicit", requested=False, recorded=True)
+    assert PLIP_CLAIM in text
+
+
+# ---------------------------------------------------------------------------
+# A context with no run must not describe one
+#
+# ``_context_from_config`` blanked ``hbond_enforced`` and the tautomer keys but
+# left the ligand count, the receptor list, the covalent test, receptor
+# protonation and PLIP on the config, so a Pro install with
+# ``docking_mode: covalent`` and ZERO runs produced "1 compound(s) were docked
+# against KRAS_G12C. Covalent docking restraints were applied."
+# ---------------------------------------------------------------------------
+
+_NO_RUN_CONFIG = {
+    "ligands": {"covalent_warhead": {"smiles": "C=CC(=O)N"}},
+    "receptors": {"KRAS_G12C": {"active": True}},
+    "docking_params": {
+        "scoring_engine": "vina",
+        "docking_mode": "covalent",
+        "exhaustiveness": 16,
+    },
+    "workflow": {
+        "physiological_protonation": True,
+        "run_enable_plip": True,
+        "tautomer_enum": True,
+        "required_hbond_residues": ["LYS16"],
+    },
+}
+
+
+def _no_run_methods(monkeypatch) -> str:
+    monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
+    monkeypatch.setattr(
+        "docking_pro.export.methods_export.latest_run_id",
+        lambda: None,
+    )
+    return build_methods_paragraph(_NO_RUN_CONFIG).split("Size-normalised ranking metrics")[0]
+
+
+def test_no_run_context_claims_nothing_in_the_past_tense(monkeypatch) -> None:
+    methods = _no_run_methods(monkeypatch)
+    for claim in (
+        "compound(s) were docked against",
+        "covalent docking restraints were applied",
+        "ligands were protonated at pH",
+        "Ligands were protonated at pH",
+        "Receptor structures were prepared with protonation",
+        "Interaction profiling used PLIP.",
+        "Molecular docking was performed",
+        "Search exhaustiveness was set to",
+    ):
+        assert claim not in methods, claim
+
+
+def test_no_run_context_says_so_in_its_first_sentence(monkeypatch) -> None:
+    methods = _no_run_methods(monkeypatch)
+    assert methods.startswith(NO_RUN_PREFIX)
+    assert "no compounds have been docked" in methods
+
+
+def test_no_run_context_still_reports_the_configured_settings(monkeypatch) -> None:
+    """Honest, not silent: the settings are named as settings."""
+    methods = _no_run_methods(monkeypatch)
+    assert "Configured scoring engine: AutoDock Vina." in methods
+    assert "Configured search settings: exhaustiveness 16." in methods
+    assert "Configured targets: KRAS_G12C." in methods
+    assert "1 compound(s) are configured as ligands; none has been docked." in methods
+    assert "covalent docking mode" in methods
+    assert "protonation at pH 7.4" in methods
+    assert "tautomer enumeration" in methods
+    assert "required hydrogen-bond residues" in methods
+    assert "Configured interaction profiling: PLIP." in methods
+
+
+def test_no_run_context_keeps_the_gnina_tier_gate(monkeypatch) -> None:
+    """A GNINA request an unlicensed tier would refuse reads as Vina here too."""
+    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
+    monkeypatch.setenv("DOCKING_PRO_FORCE_DOWNGRADE", "1")
+    monkeypatch.setattr(
+        "docking_pro.export.methods_export.latest_run_id",
+        lambda: None,
+    )
+    methods = build_methods_paragraph(
+        {
+            "ligands": {"a": {"smiles": "CCO"}},
+            "receptors": {"T1": {"active": True}},
+            "docking_params": {"scoring_engine": "gnina", "cnn_scoring": "rescore"},
+        }
+    ).split("Size-normalised ranking metrics")[0]
+    assert "GNINA" not in methods
+    assert "Configured scoring engine: AutoDock Vina." in methods
