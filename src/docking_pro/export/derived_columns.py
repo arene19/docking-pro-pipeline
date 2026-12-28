@@ -479,7 +479,14 @@ def _descriptor_molecule_note(record: Mapping[str, Any]) -> str:
         DESCRIPTOR_BASIS_PREPARED,
     )
 
-    basis = str(record.get("Descriptor_Basis") or "").strip()
+    # Not ``str(... or "")``: the orchestrator concatenates a cached
+    # ``admet_profile.csv`` with freshly computed rows, so a row from before
+    # this key existed carries pandas NaN here, and ``str(nan)`` is the truthy
+    # string "nan" -- which would have printed "MW/LogP describe nan".
+    raw = record.get("Descriptor_Basis")
+    basis = "" if _number(raw) is not None or raw is None else str(raw).strip()
+    if basis.lower() in {"", "nan", "none", "<na>", "nat"}:
+        basis = ""
     if basis == DESCRIPTOR_BASIS_PARENT:
         return (
             "MW/LogP describe the parent compound as supplied, not the pH-7.4 "

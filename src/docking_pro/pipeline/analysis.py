@@ -1226,7 +1226,8 @@ def generate_summary_report(
     include_set = set(include_ligands) if include_ligands else None
 
     if include_set is not None:
-        
+        from docking_pro.export.ligand_provenance import resolve_parent_ligand_id
+
         wanted = {str(name) for name in include_set}
         wanted_parents = {resolve_parent_ligand_id(name) for name in wanted}
 

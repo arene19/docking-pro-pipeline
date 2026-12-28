@@ -248,3 +248,43 @@ def test_the_ranking_captions_name_the_molecule_not_just_the_estimator() -> None
     assert "not on the pH-7.4 species that was docked" in lipe
     basis = " ".join(get_derived_column(EFFICIENCY_BASIS_COLUMN).caption.split())
     assert "the molecule MW and LogP describe" in basis
+
+
+@pytest.mark.parametrize("missing", [float("nan"), None, "", "  "])
+def test_a_missing_basis_never_prints_as_a_value(missing) -> None:
+    """``orchestrator`` concatenates a cached admet_profile.csv with new rows, so
+    a row written before ``Descriptor_Basis`` existed arrives as pandas NaN --
+    and ``str(nan)`` is the truthy string "nan"."""
+    record = {
+        "Docking_Score_kcal_mol": -7.0,
+        "Scoring_Engine": "vina",
+        "SMILES": ASPIRIN_ANION,
+        "MW": 179.15,
+        "LogP": -0.025,
+        "Descriptor_Basis": missing,
+    }
+    apply_derived_columns(record)
+    basis = record[EFFICIENCY_BASIS_COLUMN]
+    assert "is not recorded for this row" in basis
+    assert "nan" not in basis.lower()
+    assert "describe None" not in basis
+
+
+def test_a_concatenated_frame_mixing_old_and_new_rows_labels_each_row() -> None:
+    import pandas as pd
+
+    old = pd.DataFrame(
+        [{"Name": "legacy", "SMILES": ASPIRIN_ANION, "MW": 179.15, "LogP": -0.025}]
+    )
+    new = compute_admet_profile(
+        {"aspirin": ASPIRIN_ANION}, parent_smiles={"aspirin": ASPIRIN}
+    )
+    merged = pd.concat([old, new], ignore_index=True)
+    notes = []
+    for row in merged.to_dict("records"):
+        record = dict(row, Docking_Score_kcal_mol=-7.0, Scoring_Engine="vina")
+        apply_derived_columns(record)
+        notes.append(record[EFFICIENCY_BASIS_COLUMN])
+    assert "is not recorded for this row" in notes[0]
+    assert "parent compound as supplied" in notes[1]
+    assert not any("nan" in note.lower() for note in notes)
