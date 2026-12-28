@@ -111,15 +111,22 @@ if [[ -f "${PACK}/.env" ]]; then
   python3 - "${PACK}/.env" <<'PY' || perm_rc=$?
 import os, stat, sys, tempfile
 path = sys.argv[1]
-if not (os.stat(path).st_mode & stat.S_IROTH):
-    sys.exit(0)
-fd, probe = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)))
-os.close(fd)
+# Exit 4 is "could not determine". A probe that cannot stat the file, or
+# cannot create a temp file beside it, has learned nothing about the mode;
+# reporting a mode it never read is how "cannot check" became "world-readable".
 try:
-    os.chmod(probe, 0o600)
-    can_store_perms = not (os.stat(probe).st_mode & stat.S_IROTH)
-finally:
-    os.unlink(probe)
+    if not (os.stat(path).st_mode & stat.S_IROTH):
+        sys.exit(0)
+    fd, probe = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)))
+    os.close(fd)
+    try:
+        os.chmod(probe, 0o600)
+        can_store_perms = not (os.stat(probe).st_mode & stat.S_IROTH)
+    finally:
+        os.unlink(probe)
+except OSError as exc:
+    print("cannot determine .env mode: %s" % (exc,), file=sys.stderr)
+    sys.exit(4)
 sys.exit(1 if can_store_perms else 3)
 PY
   # 0 not world-readable, 1 world-readable on a filesystem that stores
@@ -136,6 +143,7 @@ PY
     3) echo "[assert-customer-pack] WARN: .env mode not enforceable on this filesystem" \
          "(Unix permissions are not stored, e.g. a Windows drive under WSL); chmod 600 it on the customer's Linux host." ;;
     127) fail "the .env mode check could not run: no python3 (or python) on PATH. This is not a verdict on the pack; install Python and run the gate again" ;;
+    4) fail "the .env mode check could not run: the probe could not read .env or write beside it (reason above). This is not a verdict on the pack" ;;
     *) fail "the .env mode check could not run (exit ${perm_rc}); this is not a verdict on the pack" ;;
   esac
 fi
@@ -269,33 +277,44 @@ path = sys.argv[1]
 # gpg/libgcrypt/gnutls in base image layers.
 needles = (b"_LICENSE_PUBLIC_KEY_B64", b"Ed25519PublicKey")
 
-with tarfile.open(path, "r") as tf:
-    for mem in tf:
-        if not mem.isfile() or mem.size > 600_000_000:
-            continue
-        raw = tf.extractfile(mem).read()
-        try:
-            data = gzip.decompress(raw)
-        except Exception:
-            data = raw
-        if any(n in data for n in needles):
-            sys.exit(0)
-        try:
-            with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as inner:
-                for im in inner:
-                    if not im.isfile() or im.size > 200_000_000:
-                        continue
-                    chunk = inner.extractfile(im).read()
-                    if any(n in chunk for n in needles):
-                        sys.exit(0)
-        except tarfile.TarError:
-            pass
+# Exit 4 is "could not determine", and it is never "absent". A tar this probe
+# cannot read is not a tar without the thing being looked for, and the caller
+# must not report it as one. Until 2026-12-28 an unopenable archive raised, the
+# traceback exited 1, and 1 is the verdict "not present" -- the same conflation
+# the call sites had, one layer down.
+try:
+    with tarfile.open(path, "r") as tf:
+        for mem in tf:
+            if not mem.isfile() or mem.size > 600_000_000:
+                continue
+            raw = tf.extractfile(mem).read()
+            try:
+                data = gzip.decompress(raw)
+            except Exception:
+                data = raw
+            if any(n in data for n in needles):
+                sys.exit(0)
+            try:
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as inner:
+                    for im in inner:
+                        if not im.isfile() or im.size > 200_000_000:
+                            continue
+                        chunk = inner.extractfile(im).read()
+                        if any(n in chunk for n in needles):
+                            sys.exit(0)
+            except tarfile.TarError:
+                pass
+except (OSError, tarfile.TarError) as exc:
+    print("cannot read %s: %s" % (path, exc), file=sys.stderr)
+    sys.exit(4)
+# Read end to end with nothing matching: that is a verdict, and it is 1.
 sys.exit(1)
 PY
 case "${cpu_licensing_rc}" in
   0) pass "CPU image has Ed25519 licensing" ;;
   1) fail "docking-pro-image.tar missing Ed25519 licensing (rebuild image; Jul 13 HMAC-only tars must not ship)" ;;
   127) fail "the Ed25519 licensing check could not run: no python3, and no python that is Python 3, on PATH. This is not a verdict on the pack; install Python 3 and run the gate again" ;;
+  4) fail "the Ed25519 licensing check could not run: docking-pro-image.tar could not be read as an archive (reason above). This is not a verdict on the pack; a tar the probe cannot open is not a tar without licensing" ;;
   *) fail "the Ed25519 licensing check could not run (exit ${cpu_licensing_rc}); this is not a verdict on the pack" ;;
 esac
 
@@ -326,32 +345,43 @@ import gzip, io, sys, tarfile
 # real archive member named web/dist/index.html (or web/dist/assets/*) counts.
 path = sys.argv[1]
 
-with tarfile.open(path, "r") as tf:
-    for mem in tf:
-        if not mem.isfile() or mem.size > 600_000_000:
-            continue
-        raw = tf.extractfile(mem).read()
-        try:
-            data = gzip.decompress(raw)
-        except Exception:
-            data = raw
-        # Layer may be a tar of the filesystem.
-        try:
-            with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as inner:
-                for im in inner:
-                    name = im.name.replace("\\", "/")
-                    if "web/dist/" in name and (
-                        name.endswith("index.html") or "/assets/" in name
-                    ):
-                        sys.exit(0)
-        except tarfile.TarError:
-            pass
+# Exit 4 is "could not determine", and it is never "absent". A tar this probe
+# cannot read is not a tar without the thing being looked for, and the caller
+# must not report it as one. Until 2026-12-28 an unopenable archive raised, the
+# traceback exited 1, and 1 is the verdict "not present" -- the same conflation
+# the call sites had, one layer down.
+try:
+    with tarfile.open(path, "r") as tf:
+        for mem in tf:
+            if not mem.isfile() or mem.size > 600_000_000:
+                continue
+            raw = tf.extractfile(mem).read()
+            try:
+                data = gzip.decompress(raw)
+            except Exception:
+                data = raw
+            # Layer may be a tar of the filesystem.
+            try:
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as inner:
+                    for im in inner:
+                        name = im.name.replace("\\", "/")
+                        if "web/dist/" in name and (
+                            name.endswith("index.html") or "/assets/" in name
+                        ):
+                            sys.exit(0)
+            except tarfile.TarError:
+                pass
+except (OSError, tarfile.TarError) as exc:
+    print("cannot read %s: %s" % (path, exc), file=sys.stderr)
+    sys.exit(4)
+# Read end to end with nothing matching: that is a verdict, and it is 1.
 sys.exit(1)
 PY
   case "${gpu_spa_rc}" in
     0) pass "GPU image has React SPA (web/dist)" ;;
     1) fail "docking-pro-gpu-image.tar missing web/dist React SPA (rebuild Dockerfile.gpu with COPY web/dist)" ;;
     127) fail "the GPU SPA check could not run: no python3, and no python that is Python 3, on PATH. This is not a verdict on the pack; install Python 3 and run the gate again" ;;
+    4) fail "the GPU SPA check could not run: docking-pro-gpu-image.tar could not be read as an archive (reason above). This is not a verdict on the pack" ;;
     *) fail "the GPU SPA check could not run (exit ${gpu_spa_rc}); this is not a verdict on the pack" ;;
   esac
   fi

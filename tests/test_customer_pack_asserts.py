@@ -286,6 +286,25 @@ def _filesystem_stores_unix_permissions(directory: Path) -> bool:
         probe.unlink()
 
 
+def test_an_unreadable_image_tar_is_not_reported_as_missing_licensing(
+    tmp_path: Path,
+) -> None:
+    """A tar the probe cannot open is not a tar without Ed25519 licensing.
+
+    Until 2026-12-28 the probe let tarfile's error escape; the traceback exited 1,
+    and 1 is the verdict "licensing absent". So a truncated or corrupt archive
+    told the operator to rebuild an image whose contents had never been read --
+    an absence of evidence rendered as evidence of absence. The gate still fails,
+    because it is a gate, but it now says which of the two happened.
+    """
+    pack = _make_pack(tmp_path)
+    (pack / "docking-pro-image.tar").write_bytes(b"this is not a tar archive at all")
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert "could not be read as an archive" in result.stderr, result.stderr
+    assert "missing Ed25519 licensing" not in result.stderr, result.stderr
+
+
 def test_assert_fails_world_readable_env(tmp_path: Path) -> None:
     """A world-readable .env fails the gate where permissions mean something, and
     warns where they do not.
