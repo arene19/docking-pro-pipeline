@@ -418,7 +418,7 @@ def test_release_sh_is_valid_bash():
 def test_release_sh_explains_itself():
     result = _release_sh("--help")
     assert result.returncode == 0
-    for flag in ("--channel", "--dry-run", "--promote", "--pull", "--download-url"):
+    for flag in ("--channel", "--dry-run", "--promote", "--pull", "--download-url", "--maintenance-exempt"):
         assert flag in result.stdout
 
 
@@ -433,3 +433,151 @@ def test_the_secret_gate_knows_about_the_update_key():
     """The worst thing that could travel in a customer pack."""
     source = (SCRIPTS / "check_release_secrets.py").read_text(encoding="utf-8")
     assert "DOCKING_PRO_UPDATE_PRIVATE_KEY" in source
+
+
+# ------------------------------------------------- maintenance exemption
+
+
+def _severity_catalogue(tmp_path, monkeypatch, codes: dict[str, str | None]) -> None:
+    """A flat catalogue like the real one: code -> entry, severity optional."""
+    data = {"schema_version": 1}
+    for code, severity in codes.items():
+        entry = {"title": code}
+        if severity:
+            entry["severity"] = severity
+        data[code] = entry
+    path = tmp_path / "catalogue.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(bum, "CATALOGUE", path)
+
+
+_CATALOGUE = {"E3002": "security", "E2104": None, "E5001": "data-loss"}
+
+
+def _exempt_build(tmp_path, version: str, *extra: str) -> dict:
+    return _build(tmp_path, version, "--since", "v1.0.5", "--download-url", "https://example.test/pack", *extra)
+
+
+@needs_git
+def test_an_exempt_release_names_only_the_catalogued_severe_fixes(git_repo, tmp_path, monkeypatch):
+    git_repo("Close a hole\n\nFixes: E3002")
+    git_repo("Ordinary fix\n\nFixes: E2104")
+    _severity_catalogue(tmp_path, monkeypatch, _CATALOGUE)
+    manifest = _exempt_build(tmp_path, "1.0.6", "--maintenance-exempt")
+    assert manifest["fixes"] == ["E2104", "E3002"]
+    assert manifest["maintenance_exempt"] == {"reason": "security", "fixes": ["E3002"]}
+
+
+@needs_git
+def test_security_wins_over_data_loss(git_repo, tmp_path, monkeypatch):
+    git_repo("Lost runs\n\nFixes: E5001")
+    git_repo("Close a hole\n\nFixes: E3002")
+    _severity_catalogue(tmp_path, monkeypatch, _CATALOGUE)
+    block = _exempt_build(tmp_path, "1.0.6", "--maintenance-exempt")["maintenance_exempt"]
+    assert block == {"reason": "security", "fixes": ["E3002", "E5001"]}
+
+
+@needs_git
+def test_data_loss_alone_is_reason_data_loss(git_repo, tmp_path, monkeypatch):
+    git_repo("Lost runs\n\nFixes: E5001")
+    _severity_catalogue(tmp_path, monkeypatch, _CATALOGUE)
+    block = _exempt_build(tmp_path, "1.0.6", "--maintenance-exempt")["maintenance_exempt"]
+    assert block == {"reason": "data-loss", "fixes": ["E5001"]}
+
+
+@needs_git
+def test_a_release_not_asked_to_be_exempt_has_no_key_at_all(git_repo, tmp_path, monkeypatch):
+    """Absent, not null: one way to say "not exempt"."""
+    git_repo("Close a hole\n\nFixes: E3002")
+    _severity_catalogue(tmp_path, monkeypatch, _CATALOGUE)
+    assert "maintenance_exempt" not in _exempt_build(tmp_path, "1.0.6")
+
+
+@needs_git
+def test_exempt_with_only_ordinary_fixes_is_refused(git_repo, tmp_path, monkeypatch):
+    git_repo("Ordinary fix\n\nFixes: E2104")
+    _severity_catalogue(tmp_path, monkeypatch, _CATALOGUE)
+    with pytest.raises(SystemExit) as exit_info:
+        _exempt_build(tmp_path, "1.0.6", "--maintenance-exempt")
+    assert "security or data-loss" in str(exit_info.value)
+
+
+@needs_git
+def test_an_unknown_severity_value_does_not_qualify(git_repo, tmp_path, monkeypatch):
+    git_repo("Fix\n\nFixes: E2104")
+    _severity_catalogue(tmp_path, monkeypatch, {"E2104": "critical"})
+    with pytest.raises(SystemExit):
+        _exempt_build(tmp_path, "1.0.6", "--maintenance-exempt")
+
+
+@needs_git
+@pytest.mark.parametrize("version", ["1.1.0", "2.0.0", "1.0.5", "1.0.4", "1.0.6-beta"])
+def test_exempt_is_only_for_a_patch_over_the_since_tag(git_repo, tmp_path, monkeypatch, version):
+    git_repo("Close a hole\n\nFixes: E3002")
+    _severity_catalogue(tmp_path, monkeypatch, _CATALOGUE)
+    with pytest.raises(SystemExit) as exit_info:
+        _exempt_build(tmp_path, version, "--maintenance-exempt")
+    assert "patch" in str(exit_info.value) or "MAJOR.MINOR.PATCH" in str(exit_info.value)
+
+
+def test_exempt_without_since_is_refused(tmp_path, monkeypatch):
+    _severity_catalogue(tmp_path, monkeypatch, _CATALOGUE)
+    with pytest.raises(SystemExit) as exit_info:
+        _build(tmp_path, "1.0.6", "--download-url", "https://example.test/pack", "--maintenance-exempt")
+    assert "--since" in str(exit_info.value)
+
+
+@needs_git
+def test_exempt_without_a_catalogue_is_refused(git_repo, tmp_path, monkeypatch):
+    git_repo("Close a hole\n\nFixes: E3002")
+    monkeypatch.setattr(bum, "CATALOGUE", tmp_path / "missing.json")
+    with pytest.raises(SystemExit) as exit_info:
+        _exempt_build(tmp_path, "1.0.6", "--maintenance-exempt", "--allow-unknown-codes")
+    assert "catalogue" in str(exit_info.value)
+
+
+@needs_git
+def test_the_exemption_is_inside_the_signature(git_repo, tmp_path, monkeypatch, keypair):
+    """Nobody who can answer one request may add, widen or drop the exemption."""
+    git_repo("Close a hole\n\nFixes: E3002")
+    _severity_catalogue(tmp_path, monkeypatch, _CATALOGUE)
+    priv, pub = keypair
+    out = tmp_path / "signed.json"
+    args = ["1.0.6", "--since", "v1.0.5", "--download-url", "https://example.test/pack"]
+    assert bum.main([*args, "--maintenance-exempt", "--private-key", priv, "--output", str(out)]) == 0
+    signed = json.loads(out.read_text(encoding="utf-8"))
+    assert "maintenance_exempt" not in signing.SIGNATURE_FIELDS
+    assert signing.verify_manifest(signed, pub)[0]
+
+    widened = json.loads(json.dumps(signed))
+    widened["maintenance_exempt"]["fixes"].append("E2104")
+    assert not signing.verify_manifest(widened, pub)[0]
+    dropped = {k: v for k, v in signed.items() if k != "maintenance_exempt"}
+    assert not signing.verify_manifest(dropped, pub)[0]
+    forged = json.loads(json.dumps(signed))
+    forged["maintenance_exempt"]["reason"] = "data-loss"
+    assert not signing.verify_manifest(forged, pub)[0]
+
+
+def test_release_sh_passes_the_flag_through():
+    script = (Path(__file__).resolve().parents[1] / "scripts" / "release.sh").read_text(encoding="utf-8")
+    assert "--maintenance-exempt) MAINTENANCE_EXEMPT=1" in script
+    assert 'manifest_args+=(--maintenance-exempt)' in script
+
+
+@needs_git
+def test_a_catalogue_from_before_severity_says_how_to_tag_the_fix(git_repo, tmp_path, monkeypatch):
+    """The answer for pre-severity codes is to tag them in the fixing release."""
+    git_repo("Close a hole\n\nFixes: E3002")
+    _severity_catalogue(tmp_path, monkeypatch, {"E3002": None, "E2104": None})
+    with pytest.raises(SystemExit) as exit_info:
+        _exempt_build(tmp_path, "1.0.6", "--maintenance-exempt")
+    assert "no code" in str(exit_info.value) and '"severity"' in str(exit_info.value)
+
+
+@needs_git
+def test_an_old_code_tagged_in_the_fixing_release_qualifies(git_repo, tmp_path, monkeypatch):
+    """E3002 existed long before severity; tagging it now is enough."""
+    git_repo("Close a hole in an old path\n\nFixes: E3002")
+    _severity_catalogue(tmp_path, monkeypatch, {"E3002": "security", "E2104": None})
+    assert _exempt_build(tmp_path, "1.0.6", "--maintenance-exempt")["maintenance_exempt"]["fixes"] == ["E3002"]

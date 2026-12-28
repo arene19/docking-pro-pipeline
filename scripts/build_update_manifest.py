@@ -143,6 +143,79 @@ def check_fixes(fixes: list[str], *, strict: bool) -> list[str]:
     return fixes
 
 
+# --------------------------------------------------- maintenance exemption
+#
+# A lapsed-maintenance install is still offered a release that only fixes a
+# security or data-loss error. The release does not say so in a flag value:
+# the builder derives it from the catalogue's per-code ``severity``, so the
+# exemption can only ever name codes the catalogue already classes that way.
+# The client re-checks the same rule (licence hardening, updates/client.py).
+
+SEVERITIES = ("security", "data-loss")  # first wins when both appear
+_VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+
+
+def catalogue_severities() -> dict[str, str]:
+    """Code -> severity for every catalogue code that has a known one."""
+    if not CATALOGUE.is_file():
+        sys.exit(
+            f"--maintenance-exempt needs the error catalogue at {CATALOGUE}, "
+            "to see which fixed codes are security or data-loss fixes"
+        )
+    try:
+        data = json.loads(CATALOGUE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        sys.exit(f"The error catalogue is unreadable: {exc}")
+    codes = data.get("codes") if isinstance(data, dict) and isinstance(data.get("codes"), dict) else data
+    if not isinstance(codes, dict):
+        return {}
+    return {
+        code: entry["severity"]
+        for code, entry in codes.items()
+        if isinstance(entry, dict) and entry.get("severity") in SEVERITIES
+    }
+
+
+def maintenance_exemption(version: str, since: str, fixes: list[str]) -> dict[str, Any]:
+    """The signed ``maintenance_exempt`` block, or exit saying why there is none.
+
+    "Fixes-only" is defined as a patch release over the ``--since`` tag (same
+    major.minor), because that is the only kind the client exempts.
+    """
+    if not since:
+        sys.exit("--maintenance-exempt needs --since: the exemption is built from the fixes since that tag")
+    new, old = _VERSION.match(version), _VERSION.match(since)
+    if not new or not old:
+        sys.exit(
+            f"--maintenance-exempt needs both versions as MAJOR.MINOR.PATCH, got {version!r} over --since {since!r}"
+        )
+    new_t, old_t = tuple(map(int, new.groups())), tuple(map(int, old.groups()))
+    if new_t[:2] != old_t[:2] or new_t[2] <= old_t[2]:
+        sys.exit(
+            f"--maintenance-exempt is only for a patch release: {version} over {since} is not "
+            f"{old_t[0]}.{old_t[1]}.x with a higher patch. A minor or major release is never exempt."
+        )
+    severity = catalogue_severities()
+    if not severity:
+        # A catalogue from before the severity field. Not "nothing is ever
+        # exempt": the release that fixes the code is the one that tags it,
+        # because the builder reads this checkout's catalogue, not an old one.
+        sys.exit(
+            f"--maintenance-exempt, but no code in {CATALOGUE.name} has a severity yet. "
+            'Add "severity": "security" or "data-loss" to the entry of each code this release '
+            "fixes, in this release's commits, then build again."
+        )
+    exempt = [code for code in fixes if code in severity]
+    if not exempt:
+        sys.exit(
+            "--maintenance-exempt, but none of the fixes since "
+            f"{since} ({', '.join(fixes) or 'none'}) is marked security or data-loss in the catalogue. "
+            "Nothing in this release would justify reaching an install whose maintenance has lapsed."
+        )
+    reason = next(s for s in SEVERITIES if any(severity[c] == s for c in exempt))
+    return {"reason": reason, "fixes": exempt}
+
+
 # --------------------------------------------------------------- manifest
 
 
@@ -213,6 +286,10 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "message": args.message or None,
         "minimum_version": args.minimum_version or None,
     }
+    if args.maintenance_exempt:
+        # Inside the signed body (never in SIGNATURE_FIELDS), and absent rather
+        # than null when the release is not exempt.
+        manifest["maintenance_exempt"] = maintenance_exemption(args.version, args.since, fixes)
     if args.manifest_url:
         # The redirect that keeps a change of host possible. Inside the signed
         # body, so nobody who can answer one request can take over the rest.
@@ -240,6 +317,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--base-sha256", default="", help="Which install state a code payload applies to.")
     parser.add_argument("--since", default="", help="Previous tag, for the Fixes: trailers.")
+    parser.add_argument(
+        "--maintenance-exempt",
+        action="store_true",
+        help="This patch release is fixes-only: offer it to installs whose maintenance has lapsed. "
+        "Which fixes qualify, and why, is read from the catalogue's severity field.",
+    )
     parser.add_argument("--notes-url", default="")
     parser.add_argument("--message", default="", help="One line shown in the update prompt.")
     parser.add_argument(
