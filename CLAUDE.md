@@ -8,8 +8,10 @@ owner chats and previously lived only in `docs/reviews/HANDOVER-*.txt`.
 **Owner rule, 2026-12-28, standing.** The owner does not want to supervise chats one by
 one. One chat decides for all of them.
 
-- **The master chat is "MASTER — Docking Pro decisions"** (session
-  `local_56c59cf9-87ee-4127-8dad-1e8b01402e53`, Opus 5 at extra high). It owns the work
+- **The master chat is "MASTER 2 — Docking Pro decisions"** (session
+  `local_b80dfa3c-ca2e-46f1-982f-47d6dfdd65b3`, Opus 5 at extra high). It took the role
+  on 2026-12-28 from `local_56c59cf9-87ee-4127-8dad-1e8b01402e53`, whose context was
+  nearly full after that day's merges. It owns the work
   queue, sequencing, which chats exist, who uses the machine when (one heavy run at a
   time), and every merge. It starts new chats wherever work needs one.
 - **Every other Docking Pro chat reports to the master, not to the owner.** Finished,
