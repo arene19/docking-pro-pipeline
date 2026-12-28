@@ -48,6 +48,12 @@ one. One chat decides for all of them.
 - Verify a batch of PRs **merged together, before merging any of them** — only the
   first merge lands on the main each was verified against.
 - Review and merge in file-disjoint batches, never one PR per conversation cycle.
+- **Check file-disjointness by building the combined tree, not by reading.** A brief says
+  which files a chat was *given*; the diff is what it actually changed. On 2026-12-28 the
+  master told two chats their orchestrator hunks were ~350 lines apart, from the call site
+  it had assigned; the real hunks were four lines apart inside one if/elif, and the chat
+  that merged the tree found it. `git diff origin/main...origin/<branch> -- <path> | grep
+  '^@@'` costs seconds and settles it.
   The test runs are cheap; the per-turn context is what costs.
 - **Take a PR's branch from the PR, never from a chat's session row:**
   `gh pr view <n> --json headRefName`. A chat can hold several worktrees, and the branch
