@@ -100,6 +100,13 @@ reading files.
   - A ticket may declare itself **not yet ready**, holding a place without starving anyone.
   - Re-tag only by stopping the waiter, removing the ticket and restarting on the new path,
     in one step.
+- **Killing a runner does not kill its container or release its lock.** `docker run` outlives the
+  shell that started it, and a `kill -9` runs no trap — so you are left with an orphaned container
+  holding the machine and a lock whose owner pid is dead, which is the genuinely-stranded case the
+  staleness test exists for. After killing your own runner: stop its containers by name and remove
+  your own lock, in that order. The master did exactly this to itself on 2026-12-28, having killed
+  a waiter it believed was still queued; it had taken the lock 90 seconds earlier. **Check whether
+  your waiter has already acquired before you kill it** — `[ -s "$OUT" ]` answers it.
 - **Never edit a script a shell is still running.** Bash reads lazily by byte offset and
   will resume at a stale one, executing garbage with plausible output. Kill, edit, restart.
 - Label every timing run with whether it ran alone. A run overlapping a foreign container
