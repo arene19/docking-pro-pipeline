@@ -139,7 +139,7 @@ Add `-H "X-API-Key: your-secret-key"` only when `DOCKING_PRO_API_KEY` is configu
 | `ligands` | yes | Map of `ligand_id` → SMILES |
 | `receptor_name` | yes | Target name (matches station config) |
 | `receptor_info` | yes | PDB ID, chain, and receptor metadata |
-| `enable_plip` | no | Run PLIP after docking (default `false`, matches UI) |
+| `enable_plip` | no | Run PLIP after docking. Omit it and the station's `workflow.run_enable_plip` decides, the same precedence the batch routes and the UI use; send `true` or `false` to override that for one job. Requires Pro+ — on a tier without it the job still runs and the refusal appears in the run's Caveats. |
 | `enable_flexible` | no | Flexible side-chain docking (default `true`) |
 | `force_reprotonation` | no | Clear cached receptor protonation (default `false`) |
 | `report_current_only` | no | Summary report scoped to this run (default `true`) |
