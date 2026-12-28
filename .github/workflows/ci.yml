@@ -319,11 +319,13 @@ jobs:
   # app was measured to do; this job is what notices when it stops doing it.
   #
   # Per-PR scope is deliberately the CHEAP half: a four-complex redocking subset
-  # run TWICE, gated on bit-identical RMSDs. Exact reproducibility is this
-  # product's strongest quality claim and it took three separate fixes to
-  # nondeterministic receptor preparation to earn (docs/VALIDATION.md); a
-  # dependency bump can lose it in one line, and only a repeat run can see that.
-  # It costs ~15 minutes, which is worth paying on every PR.
+  # run TWICE ON ONE MACHINE, gated on bit-identical RMSDs. That checks
+  # same-machine repeatability, which the three separate fixes to nondeterministic
+  # receptor preparation earned (docs/VALIDATION.md); repeatability across
+  # machines, loads and configurations has not been established and this job does
+  # not test it. A dependency bump can lose same-machine repeatability in one
+  # line, and only a repeat run can see that. It costs ~15 minutes, which is
+  # worth paying on every PR.
   #
   # The expensive half — the full 20-complex set and the screening-power set —
   # runs in .github/workflows/validation-nightly.yml. At ~11 minutes for the

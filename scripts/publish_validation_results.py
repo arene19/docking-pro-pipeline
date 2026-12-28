@@ -22,17 +22,30 @@ Usage
 
 Pass ``--latest-only`` to rebuild ``latest.json`` from what is already
 committed under ``docs/validation/``, without copying anything new.
+
+Every block this call does not supply is taken from the **newest committed
+copy** of its results file (by date folder), so publishing one new measurement
+never blanks the others. It used to: a block nobody passed was written as
+``null``, which this file's own ``citation_rules`` define as *unmeasured*, so
+``--latest-only`` with no arguments published every measured number as
+unmeasured, and a docking-only publish did the same to screening power.
+
+``vinardo_consensus`` is the one block not derived from a results file. That
+probe's raw output was never committed, so its figures are transcribed from
+``docs/VALIDATION.md`` and the block carries ``raw_results_committed: false``.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
+import re
 import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DOCS_VALIDATION = REPO_ROOT / "docs" / "validation"
@@ -79,7 +92,65 @@ CITATION_RULES = [
     "The screening set is NOT DUD-E or LIT-PCBA; never compare its figures with published DUD-E numbers.",
     "No CASF-2016 number exists for this app. Do not quote one.",
     "An entry whose value is null is unmeasured, not zero and not pending.",
+    "Quote a success rate with its 95 % Clopper-Pearson interval, and name the estimator.",
+    "A redocking success rate describes the proteins in its set (see set_breadth), not proteins in general.",
+    "vinardo_consensus is a one-target probe, not a benchmark; make no enrichment claim from it.",
 ]
+
+#: The receptor protein behind each complex of a redocking set, so the number
+#: of distinct proteins a success rate came from is published beside the rate.
+#: The interval on a rate assumes independent trials; complexes of one protein
+#: share its pocket and its preparation and are not independent.
+#: UniProt accession of each entry's receptor chain (its longest protein
+#: entity) in RCSB's own entity records, data.rcsb.org, read 2026-12-28.
+RECEPTOR_UNIPROT: dict[str, dict[str, str]] = {
+    "casf2013_core_subset20": {
+        "10GS": "P09211", "1A30": "P04585", "1BCU": "P00734", "1E66": "P04058",
+        "1F8D": "P03472", "1GPK": "P04058", "1H23": "P04058", "1HFS": "P08254",
+        "1HNN": "P11086", "1LOL": "O26232", "1NVQ": "O14757", "1O3F": "P00760",
+        "1OYT": "P00734", "1PS3": "Q24451", "1Q8T": "P00517", "1SLN": "P08254",
+        "1YC1": "P07900", "2BRB": "O14757", "2GSS": "P09211", "4TMN": "P00800",
+    },
+}
+
+#: The Vinardo / consensus probe of 2026-12-26, **transcribed** from
+#: docs/VALIDATION.md ("Vinardo and consensus ranking"). Its raw output was
+#: never committed, so nothing here can be derived; a test pins every figure to
+#: that section so the two cannot drift apart silently.
+VINARDO_CONSENSUS_PROBE: dict[str, Any] = {
+    "measured_on": "2026-12-26",
+    "kind": "probe",
+    "is_benchmark": False,
+    "raw_results_committed": False,
+    "source": "docs/VALIDATION.md#vinardo-and-consensus-ranking--2026-12-26",
+    "target": "1HSG (HIV-1 protease, chains A+B)",
+    "box": "co-crystal MK1, 6 A padding",
+    "protocol": {"exhaustiveness": 16, "random_seed": 42, "num_modes": 9},
+    "image": "docking-pro:1.0.4",
+    "n_actives": 7,
+    "n_presumed_inactives": 7,
+    "decoys_property_matched": False,
+    "actives_over_decoys_auc": {
+        "vina": 1.000, "vinardo": 0.980,
+        "consensus_mean_rank": 1.000, "consensus_rrf": 1.000,
+    },
+    "ef_20pct": {
+        "vina": 2.00, "vinardo": 2.00,
+        "consensus_mean_rank": 2.00, "consensus_rrf": 2.00,
+    },
+    "native_mk1_redock_rmsd_angstrom": {"vina": 1.70, "vinardo": 3.95},
+    "wall_clock_seconds_15_ligands": {"vina": 573, "vinardo": 1028, "consensus": 1601},
+    "spearman_rho_vina_vs_vinardo": 0.956,
+    "finding": (
+        "Negative on the one target tested: Vinardo ranked worse than Vina, lost "
+        "the native pose, and the consensus matched Vina without improving on it."
+    ),
+    "warning": (
+        "One target, fourteen ligands, seven hand-picked decoys that are not "
+        "property-matched. It shows that the two functions differ and roughly "
+        "how much they agree; it is not an enrichment measurement."
+    ),
+}
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -103,6 +174,126 @@ def _copy_bundle(source: Path, destination: Path, prefix: str) -> list[str]:
     return written
 
 
+def _binomial_cdf(k: int, n: int, p: float) -> float:
+    """P(X <= k) for X ~ Binomial(n, p)."""
+    if k < 0:
+        return 0.0
+    if k >= n:
+        return 1.0
+    return math.fsum(math.comb(n, i) * p**i * (1.0 - p) ** (n - i) for i in range(k + 1))
+
+
+def _bisect(func: Callable[[float], float]) -> float:
+    """Root of a function that is negative at 0 and positive at 1."""
+    low, high = 0.0, 1.0
+    for _ in range(200):
+        mid = (low + high) / 2.0
+        if func(mid) > 0:
+            high = mid
+        else:
+            low = mid
+    return (low + high) / 2.0
+
+
+def clopper_pearson_pct(passed: int, total: int, alpha: float = 0.05) -> list[float] | None:
+    """95 % Clopper-Pearson ("exact") interval, in percent, to one decimal.
+
+    The house estimator for every published rate. Solved by inverting the two
+    binomial tails with bisection, so it needs no SciPy; it agrees with
+    ``scipy.stats.beta.ppf`` to machine precision. Its extra width over Wilson is
+    the discreteness of the binomial, **not** an allowance for correlated
+    trials, and must not be presented as one.
+    """
+    if total <= 0:
+        return None
+    lower = 0.0
+    if passed > 0:  # P(X >= passed | p) = alpha/2
+        lower = _bisect(lambda p: (1.0 - _binomial_cdf(passed - 1, total, p)) - alpha / 2)
+    upper = 1.0
+    if passed < total:  # P(X <= passed | p) = alpha/2
+        upper = _bisect(lambda p: alpha / 2 - _binomial_cdf(passed, total, p))
+    return [round(100 * lower, 1), round(100 * upper, 1)]
+
+
+def wilson_pct(passed: int, total: int, z: float = 1.959963984540054) -> list[float] | None:
+    """95 % Wilson score interval, in percent. Published beside Clopper-Pearson
+    so a reader who recomputes with it can see which one was quoted."""
+    if total <= 0:
+        return None
+    phat = passed / total
+    denom = 1 + z * z / total
+    centre = (phat + z * z / (2 * total)) / denom
+    half = z * math.sqrt(phat * (1 - phat) / total + z * z / (4 * total * total)) / denom
+    return [round(100 * max(0.0, centre - half), 1), round(100 * min(1.0, centre + half), 1)]
+
+
+def _rate_interval(row: dict[str, Any]) -> dict[str, Any]:
+    passed, total = row.get("n_pass"), row.get("n_evaluated")
+    if not isinstance(passed, int) or not isinstance(total, int) or total <= 0:
+        return {
+            "success_rate_ci95_estimator": None,
+            "success_rate_ci95_clopper_pearson_pct": None,
+            "success_rate_ci95_wilson_pct": None,
+        }
+    return {
+        "success_rate_ci95_estimator": "Clopper-Pearson",
+        "success_rate_ci95_clopper_pearson_pct": clopper_pearson_pct(passed, total),
+        "success_rate_ci95_wilson_pct": wilson_pct(passed, total),
+    }
+
+
+def _set_breadth(set_name: str | None, payload: dict[str, Any]) -> dict[str, Any] | None:
+    """How many distinct receptor proteins the set, and the evaluated part of
+    it, came from. ``None`` for a set whose proteins are not recorded here."""
+    receptors = RECEPTOR_UNIPROT.get(set_name or "")
+    if receptors is None:
+        return None
+    summary = (payload.get("summary") or {}).get("vina") or {}
+    left_out = set(summary.get("no_ligand_complexes") or []) | set(
+        summary.get("errored_complexes") or []
+    )
+    evaluated = [pdb for pdb in receptors if pdb not in left_out]
+    by_protein: dict[str, list[str]] = {}
+    for pdb in evaluated:
+        by_protein.setdefault(receptors[pdb], []).append(pdb)
+    return {
+        "n_complexes": len(receptors),
+        "n_distinct_receptor_proteins": len(set(receptors.values())),
+        "n_evaluated_complexes": len(evaluated),
+        "n_distinct_receptor_proteins_evaluated": len(by_protein),
+        "proteins_with_more_than_one_complex": {
+            acc: sorted(pdbs) for acc, pdbs in sorted(by_protein.items()) if len(pdbs) > 1
+        },
+        "grouped_by": "UniProt accession of each entry's receptor chain, RCSB entity records",
+        "caveat": (
+            "The evaluated complexes are not independent trials: several are the "
+            "same protein. The success-rate interval assumes independence, so it "
+            "understates the uncertainty, and the rate describes these proteins, "
+            "not proteins in general."
+        ),
+    }
+
+
+_DATE_DIR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _newest_committed(filename: str) -> Path | None:
+    """The newest ``docs/validation/<date>/<filename>``, by date folder."""
+    found = sorted(
+        path
+        for path in DOCS_VALIDATION.glob(f"*/{filename}")
+        if _DATE_DIR.match(path.parent.name) and path.is_file()
+    )
+    return found[-1] if found else None
+
+
+def _results_dir(path: Path) -> str:
+    try:
+        return str(path.resolve().parent.relative_to(REPO_ROOT)).replace("\\", "/") + "/"
+    except ValueError:
+        return str(path.parent).replace("\\", "/") + "/"
+
+
 def _docking_power_block(path: Path, *, date: str, results_dir: str) -> dict[str, Any]:
     payload = _load(path)
     bset = payload.get("benchmark_set") or {}
@@ -114,6 +305,7 @@ def _docking_power_block(path: Path, *, date: str, results_dir: str) -> dict[str
             "n_evaluated": row.get("n_evaluated"),
             "n_pass": row.get("n_pass"),
             "success_rate_pct": row.get("success_rate_pct"),
+            **_rate_interval(row),
             "median_rmsd_angstrom": row.get("median_rmsd_angstrom"),
             "mean_rmsd_angstrom": row.get("mean_rmsd_angstrom"),
             "worst_rmsd_angstrom": row.get("worst_rmsd_angstrom"),
@@ -130,6 +322,7 @@ def _docking_power_block(path: Path, *, date: str, results_dir: str) -> dict[str
         "measured_on": date,
         "set": bset.get("name"),
         "n_complexes": bset.get("n_complexes"),
+        "set_breadth": _set_breadth(bset.get("name"), payload),
         "success_criterion": "top-ranked pose RMSD < 2.0 A vs. the crystal pose, symmetry-corrected",
         "protocol": payload.get("settings", {}).get("docking_params"),
         "environment": payload.get("environment"),
@@ -210,6 +403,48 @@ def _reproducibility_block(first: Path, second: Path) -> dict[str, Any]:
     }
 
 
+def _screening_wall_clock_block(path: Path, *, measured_on: str, results_dir: str) -> dict[str, Any]:
+    """The screening wall-clock baseline: a separate, single-target run, not the
+    three-target screening run, so it is its own block and never merged into
+    ``screening_power``."""
+    payload = _load(path)
+    summary = payload.get("summary") or {}
+    recommendation = payload.get("recommendation") or {}
+    protocols = payload.get("protocols_seen") or {}
+    return {
+        "measured_on": measured_on,
+        "kind": payload.get("kind"),
+        "protocol_args": protocols.get("protocol_args"),
+        "protocol": protocols.get("docking_params"),
+        "compounds_per_repeat": protocols.get("compounds_per_target_limit"),
+        "protocols_mixed": payload.get("protocols_mixed"),
+        "machine": payload.get("machine"),
+        "cores_in_container": payload.get("cores"),
+        "concurrent": payload.get("concurrent"),
+        "n_repeats_attempted": summary.get("n_repeats_attempted"),
+        "n_repeats_counted": summary.get("n_repeats_counted"),
+        "n_repeats_void": summary.get("n_repeats_void"),
+        "statistic": "median; no mean is published",
+        "median_seconds_per_compound": summary.get("median_seconds_per_compound"),
+        "min_seconds_per_compound": summary.get("min_seconds_per_compound"),
+        "max_seconds_per_compound": summary.get("max_seconds_per_compound"),
+        "seconds_per_compound_values": summary.get("seconds_per_compound_values"),
+        "spread_factor": summary.get("spread_factor"),
+        "gate_ceiling_seconds_per_compound": recommendation.get("max_seconds_per_compound"),
+        "gate_slowdown_factor": recommendation.get("slowdown_factor"),
+        "results_dir": results_dir,
+        "scope_warning": (
+            "A separate run from the screening_power run: one target, a fixed set of "
+            "compounds, repeated. It is a throughput floor for regression gating, not "
+            "the three-target run's timing, and was never measured on a GitHub-hosted runner."
+        ),
+    }
+
+
+def _vinardo_consensus_block() -> dict[str, Any]:
+    return json.loads(json.dumps(VINARDO_CONSENSUS_PROBE))  # a copy, never the constant
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -231,6 +466,18 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--from-docking-power-repeat",
         default=None,
         help="Its reproducibility re-run, for the reproducibility block",
+    )
+    parser.add_argument(
+        "--from-screening",
+        default=None,
+        help="Existing docs/validation/<date>/<prefix>_results.json to cite for screening "
+        "power (default: the newest committed one)",
+    )
+    parser.add_argument(
+        "--from-wall-clock",
+        default=None,
+        help="Existing screening_timing_baseline.json to cite for the wall-clock baseline "
+        "(default: the newest committed one)",
     )
     parser.add_argument("--latest-only", action="store_true", help="Only rebuild latest.json")
     parser.add_argument(
@@ -271,9 +518,34 @@ def main(argv: list[str] | None = None) -> int:
 
     if docking_json is None and args.from_docking_power:
         docking_json = Path(args.from_docking_power)
-        docking_dir = str(docking_json.parent.relative_to(REPO_ROOT)).replace("\\", "/") + "/"
+        docking_dir = _results_dir(docking_json)
     if docking_repeat_json is None and args.from_docking_power_repeat:
         docking_repeat_json = Path(args.from_docking_power_repeat)
+    if screening_json is None and args.from_screening:
+        screening_json = Path(args.from_screening)
+        screening_dir = _results_dir(screening_json)
+
+    # A block this call did not supply comes from its newest committed copy.
+    # Leaving it null would publish a measured number as "unmeasured".
+    if docking_json is None:
+        docking_json = _newest_committed(f"{args.redock_name}_results.json")
+        if docking_json is not None:
+            docking_dir = _results_dir(docking_json)
+    if docking_repeat_json is None and docking_json is not None:
+        # Only ever the re-run beside its own first run: pairing a run with a
+        # repeat from another date would report drift between two protocols.
+        sibling = docking_json.parent / f"{args.redock_repeat_name}_results.json"
+        if sibling.is_file():
+            docking_repeat_json = sibling
+    if screening_json is None:
+        screening_json = _newest_committed(f"{args.screening_name}_results.json")
+        if screening_json is not None:
+            screening_dir = _results_dir(screening_json)
+    wall_clock_json = (
+        Path(args.from_wall_clock)
+        if args.from_wall_clock
+        else _newest_committed("screening_timing_baseline.json")
+    )
 
     version_file = REPO_ROOT / "VERSION"
     latest: dict[str, Any] = {
@@ -285,12 +557,18 @@ def main(argv: list[str] | None = None) -> int:
         else None,
         "generated_by": "scripts/publish_validation_results.py",
         "source_of_truth": (
-            "Derived from the results.json files committed under docs/validation/. "
-            "docs/VALIDATION.md is the prose for the same numbers."
+            "Derived from the results.json files committed under docs/validation/ "
+            "(docking_power, screening_power, reproducibility, screening_wall_clock: "
+            "the newest committed copy of each, unless the publishing call named "
+            "one). vinardo_consensus is the exception: that probe's raw output was "
+            "never committed, so its figures are transcribed from docs/VALIDATION.md "
+            "and the block says so. docs/VALIDATION.md is the prose for the same numbers."
         ),
         "docking_power": None,
         "screening_power": None,
         "reproducibility": None,
+        "screening_wall_clock": None,
+        "vinardo_consensus": _vinardo_consensus_block(),
         "unmeasured": UNMEASURED,
         "citation_rules": CITATION_RULES,
     }
@@ -303,8 +581,16 @@ def main(argv: list[str] | None = None) -> int:
     if docking_json and docking_repeat_json and docking_repeat_json.is_file():
         latest["reproducibility"] = _reproducibility_block(docking_json, docking_repeat_json)
     if screening_json and screening_json.is_file():
+        # The folder the results sit in, not --date: a rebuild on another day
+        # must not restamp when the screening was measured.
         latest["screening_power"] = _screening_power_block(
-            screening_json, date=date, results_dir=screening_dir
+            screening_json, date=screening_json.parent.name, results_dir=screening_dir
+        )
+    if wall_clock_json is not None and wall_clock_json.is_file():
+        latest["screening_wall_clock"] = _screening_wall_clock_block(
+            wall_clock_json,
+            measured_on=wall_clock_json.parent.name,
+            results_dir=_results_dir(wall_clock_json),
         )
 
     latest_path = (
