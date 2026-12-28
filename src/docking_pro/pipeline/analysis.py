@@ -90,6 +90,77 @@ def _descriptor_source(
     return docked_smiles, DESCRIPTOR_BASIS_PREPARED
 
 
+def admet_cache_keys(frame: pd.DataFrame | None) -> dict[str, str]:
+    """Name -> the docked SMILES each cached ADMET row was computed from.
+
+    ``results/admet_profile.csv`` accumulates across runs, and the orchestrator
+    decides what to recompute by comparing this against the SMILES it is about
+    to dock. The key must therefore be ``Docked_SMILES``, not ``SMILES``: since
+    descriptors moved to the parent basis, ``SMILES`` holds the parent, which
+    never equals the docked ion, so keying on it would recompute every ligand on
+    every run.
+
+    A row with no ``Docked_SMILES`` predates that change, which means its
+    descriptors were computed on the pH-7.4 species. It is deliberately left out
+    of the returned mapping, so the ligand misses the cache and is recomputed on
+    the current basis the next time it is docked. That is what stops a cumulative
+    file from mixing two bases for a compound the lab is still working on.
+    """
+    if frame is None or getattr(frame, "empty", True):
+        return {}
+    if "Name" not in frame.columns or "Docked_SMILES" not in frame.columns:
+        return {}
+    keys: dict[str, str] = {}
+    for name, docked in zip(frame["Name"].astype(str), frame["Docked_SMILES"]):
+        if isinstance(docked, str) and docked.strip():
+            keys[name] = docked
+    return keys
+
+
+def mixed_descriptor_basis_warning(frame: pd.DataFrame | None) -> str | None:
+    """A caveat when one ADMET frame carries rows from more than one basis.
+
+    ``results/admet_profile.csv`` is cumulative, so after the basis changed it
+    can hold pre-change rows (descriptors computed on the pH-7.4 species, no
+    ``Descriptor_Basis``) beside post-change rows, in the same columns, with
+    nothing on the face of the file to separate them. A lab head ranking the
+    whole file by ``Score_Derived_LipE`` would then be comparing two different
+    quantities while the file looks internally consistent -- which is worse than
+    the defect it came from. Rows are labelled individually (``Descriptor_Basis``,
+    surfaced per row by ``Efficiency_Basis``); this is the file-level statement
+    that goes into the run's caveats, so the mixture cannot be silent.
+
+    ``None`` when every row agrees, which is the normal case.
+    """
+    if frame is None or getattr(frame, "empty", True) or "Name" not in frame.columns:
+        return None
+    if "Descriptor_Basis" not in frame.columns:
+        bases = {""}
+    else:
+        bases = set()
+        for value in frame["Descriptor_Basis"]:
+            bases.add(value.strip() if isinstance(value, str) and value.strip() else "")
+    if len(bases) < 2:
+        return None
+    stale = int(
+        sum(
+            1
+            for value in frame.get("Descriptor_Basis", [])
+            if not (isinstance(value, str) and value.strip())
+        )
+    )
+    return (
+        f"{stale} of {len(frame)} row(s) in results/admet_profile.csv were computed "
+        "before physicochemical descriptors moved to the parent compound, so their "
+        "MW, LogP, HBD, HBA, TPSA, QED, SA_Score and rule-based pass/fail columns "
+        "describe the pH-7.4 species that was docked rather than the compound as "
+        "supplied. Those rows are not recomputed by this run, and Efficiency_Basis "
+        "reports them as unrecorded on the row. Do not rank the whole file by "
+        "Score_Derived_LipE across both: re-dock the affected compounds to refresh "
+        "them, or compare only within one Efficiency_Basis."
+    )
+
+
 def compute_admet_profile(
     smiles_dict: dict[str, str],
     *,

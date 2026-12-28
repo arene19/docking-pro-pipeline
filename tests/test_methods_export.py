@@ -442,3 +442,88 @@ def test_no_run_context_names_the_configured_box_policy(monkeypatch) -> None:
         "co-crystal ligands unless manually overridden." in methods
     )
     assert "were centered" not in methods
+
+
+def test_the_manifest_request_record_beats_the_snapshot_key(monkeypatch, tmp_path) -> None:
+    """``run_pipeline(enable_plip=True)`` and the API leave no ``run_enable_plip``
+    in the snapshot, so the request has to come off the manifest or the clause
+    goes silent on a run the tier refused."""
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    monkeypatch.setenv("DOCKING_PRO_STATION", "PlipArgReq")
+    from docking_pro.paths import clear_paths_cache, get_project_root, set_active_station
+
+    get_project_root.cache_clear()
+    clear_paths_cache()
+    set_active_station("PlipArgReq")
+
+    run_dir = tmp_path / "workspaces" / "PlipArgReq" / "runs" / "run_arg_req"
+    run_dir.mkdir(parents=True)
+    (run_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "run_id": "run_arg_req",
+                "status": "completed",
+                "inputs": {
+                    "active_ligands": ["lig1"],
+                    "active_receptors": ["CA2_Human"],
+                    "docking_params": {"scoring_engine": "vina"},
+                },
+                "workflow": {"plip_profiled": False, "plip_requested": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_dir / "config_snapshot.yaml").write_text(
+        yaml.safe_dump({"receptors": {"CA2_Human": {"active": True}}, "workflow": {}}),
+        encoding="utf-8",
+    )
+
+    text = build_methods_paragraph(None, run_id="run_arg_req")
+    set_active_station(None)
+
+    assert PLIP_CLAIM not in text
+    assert PLIP_DID_NOT_RUN in text
+
+
+def test_a_recorded_non_request_keeps_the_paragraph_quiet(monkeypatch, tmp_path) -> None:
+    """Nobody asked, nothing ran: no PLIP sentence, not a "did not run" one."""
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    monkeypatch.setenv("DOCKING_PRO_STATION", "PlipNoReq")
+    from docking_pro.paths import clear_paths_cache, get_project_root, set_active_station
+
+    get_project_root.cache_clear()
+    clear_paths_cache()
+    set_active_station("PlipNoReq")
+
+    run_dir = tmp_path / "workspaces" / "PlipNoReq" / "runs" / "run_no_req"
+    run_dir.mkdir(parents=True)
+    (run_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "run_id": "run_no_req",
+                "status": "completed",
+                "inputs": {
+                    "active_ligands": ["lig1"],
+                    "active_receptors": ["CA2_Human"],
+                    "docking_params": {"scoring_engine": "vina"},
+                },
+                # The snapshot asked, the recorded request says otherwise: the
+                # record wins, because a hand-edited config is not the request
+                # the run resolved.
+                "workflow": {"plip_profiled": False, "plip_requested": False},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_dir / "config_snapshot.yaml").write_text(
+        yaml.safe_dump(
+            {"receptors": {"CA2_Human": {"active": True}}, "workflow": {"run_enable_plip": True}}
+        ),
+        encoding="utf-8",
+    )
+
+    methods = build_methods_paragraph(None, run_id="run_no_req").split(
+        "Size-normalised ranking metrics"
+    )[0]
+    set_active_station(None)
+    assert "PLIP" not in methods

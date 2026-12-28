@@ -75,6 +75,13 @@ def _context_from_manifest(manifest: dict[str, Any], snapshot: dict[str, Any] | 
         # refusal anywhere the snapshot can see. ``manifest.workflow.plip_profiled``
         # is the run's own record of whether PLIP ran; None means unrecorded.
         "plip_profiled": (manifest.get("workflow") or {}).get("plip_profiled"),
+        # The request, as the run recorded it. A caller that asked through
+        # ``run_pipeline(enable_plip=True)`` or the API leaves nothing in the
+        # snapshot, so reading the request from ``run_enable_plip`` alone cannot
+        # tell "the tier refused it" from "nobody asked" -- and went silent on
+        # exactly the run that needed telling. None means unrecorded, which falls
+        # back to the snapshot key.
+        "plip_requested": (manifest.get("workflow") or {}).get("plip_requested"),
         "environment": manifest.get("environment") or {},
         "run_id": manifest.get("run_id"),
         "warning_count": len(manifest.get("warnings") or []),
@@ -135,6 +142,7 @@ def _context_from_config(config: dict[str, Any]) -> dict[str, Any]:
         "tautomers_requested": None,
         "tautomer_note": None,
         "plip_profiled": None,
+        "plip_requested": None,
     }
 
 
@@ -273,7 +281,12 @@ def _receptor_clause(receptors: dict[str, Any], workflow: dict[str, Any]) -> str
     return ". ".join(parts) + "."
 
 
-def _plip_clause(workflow: dict[str, Any], *, plip_profiled: bool | None = None) -> str:
+def _plip_clause(
+    workflow: dict[str, Any],
+    *,
+    plip_profiled: bool | None = None,
+    plip_requested: bool | None = None,
+) -> str:
     """The interaction-profiling sentence, keyed to what the run recorded.
 
     ``plip_profiled`` is ``manifest.workflow.plip_profiled`` -- whether PLIP ran
@@ -291,7 +304,13 @@ def _plip_clause(workflow: dict[str, Any], *, plip_profiled: bool | None = None)
     clause above it: key off what the run recorded, never off what it was
     asked for, and say plainly what did not happen rather than going silent.
     """
-    requested = bool(workflow.get("run_enable_plip"))
+    # The run's own record of the request wins; the snapshot key is the
+    # fallback for a manifest that predates it.
+    requested = (
+        bool(workflow.get("run_enable_plip"))
+        if plip_requested is None
+        else bool(plip_requested)
+    )
     if plip_profiled is True:
         return "Interaction profiling used PLIP."
     if not requested:
@@ -555,7 +574,11 @@ def _run_sentences(ctx: dict[str, Any], *, collapse_by_parent: bool | None) -> l
     receptor_text = _receptor_clause(ctx["receptors"], workflow)
     if receptor_text:
         sentences.append(receptor_text)
-    plip_text = _plip_clause(workflow, plip_profiled=ctx.get("plip_profiled"))
+    plip_text = _plip_clause(
+        workflow,
+        plip_profiled=ctx.get("plip_profiled"),
+        plip_requested=ctx.get("plip_requested"),
+    )
     if plip_text:
         sentences.append(plip_text)
     return sentences
