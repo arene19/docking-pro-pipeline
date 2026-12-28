@@ -95,13 +95,13 @@ Vinardo and consensus scoring need no GPU: both run in the standard CPU edition.
 | Pro | `pro` | Vendor-signed key |
 | Enterprise | `enterprise` | Vendor-signed key |
 
-All customer installs set `DOCKING_PRO_USE_PREBUILT=true` and `DOCKING_PRO_IMAGE=docking-pro:1.0.4`. **The same image ships for every tier** — only `.env` differs. Pro and Enterprise production deployments require a valid license key; Academic runs without one.
+All customer installs set `DOCKING_PRO_USE_PREBUILT=true` and `DOCKING_PRO_IMAGE=docking-pro:<VERSION>` (set by the launchers from the pack's `VERSION` file). **The same image ships for every tier** — only `.env` differs. Pro and Enterprise production deployments require a valid license key; Academic runs without one.
 
 Templates: `.env.customer.academic`, `.env.customer.pro`, `.env.customer.enterprise` in the repo root.
 
 ## Upgrade path
 
-- **Academic → Pro:** Add a Pro license key and restart. Unlocks Vinardo and consensus scoring (no GPU needed), GNINA, ADMET, ensemble docking, REST API, and extended PLIP.
+- **Academic → Pro:** Add a Pro license key and restart. Unlocks Vinardo and consensus scoring (no GPU needed), GNINA (GPU edition only — the CPU image carries no GNINA binary), ADMET, ensemble docking, REST API, and extended PLIP.
 - **Pro → Enterprise:** Replace with an Enterprise license key. Adds cloud batch, audit trail, job webhooks, ELN/LIMS connectors, and team workspace.
 
 Contact your vendor for license keys and pricing at commercial launch: [arene.docking.support@gmail.com](mailto:arene.docking.support@gmail.com). This is also the destination linked from the in-app "Upgrade" call-to-action (`ui/components/upgrade_panel.py`).

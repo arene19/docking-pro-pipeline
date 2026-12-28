@@ -229,3 +229,39 @@ def test_the_help_page_is_generated_and_current():
         text=True,
     )
     assert result.returncode == 0, result.stderr or result.stdout
+
+
+@pytest.mark.parametrize("code", sorted(all_codes()))
+def test_severity_is_absent_or_an_exempting_class(code):
+    """``severity`` lets a fix reach installs outside their update period
+    (docking_pro.updates.maintenance), so the field takes only the two values
+    that justify that, and absence means ordinary."""
+    severity = all_codes()[code].get("severity")
+    assert severity in (None, "security", "data-loss"), f"{code} has severity {severity!r}"
+
+
+def test_e5002_is_retired_because_expiry_no_longer_drops_the_tier():
+    """Its hint said the install falls back to Academic when the licence expires.
+    Under perpetual licensing that is false; E5004 replaces it."""
+    assert "E5002" in catalogue()["retired"]
+    assert "E5004" in all_codes() and all_codes()["E5004"]["area"] == "licence"
+
+
+# Every code that carries a severity, and the severity it carries. EDIT THIS ON
+# PURPOSE, IN THE SAME CHANGE THAT TAGS A CODE, AND SAY WHY IN THAT PR.
+#
+# A severity lets a release reach installs outside their paid update period
+# (docking_pro.updates.maintenance). Nothing on a customer's install can check
+# that the tag is true: the exemption is a signed vendor promise, not a
+# client-verified check. This pin cannot make the vendor honest. What it does is
+# turn a quiet relabel - one line in catalogue.json - into a deliberate,
+# reviewable edit of this dict, which a reviewer sees beside the fix it claims.
+SEVERITY_PINS: dict[str, str] = {}
+
+
+def test_every_severity_is_pinned_and_no_pin_has_drifted():
+    actual = {code: entry["severity"] for code, entry in all_codes().items() if entry.get("severity")}
+    assert actual == SEVERITY_PINS, (
+        "a code's severity changed without SEVERITY_PINS being edited; tagging a code "
+        "security/data-loss lets its fix reach lapsed installs, so it must be deliberate"
+    )

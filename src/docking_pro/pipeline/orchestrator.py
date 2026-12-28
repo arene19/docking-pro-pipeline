@@ -10,6 +10,7 @@ import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from collections.abc import Sequence
 from typing import Any, Callable
 
 import pandas as pd
@@ -27,7 +28,7 @@ from docking_pro.paths import get_active_station, is_safe_path_component, rel, s
 from docking_pro.chemistry.protonation import (
     base_ligand_id_from_protonation,
     collapse_protonation_screening_results,
-    expand_ligands_with_protonation,
+    expand_ligands_with_protonation_detailed,
 )
 from docking_pro.chemistry.enantiomer_tools import (
     collapse_stereoisomer_screening_results,
@@ -40,17 +41,19 @@ from docking_pro.chemistry.ensemble_tools import (
     ensemble_aggregation_caption,
     normalize_ensemble_aggregation,
 )
-from docking_pro.compliance.audit_events import record_audit_event
+from docking_pro.compliance.audit_events import record_audit_event_best_effort
 from docking_pro.integrations.eln.dispatch import maybe_push_eln_hits
 from docking_pro.integrations.webhooks import maybe_notify_run_webhook
 from docking_pro.compliance.audit_trail import write_audit_trail
 from docking_pro.db.workspace_db import upsert_run_record
 from docking_pro.identity import authenticated_user_from_env, resolve_run_user
 from docking_pro.pipeline.analysis import (
+    admet_cache_keys,
     calculate_docking_rmsd,
     compute_admet_profile,
     generate_interaction_heatmap,
     generate_summary_report,
+    mixed_descriptor_basis_warning,
     plot_binding_affinities,
     run_plip_analysis,
 )
@@ -176,6 +179,8 @@ def _build_ligand_prep_summary(
     tautomer_base_map: dict[str, str],
     embed_records: dict[str, dict[str, Any]],
     pdbqt_dir: Path,
+    protonation_requested: bool,
+    protonation_skipped: Sequence[str],
 ) -> dict[str, Any]:
     """Assemble the manifest's ``ligand_prep`` block.
 
@@ -225,8 +230,26 @@ def _build_ligand_prep_summary(
                 record.pdbqt_tool = "unknown"
         entries.append(record.as_dict())
 
+    # What protonation actually did, as opposed to ``policy.protonation``, which
+    # is what the config asked for. ``engine`` is None whenever nothing was
+    # protonated, so the manifest never names dimorphite-dl for a run it did not
+    # touch. ``skipped`` carries the names so a reviewer can see which compounds
+    # were docked as their input species.
+    skipped_names = sorted({str(name) for name in protonation_skipped})
+    n_inputs = len(parent_smiles)
+    applied = protonation_requested and len(skipped_names) < n_inputs
+    protonation_record = {
+        "requested": bool(protonation_requested),
+        "applied": bool(applied),
+        "engine": "dimorphite-dl" if applied else None,
+        "n_inputs": n_inputs,
+        "n_skipped": len(skipped_names),
+        "skipped": skipped_names,
+    }
+
     return {
         "policy": policy.as_dict(),
+        "protonation": protonation_record,
         "n_library_compounds": len(parent_smiles),
         "n_docked_structures": len(entries),
         "ligands": entries,
@@ -509,19 +532,31 @@ def _upsert_run_status(
     # matching the existing per-run write_audit_trail() gate below.
     if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
         event_type = "run_started" if status == "in_progress" else f"run_{status}"
-        try:
-            record_audit_event(
-                event_type,
-                resolve_run_user(),
-                {
-                    "run_id": run_id,
-                    "station_id": station_id,
-                    "project_name": project_name,
-                    "status": status,
-                },
-            )
-        except Exception as exc:
-            logger.warning("Could not record audit event for run %s (%s): %s", run_id, status, exc)
+        # may_raise only for a run that is NOT already failing. This function is
+        # called from `except BaseException as exc:` for status="failed" and
+        # "cancelled", and raising from there would replace the run's own failure
+        # with the audit error and skip _write_pipeline_outcome() -- measured,
+        # both branches: with the audit write succeeding the caller gets
+        # ValueError("vina segfaulted...") and outcome {'status': 'failed',
+        # 'error': ...}; with it raising under strict the caller gets the audit
+        # error, the original survives only as __context__, and the outcome dict
+        # is EMPTY, so the run reports no status at all. Strict mode exists so a
+        # lost audit record cannot pass as a recorded one; it must not cost the
+        # failure record it was protecting. A run start or completion still
+        # propagates, which is where strict has something to protect.
+        record_audit_event_best_effort(
+            event_type,
+            resolve_run_user(),
+            {
+                "run_id": run_id,
+                "station_id": station_id,
+                "project_name": project_name,
+                "status": status,
+            },
+            context=f"for run {run_id} ({status})",
+            logger=logger,
+            may_raise=status not in ("failed", "cancelled"),
+        )
 
     if status != "in_progress":
         try:
@@ -679,6 +714,12 @@ def _run_pipeline_locked(
     required_hbond_residues = parse_required_residues(workflow_cfg.get("required_hbond_residues"))
     post_dock_enforce_hbond = bool(workflow_cfg.get("post_dock_enforce_hbond", False))
     post_dock_hbond_skips: list[str] = []
+    # What PLIP actually did, accumulated across every target. ``enable_plip``
+    # is only the gate's answer: it cannot see that ``run_plip_analysis``
+    # returns None on an install without the PLIP package, which is every
+    # install that is not the Docker image.
+    plip_attempted = 0
+    plip_produced = 0
 
     allow_flexible_rigid_fallback = bool(workflow_cfg.get("allow_flexible_rigid_fallback", False))
 
@@ -692,6 +733,7 @@ def _run_pipeline_locked(
         effective_enable_plip,
         plip_hbond_tier_downgrade_warning,
         plip_tier_downgrade_warning,
+        plip_unavailable_warning,
     )
 
     # ``plip_requested`` is what the caller asked for, before any gate of its
@@ -777,8 +819,16 @@ def _run_pipeline_locked(
             only_undefined=ligand_policy.stereo_only_undefined,
         )
 
-    if workflow_cfg.get("physiological_protonation", True):
-        flat_ligands = expand_ligands_with_protonation(
+    # ``protonation_skipped`` is the OUTCOME, and it is kept because nothing else
+    # in the run can reconstruct it: a skipped ligand comes back unchanged, which
+    # is identical to a successful single-state result. ``ligand_policy.protonation``
+    # is the request, and on an install without dimorphite-dl the two disagree for
+    # every ligand while the manifest and the methods paragraph reported the
+    # request as a thing that happened.
+    protonation_requested = bool(workflow_cfg.get("physiological_protonation", True))
+    protonation_skipped: list[str] = []
+    if protonation_requested:
+        flat_ligands, protonation_skipped = expand_ligands_with_protonation_detailed(
             flat_ligands,
             pH=float(workflow_cfg.get("physiological_ph", 7.4)),
             max_states=int(workflow_cfg.get("max_protonation_states", 2)),
@@ -949,15 +999,27 @@ def _run_pipeline_locked(
             if admet_csv.exists():
                 try:
                     admet_old = pd.read_csv(admet_csv)
-                    cached_smiles = dict(zip(admet_old["Name"].astype(str), admet_old["SMILES"].astype(str)))
+                    # Keyed on the DOCKED species, not on ``SMILES``: that column
+                    # now holds the parent the descriptors were computed on, which
+                    # never equals the protonated form being docked, so keying on
+                    # it would recompute every ligand on every run. A row with no
+                    # ``Docked_SMILES`` predates the parent basis and is left out
+                    # on purpose, so re-docking that ligand refreshes it.
+                    cached_smiles = admet_cache_keys(admet_old)
                 except Exception:
                     admet_old = None
         elif admet_csv.is_file():
-            try:
-                admet_csv.unlink(missing_ok=True)
-                logger.info("Removed stale ADMET profile — requires Pro tier (ADMET dashboard)")
-            except OSError as exc:
-                logger.warning("Could not remove stale ADMET profile %s: %s", admet_csv, exc)
+            # Withheld, not deleted. This run writes no ADMET rows and nothing
+            # reads the file while the feature is off (export, REST and UI all
+            # gate on ADMET_DASHBOARD), so the lab keeps the profile it paid to
+            # produce and gets it back when the licence is renewed. Deleting it
+            # here destroyed a licensed customer's own results on the first run
+            # after a lapse.
+            logger.info(
+                "ADMET profile %s stays on disk but is withheld — requires Pro tier "
+                "(ADMET dashboard); this run adds no ADMET rows",
+                admet_csv,
+            )
 
         ligand_cache_keys: dict[str, str] = {}
         ligand_embed_records: dict[str, dict[str, Any]] = {}
@@ -1026,6 +1088,8 @@ def _run_pipeline_locked(
             tautomer_base_map=tautomer_base_map,
             embed_records=ligand_embed_records,
             pdbqt_dir=ligand_pdbqt_dir,
+            protonation_requested=protonation_requested,
+            protonation_skipped=protonation_skipped,
         )
         for name, cache_key in ligand_cache_keys.items():
             pdbqt_path = ligand_pdbqt_dir / f"{name}.pdbqt"
@@ -1073,6 +1137,11 @@ def _run_pipeline_locked(
                 compute_admet_profile(
                     to_compute,
                     max_sa_score=float(workflow_cfg.get("pre_dock_max_sa", 6.0)),
+                    # Every descriptor and rule-based filter here is published on
+                    # the drawn molecule, so compute them on what the user
+                    # supplied rather than on the pH-7.4 species ``to_compute``
+                    # holds. Same source as ``_build_ligand_prep_summary`` above.
+                    parent_smiles=smiles_before_expansion,
                 )
                 if to_compute
                 else pd.DataFrame()
@@ -1086,6 +1155,15 @@ def _run_pipeline_locked(
             else:
                 admet_df = admet_new
             admet_df.to_csv(admet_csv, index=False)
+            # The file is cumulative, so it can now hold rows from both bases at
+            # once -- and it looks internally consistent while it does. Rows are
+            # labelled individually; this is the file-level caveat, which
+            # ``build_run_caveats`` carries into the PDF, CSV, Excel and the
+            # methods text. ``add_run_warning`` de-duplicates.
+            mixed_basis = mixed_descriptor_basis_warning(admet_df)
+            if mixed_basis:
+                logger.warning(mixed_basis)
+                add_run_warning(mixed_basis)
         elif to_compute:
             logger.info(
                 "Skipping ADMET profile for %s ligand(s) — requires Pro tier (ADMET dashboard)",
@@ -1411,17 +1489,25 @@ def _run_pipeline_locked(
                                 receptor_pdb_path = str(
                                     protonated_pdb if protonated_pdb.exists() else raw_pdb
                                 )
-                            run_plip_analysis(
-                                receptor_pdb_path,
-                                docked_file,
-                                run_id=run_id,
-                                run_timestamp=run_timestamp,
-                                merge_mode=merge_mode,
-                                target_display_name=target_name,
-                                ligand_display_name=str(row["ligand_name"]),
-                                max_poses=plip_max_poses,
-                                plip_weights=plip_weights,
-                            )
+                            plip_attempted += 1
+                            # The return value used to be discarded, which is
+                            # how "PLIP was allowed" came to be recorded as
+                            # "PLIP ran". None means it produced nothing.
+                            if (
+                                run_plip_analysis(
+                                    receptor_pdb_path,
+                                    docked_file,
+                                    run_id=run_id,
+                                    run_timestamp=run_timestamp,
+                                    merge_mode=merge_mode,
+                                    target_display_name=target_name,
+                                    ligand_display_name=str(row["ligand_name"]),
+                                    max_poses=plip_max_poses,
+                                    plip_weights=plip_weights,
+                                )
+                                is not None
+                            ):
+                                plip_produced += 1
                 # Pose validity: every tier, every row, before the frame is
                 # collapsed or written. It runs after PLIP because both read
                 # the same pose files, and before the collapse so an enumerant
@@ -1624,6 +1710,24 @@ def _run_pipeline_locked(
             if plip_csv.exists():
                 generate_interaction_heatmap(plip_csv, include_ligands=include_ligands)
 
+        # PLIP passed the tier gate but produced nothing: disclose it on the
+        # artefact, not only in a log line that dies with the process. This is
+        # the third PLIP disclosure, beside the two tier-refusal ones; it is the
+        # one that fires on an ordinary Pro install with no PLIP package, where
+        # the methods paragraph previously asserted that profiling had used it.
+        # fpocket and P2Rank raise when missing and PoseBusters carries a reason
+        # string; PLIP alone degraded silently, and it is the one the paragraph
+        # makes a claim about.
+        if enable_plip and not plip_produced:
+            import importlib.util
+
+            plip_installed = importlib.util.find_spec("plip") is not None
+            unavailable = plip_unavailable_warning(
+                installed=plip_installed, attempted=plip_attempted
+            )
+            logger.warning(unavailable)
+            add_run_warning(unavailable)
+
         archived = archive_run_outputs(run_dir)
         run_warnings = consume_run_warnings()
         manifest_status = _manifest_status(screening_results, pipeline_error, flat_ligands)
@@ -1653,6 +1757,30 @@ def _run_pipeline_locked(
                 "post_dock_hbond_enforced": bool(
                     post_dock_enforce_hbond and required_hbond_residues
                 ),
+                # Whether PLIP actually ran, AFTER the tier gate. The methods
+                # paragraph's PLIP clause was the last one keyed to the config
+                # snapshot -- the request -- so an Academic run whose own
+                # manifest warns that no interaction profile was generated still
+                # read "Interaction profiling used PLIP." Same reason as the key
+                # above: ``effective_enable_plip`` records the refusal nowhere
+                # the snapshot can see, and a run that predates this key is
+                # reported as unrecorded rather than as either outcome.
+                # Whether PLIP PRODUCED a profile, which is what this field has
+                # always been documented to mean (``_plip_clause``: "whether PLIP
+                # ran") and what the clause emits its claim on. It used to hold
+                # ``bool(enable_plip)`` -- the gate's answer -- so on any install
+                # without the PLIP package, which is every install that is not
+                # the Docker image, the paragraph read "Interaction profiling
+                # used PLIP." over a run that profiled nothing. The gate's answer
+                # is still recorded, as ``plip_requested`` below.
+                "plip_profiled": bool(plip_produced) if enable_plip else False,
+                # The request, before the gate, recorded for the same reason
+                # ``ligand_prep.policy.tautomers_requested`` is: a caller that
+                # asked through ``run_pipeline(enable_plip=True)`` or the API
+                # leaves nothing in ``config_snapshot.yaml``, so without this the
+                # clause could not tell "the tier refused it" from "nobody asked"
+                # and went silent on exactly the run that needed telling.
+                "plip_requested": bool(plip_requested),
                 "flex_rigid_fallback_warnings": [
                     w for w in (run_warnings or []) if "rigid receptor" in w.lower()
                 ],

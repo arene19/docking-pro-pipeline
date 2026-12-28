@@ -4,24 +4,62 @@ Customer packs verify keys with an embedded Ed25519 **public** key only.
 The signing **private** key stays vendor-side (`DOCKING_PRO_LICENSE_PRIVATE_KEY`
 in `vendor.env`). Customers never receive material that can mint new keys.
 
-Legacy HMAC keys (`DOCKING_PRO_LICENSE_SECRET`) remain verifiable **only in
-non-production** (dev/tests). Customer/prebuilt deploys reject HMAC verify and
-refuse to start with ``DOCKING_PRO_LICENSE_SECRET`` **or**
+There is **one** way to be granted a paid tier: an Ed25519 signature this module
+verifies. No build marker, no env var, no mount state and no filesystem check
+grants anything. The legacy HMAC key path is gone — ``_DEFAULT_LICENSE_SECRET``
+shipped inside ``src/``, so an HMAC "signature" was one a customer could mint.
+Deploys still refuse to start with ``DOCKING_PRO_LICENSE_SECRET`` **or**
 ``DOCKING_PRO_LICENSE_PRIVATE_KEY`` set (BETA-SEC-001).
+
+Perpetual licence, paid annual updates
+--------------------------------------
+A valid signature grants its tier **forever**. The date in the key is a
+*maintenance window* — how long this install is entitled to new versions — and
+not a kill switch, so an out-of-maintenance key keeps every paid feature and is
+reported as "updates expired", never as unlicensed. The window is enforced in
+one place only, the update path
+(:func:`docking_pro.updates.client.maintenance_refusal`); nothing in this module
+withdraws a feature because a date passed. Expiry must not withdraw a paid
+feature and must not loosen access control (PR #140) — those are the same rule
+seen from two sides, and both are now structural rather than a dated check.
+
+What build-mode detection can and cannot do
+-------------------------------------------
+``is_production_deploy()`` decides whether ``DOCKING_PRO_TIER`` alone may grant a
+paid tier. It reads a build marker, evidence that the marker was shadowed, and
+two runtime env vars — all of them inside a container whose compose file the
+customer owns. **None of that can prevent tier escalation, and no in-image signal
+can.** A compose file sets ``command:`` as freely as it sets ``volumes:``, so
+whoever can edit it can run arbitrary Python in the container:
+
+    command: ["python", "-c", "import docking_pro.licensing.license_manager as lm;
+              lm.is_production_deploy = lambda: False; ..."]
+
+That grants Enterprise with every marker intact and no mounts at all. Software
+license enforcement on hardware the customer controls is defeatable in principle,
+and claiming otherwise in this module would be the real defect.
+
+What these checks are for is therefore narrower and worth stating:
+
+* the **license key** is the control that matters — an Ed25519 signature the
+  customer cannot mint, verified against a public key compiled into the source;
+* build-mode detection stops the *cheap* bypasses — deleting a line from
+  ``.env``, shadowing the marker — that need no knowledge of the product;
+* anything beyond that is **detected and recorded, not prevented**:
+  :func:`build_marker_tamper_evidence` and :func:`license_status` make an
+  unlicensed paid tier visible in the startup log and in ``/ui/client-config``
+  rather than silent, which is what a dispute later turns on.
 """
 
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from docking_pro.licensing.tier_manager import ProductTier
-
-_DEFAULT_LICENSE_SECRET = "docking-pro-dev-secret"
 
 # Vendor Ed25519 public key (raw 32 bytes, urlsafe base64). Private key lives
 # only in vendor.env — never ship it in customer packs or .env.customer.*.
@@ -41,19 +79,36 @@ _BUILD_MODE_MARKER_FILENAME = ".docking_pro_build_mode"
 _PACKAGE_BUILD_MODE_FILENAME = "_build_mode"
 
 
-def _license_secret() -> bytes:
-    return os.environ.get("DOCKING_PRO_LICENSE_SECRET", _DEFAULT_LICENSE_SECRET).encode("utf-8")
-
-
 def _b64decode(raw: str) -> bytes:
     pad = "=" * (-len(raw) % 4)
     return base64.urlsafe_b64decode((raw + pad).encode("ascii"))
 
 
-def _ed25519_public_key():
+def _ed25519_public_key(raw_b64: str | None = None):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-    return Ed25519PublicKey.from_public_bytes(_b64decode(_LICENSE_PUBLIC_KEY_B64))
+    return Ed25519PublicKey.from_public_bytes(_b64decode(raw_b64 or _LICENSE_PUBLIC_KEY_B64))
+
+
+def _signature_source(payload: str, signature: bytes) -> str | None:
+    """Which key signed ``payload``: ``"vendor"``, ``"development"`` or None.
+
+    The vendor key is compiled into this module. The development key exists only
+    while :func:`arm_development_licence_issuer` has armed one in this process.
+    """
+    try:
+        _ed25519_public_key().verify(signature, payload.encode("utf-8"))
+        return "vendor"
+    except Exception:
+        pass
+    dev = _DEV_LICENSE_PUBLIC_KEY_B64
+    if dev:
+        try:
+            _ed25519_public_key(dev).verify(signature, payload.encode("utf-8"))
+            return "development"
+        except Exception:
+            pass
+    return None
 
 
 def _ed25519_private_key():
@@ -67,6 +122,104 @@ def _ed25519_private_key():
         return Ed25519PrivateKey.from_private_bytes(_b64decode(raw))
     except (ValueError, TypeError):
         return None
+
+
+# ── The development and test path ────────────────────────────────────────────
+# Requirement: dev and test installs must reach paid tiers, and a shipped pack
+# must not, with the difference unforgeable from configuration alone.
+#
+# This is NOT a branch that grants a tier. ``resolve_tier()`` has exactly one
+# grant path and it is signature verification. What lives here is an in-process
+# *issuer*: it mints a real Ed25519 key with a keypair generated in this process,
+# and the real verifier then checks that key like any other. Delete this hook and
+# the only thing lost is the ability to mint; nothing downstream gains a way in.
+#
+# Why this is not reachable from a customer pack:
+#   * it is module state, so no env var, .env line, compose volume, mount or file
+#     on disk sets it — only Python running in the process;
+#   * :func:`arm_development_licence_issuer` refuses a caller inside the
+#     ``docking_pro`` package, and both callers that exist live under ``tests/``
+#     (the suite's conftest and ``tests/dev_licensed_run.py``), which is not in
+#     the shipped image (``ls -d /app/tests`` in docking-pro:1.0.4 -> absent)
+#     while ``src/`` ships wholesale (Dockerfile ``COPY src ./src``);
+#   * the keypair is generated per process and never written anywhere, so a key
+#     it mints verifies nowhere else. A development licence signed with a
+#     repo-held key would be the opposite: any key able to verify it ships inside
+#     ``src/``, and under perpetual licensing one leaked copy would be Enterprise
+#     on every customer image, for ever, with no revocation.
+#
+# What it does not do: stop someone who can already execute code inside the
+# container. A compose file sets ``command:`` as freely as ``volumes:``, so that
+# person can write a three-line script that arms the issuer. That is the residual
+# the module docstring concedes; the bar moves from editing configuration to
+# executing code, and no further. Everything made under it is marked
+# (:func:`licence_provenance`, :func:`development_licence_marking`).
+
+_DEV_LICENSE_ISSUER = None
+_DEV_LICENSE_PUBLIC_KEY_B64: str | None = None
+
+
+def arm_development_licence_issuer(issuer, public_key_b64: str) -> None:
+    """Install an in-process licence issuer. Test and development code only.
+
+    ``issuer`` takes the requested tier name (``DOCKING_PRO_TIER``) and returns
+    a licence key signed by the private half of ``public_key_b64``, or an empty
+    string to decline. The key is then verified like any other, against the
+    vendor key first and this process's development key second.
+
+    Refuses a caller inside the ``docking_pro`` package, so that a stray call in
+    shipped code fails loudly instead of quietly widening access.
+    """
+    global _DEV_LICENSE_ISSUER, _DEV_LICENSE_PUBLIC_KEY_B64
+    caller = str(sys._getframe(1).f_globals.get("__name__", ""))
+    owner = str(getattr(issuer, "__module__", "") or "")
+    if caller == "docking_pro" or caller.startswith("docking_pro.") or owner.startswith("docking_pro"):
+        raise RuntimeError(
+            "arm_development_licence_issuer() refuses to arm from inside the docking_pro "
+            "package. A shipped install gets its tier from a vendor-signed "
+            "DOCKING_PRO_LICENSE_KEY and nothing else."
+        )
+    if not callable(issuer) or not str(public_key_b64 or "").strip():
+        raise ValueError("an issuer needs a callable and the public half of its keypair")
+    _DEV_LICENSE_ISSUER = issuer
+    _DEV_LICENSE_PUBLIC_KEY_B64 = str(public_key_b64).strip()
+
+
+def disarm_development_licence_issuer() -> None:
+    """Remove the issuer and its key. Safe to call when none is armed."""
+    global _DEV_LICENSE_ISSUER, _DEV_LICENSE_PUBLIC_KEY_B64
+    _DEV_LICENSE_ISSUER = None
+    _DEV_LICENSE_PUBLIC_KEY_B64 = None
+
+
+def development_licence_issuer_armed() -> bool:
+    """True when an in-process issuer is installed — for disclosure, not control."""
+    return _DEV_LICENSE_ISSUER is not None
+
+
+def _installed_license_key() -> str:
+    """The licence key this install presents, from the environment or the issuer.
+
+    A real ``DOCKING_PRO_LICENSE_KEY`` always wins, so a test that installs one
+    is never second-guessed by the issuer.
+    """
+    key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "").strip()
+    if key:
+        return key
+    issuer = _DEV_LICENSE_ISSUER
+    if issuer is None:
+        return ""
+    if is_production_deploy():
+        # Deny-only: an issuer armed inside something that looks like a customer
+        # pack issues nothing. This narrows the development path; it never widens
+        # anything, so the build marker still cannot *grant* a tier.
+        return ""
+    try:
+        return str(issuer(os.environ.get("DOCKING_PRO_TIER", "").strip().lower()) or "").strip()
+    except Exception:
+        # An issuer that throws must not take the process down: a convenience
+        # for tests is never worth a crash in the code under test.
+        return ""
 
 
 def _build_mode_marker_paths() -> tuple[Path, ...]:
@@ -108,24 +261,137 @@ def _is_customer_build() -> bool:
     Reads the build-time marker baked in by scripts/publish-image.sh from a
     fixed location (see :func:`_build_mode_marker_paths`). Returns False, and
     never raises, for local/dev environments where no marker exists.
+
+    ``ValueError`` is caught beside ``OSError`` because it is reachable: the
+    marker is read as UTF-8, and ``read_text`` raises ``UnicodeDecodeError`` --
+    a ``ValueError``, not an ``OSError`` -- on bytes that are not valid UTF-8.
+    This function is called from ``resolve_tier``, so every request and every
+    run went through it, and the docstring above promised it never raises.
+    A marker this function cannot read is reported by
+    :func:`build_marker_unreadable`, which is what makes it fail closed; here
+    it only means "could not confirm customer".
     """
     for marker in _build_mode_marker_paths():
         try:
             if marker.is_file() and marker.read_text(encoding="utf-8").strip().lower() == "customer":
                 return True
-        except OSError:
+        except (OSError, ValueError):
             continue
     return False
+
+
+_MOUNTINFO_PATH = Path("/proc/self/mountinfo")
+
+
+def _mount_targets() -> frozenset[str]:
+    """Mount points of this process's own mount namespace, or empty off Linux.
+
+    Field 5 of ``/proc/self/mountinfo`` is the mount point, with spaces, tabs,
+    newlines and backslashes written as octal escapes.
+    """
+    try:
+        raw = _MOUNTINFO_PATH.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return frozenset()
+    targets: set[str] = set()
+    for line in raw.splitlines():
+        fields = line.split(" ")
+        if len(fields) < 5:
+            continue
+        target = fields[4]
+        for escape, char in (("\\040", " "), ("\\011", "\t"), ("\\012", "\n"), ("\\134", "\\")):
+            target = target.replace(escape, char)
+        targets.add(target)
+    return frozenset(targets)
+
+
+def build_marker_tamper_evidence() -> tuple[str, ...]:
+    """Build-marker paths that are themselves bind-mount targets.
+
+    The H-06 marker is defeated by shadowing it: bind-mount an empty file over
+    ``/app/.docking_pro_build_mode`` and ``/app/src/docking_pro/_build_mode``,
+    drop the ``DOCKING_PRO_DEPLOY=customer`` line, and ``is_production_deploy()``
+    goes False, which makes ``DOCKING_PRO_TIER=enterprise`` grant every paid
+    feature with no license key at all. Both are lines in a file the customer
+    owns by design, so the marker cannot defend itself by content.
+
+    A shadowed marker does leave one trace the mount itself cannot hide: the
+    marker *path* appears as a mount point in this process's mount namespace.
+    That distinguishes the bypass from the two legitimate cases, which is the
+    whole point:
+
+    * **Customer pack as shipped** — no mounts under ``/app``; markers read
+      ``customer`` from the image layer.
+    * **A development tree bind-mounted at /app** (our own container suite, and
+      ``docker-compose.yml``'s ``./src:/app/src``) — the mount point is the
+      *directory*, ``/app`` or ``/app/src``, and the marker paths inside it are
+      absent rather than shadowed. A dev tree still reads as development, which
+      is what keeps ``is_production_deploy()`` False for tests (PR #115's
+      mis-mount guard in ``tests/conftest.py`` depends on it).
+
+    This detects the shadowing; it cannot prevent tampering, and nothing in the
+    image can — see the module docstring.
+    """
+    targets = _mount_targets()
+    if not targets:
+        return ()
+    # ``as_posix`` so the comparison holds when the suite runs on a Windows host
+    # with a stubbed mountinfo; mount targets are POSIX paths either way.
+    return tuple(
+        marker.as_posix() for marker in _build_mode_marker_paths() if marker.as_posix() in targets
+    )
+
+
+def build_marker_unreadable() -> tuple[str, ...]:
+    """Build-marker paths that exist but cannot be read or decoded.
+
+    The companion to :func:`build_marker_tamper_evidence`, for the same reason
+    and by the same rule. A marker shadowed by a bind-mount proves nothing about
+    the build, and neither does one that is present but unreadable -- a
+    permission or I/O error, or bytes that are not valid UTF-8. In both cases
+    the marker is there and refuses to answer, and a trust check that cannot
+    answer must not answer "allowed".
+
+    Only a marker that **exists** counts. An absent marker is the ordinary
+    development case: no marker is baked into a dev tree, and a bind-mounted
+    source tree leaves the marker paths inside it absent rather than shadowed.
+    Treating absence as untrustworthy would put every dev tree and the whole
+    container suite into production mode, and would break the mis-mount guard
+    in ``tests/conftest.py``, which depends on a dev tree reading as dev.
+    """
+    unreadable: list[str] = []
+    for marker in _build_mode_marker_paths():
+        try:
+            if not marker.is_file():
+                continue
+        except OSError:
+            # Cannot even stat it. Nothing is being claimed about the build.
+            continue
+        try:
+            marker.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            unreadable.append(marker.as_posix())
+    return tuple(unreadable)
 
 
 def is_production_deploy() -> bool:
     """True when running a customer/prebuilt deployment (not local dev bind-mount).
 
-    Checks both the tamper-resistant build-time image marker (authoritative
-    for any image built via scripts/publish-image.sh) and the legacy runtime
-    env vars (kept for dev/CI/switch-tier.sh, which never bake the marker).
+    Checks the tamper-resistant build-time image marker (authoritative for any
+    image built via scripts/publish-image.sh), evidence that the marker has been
+    shadowed or is unreadable, and the legacy runtime env vars (kept for
+    dev/CI/switch-tier.sh, which never bake the marker).
     """
     if _is_customer_build():
+        return True
+    if build_marker_unreadable():
+        # The marker is present and will not say what it is, so its content
+        # proves nothing -- exactly as for a shadowed one below. Fail closed.
+        return True
+    if build_marker_tamper_evidence():
+        # The marker was shadowed, so its content proves nothing. Fail closed:
+        # treat this as a customer deployment, which means no paid tier without
+        # a vendor-signed key and no legacy HMAC keys.
         return True
     if os.environ.get("DOCKING_PRO_DEPLOY", "").strip().lower() == "customer":
         return True
@@ -144,9 +410,71 @@ def _is_enterprise_production_tier() -> bool:
     return False
 
 
+def license_lapsed() -> bool:
+    """True when a license key is installed but no longer grants any paid tier.
+
+    Tells "this install was licensed and the key has expired or stopped
+    verifying" apart from "this install never had a key" (dev tree, Academic
+    pack). Access control keys off this, never off the tier: a lapse must not
+    loosen anything (see :func:`docking_pro.api.auth.api_identity_enforced`).
+
+    Under perpetual licensing a past date is not a lapse: the key still
+    verifies, the tier stands, and ``api_rbac_active()`` stays True, so identity
+    enforcement holds without this branch. What lapses now is a key that stops
+    verifying (edited, foreign-signed, or an old HMAC key). Both routes are
+    pinned in ``tests/test_api_identity_survives_license_lapse.py``.
+    """
+    key = _installed_license_key()
+    if not key:
+        return False
+    return verify_license(key) is None
+
+
+def unlicensed_paid_tier() -> bool:
+    """True when a paid tier is active with no verified license key behind it.
+
+    Unreachable today, and kept on purpose as a canary: ``resolve_tier()`` grants
+    a paid tier only for a key that verifies, so nothing currently produces this
+    state (``tests/test_build_marker_shadowing.py`` pins it False). If a future
+    change ever lets a paid tier through without a signature, this is the check
+    that says so, every boot, in the log.
+    """
+    from docking_pro.licensing.tier_manager import TierManager
+
+    if TierManager.resolve_tier() is ProductTier.ACADEMIC:
+        return False
+    key = _installed_license_key()
+    if not key:
+        return True
+    return verify_license(key) is None
+
+
 def validate_deploy_secrets() -> list[str]:
-    """Return warning messages for insecure production secret defaults."""
+    """Return warning messages for insecure production secret defaults.
+
+    The first two are reported on *every* deployment, production or not: they are
+    how an unlicensed paid tier stops being silent. Everything after them is
+    production-only.
+    """
     warnings: list[str] = []
+    tamper = build_marker_tamper_evidence()
+    if tamper:
+        warnings.append(
+            "Build-mode marker is shadowed by a bind mount ("
+            + ", ".join(tamper)
+            + ") so its content proves nothing; treating this as a customer deployment. "
+            "Paid tiers need a vendor-signed DOCKING_PRO_LICENSE_KEY. Remove the mount "
+            "from your compose file if this was not deliberate."
+        )
+    if unlicensed_paid_tier():
+        from docking_pro.licensing.tier_manager import TierManager
+
+        warnings.append(
+            f"Running as {_DISPLAY[TierManager.resolve_tier().value]} with no verified "
+            "license key: this is a development/unlicensed build, and paid features are "
+            "enabled without a license. A licensed deployment sets a vendor-signed "
+            "DOCKING_PRO_LICENSE_KEY."
+        )
     if not is_production_deploy():
         return warnings
     secret = os.environ.get("DOCKING_PRO_LICENSE_SECRET", "").strip()
@@ -243,7 +571,7 @@ def enforce_production_deploy() -> None:
         )
     if verify_license(license_key) is None:
         raise ProductionDeployError(
-            "DOCKING_PRO_LICENSE_KEY is invalid or expired.",
+            "DOCKING_PRO_LICENSE_KEY is invalid (it does not verify as a vendor-signed key).",
             fix_hint="Request a new license key from your vendor.",
         )
     if _is_enterprise_production_tier() and not os.environ.get("DOCKING_PRO_AUDIT_HMAC_KEY", "").strip():
@@ -295,33 +623,29 @@ def _sign_ed25519(payload: str, private_key) -> str:
     return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
 
 
-def _sign_hmac(payload: str) -> str:
-    signature = hmac.new(_license_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
-    raw = f"{payload}:{signature}"
-    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
-
-
 def generate_license_key(tier: ProductTier, expiry: str = "2099-12-31") -> str:
-    """Create a signed license key (vendor tooling).
+    """Create a signed license key (vendor tooling). Ed25519 only.
 
-    Prefers Ed25519 via ``DOCKING_PRO_LICENSE_PRIVATE_KEY``. Falls back to
-    legacy HMAC ``DOCKING_PRO_LICENSE_SECRET`` for tests and older vendor flows.
+    ``expiry`` is the end of the **maintenance window** — the last day this key
+    entitles the install to a new version. It does not end the tier: see the
+    module docstring.
+
+    There is no HMAC fallback. The old one keyed off a secret that ships inside
+    ``src/``, so any customer could mint keys with it.
     """
     payload = f"{tier.value}:{expiry}"
     private_key = _ed25519_private_key()
-    if private_key is not None:
-        return _sign_ed25519(payload, private_key)
-
-    secret = os.environ.get("DOCKING_PRO_LICENSE_SECRET", "").strip()
-    if not secret or secret == _DEFAULT_LICENSE_SECRET:
+    if private_key is None:
         raise RuntimeError(
-            "Set DOCKING_PRO_LICENSE_PRIVATE_KEY in vendor.env (preferred) "
-            "or a non-default DOCKING_PRO_LICENSE_SECRET for legacy HMAC keys."
+            "Set DOCKING_PRO_LICENSE_PRIVATE_KEY in vendor.env to sign license keys. "
+            "The legacy DOCKING_PRO_LICENSE_SECRET path has been removed: its default "
+            "secret shipped inside src/, which made keys customer-mintable."
         )
-    return _sign_hmac(payload)
+    return _sign_ed25519(payload, private_key)
 
 
-def _verify_ed25519(decoded: str) -> ProductTier | None:
+def _key_signature_source(decoded: str) -> str | None:
+    """``"vendor"``/``"development"`` for a well-formed v2 key that verifies, else None."""
     if not decoded.startswith("v2:"):
         return None
     parts = decoded.split(":")
@@ -329,33 +653,37 @@ def _verify_ed25519(decoded: str) -> ProductTier | None:
     if len(parts) != 4:
         return None
     _, tier_raw, expiry, sig_b64 = parts
-    payload = f"{tier_raw}:{expiry}"
     try:
         signature = _b64decode(sig_b64)
-        _ed25519_public_key().verify(signature, payload.encode("utf-8"))
     except Exception:
         return None
-    return _tier_if_unexpired(tier_raw, expiry)
+    return _signature_source(f"{tier_raw}:{expiry}", signature)
 
 
-def _verify_hmac(decoded: str) -> ProductTier | None:
-    parts = decoded.split(":")
-    if len(parts) != 3:
+def _verify_ed25519(decoded: str) -> ProductTier | None:
+    if _key_signature_source(decoded) is None:
         return None
-    tier_raw, expiry, signature = parts
-    payload = f"{tier_raw}:{expiry}"
-    expected = hmac.new(_license_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
-    if not hmac.compare_digest(expected, signature):
-        return None
-    return _tier_if_unexpired(tier_raw, expiry)
+    _, tier_raw, expiry, _sig = decoded.split(":")
+    return _signed_tier(tier_raw, expiry)
 
 
-def _tier_if_unexpired(tier_raw: str, expiry: str) -> ProductTier | None:
+def _parse_expiry(expiry: str) -> datetime | None:
+    """The maintenance-window end as a UTC datetime, or None when unreadable."""
     try:
-        expiry_dt = datetime.fromisoformat(expiry).replace(tzinfo=timezone.utc)
+        return datetime.fromisoformat(expiry).replace(tzinfo=timezone.utc)
     except ValueError:
         return None
-    if expiry_dt < datetime.now(timezone.utc):
+
+
+def _signed_tier(tier_raw: str, expiry: str) -> ProductTier | None:
+    """The tier a verified payload grants — **regardless of the date in it**.
+
+    The date is still required to be readable: a key whose expiry is malformed
+    was not minted by our tooling, and we do not want to guess at it. But a date
+    in the past no longer withdraws the tier. Under perpetual licensing that
+    withdrawal was the defect (sweep D's F2), not the protection.
+    """
+    if _parse_expiry(expiry) is None:
         return None
     try:
         return ProductTier(tier_raw)
@@ -364,20 +692,101 @@ def _tier_if_unexpired(tier_raw: str, expiry: str) -> ProductTier | None:
 
 
 def verify_license(license_key: str) -> ProductTier | None:
-    """Return tier when license key is valid and not expired."""
+    """Return the tier an Ed25519-signed key grants, or None.
+
+    Never consults the clock for the tier. An out-of-maintenance key still
+    returns its tier; ask :func:`maintenance_window_expired` separately if you
+    care about the date, which only the update path should.
+    """
     if not license_key or not license_key.strip():
         return None
     try:
         decoded = _b64decode(license_key.strip()).decode("utf-8")
     except (ValueError, UnicodeDecodeError):
         return None
-    ed = _verify_ed25519(decoded)
-    if ed is not None:
-        return ed
-    # Legacy HMAC: dev/tests only. Customer builds must not accept self-signed HMAC.
-    if is_production_deploy():
+    return _verify_ed25519(decoded)
+
+
+def licence_provenance() -> str:
+    """Where the tier in force comes from: ``vendor``, ``development`` or ``none``.
+
+    ``development`` means the key was minted by an in-process issuer
+    (:func:`arm_development_licence_issuer`), which only test and development
+    code can arm. Artefacts made under it are marked; see
+    :func:`development_licence_marking`.
+    """
+    key = _installed_license_key()
+    if not key:
+        return "none"
+    try:
+        decoded = _b64decode(key).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return "none"
+    source = _key_signature_source(decoded)
+    if source is None or _verify_ed25519(decoded) is None:
+        return "none"
+    return source
+
+
+def development_licence_marking() -> str | None:
+    """The line every exported artefact carries when its tier was not vendor-licensed.
+
+    None for a vendor-signed licence and for Academic (which needs no licence).
+    Refusal is the control for a customer install; marking is the fallback for
+    the development path only, so an export made on a development build cannot
+    later pass for a licensed result.
+    """
+    if licence_provenance() != "development":
         return None
-    return _verify_hmac(decoded)
+    from docking_pro.licensing.tier_manager import TierManager
+
+    tier = TierManager.resolve_tier()
+    if tier is ProductTier.ACADEMIC:
+        return None
+    return (
+        f"DEVELOPMENT LICENCE: produced by a development build running as "
+        f"{_DISPLAY[tier.value]} on an in-process development key, not a vendor licence. "
+        "Not a licensed result."
+    )
+
+
+# ── The maintenance window (the only thing the date governs) ─────────────────
+
+
+def license_maintenance_expiry(license_key: str | None = None) -> str | None:
+    """The maintenance-window end of the installed key, or None without one.
+
+    A date string exactly as the key carries it, so a refusal can quote it back
+    to the user unchanged.
+    """
+    key = _installed_license_key() if license_key is None else str(license_key or "")
+    if not key.strip():
+        return None
+    try:
+        decoded = _b64decode(key.strip()).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    parts = decoded.split(":")
+    if not decoded.startswith("v2:") or len(parts) != 4:
+        return None
+    if _verify_ed25519(decoded) is None:
+        return None
+    return parts[2] or None
+
+
+def maintenance_window_expired(license_key: str | None = None, *, now: datetime | None = None) -> bool:
+    """True when the installed key is outside its maintenance window.
+
+    False when there is no key at all: an Academic install is not "expired", it
+    simply never bought updates, and the update path says so differently.
+    """
+    expiry = license_maintenance_expiry(license_key)
+    if expiry is None:
+        return False
+    parsed = _parse_expiry(expiry)
+    if parsed is None:
+        return False
+    return parsed < (now or datetime.now(timezone.utc))
 
 
 # ── License status (user-visible diagnosis) ──────────────────────────────────
@@ -387,21 +796,32 @@ def verify_license(license_key: str) -> ProductTier | None:
 # Never include the key itself in any message.
 
 _PAID_TIER_ALIASES = {"pro": "pro", "biotech": "pro", "premium": "pro", "enterprise": "enterprise"}
+_DISPLAY = {"academic": "Academic", "pro": "Pro", "enterprise": "Enterprise"}
 _EXPIRY_WARNING_DAYS = 30
 
 _REASON_TEXT = {
     "malformed": "the license key is not in a recognised format (it may be truncated or mistyped)",
     "bad_signature": "the license key's signature does not match this product (wrong or edited key)",
-    "hmac_rejected": "the license key is an old-style key that customer builds no longer accept",
+    "legacy_rejected": (
+        "the license key is an old-style key, and keys of that kind are no longer accepted "
+        "anywhere (the secret behind them shipped inside the product, so they could be forged)"
+    ),
     "unknown_tier": "the license key names an unknown edition",
 }
 
 
 def diagnose_license_key(license_key: str) -> tuple[ProductTier | None, str, str | None]:
-    """Return ``(tier, code, expiry)`` for a key. ``tier`` is set only when code == "valid".
+    """Return ``(tier, code, expiry)`` for a key, and say *why* a key was refused.
 
-    Codes: valid, missing, malformed, bad_signature, hmac_rejected, expired, unknown_tier.
-    Must agree with :func:`verify_license` (valid ⇔ verify_license(key) is not None).
+    Codes: valid, maintenance_expired, missing, malformed, bad_signature,
+    legacy_rejected, unknown_tier.
+
+    ``tier`` is set for **both** accepted codes. Under perpetual licensing an
+    out-of-maintenance key still grants its tier, so the invariant is
+    ``verify_license(key) is not None`` ⇔ ``code in {"valid",
+    "maintenance_expired"}`` — not ``code == "valid"``. A caller that tests for
+    ``"valid"`` alone is asking whether updates are entitled, which is a
+    different question from whether the tier is.
     """
     key = (license_key or "").strip()
     if not key:
@@ -414,32 +834,26 @@ def diagnose_license_key(license_key: str) -> tuple[ProductTier | None, str, str
     if decoded.startswith("v2:"):
         if len(parts) != 4:
             return None, "malformed", None
-        _, tier_raw, expiry, sig_b64 = parts
-        try:
-            _ed25519_public_key().verify(_b64decode(sig_b64), f"{tier_raw}:{expiry}".encode("utf-8"))
-        except Exception:
+        _, tier_raw, expiry, _sig_b64 = parts
+        if _key_signature_source(decoded) is None:
             return None, "bad_signature", expiry or None
     elif len(parts) == 3:
-        tier_raw, expiry, signature = parts
-        if is_production_deploy():
-            return None, "hmac_rejected", expiry or None
-        expected = hmac.new(
-            _license_secret(), f"{tier_raw}:{expiry}".encode("utf-8"), hashlib.sha256
-        ).hexdigest()[:32]
-        if not hmac.compare_digest(expected, signature):
-            return None, "bad_signature", expiry or None
+        # A legacy HMAC key. Refused everywhere now, dev included: the secret
+        # behind it shipped inside src/, so these were customer-mintable.
+        return None, "legacy_rejected", (parts[1] or None)
     else:
         return None, "malformed", None
-    try:
-        expiry_dt = datetime.fromisoformat(expiry).replace(tzinfo=timezone.utc)
-    except ValueError:
+    expiry_dt = _parse_expiry(expiry)
+    if expiry_dt is None:
         return None, "malformed", None
-    if expiry_dt < datetime.now(timezone.utc):
-        return None, "expired", expiry
     try:
-        return ProductTier(tier_raw), "valid", expiry
+        tier = ProductTier(tier_raw)
     except ValueError:
         return None, "unknown_tier", expiry
+    if expiry_dt < datetime.now(timezone.utc):
+        # The tier stands; only the update entitlement has run out.
+        return tier, "maintenance_expired", expiry
+    return tier, "valid", expiry
 
 
 def _requested_tier() -> str:
@@ -459,9 +873,9 @@ def license_status() -> dict[str, object]:
     customer_build = _is_customer_build()
     requested = _requested_tier()
     effective = TierManager.resolve_tier().value
-    key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "")
+    key = _installed_license_key()
     licensed, code, expiry = diagnose_license_key(key)
-    name = {"academic": "Academic", "pro": "Pro", "enterprise": "Enterprise"}
+    name = _DISPLAY
 
     state, severity, message = "valid", "ok", ""
     force_downgrade = os.environ.get(TierManager.FORCE_DOWNGRADE_ENV_VAR, "").strip().lower() in {
@@ -480,15 +894,34 @@ def license_status() -> dict[str, object]:
         if days_left is not None and days_left <= _EXPIRY_WARNING_DAYS:
             severity = "warning"
             message = (
-                f"Your {name[licensed.value]} license expires on {expiry} ({max(days_left, 0)} days). "
-                "Ask your vendor for a renewal key before then."
+                f"Your {name[licensed.value]} licence covers updates until {expiry} "
+                f"({max(days_left, 0)} days). {name[licensed.value]} features do not stop on that "
+                "date — this install keeps them permanently — but versions released after it will "
+                "not install. Ask your vendor for a renewal key to stay on updates."
             )
+    elif code == "maintenance_expired" and licensed is not None:
+        # Deliberately not an error: nothing is broken and nothing is withdrawn.
+        # It is a warning because the install stops receiving fixes.
+        state, severity = "maintenance_expired", "warning"
+        message = (
+            f"Your {name[licensed.value]} licence covered updates until {expiry}. "
+            f"{name[licensed.value]} features keep working and this install keeps them "
+            "permanently — nothing has been withdrawn and nothing has been deleted. What "
+            "stops is new versions: releases built after that date will not install. Ask "
+            "your vendor for a renewal key to resume updates."
+        )
     elif code == "missing":
-        if not production:
-            state, severity = "not_required", "ok"
-        elif requested == "academic":
+        # Not dependent on is_production_deploy() any more: a development tree
+        # with no key is Academic exactly like a customer pack with no key, and a
+        # lab should learn which edition it is on from this message rather than
+        # from a locked feature.
+        if requested == "academic":
             state, severity = "missing", "info"
-            message = "No license key is installed, so this is the Academic edition."
+            message = (
+                "No license key is installed, so this is the Academic edition. Pro and "
+                "Enterprise features need a vendor-signed key: put it in "
+                "DOCKING_PRO_LICENSE_KEY in the install folder's .env and restart."
+            )
         else:
             state, severity = "missing", "error"
             message = (
@@ -497,11 +930,15 @@ def license_status() -> dict[str, object]:
                 f"(DOCKING_PRO_LICENSE_KEY in the install folder's .env). Running as {name[effective]}."
             )
     else:
-        state = "expired" if code == "expired" else "invalid"
+        state = "invalid"
         severity = "error" if production else "warning"
-        why = f"the license key expired on {expiry}" if code == "expired" else _REASON_TEXT.get(code, code)
-        fix = "Ask your vendor to renew it." if code == "expired" else "Ask your vendor for a new key."
-        message = f"License not accepted: {why}. Running as {name[effective]}. {fix}"
+        why = _REASON_TEXT.get(code, code)
+        message = (
+            f"License not accepted: {why}. Running as {name[effective]}. "
+            "Ask your vendor for a new key. Nothing of yours has been removed: results, "
+            "exports and user accounts stay exactly as they are, and a valid key restores "
+            "access to them."
+        )
 
     return {
         "state": state,
@@ -514,6 +951,37 @@ def license_status() -> dict[str, object]:
         "expiry": expiry,
         "customer_build": customer_build,
         "production": production,
+        "build_marker_tampered": bool(build_marker_tamper_evidence()),
+        "provenance": licence_provenance(),
+    }
+
+
+def first_run_licence_notice() -> dict[str, str] | None:
+    """The loud first-screen notice for an install with no verified licence.
+
+    None when a signature-verified licence is in force (an out-of-maintenance one
+    included: its tier stands). Otherwise a headline and a body naming the tier
+    this install runs as, why, and where a key goes — so a lab learns its edition
+    on the first screen, not at the first locked feature.
+    """
+    status = license_status()
+    if status["licensed_tier"] is not None:
+        return None
+    effective = _DISPLAY.get(str(status["effective_tier"]), str(status["effective_tier"]))
+    code = str(status["reason_code"])
+    if code == "missing":
+        why = "No license key is installed."
+    else:
+        why = f"The installed license key was not accepted: {_REASON_TEXT.get(code, code)}."
+    return {
+        "severity": "error" if status["severity"] == "error" else "warning",
+        "headline": f"No verified license — this install is running as {effective}.",
+        "body": (
+            f"{why} Pro and Enterprise features stay locked until a vendor-signed key is "
+            "added: put it on one line as DOCKING_PRO_LICENSE_KEY=... in the .env file in "
+            "your install folder, then restart Arene Docking. Nothing of yours is deleted "
+            "while you are on Academic, and a valid key restores access to it."
+        ),
     }
 
 

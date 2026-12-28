@@ -16,8 +16,12 @@ import pandas as pd
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
+from docking_pro.export.pose_marks import pose_mark_legend, pose_validity_glyph
 from docking_pro.export.limitations import SCORE_DISCLAIMER, build_export_metadata
 from docking_pro.export.methods_export import (
+    NO_RUN_PREFIX,
+    _configured_engine_text,
+    _configured_search_sentence,
     _engine_clause,
     _resolve_context,
     _search_clause,
@@ -68,7 +72,12 @@ def _resolve_run_id(view_scope: str, selected_run_id: str | None) -> str | None:
     return selected_run_id or latest_run_id()
 
 
-def _box_lines_for_targets(receptors: dict[str, Any], target_names: list[str]) -> list[str]:
+def _box_lines_for_targets(
+    receptors: dict[str, Any],
+    target_names: list[str],
+    *,
+    has_run: bool = True,
+) -> list[str]:
     lines: list[str] = []
     names = target_names or list(receptors.keys())
     for name in names:
@@ -98,7 +107,13 @@ def _box_lines_for_targets(receptors: dict[str, Any], target_names: list[str]) -
                 f"{info.get('box_center_z')}]"
             )
     if not lines and names:
-        lines.append("Grid box: not recorded in this run's config (see Setup / methods export).")
+        # Without a run there is no "this run" to have a config, so the fallback
+        # must not imply one -- the same no-run hole this function's caller fixes.
+        lines.append(
+            "Grid box: not recorded in this run's config (see Setup / methods export)."
+            if has_run
+            else "Grid box: none configured for these targets (see Setup / methods export)."
+        )
     return lines
 
 
@@ -135,22 +150,42 @@ def build_medchem_methods_block(
     run_id: str | None = None,
     target_names: list[str] | None = None,
 ) -> str:
-    """Short methods block for the pack (not the full manuscript limitations dump)."""
+    """Short methods block for the pack (not the full manuscript limitations dump).
+
+    With no run manifest to read, every clause switches to the configured voice
+    (:data:`~docking_pro.export.methods_export.NO_RUN_PREFIX`). This block is
+    pasted into medchem and investor decks, where "Molecular docking was
+    performed" over an install that has docked nothing is the costliest sentence
+    in the product; the past tense is earned by a manifest or it is not used.
+    """
     ctx = _resolve_context(config, run_id)
     dock_params = ctx["docking_params"]
     receptors = ctx["receptors"]
     targets = target_names or list(ctx["receptor_names"] or [])
-
-    parts: list[str] = [_engine_clause(dock_params)]
-    search = _search_clause(dock_params)
-    if search:
-        parts.append(search.rstrip("."))
+    has_run = bool(ctx.get("has_run"))
 
     mode = dock_params.get("docking_mode") or (ctx.get("workflow") or {}).get("docking_mode")
-    if mode:
-        parts.append(f"Docking mode: {mode}")
 
-    box_lines = _box_lines_for_targets(receptors, targets)
+    parts: list[str] = []
+    if has_run:
+        parts.append(_engine_clause(dock_params))
+        search = _search_clause(dock_params)
+        if search:
+            parts.append(search.rstrip("."))
+        if mode:
+            parts.append(f"Docking mode: {mode}")
+    else:
+        parts.append(NO_RUN_PREFIX)
+        engine_text = _configured_engine_text(dock_params)
+        if engine_text:
+            parts.append(engine_text)
+        search_sentence = _configured_search_sentence(dock_params)
+        if search_sentence:
+            parts.append(search_sentence)
+        if mode:
+            parts.append(f"Configured docking mode: {mode}")
+
+    box_lines = _box_lines_for_targets(receptors, targets, has_run=has_run)
     redock_lines = _redock_lines_for_targets(targets)
 
     body = " ".join(p if p.endswith(".") else f"{p}." for p in parts if p)
@@ -368,6 +403,17 @@ def build_medchem_pack_pdf(
         new_x=XPos.LMARGIN,
         new_y=YPos.NEXT,
     )
+    # limitations.py promises a failing pose is marked on EVERY surface that renders
+    # it. This pack rendered a clashing pose as hit #1 with nothing to say so, and a
+    # deck is exactly where that misleads hardest.
+    if any(pose_validity_glyph(row) for _, row in top.iterrows()):
+        pdf.multi_cell(
+            pdf.epw,
+            4,
+            _pdf_safe(pose_mark_legend()),
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
     pdf.ln(1)
 
     has_cnn = "CNN_Affinity_kcal_mol" in top.columns and top["CNN_Affinity_kcal_mol"].notna().any()
@@ -395,7 +441,7 @@ def build_medchem_pack_pdf(
                 pdf.set_font("Helvetica", "", 8)
             cells = [
                 str(i),
-                str(row.get("Ligand_ID", ""))[:40],
+                f'{str(row.get("Ligand_ID", ""))[:40]}{pose_validity_glyph(row)}',
                 _fmt_score(row.get("Docking_Score_kcal_mol")),
             ]
             if has_cnn:

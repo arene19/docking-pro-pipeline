@@ -169,3 +169,41 @@ def test_no_configured_address_asks_nothing_but_keeps_a_recorded_redirect(instal
     assert source.resolve_manifest_url("") == ("", None)
     assert source.store_path().is_file()
     assert source.resolve_manifest_url(OLD)[0] == NEW
+
+
+# ------------------------------------------------- the address an install asks
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/arene19/arene-docking-releases/releases/download/stable/latest.json",
+        "http://127.0.0.1:8443/latest.json",
+        "http://127.8.9.10/latest.json",
+        "http://localhost/latest.json",
+        "http://LOCALHOST:9000/latest.json",
+        "http://[::1]:8443/latest.json",
+    ],
+)
+def test_https_or_this_computer_may_be_asked_for_a_manifest(url) -> None:
+    assert source.manifest_fetch_url(url) == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://updates.example.com/latest.json",
+        "http://127.0.0.1.attacker.test/latest.json",
+        "http://localhost.attacker.test/latest.json",
+        "http://10.0.0.5/latest.json",
+        "http://host.docker.internal:8443/latest.json",
+        "ftp://127.0.0.1/latest.json",
+        "file:///C:/latest.json",
+        "http://127.0.0.1/latest json",
+        "",
+        None,
+    ],
+)
+def test_plain_http_off_this_computer_is_not_asked(url) -> None:
+    """The signature says what a manifest claims, not that it is the newest one."""
+    assert source.manifest_fetch_url(url) is None

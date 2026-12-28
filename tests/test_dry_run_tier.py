@@ -8,7 +8,7 @@ from docking_pro.pipeline.dry_run import validate_pipeline_config
 def test_dry_run_rejects_gnina_on_academic(monkeypatch) -> None:
     monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
     config = {
-        "ligands": {"aspirin": {"smiles": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O", "active": True}},
+        "ligands": {"aspirin": {"smiles": "CC(=O)OC1=CC=CC=C1C(=O)O", "active": True}},
         "receptors": {
             "T1": {
                 "pdb_id": "6WV3",
@@ -27,7 +27,7 @@ def test_dry_run_rejects_gnina_on_academic(monkeypatch) -> None:
 def test_dry_run_rejects_tautomer_on_academic(monkeypatch) -> None:
     monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
     config = {
-        "ligands": {"aspirin": {"smiles": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O", "active": True}},
+        "ligands": {"aspirin": {"smiles": "CC(=O)OC1=CC=CC=C1C(=O)O", "active": True}},
         "receptors": {
             "T1": {
                 "pdb_id": "6WV3",
@@ -46,7 +46,7 @@ def test_dry_run_rejects_tautomer_on_academic(monkeypatch) -> None:
 def test_dry_run_enforces_max_ensemble_frames(monkeypatch) -> None:
     monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
     config = {
-        "ligands": {"aspirin": {"smiles": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O", "active": True}},
+        "ligands": {"aspirin": {"smiles": "CC(=O)OC1=CC=CC=C1C(=O)O", "active": True}},
         "receptors": {
             "T1": {
                 "pdb_id": "6WV3",

@@ -143,21 +143,20 @@ def _record_login_event(event_type: str, identity: UserIdentity) -> None:
     to avoid importing the compliance package on every SSO module import."""
     if not get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
         return
-    from docking_pro.compliance.audit_events import is_audit_strict, record_audit_event
+    from docking_pro.compliance.audit_events import record_audit_event_best_effort
 
-    try:
-        # Verified in this same path: identity is an SSO-resolved UserIdentity, not an
-        # env hint, so the provenance is known here and must not be re-derived.
-        record_audit_event(
-            event_type,
-            identity.email,
-            {"role": identity.role.value},
-            user_source="authenticated",
-        )
-    except Exception as exc:
-        if is_audit_strict():
-            raise
-        logger.warning("Could not record audit event %s for %s: %s", event_type, identity.email, exc)
+    # Verified in this same path: identity is an SSO-resolved UserIdentity, not an
+    # env hint, so the provenance is known here and must not be re-derived.
+    # This site and ``user_management._record_admin_event`` were the only two that
+    # consulted ``is_audit_strict()``; they now share the one implementation so
+    # there is no second copy of the rule to fall out of step.
+    record_audit_event_best_effort(
+        event_type,
+        identity.email,
+        {"role": identity.role.value},
+        user_source="authenticated",
+        logger=logger,
+    )
 
 
 def _resolve_and_persist_identity(claims: Mapping[str, Any]) -> UserIdentity:

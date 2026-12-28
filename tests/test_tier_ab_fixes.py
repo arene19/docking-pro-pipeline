@@ -73,7 +73,17 @@ def test_effective_enable_plip_gated_on_academic(monkeypatch):
     assert not effective_enable_plip(False, True, "ASP217")
 
 
-def test_academic_tier_removes_stale_admet_on_run(monkeypatch, tmp_path) -> None:
+def test_academic_tier_keeps_stale_admet_on_run(monkeypatch, tmp_path) -> None:
+    """Revised 2026-12-28: this asserted the profile was deleted (see F5).
+
+    ``run_pipeline`` unlinked ``results/admet_profile.csv`` on a tier without the
+    ADMET dashboard, so the first run after a Pro licence lapsed destroyed a
+    profile the customer had paid to produce. The run still writes no ADMET rows
+    and nothing reads the file while the feature is off — export, the REST routes
+    and the UI all gate on ``ADMET_DASHBOARD`` — so the profile survives the run
+    and comes back on renewal. Companion preservation tests:
+    ``tests/test_tier_artifact_preservation.py``.
+    """
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
     monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
     monkeypatch.setenv("DOCKING_PRO_STATION", "AdmetClearTest")
@@ -116,11 +126,14 @@ def test_academic_tier_removes_stale_admet_on_run(monkeypatch, tmp_path) -> None
     )
     monkeypatch.setattr(orch, "generate_3d_conformers", lambda *a, **k: None)
 
-    def assert_admet_cleared(*_a, **_k):
-        assert not admet.exists()
+    admet_before = admet.read_bytes()
+
+    def assert_admet_survived(*_a, **_k):
+        assert admet.is_file(), "run_pipeline deleted the lab's ADMET profile"
+        assert admet.read_bytes() == admet_before
         raise RuntimeError("stop")
 
-    monkeypatch.setattr(orch, "batch_convert_ligands", assert_admet_cleared)
+    monkeypatch.setattr(orch, "batch_convert_ligands", assert_admet_survived)
     monkeypatch.setattr(orch, "apply_results_policy_before_run", lambda *a, **k: None)
     monkeypatch.setattr(orch, "create_run_folder", lambda *a, **k: runs)
 
@@ -129,7 +142,8 @@ def test_academic_tier_removes_stale_admet_on_run(monkeypatch, tmp_path) -> None
     except RuntimeError as exc:
         assert str(exc) == "stop"
 
-    assert not admet.exists()
+    assert admet.is_file()
+    assert admet.read_bytes() == admet_before
     get_project_root.cache_clear()
     clear_paths_cache()
 
@@ -240,7 +254,7 @@ def test_api_dry_run_endpoint(mock_validate, api_client, tmp_path, monkeypatch):
     response = api_client.post(
         "/jobs/dry-run",
         json={
-            "ligands": {"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+            "ligands": {"aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"},
             "receptor_name": "VKORC1",
             "receptor_info": {"pdb_id": "6WV3", "chain": "A", "active": True},
         },
@@ -278,7 +292,7 @@ def test_api_job_recovery_requeues_queued_job(_mock_worker, tmp_path, monkeypatc
             "job_id": "recover01",
             "status": "running",
             "request": {
-                "ligands": {"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+                "ligands": {"aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"},
                 "receptor_name": "VKORC1",
                 "receptor_info": {"pdb_id": "6WV3", "chain": "A", "active": True},
                 "enable_plip": False,

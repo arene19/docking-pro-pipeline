@@ -87,7 +87,7 @@ def test_production_deploy_honors_verified_license(monkeypatch) -> None:
 def test_force_downgrade_ignores_present_license_key(monkeypatch) -> None:
     from docking_pro.licensing.license_manager import generate_license_key
 
-    monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", "test-secret")
+    install_test_keypair(monkeypatch)
     key = generate_license_key(ProductTier.PRO)
     monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", key)
     monkeypatch.setenv("DOCKING_PRO_FORCE_DOWNGRADE", "1")
@@ -182,8 +182,17 @@ def test_display_names(monkeypatch) -> None:
     assert TierManager.from_env().display_name() == "Enterprise"
 
 
-def test_sanitize_tier_artifacts_strips_gnina_columns_on_academic(monkeypatch, tmp_path) -> None:
-    """P4-006: stale GNINA columns in screening CSVs are redacted at boot/run entry."""
+def test_sanitize_tier_artifacts_keeps_gnina_columns_on_academic(monkeypatch, tmp_path) -> None:
+    """P4-006, revised: the columns are withheld, not deleted (see F5).
+
+    This asserted the opposite until 2026-12-28: ``sanitize_tier_artifacts()``
+    rewrote the station's cumulative screening CSVs in place with the CNN columns
+    dropped, at UI boot, API boot and every run entry, so a lapsed Pro licence
+    destroyed the lab's own results. Access is gated where it belongs — the export
+    layer drops the CNN columns and the UI panels check the feature flag — so the
+    data can stay on disk and come back when the licence is renewed. Preservation
+    is covered in ``tests/test_tier_artifact_preservation.py``.
+    """
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
     monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
     from docking_pro.paths import clear_paths_cache, rel
@@ -206,17 +215,24 @@ def test_sanitize_tier_artifacts_strips_gnina_columns_on_academic(monkeypatch, t
 
     sanitize_tier_artifacts()
 
-    cleaned = pd.read_csv(csv_path)
-    assert "best_cnn_score" not in cleaned.columns
-    assert "best_cnn_affinity" not in cleaned.columns
-    assert "all_cnn_scores" not in cleaned.columns
-    assert "all_cnn_affinities" not in cleaned.columns
-    assert cleaned.iloc[0]["ligand_name"] == "warfarin_S"
+    kept = pd.read_csv(csv_path)
+    assert "best_cnn_score" in kept.columns
+    assert "best_cnn_affinity" in kept.columns
+    assert "all_cnn_scores" in kept.columns
+    assert "all_cnn_affinities" in kept.columns
+    assert kept.iloc[0]["ligand_name"] == "warfarin_S"
     clear_paths_cache()
 
 
-def test_sanitize_tier_artifacts_removes_stale_admet_on_academic(monkeypatch, tmp_path) -> None:
-    """P4-007: stale ADMET profile CSV is purged at boot/run entry, not only on pipeline run."""
+def test_sanitize_tier_artifacts_keeps_admet_on_academic(monkeypatch, tmp_path) -> None:
+    """P4-007, revised: the ADMET profile is withheld, not purged (see F5).
+
+    Deleting ``results/admet_profile.csv`` at UI boot, API boot and every run
+    entry meant that opening the app after a licence lapsed destroyed a profile
+    the customer had paid to produce. Export, the REST routes and the UI all gate
+    on ``ADMET_DASHBOARD``, so the file is unreadable on Academic while it sits
+    there, and readable again on renewal.
+    """
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
     monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
     from docking_pro.paths import clear_paths_cache, rel
@@ -228,7 +244,8 @@ def test_sanitize_tier_artifacts_removes_stale_admet_on_academic(monkeypatch, tm
 
     sanitize_tier_artifacts()
 
-    assert not admet.exists()
+    assert admet.is_file()
+    assert pd.read_csv(admet).iloc[0]["Name"] == "warfarin_S"
     clear_paths_cache()
 
 

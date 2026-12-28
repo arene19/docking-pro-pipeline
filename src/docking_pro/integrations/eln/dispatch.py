@@ -206,23 +206,22 @@ def _maybe_audit_eln_push(
     """
     if not get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
         return
-    try:
-        from docking_pro.compliance.audit_events import record_audit_event
-        from docking_pro.identity import resolve_run_user
+    from docking_pro.compliance.audit_events import record_audit_event_best_effort
+    from docking_pro.identity import resolve_run_user
 
-        caller_user = (user_id or "").strip()
-        record_audit_event(
-            "eln_push",
-            caller_user or resolve_run_user(),
-            {
-                "run_id": run_id,
-                "station_id": station_id,
-                "connector": connector_key,
-                "ok": result.ok,
-                "external_id": result.external_id,
-                "error": public_eln_error(result.error),
-            },
-            user_source=user_source if caller_user else None,
-        )
-    except Exception as exc:
-        logger.warning("Could not record ELN audit event for run %s: %s", run_id, exc)
+    caller_user = (user_id or "").strip()
+    record_audit_event_best_effort(
+        "eln_push",
+        caller_user or resolve_run_user(),
+        {
+            "run_id": run_id,
+            "station_id": station_id,
+            "connector": connector_key,
+            "ok": result.ok,
+            "external_id": result.external_id,
+            "error": public_eln_error(result.error),
+        },
+        user_source=user_source if caller_user else None,
+        context=f"run {run_id}",
+        logger=logger,
+    )

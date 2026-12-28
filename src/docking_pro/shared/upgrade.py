@@ -34,7 +34,17 @@ TIER_COMPARISON_ROWS: list[tuple[str, str, str, str, Feature | None]] = [
     ("REST API", "—", "✓", "✓", Feature.REST_API),
     ("Benchmark / enrichment pack", "Teaser", "✓", "✓", Feature.BENCHMARK_PACK),
     # Anchored after BENCHMARK_PACK, matching the Feature enum's own ordering.
-    ("Vinardo scoring + consensus rank (CPU)", "Teaser", "✓", "✓", Feature.CONSENSUS_SCORING),
+    # NOT a teaser. Each of the three "Teaser" rows has a real Academic panel:
+    # ui/components/benchmark_panel.py, ui/components/library_presets_panel.py,
+    # and for medchem web/src/components/ResultsAnalyticsPanel.tsx, which renders
+    # the caption docs/MEDCHEM_PACK.md promises without ever using the word
+    # "teaser" - which is why a grep for it once filed that row as untraced.
+    # Consensus has no such panel: orchestrator.py calls require_pro for both
+    # Vinardo and consensus, which raises, and the pre-run validator refuses the
+    # config before that. docs/TIER_COMPARISON.md has always said "-" for this
+    # row; the table said "Teaser" and so offered Academic a feature the gate
+    # refuses outright.
+    ("Vinardo scoring + consensus rank (CPU)", "—", "✓", "✓", Feature.CONSENSUS_SCORING),
     ("Medchem / investor pack", "Teaser", "✓", "✓", Feature.MEDCHEM_PACK),
     ("Library screening presets", "Teaser", "✓", "✓", Feature.LIBRARY_PRESETS),
     ("Compound registry (cross-run compound view, triage decisions)", "—", "✓", "✓", Feature.COMPOUND_REGISTRY),
@@ -46,7 +56,14 @@ TIER_COMPARISON_ROWS: list[tuple[str, str, str, str, Feature | None]] = [
     # chemotype diversity summary, ship on every tier. A top-50 that is really
     # three ideas is a correctness problem with the hit list, not a premium view.
     ("\u2003↳ scaffold / cluster columns + diversity summary", "✓", "✓", "✓", None),
-    ("Guided first docking (first paid hour)", "Teaser", "✓", "✓", None),
+    # NOT a teaser, and the Feature of None is why: nothing is gated. Academic
+    # runs the whole guided flow - web/src/pages/FirstRunPage.tsx picks
+    # ACADEMIC_STEPS, five steps ending in "Export CSV" - and only the figures
+    # offered inside it are Pro. This cell read "Teaser" until 2026-12-28 and so
+    # told Academic that something the tier fully includes was bait, on the one
+    # table a buyer reads before judging whether Academic is enough.
+    # docs/TIER_COMPARISON.md has always said "Academic quick start".
+    ("Guided first docking (first paid hour)", "Academic quick start", "✓", "✓", None),
     ("Cloud batch", "—", "—", "✓", Feature.CLOUD_BATCH),
     ("Audit trail", "—", "—", "✓", Feature.AUDIT_TRAIL),
     ("Team workspace", "—", "—", "✓", Feature.TEAM_WORKSPACE),

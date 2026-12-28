@@ -2,29 +2,30 @@
 
 Commercial-grade molecular docking for wet-lab researchers — **no Python required for customers.**
 
-Everything (RDKit, AutoDock Vina, optional GNINA AI rescoring, PLIP, Open Babel, Meeko, Streamlit) runs inside Docker.
+Everything (RDKit, AutoDock Vina, PLIP, Open Babel, Meeko, Streamlit) runs inside Docker. Optional GNINA AI rescoring ships **only in the GPU edition** — see [GPU edition](#gpu-edition).
 
 ---
 
 ## Product tiers
 
-Controlled by **`DOCKING_PRO_TIER`** (set in `.env` or shell before `./start.sh`). Gate logic: [`src/docking_pro/licensing/tier_manager.py`](src/docking_pro/licensing/tier_manager.py).
+Granted by a **vendor-signed `DOCKING_PRO_LICENSE_KEY`** and nothing else. `DOCKING_PRO_TIER` names the tier an install is *set up for*; on its own it unlocks nothing, in a customer pack or in a development tree. No key means Academic. Gate logic: [`src/docking_pro/licensing/tier_manager.py`](src/docking_pro/licensing/tier_manager.py).
+
+Licences are **perpetual with paid annual updates**: a key's tier never expires, and its date ends the *update period* — releases built after it need a maintenance renewal to install (security and data-loss patch releases excepted). See `docs/VENDOR_LICENSE_KEYS.md`.
 
 | Value | Tier | Unlocks |
 |-------|------|---------|
 | unset / `academic` | Academic | Core Vina docking, basic UI |
-| `pro`, `biotech`, `premium` | Pro | Vinardo + consensus ranking (CPU), GNINA AI rescoring, P2Rank pockets, tautomers, ADMET dashboard, stereoisomer enum, run comparison, REST API |
+| `pro`, `biotech`, `premium` | Pro | Vinardo + consensus ranking (CPU), GNINA AI rescoring (GPU edition only), P2Rank pockets, tautomers, ADMET dashboard, stereoisomer enum, run comparison, REST API |
 | `enterprise` | Enterprise | Slurm/AWS Batch cloud, audit trail PDF, compliance sidebar |
 
-**Customer/production installs:** Pro and Enterprise also require `DOCKING_PRO_LICENSE_KEY` (vendor-signed). Generate with `./scripts/generate-customer-license.sh pro`.
+Generate a key with `./scripts/generate-customer-license.sh pro [update-period-end]` (vendor only).
 
-The sidebar shows an **Academic / Pro / Enterprise** badge. If Pro features appear locked, restart with the tier set — changing env vars after start has no effect.
+The sidebar shows an **Academic / Pro / Enterprise** badge, and an install with no verified key says so on its first screen. If Pro features appear locked, check that `DOCKING_PRO_LICENSE_KEY` is in `.env` and restart — changing env vars after start has no effect.
 
-Persist Pro tier in `.env`:
+**Developers** get a paid tier without any shipped secret through the development launcher, which mints an in-process key the real verifier checks (exports made under it are marked *DEVELOPMENT LICENCE*):
 
 ```bash
-echo "DOCKING_PRO_TIER=pro" >> .env
-./start.sh
+python tests/dev_licensed_run.py pro -m streamlit run src/docking_pro/ui/app.py
 ```
 
 ---
@@ -34,10 +35,11 @@ echo "DOCKING_PRO_TIER=pro" >> .env
 ```bash
 cd ~/docking_pro_pipeline
 
-# Standard CPU stack (Vina + GNINA on CPU)
+# Pro/Enterprise need DOCKING_PRO_LICENSE_KEY in .env; DOCKING_PRO_TIER alone stays Academic.
+# Standard CPU stack (Vina + Vinardo on CPU; carries no GNINA)
 DOCKING_PRO_TIER=pro ./start.sh
 
-# Force rebuild (slow first time — GNINA binary ~1.4 GB)
+# Force rebuild (slow first time — the CPU image is ~5 GB)
 DOCKING_PRO_TIER=pro ./start.sh --build
 
 # NVIDIA GPU edition (required for GNINA) — requires NVIDIA Container Toolkit
@@ -90,12 +92,12 @@ Optional: install [ChimeraX](https://www.cgl.ucsf.edu/chimerax/) on the host for
 - **Receptor & ligand libraries** — editable tables, R/S enantiomer pairs, validation wizard
 - **AutoDock Vina** — full parameter control, flex residues, batch CSV docking
 - **Vinardo + consensus ranking (Pro, no GPU)** — a second physics-based scoring function, plus a rank consensus across both (`Consensus_Rank`, `Consensus_Engines`, `Rank_Disagreement`). Ranks are aggregated, never scores. Off by default; roughly doubles dock time. Where the consensus columns live: the run's `*_screening_results.csv` and the Python API — they are not in the exported CSV/Excel/PDF or the results table, see [docs/decisions/DERIVED_COLUMN_SURFACES.md](docs/decisions/DERIVED_COLUMN_SURFACES.md). What it has and has not been measured to do: [docs/VALIDATION.md](docs/VALIDATION.md)
-- **GNINA AI rescoring (Pro)** — Classic Vina vs GNINA; CNN affinity rescoring; CPU or GPU
+- **GNINA AI rescoring (Pro, GPU edition only)** — Classic Vina vs GNINA; CNN affinity rescoring. **GNINA does not run on CPU.** Every GNINA build links NVIDIA CUDA/cuDNN, so the standard CPU image ships no GNINA binary at all ([`Dockerfile`](Dockerfile) sets `GNINA_GPU=0`) and a GNINA run on it is refused before it starts, with a message telling you to use Vina. It ships in the GPU edition ([`Dockerfile.gpu`](Dockerfile.gpu)) — [decision record](docs/decisions/GNINA_CPU_AND_ADFR.md)
 - **Pocket detection (Pro)** — fpocket + P2Rank binding site suggestions
 - **Scientific filters** — Dimorphite protonation (pH 7.4), tautomer enumeration (Pro), PAINS + Ertl SA pre-dock filter, pharmacophore H-bond filter (Results + optional post-dock enforcement)
 - **PLIP + ADMET** — interaction profiling, physicochemical flags, ADMET dashboard (Pro)
 - **Post-dock suite** — publication figures, ChimeraX export, affinity plots, 3D viewer (py3Dmol)
-- **Size-normalised ranking (all tiers)** — ligand efficiency, LipE and BEI computed from the docking score, plus a score-vs-heavy-atom figure, so a hit list is not ranked by molecular weight ([derived columns](src/docking_pro/export/derived_columns.py))
+- **Size-normalised ranking** — heavy-atom count and ligand efficiency (`Score_Derived_LE_kcal_per_HA`) on **every tier**, plus a score-vs-heavy-atom figure, so a hit list is not ranked by molecular weight. **LipE and BEI are Pro and above:** they need MW and cLogP from the ADMET profile, which Academic does not export, so both are blank on Academic and `Efficiency_Basis` says so on the row ([derived columns](src/docking_pro/export/derived_columns.py), [limitations](docs/SCIENTIFIC_LIMITATIONS.md))
 - **Chemotype diversity (all tiers)** — Murcko scaffold and fingerprint-cluster columns, a run-level "your top 10 is really 2 ideas" summary, a diverse top-N results view, and similarity to the target's reference ligand so a hit reads as novel chemotype or rediscovery ([scaffolds](src/docking_pro/chemistry/scaffolds.py), [diversity](src/docking_pro/chemistry/diversity.py)). Cluster-aware export is Pro
 - **Pose physical validity (all tiers)** — every top-ranked pose is checked for whether its geometry is *possible*: ligand bond lengths and angles and aromatic planarity via [PoseBusters](https://github.com/maabuu/posebusters), internal and receptor steric clash (metal coordination is not counted as a clash), stereochemistry against the input SMILES, and containment in the search box. A failing pose is **marked, never hidden** — in the hits table, the 3D viewer, the figures, the ChimeraX session and the PDF. A valid pose can still be the wrong pose: [the decision record](docs/decisions/POSE_VALIDITY_POSEBUSTERS.md)
 - **Keep metals and cofactors** — one Setup switch to prepare a metalloprotein with its metal in place, instead of the default heterogen strip. Default behaviour is unchanged
@@ -117,7 +119,7 @@ Uses [`Dockerfile.gpu`](Dockerfile.gpu) and [`docker-compose.gpu.yml`](docker-co
 ## Verify pipeline (developer)
 
 ```bash
-# All tests inside running container (~1,400 tests)
+# All tests inside running container (~4,000 tests)
 docker exec docking-pro python -m pytest tests/ -q
 
 # Dry-run validation
@@ -185,7 +187,7 @@ Full detail: **[docs/SCIENTIFIC_LIMITATIONS.md](docs/SCIENTIFIC_LIMITATIONS.md)*
 
 | Item | Notes |
 |------|-------|
-| GNINA binary | ~1.4 GB; first `--build` is slow |
+| GNINA binary | GPU edition only (`Dockerfile.gpu`). The CPU image carries no GNINA binary and refuses a GNINA run — it is not slow or degraded there, it cannot start |
 | GPU on WSL | Needs NVIDIA drivers + Container Toolkit |
 | Slurm / AWS | Require real infrastructure; `sbatch` may be absent in container |
 | Pre-built customer image | No source mount — use `docker load` + new image for updates, not `./refresh.sh` |

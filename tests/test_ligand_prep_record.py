@@ -130,6 +130,12 @@ def test_ligand_prep_summary_resolves_variant_lineage(tmp_path: Path, monkeypatc
             }
         },
         pdbqt_dir=tmp_path,
+        # This fixture runs no protonation step, so the honest outcome is
+        # "not requested, nothing skipped". These are required rather than
+        # defaulted on purpose: see
+        # test_the_outcome_arguments_are_required_not_defaulted.
+        protonation_requested=False,
+        protonation_skipped=(),
     )
 
     assert summary["policy"]["stereoisomers"] is True
@@ -156,6 +162,9 @@ def test_ligand_prep_summary_records_unprepared_ligand_honestly(tmp_path: Path) 
         tautomer_base_map={},
         embed_records={},
         pdbqt_dir=tmp_path,
+        # No protonation step in this fixture either; stated, not defaulted.
+        protonation_requested=False,
+        protonation_skipped=(),
     )
     entry = summary["ligands"][0]
     assert entry["conformers_embedded"] == 0

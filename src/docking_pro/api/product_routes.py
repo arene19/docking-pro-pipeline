@@ -58,6 +58,7 @@ from docking_pro.updates.signing import verify_manifest
 from docking_pro.updates.source import (
     SHIPPED_MANIFEST_URL,
     SHIPPED_PUBLIC_KEY,
+    manifest_fetch_url,
     record_redirect,
     redirect_in,
     resolve_manifest_url,
@@ -336,6 +337,15 @@ def check_for_update(
     }
     if not asked:
         return {**base, "status": "not_configured", "message": "Update checks are not configured for this install."}
+    if not manifest_fetch_url(asked):
+        return {
+            **base,
+            "status": "error",
+            "message": (
+                "The update address must start with https:// (http:// is accepted only for "
+                "an address on this computer), so it was not asked."
+            ),
+        }
     request = urllib.request.Request(
         asked,
         headers={"Accept": "application/json", "User-Agent": f"AreneDocking/{current}"},
@@ -405,9 +415,25 @@ def check_for_update(
         return {**base, "status": "error", "message": "The version manifest has no latest_version."}
     latest = str(manifest["latest_version"]).strip()[:40]
     newer = _version_tuple(latest) > _version_tuple(current)
+    # The licence's update period, checked against the release's signed build
+    # date. Only a verified manifest's date is believed; an unverified one says
+    # nothing about entitlement either way (``entitled`` is None).
+    entitled: bool | None = None
+    maintenance: dict[str, Any] | None = None
+    if verified and newer:
+        from docking_pro.updates.maintenance import evaluate
+
+        # Read-only: a check never moves the clock mark. Only an install does,
+        # so a clock that was briefly wrong at check time cannot ratchet it.
+        verdict = evaluate(manifest, current_version=current, observe=False)
+        entitled, maintenance = verdict.allowed, verdict.as_dict()
+        if not verdict.allowed:
+            logger.info("Release %s is outside this install's entitlement: %s", latest, verdict.reason)
     return {
         **base,
         "status": "ok",
+        "entitled": entitled,
+        "maintenance": maintenance,
         "latest_version": latest,
         "released": str(manifest.get("released") or "")[:40] or None,
         "notes_url": _http_url(manifest.get("notes_url")),

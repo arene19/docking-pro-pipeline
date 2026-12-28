@@ -100,7 +100,8 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 
 ## ADMET and developability
 
-- **Lipinski, QED, SA, PAINS** are rule-based filters suitable for early triage. Pre-dock PAINS/SA apply to parent SMILES only (see Docking scores / prep notes above).
+- **Which molecule the descriptors describe: the parent compound as supplied.** `MW`, `LogP`, `HBD`, `HBA`, `TPSA`, `QED`, `SA_Score`, `PAINS_Alert`, `Lipinski_Pass`, `Egan_Pass` and the three heuristics are computed on the SMILES the user supplied, because that is the molecule the published rules are defined on (Lipinski counts donors on the drawn structure, Egan's thresholds are the neutral form's cLogP and TPSA, QED was fitted to it, PAINS are substructure alerts on drawn structures) and the one a reviewer recomputing the row will use. Ligands are **protonated at pH 7.4 before docking** by default (`workflow.physiological_protonation`), so the species that was docked is usually **not** the one the descriptors describe: it is recorded per row as `Docked_SMILES` in the run's `results/admet_profile.csv`, alongside `Descriptor_Basis`, and `Efficiency_Basis` names the descriptor molecule on every exported row. Computing them on the pH-7.4 species instead — which is what happened up to and including `09837dc` — biases the score-derived LipE ranking: ionisation of either sign lowers Crippen cLogP, so every ionisable compound's LipE rises while neutral compounds are unchanged. Measured for aspirin: cLogP −0.025 against 1.31 neutral (~1.2 experimental), `HBD` 0 against 1, and `Score_Derived_LipE` 7.025 against 5.690.
+- **Lipinski, QED, SA, PAINS** are rule-based filters suitable for early triage. Pre-dock PAINS/SA apply to parent SMILES only (see Docking scores / prep notes above), which is the same basis the exported columns now use, so the gate and the column cannot disagree.
 - **hERG risk**, **CYP inhibition risk**, and **logS estimate** are **simple heuristics**, not validated QSAR or DMPK models. Flagged compounds need experimental follow-up.
 - In the Results **Developability dashboard**, **“Triage OK” / “Triage concern”** are early filter flags for med-chem review — **not** clinical risk classes or assay outcomes.
 - No BBB, metabolism, or toxicity predictions are implied beyond the listed fields.
@@ -110,6 +111,20 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 
 - PLIP reports **predicted** non-covalent contacts for docked poses. Crystallography or MD may disagree.
 - PLIP is **Pro/Enterprise only**. Pro/Enterprise analyze up to **three ranked poses** per ligand; Academic does not run PLIP.
+- **PLIP is off by default on every tier** (`workflow.run_enable_plip` is `False`), so a Pro or Enterprise run that did not ask for it has no interaction profile either. Holding the feature is not the same as having run it, and the bullet above is about that run too.
+- **An empty interaction cell is not a finding of "no contacts."** `Key_Interactions_PLIP` and `H_Bond_Residues` are left empty whenever nothing was measured, and `PLIP_Status` on the same row says which case it is:
+
+  | `PLIP_Status` | What it means | Are the interaction cells a measurement? |
+  |---|---|---|
+  | `ok` | Profiling ran and reported on this pose | **Yes** — residues, or `none detected` where it found none |
+  | `failed` | Profiling ran and errored (`PLIP_Error` in the profile) | No — nothing was measured |
+  | `not measured` | No interaction profile exists for this run at all: nobody asked for one (the default), or the tier refused the one that was asked for, or profiling was enabled — by request, or automatically because an H-bond pharmacophore filter needs it — and produced none (no PLIP package, no pose to profile, or no result for any pose). Every case but the default names itself in this run's warnings | No — nothing was measured |
+  | `no profile` | Profiling produced profiles, but none for this pose | No — a gap, worth chasing |
+  | `not recorded` | The run predates the flag that would say | Unknown — stated rather than guessed |
+
+  Only `none detected` is a measured absence. The status is read from what the run **recorded** (`manifest.workflow.plip_profiled`, written after the tier gate), never from what its config **asked for** — the same rule the methods paragraph's PLIP clause follows. It says `not measured` rather than `not run` on purpose: a run can enable profiling and still produce none, on any install without the PLIP package, and telling that user "not run" would send them to look for a switch they had already set. What the record guarantees is that nothing was measured; the run warnings say why.
+
+  Setting a post-dock H-bond pharmacophore filter enables PLIP on its own, so a run that never asked for interaction profiling can still carry one of these warnings. That is not a mistake in your configuration: the filter needs contacts to enforce, so asking for the filter asks for the profiling.
 - Required H-bond pharmacophore filters are **AND across residues** (all listed contacts must be present). Tokens may be `chain:resnum` (`A:217`) or `RESNAME+num` (`ASP217`); `chain:resnum` matches bare resnum against PLIP `RESNAME+num` cells.
 
 ## Reproducibility

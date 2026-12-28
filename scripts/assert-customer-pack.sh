@@ -3,27 +3,127 @@
 # BETA-SHIP-002 / BETA-OPS-003).
 #
 # Usage: ./scripts/assert-customer-pack.sh release/docking-pro-pro-v1.0.1
+#        ./scripts/assert-customer-pack.sh release/<wsl pack> --wsl
+#        ./scripts/assert-customer-pack.sh some-renamed-dir --tier enterprise
+#
+# The tier comes from the pack directory name. A name this script cannot place
+# is a usage error (exit 2), not a pass: every tier-specific check is guarded by
+# the tier, so an unplaceable name would skip that whole half of the gate.
+# --tier checks a deliberately renamed pack.
 #
 # Pack .env must be mode 600 (not world-readable). update-customer.sh chmods
 # 600 after writing; this script fails if the other-read bit is set.
+#
+# Two kinds of pack (docs/INSTALL_ROUTE_B_PLAN.md, step 2):
+#
+#   docker  what we ship today: an image tar, the compose files and the .bat
+#           launchers the customer runs.
+#   wsl     the Docker-free Windows route: an exported rootfs the installer
+#           imports as a WSL distro, and no Docker anywhere. It is checked as
+#           strictly, not less: the rootfs is a whole Linux filesystem, so the
+#           build marker, the launcher, the image ENV that `docker export`
+#           drops, /etc/wsl.conf, the data symlinks, the Debian copyright files
+#           and the secret-file scan are all checked inside it
+#           (scripts/wsl/check_rootfs.py), and it must come from the same image
+#           digest as the Docker route's tar.
+#
+# The mode is detected from the pack (a rootfs makes it a WSL pack) and can be
+# forced with --wsl or --docker.
 set -euo pipefail
 
-PACK="${1:-}"
+PACK=""
+PACK_MODE=""
+IMAGE_TAR_FOR_ROOTFS=""
+TIER_OVERRIDE=""
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    --wsl) PACK_MODE=wsl ;;
+    --docker) PACK_MODE=docker ;;
+    --image-tar) shift; IMAGE_TAR_FOR_ROOTFS="${1:-}" ;;
+    --tier) shift; TIER_OVERRIDE="${1:-}" ;;
+    -*) echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--tier academic|pro|enterprise] [--image-tar PATH]" >&2; exit 2 ;;
+    *) PACK="$1" ;;
+  esac
+  shift
+done
 if [[ -z "${PACK}" || ! -d "${PACK}" ]]; then
-  echo "Usage: $0 <release-pack-dir>" >&2
+  echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--tier academic|pro|enterprise] [--image-tar PATH]" >&2
   exit 2
+fi
+if [[ -n "${TIER_OVERRIDE}" ]]; then
+  case "${TIER_OVERRIDE}" in
+    academic|pro|enterprise) ;;
+    *) echo "Usage: --tier takes academic, pro or enterprise (got '${TIER_OVERRIDE}')" >&2; exit 2 ;;
+  esac
+fi
+
+shopt -s nullglob
+ROOTFS_FILES=("${PACK}"/arene-rootfs-*.tar.gz "${PACK}"/arene-rootfs-*.tar)
+shopt -u nullglob
+if [[ -z "${PACK_MODE}" ]]; then
+  if [[ "${#ROOTFS_FILES[@]}" -gt 0 ]]; then PACK_MODE=wsl; else PACK_MODE=docker; fi
 fi
 
 fail() { echo "[assert-customer-pack] FAIL: $*" >&2; exit 1; }
 pass() { echo "[assert-customer-pack] OK: $*"; }
 
-tier="unknown"
+echo "[assert-customer-pack] ${PACK} (${PACK_MODE} pack)"
+
+# Git Bash on Windows ships `python` and no `python3`. The checks below are
+# written as `python3 - "${PACK}/..."` and tests/test_release_tooling_pr23.py
+# reads those exact call sites out of this file to run the embedded program on
+# its own fixtures, so bridge the name instead of renaming the calls.
+#
+# The bridge accepts `python` only if it really is Python 3. An unvalidated one
+# trades a Windows failure for a worse failure elsewhere: the probes below use
+# Python 3 syntax (600_000_000), so Python 2 dies with a SyntaxError and exits
+# 1 -- and exit 1 at the image call sites means "this tar is missing Ed25519
+# licensing". That is the same false verdict c62220e removed, reached by a
+# different route. Where `python` is not Python 3, python3 stays unresolved and
+# the 127 arms below say so honestly.
+if ! command -v python3 >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
+  if [[ "$(python -c 'import sys; print(sys.version_info[0])' 2>/dev/null)" == "3" ]]; then
+    python3() { python "$@"; }
+  fi
+fi
+
+# The tier comes from the pack directory name, and every tier-specific check
+# below is guarded by it: the Academic no-GPU checks, the three Enterprise .env
+# settings (AUDIT_HMAC_KEY, AUDIT_STRICT=1, API_REDACT_JOBS=1) and the
+# Pro/Enterprise LICENSE_KEY check.
+#
+# "unknown" used to be the default for "the name matched nothing" AND the value
+# for which no tier-specific check applies, so a pack whose directory had been
+# renamed or copied -- "pack/", "docking-pro-pro-v1.0.4 (1)", a dir extracted
+# from a zip, or a future fourth pack kind that release.sh's
+# docking-pro-*-v${VERSION} glob still picks up -- skipped that whole half of
+# the gate and printed PASS. Measured: one fixture Enterprise pack with no
+# DOCKING_PRO_AUDIT_STRICT=1 failed as itself and PASSED renamed, same bytes.
+#
+# This script's own rule, from the no-arguments branch above: "a gate that
+# checks nothing must not pass". An unrecognised name is now a usage error, and
+# --tier says it explicitly for a pack that is deliberately named something
+# else. Both kinds of pack reach this, because the WSL branch is further down.
 base="$(basename "${PACK}")"
-case "${base}" in
-  docking-pro-academic-*) tier=academic ;;
-  docking-pro-enterprise-*) tier=enterprise ;;
-  docking-pro-pro-*) tier=pro ;;
-esac
+if [[ -n "${TIER_OVERRIDE}" ]]; then
+  tier="${TIER_OVERRIDE}"
+else
+  tier=""
+  case "${base}" in
+    docking-pro-academic-*) tier=academic ;;
+    docking-pro-enterprise-*) tier=enterprise ;;
+    docking-pro-pro-*) tier=pro ;;
+  esac
+  if [[ -z "${tier}" ]]; then
+    echo "[assert-customer-pack] FAIL: cannot tell which tier '${base}' is, so the" \
+      "Academic GPU checks, the Enterprise .env checks (AUDIT_HMAC_KEY," \
+      "AUDIT_STRICT, API_REDACT_JOBS) and the Pro/Enterprise LICENSE_KEY check" \
+      "would all be skipped silently. Name the pack" \
+      "docking-pro-{academic,pro,enterprise}-v<version> as update-customer.sh does," \
+      "or pass --tier <academic|pro|enterprise> to check it deliberately." >&2
+    exit 2
+  fi
+fi
 
 # Image-pin upgrade guard (update-from-pack.{bat,sh}, set-env-image, launcher
 # image checks) is required from v1.0.4 on. Packs shipped before it (v1.0.1 -
@@ -55,22 +155,40 @@ if [[ -f "${PACK}/.env" ]]; then
   python3 - "${PACK}/.env" <<'PY' || perm_rc=$?
 import os, stat, sys, tempfile
 path = sys.argv[1]
-if not (os.stat(path).st_mode & stat.S_IROTH):
-    sys.exit(0)
-fd, probe = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)))
-os.close(fd)
+# Exit 4 is "could not determine". A probe that cannot stat the file, or
+# cannot create a temp file beside it, has learned nothing about the mode;
+# reporting a mode it never read is how "cannot check" became "world-readable".
 try:
-    os.chmod(probe, 0o600)
-    can_store_perms = not (os.stat(probe).st_mode & stat.S_IROTH)
-finally:
-    os.unlink(probe)
+    if not (os.stat(path).st_mode & stat.S_IROTH):
+        sys.exit(0)
+    fd, probe = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)))
+    os.close(fd)
+    try:
+        os.chmod(probe, 0o600)
+        can_store_perms = not (os.stat(probe).st_mode & stat.S_IROTH)
+    finally:
+        os.unlink(probe)
+except OSError as exc:
+    print("cannot determine .env mode: %s" % (exc,), file=sys.stderr)
+    sys.exit(4)
 sys.exit(1 if can_store_perms else 3)
 PY
+  # 0 not world-readable, 1 world-readable on a filesystem that stores
+  # permissions, 3 world-readable where it cannot be fixed (chmod is a no-op).
+  # Anything else means the probe did not run, which is not a verdict: with no
+  # python3 on PATH the shell returns 127 and this used to read as
+  # "world-readable", so the gate rejected a good pack for a reason that was
+  # not true and said nothing about the missing interpreter. A check that
+  # cannot run still fails the gate -- it is a release gate -- but it has to
+  # say what actually happened.
   case "${perm_rc}" in
     0) pass ".env not world-readable (prefer chmod 600)" ;;
+    1) fail ".env is world-readable (other-read); chmod 600 required" ;;
     3) echo "[assert-customer-pack] WARN: .env mode not enforceable on this filesystem" \
          "(Unix permissions are not stored, e.g. a Windows drive under WSL); chmod 600 it on the customer's Linux host." ;;
-    *) fail ".env is world-readable (other-read); chmod 600 required" ;;
+    127) fail "the .env mode check could not run: no python3 (or python) on PATH. This is not a verdict on the pack; install Python and run the gate again" ;;
+    4) fail "the .env mode check could not run: the probe could not read .env or write beside it (reason above). This is not a verdict on the pack" ;;
+    *) fail "the .env mode check could not run (exit ${perm_rc}); this is not a verdict on the pack" ;;
   esac
 fi
 
@@ -85,6 +203,11 @@ if [[ "${tier}" == "academic" ]]; then
     || fail "Academic pack must not include docking-pro-gpu-image.tar"
   [[ ! -f "${PACK}/docker-compose.customer.gpu.yml" ]] \
     || fail "Academic pack must not include docker-compose.customer.gpu.yml"
+  shopt -s nullglob
+  gpu_rootfs=("${PACK}"/arene-rootfs-gpu-*)
+  shopt -u nullglob
+  [[ "${#gpu_rootfs[@]}" -eq 0 ]] \
+    || fail "Academic pack must not include a GPU rootfs (${gpu_rootfs[0]##*/})"
   pass "Academic has no GPU artifacts"
 fi
 
@@ -106,6 +229,73 @@ if [[ "${tier}" == "pro" || "${tier}" == "enterprise" ]]; then
   fi
 fi
 
+# --------------------------------------------------------------- WSL pack --
+# Everything below this block is the Docker route's plumbing: compose files,
+# the image tar, open.bat and the pack updaters. A WSL pack has none of them --
+# the installer imports a rootfs and the desktop app starts it -- so it is
+# checked here instead, and just as hard.
+if [[ "${PACK_MODE}" == "wsl" ]]; then
+  [[ "${#ROOTFS_FILES[@]}" -eq 1 ]] \
+    || fail "a WSL pack must hold exactly one arene-rootfs-*.tar[.gz] (found ${#ROOTFS_FILES[@]})"
+  rootfs="${ROOTFS_FILES[0]}"
+  pass "rootfs ${rootfs##*/}"
+
+  pack_version_file=""
+  [[ -f "${PACK}/VERSION" ]] && pack_version_file="$(tr -d ' \r\n' < "${PACK}/VERSION")"
+  if [[ -n "${pack_version_file}" ]]; then
+    [[ "${rootfs##*/}" == "arene-rootfs-${pack_version_file}.tar"* ]] \
+      || fail "${rootfs##*/} is not arene-rootfs-${pack_version_file}.tar.gz; the installer imports the rootfs the pack's VERSION names"
+    pass "rootfs name matches VERSION ${pack_version_file}"
+  fi
+
+  # Same build as the Docker route, or the two ship different binaries and so
+  # different scores. The digest can only be compared against a saved image, so
+  # one has to be reachable: in the pack, or named with --image-tar.
+  image_tar="${IMAGE_TAR_FOR_ROOTFS}"
+  if [[ -z "${image_tar}" && -f "${PACK}/docking-pro-image.tar" ]]; then
+    image_tar="${PACK}/docking-pro-image.tar"
+  fi
+  [[ -n "${image_tar}" ]] \
+    || fail "no image tar to compare the rootfs against: pass --image-tar <docking-pro-image.tar> (release.sh builds both from one image)"
+  [[ -f "${image_tar}" ]] || fail "--image-tar ${image_tar} does not exist"
+
+  checker="$(cd "$(dirname "$0")" && pwd)/wsl/check_rootfs.py"
+  [[ -f "${checker}" ]] || fail "scripts/wsl/check_rootfs.py is missing"
+  # Git Bash on Windows has `python` and no `python3`; the rest of this script
+  # calls python3 directly and three tests read those exact call sites out of
+  # the file, so the fallback lives here rather than everywhere.
+  rootfs_python="python3"
+  command -v python3 >/dev/null 2>&1 || rootfs_python="python"
+  command -v "${rootfs_python}" >/dev/null 2>&1 \
+    || fail "no python3 (or python) on PATH to run check_rootfs.py with"
+  "${rootfs_python}" -I "${checker}" "${rootfs}" --image-tar "${image_tar}" \
+    ${pack_version_file:+--version "${pack_version_file}"} \
+    || fail "the rootfs did not pass scripts/wsl/check_rootfs.py (see above)"
+  pass "rootfs contents, build marker, image ENV, wsl.conf, data symlinks, licences"
+
+  # We distribute the Debian packages themselves on this route, not an image of
+  # them, so the notices file is not optional.
+  [[ -f "${PACK}/THIRD_PARTY_NOTICES.txt" ]] \
+    || fail "WSL pack missing THIRD_PARTY_NOTICES.txt (scripts/generate_third_party_notices.py)"
+  pass "THIRD_PARTY_NOTICES.txt present"
+
+  # The installer itself arrives with plan step 5; check its name when it is
+  # there so a pack cannot ship a differently named exe the docs never mention.
+  shopt -s nullglob
+  installers=("${PACK}"/*.exe)
+  shopt -u nullglob
+  for exe in "${installers[@]}"; do
+    [[ "${exe##*/}" == AreneDocking-Setup*.exe ]] \
+      || fail "unexpected executable in the pack: ${exe##*/}"
+  done
+  [[ "${#installers[@]}" -eq 0 ]] \
+    && echo "[assert-customer-pack] WARN: no AreneDocking-Setup.exe in the pack (plan step 5 builds it)" \
+    || pass "installer named AreneDocking-Setup*.exe"
+
+  echo "[assert-customer-pack] PASS ${PACK}"
+  exit 0
+fi
+
 # Fail-closed launcher banner (must match root start.sh).
 [[ -f "${PACK}/start.sh" ]] || fail "pack missing start.sh"
 grep -qF 'DOCKING PRO FAILED TO START' "${PACK}/start.sh" \
@@ -116,7 +306,14 @@ pass "start.sh has fail-closed banner"
 # GPU tar is skipped here (heavy); rebuild CPU image after license_manager changes.
 [[ -f "${PACK}/docking-pro-image.tar" ]] \
   || fail "pack missing docking-pro-image.tar (CPU image required for all tiers)"
-python3 - "${PACK}/docking-pro-image.tar" <<'PY' || fail "docking-pro-image.tar missing Ed25519 licensing (rebuild image; Jul 13 HMAC-only tars must not ship)"
+# Exit codes, not merely non-zero: 1 is the probe's verdict that the licensing
+# is absent; anything else means the probe reached no verdict. Until 2026-12-28
+# both read as "missing Ed25519 licensing", so a missing interpreter told the
+# operator to rebuild a sound image. c62220e fixed that for the .env check and
+# left these two call sites mapping every non-zero exit onto a specific factual
+# claim about the tar.
+cpu_licensing_rc=0
+python3 - "${PACK}/docking-pro-image.tar" <<'PY' || cpu_licensing_rc=$?
 import gzip, io, sys, tarfile
 
 path = sys.argv[1]
@@ -124,30 +321,46 @@ path = sys.argv[1]
 # gpg/libgcrypt/gnutls in base image layers.
 needles = (b"_LICENSE_PUBLIC_KEY_B64", b"Ed25519PublicKey")
 
-with tarfile.open(path, "r") as tf:
-    for mem in tf:
-        if not mem.isfile() or mem.size > 600_000_000:
-            continue
-        raw = tf.extractfile(mem).read()
-        try:
-            data = gzip.decompress(raw)
-        except Exception:
-            data = raw
-        if any(n in data for n in needles):
-            sys.exit(0)
-        try:
-            with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as inner:
-                for im in inner:
-                    if not im.isfile() or im.size > 200_000_000:
-                        continue
-                    chunk = inner.extractfile(im).read()
-                    if any(n in chunk for n in needles):
-                        sys.exit(0)
-        except tarfile.TarError:
-            pass
+# Exit 4 is "could not determine", and it is never "absent". A tar this probe
+# cannot read is not a tar without the thing being looked for, and the caller
+# must not report it as one. Until 2026-12-28 an unopenable archive raised, the
+# traceback exited 1, and 1 is the verdict "not present" -- the same conflation
+# the call sites had, one layer down.
+try:
+    with tarfile.open(path, "r") as tf:
+        for mem in tf:
+            if not mem.isfile() or mem.size > 600_000_000:
+                continue
+            raw = tf.extractfile(mem).read()
+            try:
+                data = gzip.decompress(raw)
+            except Exception:
+                data = raw
+            if any(n in data for n in needles):
+                sys.exit(0)
+            try:
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as inner:
+                    for im in inner:
+                        if not im.isfile() or im.size > 200_000_000:
+                            continue
+                        chunk = inner.extractfile(im).read()
+                        if any(n in chunk for n in needles):
+                            sys.exit(0)
+            except tarfile.TarError:
+                pass
+except (OSError, tarfile.TarError) as exc:
+    print("cannot read %s: %s" % (path, exc), file=sys.stderr)
+    sys.exit(4)
+# Read end to end with nothing matching: that is a verdict, and it is 1.
 sys.exit(1)
 PY
-pass "CPU image has Ed25519 licensing"
+case "${cpu_licensing_rc}" in
+  0) pass "CPU image has Ed25519 licensing" ;;
+  1) fail "docking-pro-image.tar missing Ed25519 licensing (rebuild image; Jul 13 HMAC-only tars must not ship)" ;;
+  127) fail "the Ed25519 licensing check could not run: no python3, and no python that is Python 3, on PATH. This is not a verdict on the pack; install Python 3 and run the gate again" ;;
+  4) fail "the Ed25519 licensing check could not run: docking-pro-image.tar could not be read as an archive (reason above). This is not a verdict on the pack; a tar the probe cannot open is not a tar without licensing" ;;
+  *) fail "the Ed25519 licensing check could not run (exit ${cpu_licensing_rc}); this is not a verdict on the pack" ;;
+esac
 
 # Customer compose must not pass signing secrets into containers.
 if [[ -f "${PACK}/docker-compose.customer.yml" ]]; then
@@ -165,7 +378,8 @@ if [[ -f "${PACK}/docking-pro-gpu-image.tar" ]]; then
   if [[ "${base}" == *"v1.0.1"* ]]; then
     pass "GPU image SPA check skipped for v1.0.1 packs (stale build artifacts)"
   else
-  python3 - "${PACK}/docking-pro-gpu-image.tar" <<'PY' || fail "docking-pro-gpu-image.tar missing web/dist React SPA (rebuild Dockerfile.gpu with COPY web/dist)"
+  gpu_spa_rc=0
+  python3 - "${PACK}/docking-pro-gpu-image.tar" <<'PY' || gpu_spa_rc=$?
 import gzip, io, sys, tarfile
 
 # 16#6: this used to fall back to a raw byte search for b"web/dist/index.html"
@@ -175,29 +389,45 @@ import gzip, io, sys, tarfile
 # real archive member named web/dist/index.html (or web/dist/assets/*) counts.
 path = sys.argv[1]
 
-with tarfile.open(path, "r") as tf:
-    for mem in tf:
-        if not mem.isfile() or mem.size > 600_000_000:
-            continue
-        raw = tf.extractfile(mem).read()
-        try:
-            data = gzip.decompress(raw)
-        except Exception:
-            data = raw
-        # Layer may be a tar of the filesystem.
-        try:
-            with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as inner:
-                for im in inner:
-                    name = im.name.replace("\\", "/")
-                    if "web/dist/" in name and (
-                        name.endswith("index.html") or "/assets/" in name
-                    ):
-                        sys.exit(0)
-        except tarfile.TarError:
-            pass
+# Exit 4 is "could not determine", and it is never "absent". A tar this probe
+# cannot read is not a tar without the thing being looked for, and the caller
+# must not report it as one. Until 2026-12-28 an unopenable archive raised, the
+# traceback exited 1, and 1 is the verdict "not present" -- the same conflation
+# the call sites had, one layer down.
+try:
+    with tarfile.open(path, "r") as tf:
+        for mem in tf:
+            if not mem.isfile() or mem.size > 600_000_000:
+                continue
+            raw = tf.extractfile(mem).read()
+            try:
+                data = gzip.decompress(raw)
+            except Exception:
+                data = raw
+            # Layer may be a tar of the filesystem.
+            try:
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as inner:
+                    for im in inner:
+                        name = im.name.replace("\\", "/")
+                        if "web/dist/" in name and (
+                            name.endswith("index.html") or "/assets/" in name
+                        ):
+                            sys.exit(0)
+            except tarfile.TarError:
+                pass
+except (OSError, tarfile.TarError) as exc:
+    print("cannot read %s: %s" % (path, exc), file=sys.stderr)
+    sys.exit(4)
+# Read end to end with nothing matching: that is a verdict, and it is 1.
 sys.exit(1)
 PY
-  pass "GPU image has React SPA (web/dist)"
+  case "${gpu_spa_rc}" in
+    0) pass "GPU image has React SPA (web/dist)" ;;
+    1) fail "docking-pro-gpu-image.tar missing web/dist React SPA (rebuild Dockerfile.gpu with COPY web/dist)" ;;
+    127) fail "the GPU SPA check could not run: no python3, and no python that is Python 3, on PATH. This is not a verdict on the pack; install Python 3 and run the gate again" ;;
+    4) fail "the GPU SPA check could not run: docking-pro-gpu-image.tar could not be read as an archive (reason above). This is not a verdict on the pack" ;;
+    *) fail "the GPU SPA check could not run (exit ${gpu_spa_rc}); this is not a verdict on the pack" ;;
+  esac
   fi
 fi
 
@@ -252,6 +482,20 @@ if [[ -f "${PACK}/launch-silent.vbs" ]]; then
   grep -q '8001/health' "${PACK}/launch-silent.vbs" \
     || fail "launch-silent.vbs must prefer :8001 over leftover :8000"
   pass "launch-silent.vbs present"
+  # The Windows exe is not optional in a pack that ships this launcher. open.bat
+  # alone opens the app in the browser, but on first run it creates the desktop
+  # shortcut, which runs launch-silent.vbs, and that stops with "Arene Docking
+  # desktop app is missing" when bin/Arene Docking.exe is not there. A pack
+  # without it works once and then breaks the way a lab will open it every day.
+  # A deliberately browser-only pack (update-customer.sh --browser-only sets
+  # ARENE_PACK_BROWSER_ONLY=1) is let through with a warning saying exactly that.
+  if [[ -f "${PACK}/bin/Arene Docking.exe" ]]; then
+    pass "Windows desktop app bin/Arene Docking.exe present"
+  elif [[ "${ARENE_PACK_BROWSER_ONLY:-}" == "1" ]]; then
+    echo "[assert-customer-pack] WARN: browser-only pack: no bin/Arene Docking.exe, so the desktop shortcut open.bat creates will report the desktop app missing; Windows users must start with open.bat"
+  else
+    fail "pack has launch-silent.vbs but no bin/Arene Docking.exe: the desktop shortcut would stop with 'desktop app is missing'. Build the Windows desktop app first, or assemble with --browser-only."
+  fi
 fi
 if [[ -f "${PACK}/scripts/create-desktop-shortcuts.ps1" ]]; then
   grep -q "'Arene Docking.lnk'" "${PACK}/scripts/create-desktop-shortcuts.ps1" \

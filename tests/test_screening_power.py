@@ -975,7 +975,9 @@ def test_the_benchmark_refuses_up_front_without_the_enrichment_pack(
         require_benchmark_pack()
 
     message = str(caught.value)
-    assert "DOCKING_PRO_TIER" in message, "the message must name the variable to set"
+    # DOCKING_PRO_TIER grants nothing since the licence hardening; the remedy
+    # the message names is the signed key.
+    assert "DOCKING_PRO_LICENSE_KEY" in message, "the message must name the variable to set"
     assert "before any docking" in message
 
 

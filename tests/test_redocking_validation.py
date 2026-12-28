@@ -277,6 +277,22 @@ def test_validate_target_redocking_rejects_covalent_docking_mode(monkeypatch, tm
     assert "covalent" in result.detail.lower()
 
 
+def test_a_failure_before_prep_records_no_prep_tool(monkeypatch, tmp_path):
+    """``receptor_prep_tool`` must stay empty when preparation never ran.
+
+    The field is filled from a holder that ``_error`` reads, so the failure to
+    guard against is it defaulting to a tool name — or to ``"unknown"``, which
+    means something different: a receptor cached before the prep sidecar
+    existed. A refusal this early has not touched a receptor at all, and the
+    record should say so rather than guess.
+    """
+    _reset_paths(monkeypatch, tmp_path)
+    receptor_info = {"pdb_id": "1HSG", "native_ligand_resname": "MK1", "docking_mode": "covalent"}
+    result = validate_target_redocking("Covalent_Target", receptor_info)
+    assert result.status == "error"
+    assert result.receptor_prep_tool == ""
+
+
 def test_validate_target_redocking_no_native_ligand_reports_clearly(monkeypatch, tmp_path):
     _reset_paths(monkeypatch, tmp_path)
     receptor_info = {
@@ -391,6 +407,69 @@ def test_validate_target_redocking_perfect_pose_passes(monkeypatch, tmp_path):
 
     save_redocking_result(result)
     assert load_redocking_result("HIV_Protease_Redock") == result
+
+
+@pytest.mark.skipif(not _TOOLS_AVAILABLE, reason=_TOOLS_REASON)
+def test_a_real_redock_records_the_receptor_prep_tool_that_ran(monkeypatch, tmp_path):
+    """The prep toolchain reaches the result through the real prep path.
+
+    Not asserted as a fixed string: which tier runs depends on what is on PATH,
+    which is the whole point of recording it. What must hold is that a run which
+    really prepared a receptor names one of the three tiers — never ``""``
+    (prep did not run) and never ``"unknown"`` (a cache hit from a pipeline
+    older than the sidecar), neither of which is true here, because the
+    workspace is a fresh tmp_path and prep ran for real.
+
+    This is the link no unit test covers: everything between
+    ``_prepare_receptor_conformer`` returning a ``ReceptorPrepResult`` and the
+    field arriving on ``RedockingResult``.
+    """
+    _reset_paths(monkeypatch, tmp_path)
+    _patch_fake_vina(monkeypatch, lambda _ligand_path: _mk1_crystal_pose_text())
+
+    result = validate_target_redocking(
+        "HIV_Protease_PrepTool", _redock_receptor_info(), dock_cfg=_FAST_DOCK_CFG
+    )
+
+    assert result.status == "pass"
+    assert result.receptor_prep_tool in {"meeko", "adfr", "openbabel"}, (
+        f"a real receptor prep reported {result.receptor_prep_tool!r}"
+    )
+
+    # The protonation engine is the other half, and it must AGREE with what the
+    # environment snapshot says is installed. This is the cross-check between the
+    # two records: if PDBFixer cannot be imported the run must say "openbabel",
+    # and if it can the run must not claim the fallback. Asserting a literal here
+    # would pin whichever machine happened to run it -- this host has no PDBFixer
+    # and the image does, so the pair is the invariant and the value is not.
+    from docking_pro.workflow.run_manager import (
+        PROTONATION_LIBRARY_MISSING,
+        snapshot_environment_versions,
+    )
+
+    env = snapshot_environment_versions()
+    pdbfixer_usable = env.get("pdbfixer") != PROTONATION_LIBRARY_MISSING
+    assert result.protonation_engine in {"pdbfixer", "openbabel"}, (
+        f"a real receptor prep reported {result.protonation_engine!r}"
+    )
+    if pdbfixer_usable:
+        assert result.protonation_engine == "pdbfixer", (
+            "PDBFixer is importable but the run reported the OpenBabel fallback"
+        )
+    else:
+        assert result.protonation_engine == "openbabel", (
+            "PDBFixer is not importable, so the run cannot have protonated with it"
+        )
+
+    # And it survives the round-trip the station persists results through, so a
+    # saved figure keeps the discrimination it was measured with.
+    save_redocking_result(result)
+    assert load_redocking_result("HIV_Protease_PrepTool").protonation_engine == (
+        result.protonation_engine
+    )
+    assert load_redocking_result("HIV_Protease_PrepTool").receptor_prep_tool == (
+        result.receptor_prep_tool
+    )
 
 
 @pytest.mark.skipif(not _TOOLS_AVAILABLE, reason=_TOOLS_REASON)

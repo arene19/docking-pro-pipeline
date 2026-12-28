@@ -25,6 +25,9 @@ from docking_pro.pipeline.pipeline_utils import resolve_tool_path
 
 logger = get_logger(__name__)
 
+# 12#3: written into a run folder whose archive could not be scoped to the run.
+ARCHIVE_NOTE_NAME = "ARCHIVE_INCOMPLETE.txt"
+
 RUN_ARTIFACTS = (
     "config_snapshot.yaml",
     "manifest.json",
@@ -105,7 +108,135 @@ def snapshot_environment_versions() -> dict[str, str]:
     obabel_cli = _tool_version_from_cli("obabel")
     if obabel_cli:
         versions["obabel"] = obabel_cli
+    versions.update(_receptor_prep_tier_snapshot())
+    versions.update(_protonation_library_snapshot())
     return versions
+
+
+_PREP_TIER_BINARIES = (
+    ("meeko_mk_prepare_receptor", "mk_prepare_receptor.py"),
+    ("adfr_prepare_receptor", "prepare_receptor"),
+    ("openbabel_obabel", "obabel"),
+)
+
+#: What a tier's entry says when the binary does not resolve. A definite
+#: negative, not an omitted key: a reader cannot tell "absent" from "the probe
+#: did not look" when the key simply is not there.
+#:
+#: It says "the prep PATH" rather than "PATH" because those are two different
+#: sets, and the difference is the whole reason this field resolves the way it
+#: does. :func:`clean_subprocess_env` builds the PATH the pipeline dispatches
+#: on: on POSIX the virtualenv's ``bin``, ``/opt/venv/bin`` when it exists, then
+#: ``/usr/local/bin``, ``/usr/bin``, ``/bin`` -- and *nothing inherited*, since
+#: ``_cleaned_path``'s POSIX branch never reads its ``inherited`` argument. Off
+#: POSIX it is the virtualenv's ``bin`` followed by the inherited PATH.
+#:
+#: So a tool installed anywhere else is installed and unreachable at the same
+#: time -- ``/opt/ADFRsuite/bin/prepare_receptor`` is the ordinary ADFR layout,
+#: and nothing puts it on the list above. The previous wording, "not found on
+#: PATH", was accurate about that PATH and read as "not installed" to everyone
+#: but its author, which is the same two-vocabularies defect this field exists
+#: to remove from the artefacts. Being right about what runs is the property
+#: worth keeping; sounding right about what exists is not worth losing for it.
+PREP_TIER_MISSING = "not on the prep PATH"
+
+
+#: Protonation runs PDBFixer when it can and silently falls back to OpenBabel when
+#: it cannot, so a missing library is a *degraded run*, not a failed one.
+_PROTONATION_LIBRARIES = ("pdbfixer", "openmm")
+
+#: What a library's entry says when it cannot be imported at all.
+PROTONATION_LIBRARY_MISSING = "not importable"
+
+#: What it says when the library is there but its version cannot be determined --
+#: a conda install with no distribution metadata, typically. Importable is the
+#: fact that changes behaviour; the version is provenance on top of it.
+PROTONATION_LIBRARY_UNKNOWN_VERSION = "present, version unknown"
+
+
+def _protonation_library_snapshot() -> dict[str, str]:
+    """Record whether PDBFixer and OpenMM are importable, and at what version.
+
+    These are the *other* silent fallback. ``add_hydrogens_pdbfixer`` catches
+    ``ImportError`` and protonates with OpenBabel instead, warning that "missing
+    residues/atoms will not be rebuilt, which can affect binding-site accuracy" --
+    so a run without them is a different pipeline, not a broken one, in the same
+    way an image without ADFR was. Neither library appeared in this snapshot, and
+    the per-receptor ``record.protonation_engine`` that says which one actually ran
+    reaches no published artefact, so a reader of two disagreeing figures had no
+    way to tell a PDBFixer run from an OpenBabel-protonated one.
+
+    These two are also the tools whose output the 2026-12-06 Meeko failures were
+    raised on: the valence exceptions came from RDKit reading a *protonated*
+    receptor, so the protonation toolchain is upstream of them.
+
+    Deliberately resolved without importing either module. ``find_spec`` answers
+    the question that changes behaviour -- can the import succeed -- and
+    ``importlib.metadata`` reads the version off the installed distribution, so a
+    provenance probe never loads OpenMM's platform plugins as a side effect. That
+    would be safe here (``_deterministic_openmm`` sets the thread count through
+    ``Platform.setPropertyDefaultValue`` precisely because it must work after the
+    plugin has loaded) but a snapshot function should not be the thing that
+    decides when a numerical library initialises.
+    """
+    import importlib.metadata
+    import importlib.util
+
+    snapshot: dict[str, str] = {}
+    for name in _PROTONATION_LIBRARIES:
+        try:
+            found = importlib.util.find_spec(name) is not None
+        except Exception:  # noqa: BLE001 - a broken parent package is "not usable"
+            found = False
+        if not found:
+            snapshot[name] = PROTONATION_LIBRARY_MISSING
+            continue
+        try:
+            snapshot[name] = importlib.metadata.version(name)
+        except Exception:  # noqa: BLE001 - installed without metadata (conda)
+            snapshot[name] = PROTONATION_LIBRARY_UNKNOWN_VERSION
+    return snapshot
+
+
+def _receptor_prep_tier_snapshot() -> dict[str, str]:
+    """Record which receptor-prep tiers resolve, as presence and not as versions.
+
+    The Meeko -> ADFR -> OpenBabel fallback is resolved from PATH per receptor,
+    so which tier prepared a receptor is a property of the *image*. Until now no
+    run artefact this product has ever written could say whether the middle tier
+    was even installed. ``docs/VALIDATION.md`` is where that fact lives for the
+    2026-12-06 docking-power figures -- ADFR was absent, ``prepare_receptor``
+    exited 127 on every attempt, and five of nineteen receptors fell through the
+    empty middle tier to the lowest-fidelity OpenBabel typing -- and prose beside
+    a published number is not a record. Two runs whose figures disagree should be
+    able to show that difference from their own artefacts.
+
+    Presence rather than a version string on purpose: ADFR's ``prepare_receptor``
+    takes no ``--version``, so a version probe would hand back its usage banner
+    and report a version for a binary it never successfully ran. A resolved path
+    can only come from a tool that is there; :data:`PREP_TIER_MISSING` says only
+    that the tool is not on the PATH this pipeline dispatches on, which is a
+    strictly smaller claim than "not installed" -- see that constant for how the
+    two come apart.
+
+    Resolved through :func:`resolve_tool_path`, the same resolver the pipeline
+    dispatches on, so this cannot report a tool from a different installation
+    than the one that would do the work.
+    """
+    snapshot: dict[str, str] = {}
+    for label, binary in _PREP_TIER_BINARIES:
+        try:
+            resolved = resolve_tool_path(binary)
+        except Exception:  # noqa: BLE001 - provenance must never break a run
+            continue
+        snapshot[label] = str(resolved) if resolved else PREP_TIER_MISSING
+    try:
+        from docking_pro.pipeline.protein_prep import preferred_receptor_prep_tool
+
+        snapshot["receptor_prep_preference"] = preferred_receptor_prep_tool()
+    except Exception:  # noqa: BLE001 - as above
+        pass
+    return snapshot
 
 
 _MAX_RUN_ID_ATTEMPTS = 20
@@ -575,24 +706,21 @@ def _finalize_run_terminal(
 
     audit_event = "run_cancelled" if status == "cancelled" else "run_failed"
     if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
-        from docking_pro.compliance.audit_events import record_audit_event
+        from docking_pro.compliance.audit_events import record_audit_event_best_effort
 
-        try:
-            record_audit_event(
-                audit_event,
-                resolve_run_user(),
-                {
-                    "run_id": manifest.get("run_id", path.name),
-                    "station_id": get_active_station(),
-                    "project_name": manifest.get("project_name"),
-                    "status": status,
-                    "error": error,
-                },
-            )
-        except Exception as exc:
-            logger.warning(
-                "Could not record audit event for %s run %s: %s", status, path.name, exc
-            )
+        record_audit_event_best_effort(
+            audit_event,
+            resolve_run_user(),
+            {
+                "run_id": manifest.get("run_id", path.name),
+                "station_id": get_active_station(),
+                "project_name": manifest.get("project_name"),
+                "status": status,
+                "error": error,
+            },
+            context=f"for {status} run {path.name}",
+            logger=logger,
+        )
 
     try:
         from docking_pro.integrations.webhooks import maybe_notify_run_webhook
@@ -786,30 +914,48 @@ def _copy_rows_for_run(source: Path, target: Path, run_id: str) -> bool:
     return True
 
 
-def _archive_target_poses(target_src: Path, target_dst: Path, run_id: str) -> list[str]:
-    """Copy one target's poses for this run only (11#13)."""
+def _archive_target_poses(
+    target_src: Path, target_dst: Path, run_id: str, notes: list[str]
+) -> list[str]:
+    """Copy one target's poses for this run only (11#13).
+
+    12#3: when the screening CSV could not say which poses are this run's, the
+    fallback copied *every* pose in ``results/docked_poses/<target>/`` -- the
+    whole station's history -- into this run's folder, and said so only in the
+    log. A run archive is the record a scientist keeps and may submit with a
+    paper, so poses that cannot be shown to belong to this run are left out and
+    named in ``ARCHIVE_INCOMPLETE.txt`` instead. Nothing is lost: the poses stay
+    in ``results/docked_poses/``; only this copy of them is withheld.
+    """
     wanted: set[str] | None = None
+    reason = ""
     screening_csv = target_src / f"{target_src.name}_screening_results.csv"
-    if screening_csv.is_file():
+    if not screening_csv.is_file():
+        reason = f"{screening_csv.name} is not there"
+    else:
         try:
             import pandas as pd
 
             frame = pd.read_csv(screening_csv)
-            if "run_id" in frame.columns and "docked_pdbqt" in frame.columns:
+            missing = [
+                column
+                for column in ("run_id", "docked_pdbqt")
+                if column not in frame.columns
+            ]
+            if missing:
+                reason = f"{screening_csv.name} has no {' or '.join(missing)} column"
+            else:
                 rows = frame[frame["run_id"].astype(str) == str(run_id)]
                 wanted = {
                     Path(str(value)).name
                     for value in rows["docked_pdbqt"].tolist()
                     if str(value).strip() and str(value) != "nan"
                 }
-        except Exception:
-            wanted = None
-    if wanted is None:
-        logger.warning(
-            "No run-scoped screening rows for %s; archiving every pose in it", target_src.name
-        )
+        except Exception as exc:
+            reason = f"{screening_csv.name} could not be read ({exc})"
 
     copied: list[str] = []
+    omitted: list[str] = []
     target_dst.mkdir(parents=True, exist_ok=True)
     for item in sorted(target_src.iterdir()):
         if item.is_dir():
@@ -819,13 +965,40 @@ def _archive_target_poses(target_src: Path, target_dst: Path, run_id: str) -> li
             if item.suffix.lower() == ".csv":
                 if not _copy_rows_for_run(item, destination, run_id):
                     shutil.copy2(item, destination)
-            elif wanted is not None and item.name not in wanted:
+                    notes.append(
+                        f"docked_poses/{target_src.name}/{item.name} was copied whole: its"
+                        " rows could not be narrowed to this run, so it may hold rows"
+                        " from other runs."
+                    )
+                copied.append(str(destination))
+            elif wanted is None:
+                omitted.append(item.name)
+            elif item.name not in wanted:
                 continue
             else:
                 shutil.copy2(item, destination)
-            copied.append(str(destination))
+                copied.append(str(destination))
         except OSError as exc:
             logger.warning("Could not archive %s: %s", item, exc)
+            notes.append(f"docked_poses/{target_src.name}/{item.name} was not archived: {exc}")
+
+    if omitted:
+        logger.error(
+            "Run %s: %d pose file(s) for %s left out of the archive because %s",
+            run_id,
+            len(omitted),
+            target_src.name,
+            reason,
+        )
+        listed = ", ".join(omitted[:20])
+        if len(omitted) > 20:
+            listed += f" and {len(omitted) - 20} more"
+        notes.append(
+            f"docked_poses/{target_src.name}/ holds {len(omitted)} pose file(s) that could"
+            f" not be shown to belong to this run, because {reason}. They were NOT copied"
+            " here rather than be filed as this run's work. They are still in"
+            f" results/docked_poses/{target_src.name}/. Left out: {listed}"
+        )
     return copied
 
 
@@ -841,6 +1014,7 @@ def archive_run_outputs(run_dir: Path) -> list[str]:
     """
     run_id = run_dir.name
     copied: list[str] = []
+    notes: list[str] = []
     for name in RUN_ARTIFACTS:
         if name in {"config_snapshot.yaml", "manifest.json"}:
             continue
@@ -889,13 +1063,29 @@ def archive_run_outputs(run_dir: Path) -> list[str]:
             shutil.rmtree(poses_dst)
         poses_dst.mkdir(parents=True, exist_ok=True)
         for target_src in sorted(path for path in poses_src.iterdir() if path.is_dir()):
-            copied.extend(_archive_target_poses(target_src, poses_dst / target_src.name, run_id))
+            copied.extend(
+                _archive_target_poses(target_src, poses_dst / target_src.name, run_id, notes)
+            )
         for loose in sorted(path for path in poses_src.iterdir() if path.is_file()):
             try:
                 shutil.copy2(loose, poses_dst / loose.name)
                 copied.append(str(poses_dst / loose.name))
             except OSError as exc:
                 logger.warning("Could not archive %s: %s", loose, exc)
+
+    note_path = run_dir / ARCHIVE_NOTE_NAME
+    if notes:
+        note_path.write_text(
+            f"This archive is NOT a complete record of run {run_id}.\n"
+            "Read this before using it as the record of what was docked.\n\n"
+            + "\n\n".join(f"- {note}" for note in notes)
+            + "\n",
+            encoding="utf-8",
+        )
+        copied.append(str(note_path))
+    elif note_path.exists():
+        # An earlier archive of this run folder left a note that no longer holds.
+        note_path.unlink(missing_ok=True)
 
     return copied
 

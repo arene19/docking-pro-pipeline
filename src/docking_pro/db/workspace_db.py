@@ -814,6 +814,51 @@ def lookup_user_api_key(api_key: str) -> dict[str, Any] | None:
     return dict(row)
 
 
+def has_live_user_api_keys() -> bool:
+    """Whether this install holds any usable per-user API key.
+
+    The discriminator for :func:`docking_pro.api.auth.api_identity_enforced`:
+    per-user keys can only have been minted by an install that had Enterprise,
+    so their existence is proof of that history where the tier and the licence
+    both say otherwise. "Live" means what :func:`lookup_user_api_key` means by
+    it — not revoked and not expired — so a key this returns True for is a key
+    that still authenticates.
+
+    **Never creates the database.** An install with no workspace has no users
+    and nothing to protect, and a read on the authentication path must not
+    leave a database behind for every install that never had one.
+
+    Fails **closed**: an unreadable or corrupt workspace returns True, so a
+    database problem cannot switch access control off. Enforcement refuses the
+    shared key with a 403 the admin can see and undo by clearing
+    ``DOCKING_PRO_SSO_ENABLED``; the other direction is silent unrestricted
+    access, which is the failure this whole path exists to prevent.
+    """
+    path = team_db_path()
+    if not path.is_file():
+        return False
+    try:
+        with _connect() as conn:
+            if not conn.execute("PRAGMA table_info(user_api_keys)").fetchall():
+                return False
+            rows = conn.execute(
+                "SELECT expires_at FROM user_api_keys WHERE revoked_at IS NULL"
+            ).fetchall()
+    except sqlite3.Error:
+        # This module keeps no logger of its own; the one call that needs one
+        # takes it locally rather than adding module-wide logging config here.
+        import logging
+
+        logging.getLogger("docking_pro.db.workspace_db").warning(
+            "Could not read %s to check for per-user API keys, so identity "
+            "enforcement stays on. Clear DOCKING_PRO_SSO_ENABLED to use the "
+            "shared key while the workspace is repaired.",
+            path,
+        )
+        return True
+    return any(not _api_key_expired(row["expires_at"]) for row in rows)
+
+
 def _api_key_expired(expires_at: str | None) -> bool:
     """True when ``expires_at`` is set and in the past. Unparseable fails closed."""
     if not expires_at:

@@ -821,7 +821,18 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                         manifest = {}
             inputs = manifest.get("inputs") if isinstance(manifest.get("inputs"), dict) else {}
             dock_params = inputs.get("docking_params") if isinstance(inputs.get("docking_params"), dict) else {}
-            workflow = inputs.get("workflow") if isinstance(inputs.get("workflow"), dict) else {}
+            # The run's own record of what it did. ``finalize_run_manifest`` writes
+            # it at top level; ``inputs`` holds what the run was *given*, and the
+            # two differ exactly when a tier gate refused something that was asked
+            # for. ``used_features`` answers "what did this run actually use", so
+            # it reads the record. Reading ``inputs.workflow.run_enable_plip``
+            # here -- the request -- was wrong twice over: nothing has ever
+            # written ``inputs.workflow``, so the field read ``false`` for every
+            # run ever made including the Pro runs that did profile; and had the
+            # key existed, keying off the request would have reported PLIP for an
+            # Academic run that was refused it, which is the defect #142 fixed in
+            # the methods paragraph.
+            run_record = manifest.get("workflow") if isinstance(manifest.get("workflow"), dict) else {}
             prep_rows = _receptor_prep_rows(
                 load_receptor_prep_sidecar(),
                 receptors if isinstance(receptors, dict) else {},
@@ -832,7 +843,16 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
             used_features = {
                 "run_id": run_id,
                 "scoring_engine": dock_params.get("scoring_engine") or manifest.get("scoring_engine") or "vina",
-                "plip_enabled": bool(workflow.get("run_enable_plip", False)),
+                # True/False from the run's post-gate record; None for a manifest
+                # written before ``plip_profiled`` existed, where neither answer
+                # is true. A bool cannot say "unrecorded", and saying ``false``
+                # for a run that may well have profiled is how this field came to
+                # be wrong in the first place.
+                "plip_enabled": (
+                    None
+                    if run_record.get("plip_profiled") is None
+                    else bool(run_record.get("plip_profiled"))
+                ),
                 "receptor_prep_tools": [row.get("tool") for row in prep_rows if isinstance(row, dict)],
                 "docking_modes": modes or ["RIGID"],
                 "ranking_gate_reasons": ranking_gate_reasons(manifest=manifest, config={"receptors": receptors}),

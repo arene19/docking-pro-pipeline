@@ -210,6 +210,45 @@ def test_assert_passes_minimal_good_pack(tmp_path: Path) -> None:
     assert "PASS" in result.stdout
 
 
+def _with_silent_launcher(pack: Path, *, exe: bool) -> Path:
+    (pack / "launch-silent.vbs").write_text(
+        (REPO_ROOT / "launch-silent.vbs").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    if exe:
+        (pack / "bin").mkdir(exist_ok=True)
+        (pack / "bin" / "Arene Docking.exe").write_bytes(b"MZ")
+    return pack
+
+
+def test_assert_fails_a_pack_whose_desktop_shortcut_has_no_exe(tmp_path: Path) -> None:
+    """The shortcut open.bat creates runs launch-silent.vbs, which needs bin/Arene Docking.exe."""
+    pack = _with_silent_launcher(_make_pack(tmp_path), exe=False)
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert "Arene Docking.exe" in result.stderr
+
+
+def test_assert_passes_a_pack_with_the_windows_exe(tmp_path: Path) -> None:
+    pack = _with_silent_launcher(_make_pack(tmp_path), exe=True)
+    result = _run_assert(pack)
+    assert result.returncode == 0, result.stderr
+    assert "bin/Arene Docking.exe present" in result.stdout
+
+
+def test_a_browser_only_pack_is_let_through_with_a_warning(tmp_path: Path) -> None:
+    pack = _with_silent_launcher(_make_pack(tmp_path), exe=False)
+    result = subprocess.run(
+        [require_posix_bash(), str(ASSERT_SCRIPT), str(pack)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+        env={**os.environ, "ARENE_PACK_BROWSER_ONLY": "1"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "browser-only pack" in result.stdout
+
+
 def test_assert_fails_without_fail_closed_banner(tmp_path: Path) -> None:
     pack = _make_pack(tmp_path, with_banner=False)
     result = _run_assert(pack)
@@ -232,12 +271,64 @@ def test_assert_fails_missing_cpu_image(tmp_path: Path) -> None:
     assert "docking-pro-image.tar" in result.stderr
 
 
+def _filesystem_stores_unix_permissions(directory: Path) -> bool:
+    """Mirror of the probe in assert-customer-pack.sh: can chmod clear other-read?
+
+    On a Windows drive, and on drvfs without the "metadata" option, every file
+    reads 0777 and chmod is a no-op, so no pack could ever satisfy a hard check.
+    """
+    probe = directory / ".perm-probe"
+    probe.write_text("", encoding="utf-8")
+    try:
+        probe.chmod(0o600)
+        return not (probe.stat().st_mode & stat.S_IROTH)
+    finally:
+        probe.unlink()
+
+
+def test_an_unreadable_image_tar_is_not_reported_as_missing_licensing(
+    tmp_path: Path,
+) -> None:
+    """A tar the probe cannot open is not a tar without Ed25519 licensing.
+
+    Until 2026-12-28 the probe let tarfile's error escape; the traceback exited 1,
+    and 1 is the verdict "licensing absent". So a truncated or corrupt archive
+    told the operator to rebuild an image whose contents had never been read --
+    an absence of evidence rendered as evidence of absence. The gate still fails,
+    because it is a gate, but it now says which of the two happened.
+    """
+    pack = _make_pack(tmp_path)
+    (pack / "docking-pro-image.tar").write_bytes(b"this is not a tar archive at all")
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert "could not be read as an archive" in result.stderr, result.stderr
+    assert "missing Ed25519 licensing" not in result.stderr, result.stderr
+
+
 def test_assert_fails_world_readable_env(tmp_path: Path) -> None:
+    """A world-readable .env fails the gate where permissions mean something, and
+    warns where they do not.
+
+    This asserted ``returncode == 1`` unconditionally until 2026-12-28, which
+    pinned the opposite of what the script documents. The .env probe exits 3 on a
+    filesystem that cannot store Unix permissions, and assert-customer-pack.sh
+    downgrades that to a WARN on purpose, because chmod there is a no-op and no
+    pack could pass. So the old assertion held only on Linux and failed on the
+    very platform the downgrade exists for -- it was pinning one branch while
+    looking like it pinned the contract. What it pins now is both branches: a
+    hard fail naming "world-readable" where permissions are enforceable, and the
+    documented WARN with a zero exit where they are not. The behaviour still
+    worth pinning is that a world-readable .env never passes silently.
+    """
     pack = _make_pack(tmp_path, env_mode=0o644)
     assert (pack / ".env").stat().st_mode & stat.S_IROTH
     result = _run_assert(pack)
-    assert result.returncode == 1
-    assert "world-readable" in result.stderr
+    if _filesystem_stores_unix_permissions(tmp_path):
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "world-readable" in result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "not enforceable on this filesystem" in result.stdout
 
 
 def test_assert_accepts_env_mode_600(tmp_path: Path) -> None:

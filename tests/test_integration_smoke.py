@@ -39,14 +39,18 @@ def demo_station(tmp_path, monkeypatch):
     delete_station(station_id)
 
 
-def test_demo_project_loads_config_and_sample_results(demo_station):
+def test_demo_project_loads_config_and_only_real_sample_results(demo_station):
     station_id, tmp_path = demo_station
     config = load_station_config(station_id)
     assert config.get("ligands")
     assert config.get("receptors")
 
+    # The hand-written sample pack described a molecule that was not the demo's
+    # aspirin and was removed (2026-12-28). Results appear only when a pack
+    # exists to copy, which must be one regenerated from a real run.
+    pack = Path(__file__).resolve().parents[1] / "data" / "examples" / "sample_report_pack"
     summary = tmp_path / "workspaces" / station_id / "results" / "docking_summary_report.txt"
-    assert summary.is_file()
+    assert summary.is_file() == pack.is_dir()
 
 
 def test_integration_dry_run_passes_with_fixture_pdb(demo_station):

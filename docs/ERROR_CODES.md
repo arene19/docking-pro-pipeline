@@ -15,6 +15,8 @@ tells you where in the log.
 > hint below is all the user is shown. That is why the hints are written to be
 > enough on their own.
 
+Retired codes, never to be reused: `E5002`
+
 ## E1xxx — Install and start-up
 
 ### E1001 — Docker is not installed
@@ -309,17 +311,23 @@ The key could not be verified. Check that the whole key was pasted, or open the 
 
 *HTTP 400 · since 1.0.5*
 
-### E5002 — The licence has expired
-
-Arene Docking keeps working with Academic features. Contact us for a renewed key; your data and results are untouched.
-
-*HTTP 403 · since 1.0.5*
-
 ### E5003 — This feature needs a higher tier
 
 Your licence does not include this feature. The Help menu shows which tier does.
 
 *HTTP 403 · since 1.0.5*
+
+### E5004 — This release is outside your licence's update period
+
+Nothing stops working: your edition's features stay on the version you have, for good. Releases built after your update period ended need a maintenance renewal, so ask us for one; security and data-loss fixes for your version still install without it.
+
+*HTTP 403 · since 1.0.5*
+
+### E5005 — The computer's clock is earlier than this install has already seen
+
+Set the computer's date and time correctly, then try the update again. If the clock really was reset and is now right, an administrator can re-anchor it once with: python -m docking_pro.updates.maintenance reanchor --reason "why" (inside the app container).
+
+*HTTP 409 · since 1.0.5*
 
 ### E5010 — Sign-in failed
 

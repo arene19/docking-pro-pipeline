@@ -51,20 +51,163 @@ def sanitize_interaction_field(value) -> str:
     return val_str if val_str else "None"
 
 
+#: What ``Descriptor_Basis`` says when the descriptors are the parent's.
+DESCRIPTOR_BASIS_PARENT = "parent compound as supplied"
+#: ...and when no parent was recorded, so they are the docked species'.
+DESCRIPTOR_BASIS_PREPARED = (
+    "prepared species as docked - no parent SMILES was recorded for this run"
+)
+
+
+def _descriptor_source(
+    name: str, docked_smiles: str, parent_smiles: dict[str, str] | None
+) -> tuple[str, str]:
+    """Pick the molecule the descriptors are computed on, and name the choice.
+
+    ``parent_smiles`` maps *parent* ligand IDs to the SMILES the user supplied,
+    before desalting's enumeration suffixes are added, so an enumerant name
+    (``lig_prot_2``, ``lig_iso1_taut_1``) is peeled back to its parent first.
+    The suffixes carry the only difference between the enumerants of one
+    compound, and every descriptor computed here is topological, so the parent
+    is the right molecule for all of them -- including a stereoisomer row, since
+    MolWt, Crippen cLogP, the H-bond counts, TPSA, QED and the SA score are all
+    stereochemistry-invariant.
+
+    Falls back to the docked species, and says so, rather than inventing a
+    parent by neutralising the anion: a quaternary ammonium has no neutral form,
+    and a user who typed a zwitterion did not type its conjugate.
+    """
+    if parent_smiles:
+        # Imported here, not at module scope: ``docking_pro.export.__init__``
+        # imports ``report_export``, which imports this module.
+        from docking_pro.export.ligand_provenance import resolve_parent_ligand_id
+
+        parent = parent_smiles.get(name) or parent_smiles.get(
+            resolve_parent_ligand_id(name)
+        )
+        if isinstance(parent, str) and parent.strip():
+            return parent, DESCRIPTOR_BASIS_PARENT
+    return docked_smiles, DESCRIPTOR_BASIS_PREPARED
+
+
+def admet_cache_keys(frame: pd.DataFrame | None) -> dict[str, str]:
+    """Name -> the docked SMILES each cached ADMET row was computed from.
+
+    ``results/admet_profile.csv`` accumulates across runs, and the orchestrator
+    decides what to recompute by comparing this against the SMILES it is about
+    to dock. The key must therefore be ``Docked_SMILES``, not ``SMILES``: since
+    descriptors moved to the parent basis, ``SMILES`` holds the parent, which
+    never equals the docked ion, so keying on it would recompute every ligand on
+    every run.
+
+    A row with no ``Docked_SMILES`` predates that change, which means its
+    descriptors were computed on the pH-7.4 species. It is deliberately left out
+    of the returned mapping, so the ligand misses the cache and is recomputed on
+    the current basis the next time it is docked. That is what stops a cumulative
+    file from mixing two bases for a compound the lab is still working on.
+    """
+    if frame is None or getattr(frame, "empty", True):
+        return {}
+    if "Name" not in frame.columns or "Docked_SMILES" not in frame.columns:
+        return {}
+    keys: dict[str, str] = {}
+    for name, docked in zip(frame["Name"].astype(str), frame["Docked_SMILES"]):
+        if isinstance(docked, str) and docked.strip():
+            keys[name] = docked
+    return keys
+
+
+def mixed_descriptor_basis_warning(frame: pd.DataFrame | None) -> str | None:
+    """A caveat when one ADMET frame carries rows from more than one basis.
+
+    ``results/admet_profile.csv`` is cumulative, so after the basis changed it
+    can hold pre-change rows (descriptors computed on the pH-7.4 species, no
+    ``Descriptor_Basis``) beside post-change rows, in the same columns, with
+    nothing on the face of the file to separate them. A lab head ranking the
+    whole file by ``Score_Derived_LipE`` would then be comparing two different
+    quantities while the file looks internally consistent -- which is worse than
+    the defect it came from. Rows are labelled individually (``Descriptor_Basis``,
+    surfaced per row by ``Efficiency_Basis``); this is the file-level statement
+    that goes into the run's caveats, so the mixture cannot be silent.
+
+    ``None`` when every row agrees, which is the normal case.
+    """
+    if frame is None or getattr(frame, "empty", True) or "Name" not in frame.columns:
+        return None
+    if "Descriptor_Basis" not in frame.columns:
+        bases = {""}
+    else:
+        bases = set()
+        for value in frame["Descriptor_Basis"]:
+            bases.add(value.strip() if isinstance(value, str) and value.strip() else "")
+    if len(bases) < 2:
+        return None
+    stale = int(
+        sum(
+            1
+            for value in frame.get("Descriptor_Basis", [])
+            if not (isinstance(value, str) and value.strip())
+        )
+    )
+    return (
+        f"{stale} of {len(frame)} row(s) in results/admet_profile.csv were computed "
+        "before physicochemical descriptors moved to the parent compound, so their "
+        "MW, LogP, HBD, HBA, TPSA, QED, SA_Score and rule-based pass/fail columns "
+        "describe the pH-7.4 species that was docked rather than the compound as "
+        "supplied. Those rows are not recomputed by this run, and Efficiency_Basis "
+        "reports them as unrecorded on the row. Do not rank the whole file by "
+        "Score_Derived_LipE across both: re-dock the affected compounds to refresh "
+        "them, or compare only within one Efficiency_Basis."
+    )
+
+
 def compute_admet_profile(
     smiles_dict: dict[str, str],
     *,
     max_sa_score: float = 6.0,
+    parent_smiles: dict[str, str] | None = None,
 ) -> pd.DataFrame:
-    """Compute Lipinski, QED, SA score, PAINS, and basic ADMET descriptors."""
+    """Compute Lipinski, QED, SA score, PAINS, and basic ADMET descriptors.
+
+    ``smiles_dict`` is what the pipeline *docks*: after
+    ``expand_ligands_with_protonation`` (on by default, pH 7.4) every ionisable
+    compound in it is an ion. ``parent_smiles`` is what the user supplied, and
+    it is what every descriptor here is computed on.
+
+    WHY THE PARENT. Every rule this function applies is published on the neutral
+    molecule: Lipinski counts H-bond donors on the drawn structure, Egan's
+    thresholds are cLogP and TPSA of the neutral form, QED's desirability
+    functions were fitted to it, and the PAINS filters are substructure alerts
+    on drawn structures. Computed on the pH-7.4 species instead, aspirin's
+    Crippen cLogP reads -0.025 against 1.31 neutral and ~1.2 experimental, its
+    HBD reads 0 against 1, and ``Score_Derived_LipE`` -- the column
+    ``docs/VALIDATION_FOR_LABS.md`` section 4 tells lab heads to rank on -- rises
+    by exactly the cLogP error. The tilt is systematic, not noise: ionisation of
+    either sign lowers Crippen cLogP, so every ionisable compound's LipE rises
+    while neutral ones are unchanged (measured: aspirin +1.335, ibuprofen
+    +1.335, propranolol +1.027, diazepam 0.000). The parent is also what the
+    pre-dock PAINS/SA gate already scores (``filter_ligands_pre_dock``, P3-012),
+    so the column and the gate can no longer contradict each other, and it is
+    what a reviewer recomputing the row from its printed SMILES will get.
+
+    The docked species is not dropped: it is reported in ``Docked_SMILES``, and
+    ``Descriptor_Basis`` states on every row which molecule the numbers describe.
+    """
     pains_catalog = _pains_catalog()
     records: list[dict] = []
-    for name, value in smiles_dict.items():
-        if not isinstance(value, str) or value.startswith("/") or value.endswith(".pdbqt"):
+    for name, docked in smiles_dict.items():
+        if not isinstance(docked, str) or docked.startswith("/") or docked.endswith(".pdbqt"):
             continue
+        value, basis = _descriptor_source(name, docked, parent_smiles)
         mol = Chem.MolFromSmiles(value)
         if mol is None:
-            continue
+            # An unparseable parent must not silently become the docked ion's
+            # numbers under a "parent" label: fall back and relabel.
+            if basis == DESCRIPTOR_BASIS_PARENT:
+                value, basis = docked, DESCRIPTOR_BASIS_PREPARED
+                mol = Chem.MolFromSmiles(value)
+            if mol is None:
+                continue
 
         mw = Descriptors.MolWt(mol)
         logp = Descriptors.MolLogP(mol)
@@ -86,7 +229,13 @@ def compute_admet_profile(
         records.append(
             {
                 "Name": name,
+                # The molecule the numbers on this row describe, so a reviewer
+                # recomputing from the printed structure reproduces the row.
                 "SMILES": value,
+                # The species the pipeline actually docked, kept beside it: the
+                # exported SMILES used to be this one, silently.
+                "Docked_SMILES": docked,
+                "Descriptor_Basis": basis,
                 "MW": round(mw, 2),
                 "LogP": round(logp, 3),
                 "HBD": hbd,
@@ -122,8 +271,16 @@ def key_interactions_from_row(row: dict) -> str:
         ("Metal", "Metal_Residues"),
     ]:
         value = row.get(column, "None")
-        if value and str(value).lower() != "none":
-            parts.append(f"{label}: {value}")
+        # NaN is TRUTHY and ``str(nan)`` is "nan", so the old ``value and
+        # str(value).lower() != "none"`` emitted "H-bond: nan". Reached on every
+        # read-back of interaction_profile.csv: this function writes the literal
+        # "None" for an absent contact, and "None" is in pandas' default NA list,
+        # so read_csv turns it into NaN. Flatten every spelling of "nothing".
+        if value is None or (isinstance(value, float) and pd.isna(value)):
+            continue
+        if str(value).strip().lower() in {"", "none", "nan", "<na>"}:
+            continue
+        parts.append(f"{label}: {value}")
     return "; ".join(parts) if parts else "None"
 
 

@@ -354,8 +354,18 @@ export type ClientConfig = {
   license?: LicenseStatus;
 };
 
+/** Mirrors `license_status()` in src/docking_pro/licensing/license_manager.py. */
 export type LicenseStatus = {
-  state: "valid" | "missing" | "invalid" | "expired" | "not_required" | "downgraded";
+  /**
+   * Every value `license_status()` returns. #158 added "unlicensed", which the
+   * server emitted then (PR #140). The licence hardening changed the set: a paid
+   * tier now needs a verified signature, so "unlicensed" cannot occur; "No key"
+   * is "missing" on every build, so "not_required" is gone; and a key past its
+   * date keeps its tier, so "expired" became "maintenance_expired": its update
+   * period has ended, its tier is kept for good, and only newer releases stop
+   * installing.
+   */
+  state: "valid" | "missing" | "invalid" | "maintenance_expired" | "downgraded";
   severity: "ok" | "info" | "warning" | "error";
   message: string;
   reason_code?: string;
@@ -364,6 +374,12 @@ export type LicenseStatus = {
   licensed_tier?: string | null;
   expiry?: string | null;
   customer_build?: boolean;
+  /** Whether this install reads as a customer deployment. */
+  production?: boolean;
+  /** Set when the build-mode marker shows signs of having been shadowed. */
+  build_marker_tampered?: boolean;
+  /** Who signed the installed key: the vendor, the test-suite issuer, or nobody. */
+  provenance?: "vendor" | "development" | "none";
 };
 
 export type DesktopExchangeResult = {
@@ -1901,6 +1917,33 @@ export type UpdateCheckResult = {
   /** Set when this check was told, with a valid signature, to use another address next time. */
   manifest_url_moved_to?: string | null;
   message?: string | null;
+  /**
+   * Whether this install's licence covers the newer release (null when there is
+   * no verified newer release to judge). A check never refuses: this only reports
+   * what an install attempt would do.
+   */
+  entitled?: boolean | null;
+  maintenance?: MaintenanceVerdict | null;
+};
+
+/** Mirrors `MaintenanceVerdict.as_dict()` in src/docking_pro/updates/maintenance.py. */
+export type MaintenanceVerdict = {
+  allowed: boolean;
+  /** "E5004" (outside the update period) or "E5005" (clock behind the record). */
+  code: string | null;
+  reason: string;
+  released: string | null;
+  window_end: string | null;
+  window_source: "licence" | "none";
+  /** The signed security/data-loss claim that let a late patch release through. */
+  exempt: { reason: "security" | "data-loss"; fixes: string[] } | null;
+  /**
+   * "ok": the clock-rollback check ran. "unavailable": the licence record could
+   * not be read or written, so the check was skipped (the decision still stands
+   * on the two signed dates). "behind": the clock was behind the record and a
+   * security/data-loss fix went through anyway.
+   */
+  clock_record: "ok" | "unavailable" | "behind";
 };
 
 export type CrashReportInput = {

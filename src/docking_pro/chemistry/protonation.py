@@ -177,15 +177,32 @@ def apply_dimorphite(
     return kept
 
 
-def expand_ligands_with_protonation(
+def expand_ligands_with_protonation_detailed(
     ligands: dict[str, str],
     *,
     pH: float = 7.4,
     max_states: int = 2,
     dominant_only: bool = False,
-) -> dict[str, str]:
-    """Expand ligands with Dimorphite-DL protonation states when multiple forms exist."""
+) -> tuple[dict[str, str], list[str]]:
+    """``(expanded, skipped)`` — the protonated library and the names it skipped.
+
+    The second value is the OUTCOME, and it exists because the first one cannot
+    carry it: a ligand whose protonation was skipped comes back under its own
+    name with its own input SMILES, which is byte-identical to the result of a
+    successful run that found a single dominant state. The caller cannot tell
+    the two apart, and nothing else in the run records the difference.
+
+    With ``dimorphite-dl`` absent (``apply_dimorphite`` raises ``ImportError``
+    from its own import guard) *every* ligand lands in ``skipped`` while this
+    returns the input dict unchanged — and the run then docked the neutral
+    species of every ionisable compound. ``run warnings`` said so;
+    ``manifest.ligand_prep.policy.protonation`` said ``True`` with
+    ``protonation_engine: "dimorphite-dl"``, and the methods paragraph said
+    "ligands were protonated at pH 7.4". That is the whole reason this function
+    reports what it skipped instead of only what it produced.
+    """
     expanded: dict[str, str] = {}
+    skipped: list[str] = []
     for name, smiles in ligands.items():
         try:
             states = apply_dimorphite(
@@ -198,6 +215,7 @@ def expand_ligands_with_protonation(
             message = f"Physiological protonation skipped for {name}: {exc}"
             _emit_run_warning(message)
             expanded[name] = smiles
+            skipped.append(str(name))
             continue
         if len(states) == 1:
             expanded[name] = states[0]
@@ -205,6 +223,28 @@ def expand_ligands_with_protonation(
             for index, state_smiles in enumerate(states, start=1):
                 variant_name = f"{name}_prot_{index}"
                 expanded[variant_name] = state_smiles
+    return expanded, skipped
+
+
+def expand_ligands_with_protonation(
+    ligands: dict[str, str],
+    *,
+    pH: float = 7.4,
+    max_states: int = 2,
+    dominant_only: bool = False,
+) -> dict[str, str]:
+    """Expand ligands with Dimorphite-DL protonation states when multiple forms exist.
+
+    Drops the skip list. Correct for a caller that only previews the expansion
+    (``dry_run``) and wrong for one that writes a manifest: use
+    :func:`expand_ligands_with_protonation_detailed` there.
+    """
+    expanded, _skipped = expand_ligands_with_protonation_detailed(
+        ligands,
+        pH=pH,
+        max_states=max_states,
+        dominant_only=dominant_only,
+    )
     return expanded
 
 

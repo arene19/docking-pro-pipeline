@@ -11,8 +11,12 @@ about it.
 repository: [VALIDATION.md](VALIDATION.md) (the full measurements, bad results
 included), [SCIENTIFIC_LIMITATIONS.md](SCIENTIFIC_LIMITATIONS.md) (the detailed
 caveats) and [`validation/latest.json`](validation/latest.json) (the
-machine-readable form). Every claim about the field cites a peer-reviewed paper,
-listed under [References](#references) with its DOI. If a sentence here
+machine-readable form of the docking-power, screening-power, reproducibility,
+screening-wall-clock and Vinardo/consensus results; the Vinardo/consensus block is
+transcribed from VALIDATION.md because that probe's raw output was never
+committed, and says so).
+Every claim about the field cites a peer-reviewed paper, listed under
+[References](#references) with its DOI. If a sentence here
 disagrees with those files, the files are right; please tell us.
 
 ---
@@ -24,9 +28,17 @@ disagrees with those files, the files are right; please tell us.
    aid within one target, never as a measured affinity (Warren et al., 2006;
    Wang et al., 2016; Pantsar & Poso, 2018).
 2. **On placing a known ligand back into its own crystal structure, the app
-   succeeded on 15 of 19 test complexes (78.9 %).** The test is small, so the
-   true rate could plausibly be anywhere from about 56 % to 93 %. The same
-   result comes out to three decimal places every time we run it.
+   succeeded on 15 of 19 test complexes (78.9 %).** The test is small, and
+   narrower than 19 suggests: the 19 complexes come from only **13 different
+   proteins**. The true rate could plausibly be anywhere from 54 % to 94 % (the
+   95 % Clopper-Pearson interval is 54.4–93.9 %), and even that range assumes
+   19 independent tests, which they are not quite. Two runs of the
+   set on 2026-12-06 agreed to three decimal places; whether that holds across
+   machines, loads and configurations has not been established. **Read 78.9 %
+   as a floor, not as the current number:** it was measured on 2026-12-06 on a
+   receptor-preparation path weaker than the one the product now ships, and it
+   has not been re-measured since — see
+   [§1 below](#1-does-it-put-the-molecule-in-the-right-place-redocking-validation).
 3. **On picking known binders out of a crowd of look-alike non-binders, the
    app's default engine was barely better than chance.** On one of three
    targets it was worse than chance. We publish this because it is true. Careful,
@@ -103,15 +115,34 @@ The app offers this per target ("Validate this target" in Setup), and we ran it
 on a fixed benchmark set.
 
 **What we measured.** 20 complexes drawn from the CASF-2013 core set; 19 could
-be evaluated (one has a peptide ligand the tool cannot extract). **15 of 19
+be evaluated (one has a peptide ligand the tool cannot extract). **Those 19
+cover 13 different proteins, not 19:** acetylcholinesterase appears three
+times, and four other proteins twice each (the full list is in
+[VALIDATION.md, The redocking set](VALIDATION.md#the-redocking-set)). **15 of 19
 passed: 78.9 %, median error 1.07 Å.** Two independent runs from scratch agreed
 on every one of the 19 results to three decimal places. Keeping the metal ions
 in the four metal-containing proteins did not change the success rate. Full
 table: [VALIDATION.md, Results — docking power](VALIDATION.md#results--docking-power-2026-12-06).
 
+**78.9 % is a floor on this set, not the current number.** When these complexes
+were measured on 2026-12-06, the image did not carry `prepare_receptor` (the
+ADFR middle tier of the three-step receptor-preparation fallback), so five
+receptors fell straight through to Open Babel. `prepare_receptor` is in the
+image now and was exercised for real by the screening run of 2026-12-26, so
+**those five would be prepared with ADFR today, not with Open Babel** — and
+the figure has not been re-measured against the current image. We would rather
+publish a stale measurement labelled as stale than an estimate of what a re-run
+might give. The full statement of this is in
+[VALIDATION.md, Where it does worse](VALIDATION.md#where-it-does-worse).
+
 **How to read 78.9 %.** With 19 complexes, the statistical uncertainty is wide:
-roughly 56–93 % (stated in
-[`release_floors.json`](../src/docking_pro/validation/release_floors.json)).
+the 95 % **Clopper-Pearson** interval is **54.4–93.9 %**. (The Wilson score
+interval is 56.7–91.5 %; we publish the wider, exact one. An earlier version of
+this guide said "roughly 56–93 %", which matches neither.) And the 19 are not 19
+independent tests: they come from 13 proteins, several of them the same protein
+solved with a different ligand, so the true uncertainty is wider still. **A
+success rate on this set describes these 13 proteins; it is not a promise about
+yours.**
 **Do not read it as better than published Vina results.** One study reports
 Vina at 58 % on the larger 285-complex CASF-2016 set (Röhrig et al., 2023).
 Our set is different, smaller, and drawn from an older benchmark, so the two
@@ -268,6 +299,15 @@ against heavy-atom count, with the correlation, so the size effect is visible.
   LipE and BEI values come from assays. The app's columns are labelled
   "Score_Derived" because they are size-normalised *docking scores*. They must
   not be compared with literature efficiency values.
+- **The lipophilicity term is a computed cLogP of the parent compound, not of
+  what was docked.** `Score_Derived_LipE` subtracts RDKit's Crippen cLogP,
+  computed on the SMILES you supplied — not a measured logD, and not the pH-7.4
+  species the pipeline docks by default. `Efficiency_Basis` names the molecule on
+  every row. The basis matters for ranking, not just for one number: ionisation
+  of either sign lowers Crippen cLogP, so taking it from the docked ion would
+  raise the LipE of every ionisable compound in your library and leave the
+  neutral ones alone. Up to and including `09837dc` it was taken from the ion;
+  aspirin's LipE read 7.025 where the parent gives 5.690.
 - **Per-atom normalisation over-corrects toward small molecules.** For the
   strongest binders, measured binding energy rises about 1.5 kcal/mol per atom
   at first, then barely increases beyond about 15 heavy atoms (Kuntz et al.,
@@ -316,10 +356,15 @@ for spreading purchases or syntheses across several distinct ideas.
   active had only about a 30 % chance of being active itself (Martin et al.,
   2002). Two compounds in one cluster can behave differently. Two in different
   clusters can share a binding mode.
-- **The similarity cutoff is a convention.** Martin et al. used 0.85 with one
-  fingerprint type; the app uses 0.6 with another. A cutoff is tied to its
-  fingerprint and cannot be carried over to a different one. The app exposes the
-  setting so that changing it is a deliberate choice.
+- **The similarity cutoff is a convention, and it is fixed.** Martin et al. used
+  0.85 with one fingerprint type; the app uses 0.6 with another. A cutoff is tied
+  to its fingerprint and cannot be carried over to a different one. **The app
+  does not expose this setting.** 0.6 is a constant
+  (`DEFAULT_TANIMOTO_CUTOFF` in
+  [`chemistry/diversity.py`](../src/docking_pro/chemistry/diversity.py)): there
+  is no config key, no API parameter and no control in either UI, so a lab
+  cannot re-cluster its own hit list at a different threshold from inside the
+  app. Treat the clusters as one fixed view of the list, not as a tunable one.
 - A Murcko scaffold is not a medicinal-chemistry series. A plain benzene ring
   can be the "scaffold" of unrelated compounds. The diversity summary describes
   the list; it does not say the list is wrong.

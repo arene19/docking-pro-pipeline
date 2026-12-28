@@ -153,6 +153,14 @@ Dev installs with `./start.sh` (bind-mounted `src/`) already include these fixes
 
 ## For customers (upgrade)
 
+The app finds updates for you but does not install them. **Settings → Check
+for updates** reads the vendor's signed notice (a notice it cannot verify is
+refused) and, when a newer version exists, shows it with a link to the new
+pack. Installing is two deliberate steps: download and unzip the new pack,
+then run `update-from-pack` from your existing install as below. A Docker
+install cannot swap its own image from inside the running app, and a
+one-click button that half-worked would be worse than two steps that do.
+
 Snapshot first (`cp .env .env.pre-upgrade.$(date +%Y%m%d)`), then run the
 update from your **existing** install folder, pointing it at the new pack:
 
@@ -189,6 +197,36 @@ there), then start the launcher; it updates `DOCKING_PRO_IMAGE` for you.
 **No new desktop binary needed** if only the Python/Docker stack changed.
 
 ---
+
+## Your licence and updates
+
+Arene Docking licences are **perpetual with paid annual updates**. Your edition's
+features never stop working on a version you have installed. The date in your licence
+key ends your **update period**: a release built after it is outside your licence, and
+the in-app update check says so (error **E5004**) until you renew maintenance.
+
+**What enforces that today, stated plainly.** The in-app updater refuses such a release.
+A Docker-pack install, which is every install shipped so far, updates with
+`update-from-pack`, and that script does not check the licence: on that route the date
+is reported, not enforced.
+
+**Security and data-loss fixes** are meant to reach an install outside its update
+period, as patch releases of the version you have (1.0.5 → 1.0.6, never 1.0 → 1.1).
+A release is marked as such a fix only for error codes our catalogue tags as security or
+data-loss, and no code is tagged yet. Until one is, no release carries the mark, and the
+rule above applies to every release. Each one is
+recorded on your install (`python -m docking_pro.updates.maintenance events`) with the
+error codes it fixes. **Not guaranteed: that the claim is true.** Whether a release is a
+security or data-loss fix is our signed statement; your install records it and cannot
+verify it. The error catalogue of the release that makes the claim lists the severity of
+each code it fixes, so you can read what was claimed.
+
+If your computer's clock is set earlier than a date this install has already seen, the
+update is refused (**E5005**). A security or data-loss fix is the exception: a clock
+problem never holds one back, and the record notes that the clock was behind. Correct the clock; if it really was reset and is now right,
+an administrator can re-anchor it once:
+`python -m docking_pro.updates.maintenance reanchor --reason "why"` inside the app
+container. Every re-anchor is recorded.
 
 ## Rollback
 

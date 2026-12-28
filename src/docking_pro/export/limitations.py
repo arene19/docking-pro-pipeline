@@ -66,11 +66,39 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "Flexible side-chain docking is fail-closed by default: rigid fallback only occurs "
     "when workflow.allow_flexible_rigid_fallback is explicitly enabled.",
     "PLIP interaction profiling is Pro/Enterprise only (up to three ranked poses per ligand); "
-    "Academic does not run PLIP analysis.",
+    "Academic does not run PLIP analysis. It is also OFF BY DEFAULT on every tier "
+    "(workflow.run_enable_plip is False), so a Pro or Enterprise run that did not ask for it "
+    "has no interaction profile either: holding the feature is not the same as having run it, "
+    "and this caveat is about that run too.",
+    "An empty Key_Interactions_PLIP or H_Bond_Residues cell is NOT a finding of no contacts. "
+    "PLIP_Status on the same row says which it is: 'ok' means profiling ran and the cell "
+    "reports what it found, with 'none detected' where it found nothing; 'failed' means it ran "
+    "and errored, so nothing was measured; 'not measured' means no interaction profile exists "
+    "for this run at all -- nobody asked for one (the default), or the tier refused the one "
+    "that was asked for, or profiling was enabled and produced none; note that an H-bond "
+    "pharmacophore filter enables PLIP by itself, so this can reach a run that never asked "
+    "for interaction profiling; every case but the default names itself in this run's "
+    "warnings; 'no profile' means profiling produced "
+    "profiles but "
+    "none for this pose; 'not recorded' means the run predates the flag that would say. Only "
+    "'none detected' is a measured absence. The status is read from what the run RECORDED, "
+    "never from what its config asked for.",
     "Receptor structural quality (resolution, R-free, experimental method) is shown for "
     "informational purposes only and never blocks a run.",
     "Redocking validation (self-docking RMSD to the native co-crystal ligand) is an "
     "optional, per-target sanity check, not run automatically for every target.",
+    "Physicochemical descriptors and rule-based filters (MW, LogP, HBD, HBA, TPSA, QED, "
+    "SA_Score, PAINS_Alert, Lipinski_Pass, Egan_Pass and the three heuristics) are "
+    "computed on the parent compound as supplied, because that is the molecule the "
+    "published rules are defined on and the one a reviewer recomputing the row will use. "
+    "Ligands are protonated at pH 7.4 before docking by default "
+    "(workflow.physiological_protonation), so the species that was docked is usually not "
+    "the one the descriptors describe; it is recorded per row in the run's "
+    "results/admet_profile.csv (Docked_SMILES), and Efficiency_Basis names the descriptor "
+    "molecule on every exported row. Descriptors taken from the pH-7.4 species instead "
+    "would bias the score-derived LipE ranking towards ionisable compounds: ionisation of "
+    "either sign lowers Crippen cLogP, so their LipE rises while neutral compounds are "
+    "unchanged.",
     "Tautomer, stereoisomer, and protonation enumeration inflate docked variants; "
     "the campaign screening CSV collapses to the best-scoring parent ligand after the run "
     "(enumerants remain in run-scoped *_pre_collapse_screening.csv). "
@@ -160,7 +188,8 @@ SCORE_DISCLAIMER = (
 
 ADMET_HEURISTIC_CAPTION = (
     "Early triage only — not experimental ADMET or DMPK predictions. "
-    "Lipinski, QED, SA, and PAINS are rule-based filters. "
+    "Lipinski, QED, SA, and PAINS are rule-based filters, computed on the parent "
+    "compound as supplied, not on the pH-7.4 species that was docked. "
     "hERG, CYP, and logS are simple heuristics (not validated QSAR). "
     "Flagged compounds need experimental follow-up. "
     "See docs/SCIENTIFIC_LIMITATIONS.md."
