@@ -471,8 +471,8 @@ def require_benchmark_pack() -> None:
             "The screening-power benchmark needs the benchmark/enrichment pack "
             "(Feature.BENCHMARK_PACK, Pro or Enterprise), because it computes "
             "its metrics with the product's own build_benchmark_report rather "
-            "than a private copy. Set DOCKING_PRO_TIER=pro (or enterprise) and "
-            "run it again. Checked now, before any docking, so a long run "
+            "than a private copy. Install a vendor-signed Pro or Enterprise "
+            "DOCKING_PRO_LICENSE_KEY and run it again. Checked now, before any docking, so a long run "
             "cannot be lost at the summarise step."
         )
 

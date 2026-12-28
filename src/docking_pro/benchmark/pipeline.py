@@ -40,7 +40,7 @@ def _require_benchmark_pack() -> None:
     if not get_tier_manager().is_feature_enabled(Feature.BENCHMARK_PACK):
         raise PermissionError(
             "Benchmark / enrichment pack requires Feature.BENCHMARK_PACK "
-            "(Pro or Enterprise; set DOCKING_PRO_TIER=pro)."
+            "(Pro or Enterprise: a vendor-signed DOCKING_PRO_LICENSE_KEY)."
         )
 
 

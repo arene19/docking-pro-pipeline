@@ -233,11 +233,11 @@ class TierManager:
 
     def require_pro(self, feature: str) -> None:
         if not self.is_pro_accessible():
-            raise PermissionError(f"{feature} requires Pro tier (DOCKING_PRO_TIER=pro)")
+            raise PermissionError(f"{feature} requires Pro tier (a vendor-signed DOCKING_PRO_LICENSE_KEY)")
 
     def require_enterprise(self, feature: str) -> None:
         if not self.is_enterprise_accessible():
-            raise PermissionError(f"{feature} requires Enterprise tier (DOCKING_PRO_TIER=enterprise)")
+            raise PermissionError(f"{feature} requires Enterprise tier (a vendor-signed DOCKING_PRO_LICENSE_KEY)")
 
     def display_name(self) -> str:
         return _DISPLAY_NAMES[self._tier]

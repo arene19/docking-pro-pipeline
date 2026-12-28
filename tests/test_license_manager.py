@@ -621,3 +621,56 @@ def test_an_issuer_that_throws_does_not_take_the_process_down(monkeypatch) -> No
         assert TierManager.resolve_tier() is ProductTier.ACADEMIC
     finally:
         lm._DEV_LICENSE_ISSUER, lm._DEV_LICENSE_PUBLIC_KEY_B64 = saved
+
+
+def test_tier_refusals_point_at_a_signed_key_not_the_env_var() -> None:
+    """DOCKING_PRO_TIER grants nothing now, so a refusal must not offer it as the fix.
+
+    ``pipeline/`` still carries the old hint (dry_run.py, prep_policy.py): those
+    files are edited only on Opus 5, so they are a follow-up, and excluded here.
+    """
+    import re
+
+    from docking_pro.licensing.tier_manager import get_tier_manager
+
+    root = Path(__file__).resolve().parents[1] / "src" / "docking_pro"
+    stale = re.compile(r"(set |\()DOCKING_PRO_TIER=(pro|enterprise)")
+    hits = [
+        f"{path.relative_to(root)}:{n}"
+        for path in root.rglob("*.py")
+        if "pipeline" not in path.relative_to(root).parts[:1]
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if stale.search(line) and not line.lstrip().startswith("#")
+    ]
+    assert hits == []
+    with pytest.raises(PermissionError, match="vendor-signed DOCKING_PRO_LICENSE_KEY"):
+        get_tier_manager().require_pro("Test feature")
+
+
+def test_dev_launcher_will_not_hand_the_server_to_a_spawned_reloader(monkeypatch) -> None:
+    """The issuer is this process's state; uvicorn's reloader spawns a child without it."""
+    import importlib.util
+    import runpy
+
+    path = Path(__file__).resolve().parent / "dev_licensed_run.py"
+    spec = importlib.util.spec_from_file_location("dev_licensed_run_under_test", path)
+    launcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
+
+    monkeypatch.setenv("DOCKING_PRO_USE_PREBUILT", "false")
+    assert launcher.main(["pro", "-m", "docking_pro.api.server"]) == 2
+
+    ran = []
+    monkeypatch.setattr(runpy, "run_module", lambda module, **_k: ran.append((module, os.environ["DOCKING_PRO_API_RELOAD"])))
+    monkeypatch.setenv("DOCKING_PRO_USE_PREBUILT", "true")
+    monkeypatch.setenv("DOCKING_PRO_API_RELOAD", "1")
+    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
+    assert launcher.main(["pro", "-m", "docking_pro.api.server"]) == 0
+    assert ran == [("docking_pro.api.server", "0")]
+
+
+def test_switch_tier_dev_mode_no_longer_copies_the_hmac_secret_and_warns_without_a_key() -> None:
+    script = (Path(__file__).resolve().parents[1] / "scripts" / "switch-tier.sh").read_text(encoding="utf-8")
+    assert "LICENSE_SECRET" not in script
+    assert "grants nothing on its own" in script
+    assert "Enterprise features unlocked" not in script

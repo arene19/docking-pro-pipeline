@@ -14,7 +14,7 @@ def _require_library_presets() -> None:
     if not get_tier_manager().is_feature_enabled(Feature.LIBRARY_PRESETS):
         raise PermissionError(
             "Library screening presets require Feature.LIBRARY_PRESETS "
-            "(Pro or Enterprise; set DOCKING_PRO_TIER=pro)."
+            "(Pro or Enterprise: a vendor-signed DOCKING_PRO_LICENSE_KEY)."
         )
 
 

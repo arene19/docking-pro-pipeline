@@ -33,9 +33,16 @@ hold, and each delivery is recorded:
 * it is **fixes-only**, which this client checks structurally: a patch release
   (same major.minor, higher patch) over the version installed here. A new minor
   version is never exempt, whatever it claims;
-* the reason is *derived from the error catalogue*, not typed by a release
-  engineer: the builder writes it from the ``severity`` of each fixed code in
-  the catalogue of the release that fixes it.
+* the reason is meant to be *derived from the error catalogue*, not typed by a
+  release engineer: the builder writes it from the ``severity`` of each fixed
+  code in the catalogue of the release that fixes it. **That builder change is
+  not on main yet** (``claude/manifest-maintenance-exempt``). Until it lands, no
+  release built with the repository's tooling carries the field, and every
+  release outside an install's window is refused E5004, fixes included.
+
+A clock behind the record (E5005) does not stop an exempt release: a security
+or data-loss fix is never held back by a clock problem. The delivery is still
+recorded, with the clock reading, and ``clock_record`` says ``"behind"``.
 
 **Not guaranteed: that the claim is true.** On this side the exemption is a
 vendor assertion, signed, with a per-install record — and **nothing here refuses
@@ -92,14 +99,18 @@ change and no call to the vendor.
 What the gate does not reach
 ----------------------------
 A Docker-pack install updates with ``update-from-pack``, which loads a new image
-without running any of this; for those installs the gate is what
-``check_for_update`` *reports*, not something applied.
+without running any of this. That is every install shipped today, so today the
+gate is applied on no shipped update path: for those installs it is only what
+``check_for_update`` reports (``entitled`` / ``maintenance``). Applying it there
+needs a signed build date in the image, checked at startup; that is the same
+follow-up as the take-the-key-out gap above.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import logging
 import sqlite3
 import sys
@@ -247,8 +258,15 @@ def _licence_window() -> tuple[str | None, str]:
     """``(window_end, provenance)`` of the licence in force, or ``(None, "none")``."""
     from docking_pro.licensing import license_manager as lm
 
+    from docking_pro.licensing.tier_manager import TierManager
+
     provenance = lm.licence_provenance()
     if provenance == "none":
+        return None, "none"
+    if os.environ.get(TierManager.FORCE_DOWNGRADE_ENV_VAR, "").strip().lower() in {"1", "true", "yes"}:
+        # Support has pinned this install to Academic: it is gated like Academic,
+        # which takes every update. The key's window applies only while the key
+        # is what sets the tier (the same as taking the key out, gap included).
         return None, "none"
     return lm.license_maintenance_expiry(), provenance
 
@@ -333,6 +351,7 @@ class MaintenanceVerdict:
     exempt: dict[str, Any] | None = None
     # "ok": the rollback check ran (or had no record yet to compare against).
     # "unavailable": the record could not be read or written, so it was skipped.
+    # "behind": the clock was behind the record, and an exempt release went through.
     clock_record: str = "ok"
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -393,6 +412,17 @@ def evaluate(
     floor = max(d for d in (mark, released) if d is not None) if (mark or released) else None
 
     if floor is not None and today < floor - CLOCK_TOLERANCE:
+        if exemption(manifest, current_version=current_version)[0] is not None:
+            # A security or data-loss fix is never held back by a clock problem.
+            # Decide on the signed dates as usual, leave the mark alone, and
+            # say the clock was behind so the delivery record carries it.
+            logger.warning(
+                "Clock reads %s, behind this install's record %s; letting an exempt release through",
+                today.isoformat(),
+                floor.isoformat(),
+            )
+            clock_record = "behind"
+    if clock_record != "behind" and floor is not None and today < floor - CLOCK_TOLERANCE:
         return MaintenanceVerdict(
             allowed=False,
             code="E5005",
@@ -474,6 +504,7 @@ def record_exempt_delivery(verdict: MaintenanceVerdict, *, version: str, kind: s
         "released": verdict.released,
         "window_end": verdict.window_end,
         "window_source": verdict.window_source,
+        "clock_record": verdict.clock_record,
         **verdict.exempt,
     }
     logger.warning(

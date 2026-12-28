@@ -15,6 +15,11 @@ image, and ``arm_development_licence_issuer`` refuses any caller inside the
 configuration. Every export made under it carries a DEVELOPMENT LICENCE line.
 Someone who can already run code in the container can write the same twenty
 lines; that residual is documented in ``license_manager``.
+
+The issuer is module state of this one process. A forked child inherits it; a
+*spawned* one does not and runs as Academic. uvicorn's reloader spawns, so for
+the API server this turns reload off, and refuses to start where reload is
+implied by ``DOCKING_PRO_USE_PREBUILT=false``.
 """
 
 from __future__ import annotations
@@ -34,6 +39,16 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     tier, module, rest = argv[0], argv[2], argv[3:]
+    if module == "docking_pro.api.server":
+        if os.environ.get("DOCKING_PRO_USE_PREBUILT", "true").strip().lower() in {"0", "false", "no", "off"}:
+            print(
+                "DOCKING_PRO_USE_PREBUILT=false turns on uvicorn reload, which serves from a spawned "
+                "child that does not have this process's development licence (it would run as "
+                "Academic). Unset it for this launcher.",
+                file=sys.stderr,
+            )
+            return 2
+        os.environ["DOCKING_PRO_API_RELOAD"] = "0"
     os.environ["DOCKING_PRO_TIER"] = tier
     os.environ.pop("DOCKING_PRO_LICENSE_KEY", None)
 

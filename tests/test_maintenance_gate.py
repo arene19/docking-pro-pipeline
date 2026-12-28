@@ -496,3 +496,43 @@ def test_the_mark_only_moves_forward_even_from_a_stale_reader(monkeypatch):
     with maintenance._state(create=True) as conn:
         maintenance._raise_mark(conn, datetime(2027, 1, 1).date())
     assert maintenance.high_water_mark() == NOW.date()
+
+
+# ── from the cloud review of this branch ─────────────────────────────────────
+
+
+def test_a_behind_clock_never_holds_back_an_exempt_fix(monkeypatch):
+    """A security or data-loss fix goes through a clock problem; the record says so."""
+    _licence(monkeypatch)
+    maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW)
+    rolled_back = datetime(2027, 8, 1, tzinfo=timezone.utc)
+    exempt = _manifest(released=AFTER, **_exempt())
+    verdict = maintenance.evaluate(exempt, current_version="1.0.5", now=rolled_back)
+    assert verdict.allowed and verdict.exempt and verdict.clock_record == "behind"
+    assert maintenance.high_water_mark() == NOW.date(), "a behind clock never lowers the mark"
+    maintenance.record_exempt_delivery(verdict, version="1.0.6", kind="code")
+    (event,) = maintenance.licence_events("exempt_delivery")
+    assert event["detail"]["clock_record"] == "behind"
+    # The same clock still refuses an ordinary release.
+    plain = maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=rolled_back)
+    assert plain.code == "E5005"
+
+
+def test_a_malformed_claim_does_not_get_past_a_behind_clock(monkeypatch):
+    _licence(monkeypatch)
+    maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW)
+    rolled_back = datetime(2027, 8, 1, tzinfo=timezone.utc)
+    bad = _manifest(released=AFTER, **_exempt(reason="performance"))
+    assert maintenance.evaluate(bad, current_version="1.0.5", now=rolled_back).code == "E5005"
+
+
+@pytest.mark.parametrize("value", ["1", "true", "yes"])
+def test_a_force_downgraded_install_is_gated_like_academic(monkeypatch, value):
+    """Support pinned it to Academic: it takes Academic's updates, not E5004."""
+    _licence(monkeypatch)
+    monkeypatch.setenv(TierManager.FORCE_DOWNGRADE_ENV_VAR, value)
+    assert TierManager.resolve_tier() is ProductTier.ACADEMIC
+    verdict = maintenance.evaluate(_manifest(released=AFTER), current_version="1.0.5", now=NOW)
+    assert verdict.allowed and verdict.window_source == "none"
+    monkeypatch.delenv(TierManager.FORCE_DOWNGRADE_ENV_VAR)
+    assert maintenance.evaluate(_manifest(released=AFTER), current_version="1.0.5", now=NOW).code == "E5004"

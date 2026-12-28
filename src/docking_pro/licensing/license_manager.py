@@ -388,9 +388,11 @@ def license_lapsed() -> bool:
 def unlicensed_paid_tier() -> bool:
     """True when a paid tier is active with no verified license key behind it.
 
-    The honest name for a development build, and for any install that reached a
-    paid tier by defeating build-mode detection. Never prevented here — only
-    stated, every boot, in the log and in ``license_status()``.
+    Unreachable today, and kept on purpose as a canary: ``resolve_tier()`` grants
+    a paid tier only for a key that verifies, so nothing currently produces this
+    state (``tests/test_build_marker_shadowing.py`` pins it False). If a future
+    change ever lets a paid tier through without a signature, this is the check
+    that says so, every boot, in the log.
     """
     from docking_pro.licensing.tier_manager import TierManager
 
@@ -425,8 +427,8 @@ def validate_deploy_secrets() -> list[str]:
         warnings.append(
             f"Running as {_DISPLAY[TierManager.resolve_tier().value]} with no verified "
             "license key: this is a development/unlicensed build, and paid features are "
-            "enabled without a license. A licensed deployment sets DOCKING_PRO_LICENSE_KEY "
-            "and shows a license expiry."
+            "enabled without a license. A licensed deployment sets a vendor-signed "
+            "DOCKING_PRO_LICENSE_KEY."
         )
     if not is_production_deploy():
         return warnings
