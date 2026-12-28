@@ -1,0 +1,749 @@
+"""Measure what actually raises pose-prediction accuracy, one lever at a time.
+
+Why this is not part of :mod:`benchmark_redocking`
+--------------------------------------------------
+That harness answers the published question - *what does the shipped
+configuration score?* - and answers it with one number per complex: the
+top-ranked pose's RMSD.  Choosing between levers needs two more things from
+the same docking run:
+
+* **every pose, not just the top one.**  Consensus rescoring and pose-validity
+  filtering do not generate poses, they *re-select* among the poses a run
+  already produced.  Measured properly, they cost one docking pass for the
+  whole family of selection policies, and the per-pose RMSDs also give the
+  oracle ceiling - the accuracy a perfect selector would reach on the poses
+  the search already found.  Without that ceiling there is no way to tell
+  whether a selection lever has stopped short or whether the search simply
+  never found a right pose to select.
+* **the runtime cost of each arm**, recorded beside its accuracy, because a
+  lever that costs an hour per compound is not usable on a lab's laptop.
+
+So this module drives the same production code path -
+:func:`validate_target_redocking` - and then mines the artefacts that run left
+behind.  It never re-implements prep, box derivation, docking or RMSD; in
+particular the per-pose RMSD comes from the shipped, symmetry-aware
+:func:`docking_pro.pipeline.analysis.calculate_docking_rmsd`, so a lever
+number is comparable with the published one by construction.
+
+Tuning only
+-----------
+Every number this produces is a **tuning** number.  The split file
+(``casf2013_pose_v1_split.json``) names the subset these runs may touch, and
+:func:`assert_tuning_only` refuses any id outside it.  A held-out complex
+measured during tuning stops being held out, and no later disclaimer repairs
+that, so the guard is mechanical rather than a convention.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import statistics
+import tempfile
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterable, Sequence
+
+from docking_pro.logging_config import get_logger
+
+logger = get_logger(__name__)
+
+BENCHMARK_SETS_DIR = Path(__file__).resolve().parent / "benchmark_sets"
+
+#: Pose is "recovered" below this RMSD - the CASF docking-power criterion, the
+#: same constant the published figure uses.
+SUCCESS_RMSD_ANGSTROM = 2.0
+
+_VINA_RESULT = re.compile(r"^REMARK\s+VINA\s+RESULT:\s*([-\d.]+)")
+
+
+# ---------------------------------------------------------------------------
+# The split guard
+# ---------------------------------------------------------------------------
+
+
+def load_split(name: str = "casf2013_pose_v1_split") -> dict[str, Any]:
+    path = Path(name)
+    if not path.is_file():
+        path = BENCHMARK_SETS_DIR / f"{name}.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def assert_tuning_only(pdb_ids: Iterable[str], split: dict[str, Any] | None = None) -> list[str]:
+    """Refuse any id that is not in the tuning subset.
+
+    Raises rather than warning.  The held-out subset is the benchmark itself;
+    touching it here would quietly convert it into a second tuning set, and
+    that is not something a caller should be able to do by passing the wrong
+    list.
+    """
+    split = split or load_split()
+    tuning = {str(p).upper() for p in split["tuning"]}
+    held_out = {str(p).upper() for p in split["held_out"]}
+    wanted = [str(p).upper() for p in pdb_ids]
+    leaked = sorted({p for p in wanted if p in held_out})
+    if leaked:
+        raise ValueError(
+            "Refusing to run: these complexes are in the HELD-OUT subset and must stay "
+            f"unmeasured until that benchmark is authorised: {', '.join(leaked)}"
+        )
+    unknown = sorted({p for p in wanted if p not in tuning})
+    if unknown:
+        raise ValueError(
+            f"Not in the tuning subset of {split['set']}: {', '.join(unknown)}"
+        )
+    return wanted
+
+
+# ---------------------------------------------------------------------------
+# Pose records
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class PoseRecord:
+    """One docked mode of one complex."""
+
+    mode_index: int
+    vina_affinity: float | None = None
+    rmsd_angstrom: float | None = None
+    #: engine name -> rescored total energy, filled by :func:`rescore_arm`
+    rescores: dict[str, float | None] = field(default_factory=dict)
+    #: pose-validity verdict, filled by :func:`validate_arm`
+    validity: dict[str, Any] | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class ComplexRun:
+    """Everything one complex's docking run produced, poses included."""
+
+    pdb_id: str
+    status: str
+    detail: str = ""
+    native_ligand_resname: str | None = None
+    native_ligand_chain: str | None = None
+    ligand_heavy_atoms: int | None = None
+    ligand_chemistry_source: str = ""
+    top_rmsd_angstrom: float | None = None
+    seconds: float | None = None
+    box_center: list[float] | None = None
+    box_size: list[float] | None = None
+    docked_pdbqt: str | None = None
+    receptor_pdbqt: str | None = None
+    raw_pdb: str | None = None
+    native_smiles: str | None = None
+    poses: list[PoseRecord] = field(default_factory=list)
+
+    @property
+    def evaluated(self) -> bool:
+        return self.top_rmsd_angstrom is not None
+
+    def as_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["evaluated"] = self.evaluated
+        payload["n_poses"] = len(self.poses)
+        return payload
+
+
+# ---------------------------------------------------------------------------
+# Reading what a run left behind
+# ---------------------------------------------------------------------------
+
+
+def split_pdbqt_models(pdbqt_path: str | Path) -> list[str]:
+    """Split a multi-model docked PDBQT into one text block per model."""
+    models: list[str] = []
+    current: list[str] = []
+    seen_model_record = False
+    for line in Path(pdbqt_path).read_text(encoding="utf-8", errors="replace").splitlines(True):
+        if line.startswith("MODEL"):
+            seen_model_record = True
+            current = []
+            continue
+        if line.startswith("ENDMDL"):
+            models.append("".join(current))
+            current = []
+            continue
+        current.append(line)
+    if not seen_model_record and current:
+        # Single-pose file with no MODEL/ENDMDL wrapper.
+        models.append("".join(current))
+    elif current and any(ln.startswith(("ATOM", "HETATM")) for ln in current):
+        models.append("".join(current))
+    return models
+
+
+def mode_affinities(pdbqt_path: str | Path) -> list[float | None]:
+    """The ``REMARK VINA RESULT`` affinity of each model, in file order."""
+    out: list[float | None] = []
+    for block in split_pdbqt_models(pdbqt_path):
+        value: float | None = None
+        for line in block.splitlines():
+            match = _VINA_RESULT.match(line)
+            if match:
+                value = float(match.group(1))
+                break
+        out.append(value)
+    return out
+
+
+def per_mode_rmsds(
+    docked_pdbqt: str | Path,
+    raw_pdb: str | Path,
+    resname: str,
+    *,
+    ref_smiles: str | None,
+    native_chain: str | None,
+    native_resnum: int | None,
+) -> list[float | None]:
+    """Symmetry-aware RMSD of every docked mode against the crystal pose.
+
+    Each model is written out as a one-model PDBQT and handed to the shipped
+    :func:`calculate_docking_rmsd`, which reads the first model of whatever it
+    is given.  Reusing it, rather than writing a second RMSD routine here,
+    is what makes these numbers comparable with the published ones.
+    """
+    from docking_pro.pipeline.analysis import calculate_docking_rmsd
+
+    results: list[float | None] = []
+    for block in split_pdbqt_models(docked_pdbqt):
+        handle = tempfile.NamedTemporaryFile(
+            prefix="lever_mode_", suffix=".pdbqt", delete=False, mode="w", encoding="utf-8"
+        )
+        try:
+            handle.write(block)
+            handle.close()
+            value = calculate_docking_rmsd(
+                handle.name,
+                raw_pdb,
+                resname,
+                ref_smiles=ref_smiles,
+                native_chain=native_chain,
+                native_resnum=native_resnum,
+            )
+            results.append(round(float(value), 3) if value is not None else None)
+        finally:
+            try:
+                Path(handle.name).unlink()
+            except OSError:
+                pass
+    return results
+
+
+def _find_receptor_pdbqt(target_name: str) -> str | None:
+    from docking_pro.paths import rel
+
+    try:
+        root = rel("proteins")
+    except Exception:  # noqa: BLE001
+        return None
+    if not root.is_dir():
+        return None
+    matches = [
+        path
+        for path in root.rglob("*.pdbqt")
+        if target_name in path.name and "flex" not in path.name.lower()
+    ]
+    if not matches:
+        return None
+    return str(max(matches, key=lambda p: p.stat().st_mtime))
+
+
+# ---------------------------------------------------------------------------
+# One generation arm
+# ---------------------------------------------------------------------------
+
+
+def run_arm(
+    pdb_ids: Sequence[str],
+    *,
+    arm: str,
+    padding: float = 6.0,
+    box_offset_angstrom: float = 0.0,
+    box_offset_axis: str = "x",
+    force_cubic_size: float | None = None,
+    dock_overrides: dict[str, Any] | None = None,
+    prep_overrides: dict[str, Any] | None = None,
+    workflow: dict[str, Any] | None = None,
+    set_name: str = "casf2013_pose_v1",
+    progress: Callable[[str], None] | None = None,
+    skip_split_guard: bool = False,
+) -> dict[str, Any]:
+    """Redock each complex once and keep every pose it produced.
+
+    ``box_offset_angstrom`` displaces the grid-box centre away from the
+    co-crystal ligand along ``box_offset_axis``, which is how a box "derived
+    from the wrong site" is reproduced deterministically - a real mis-centred
+    box is not a setting a user can dial, so it has to be simulated, and the
+    displacement is recorded in the payload.
+    """
+    from docking_pro.pipeline.grid_box import auto_box_from_native_ligand
+    from docking_pro.pipeline.protein_prep import download_pdb
+    from docking_pro.pipeline.run_defaults import DEFAULT_DOCKING_PARAMS, DEFAULT_WORKFLOW
+    from docking_pro.paths import rel
+    from docking_pro.validation.benchmark_redocking import (
+        discover_native_ligand,
+        load_benchmark_set,
+    )
+    from docking_pro.validation.receptor_validation import validate_target_redocking
+    from docking_pro.workflow.run_manager import snapshot_environment_versions
+
+    wanted = [str(p).upper() for p in pdb_ids]
+    if not skip_split_guard:
+        wanted = assert_tuning_only(wanted)
+    benchmark_set = load_benchmark_set(set_name)
+    by_id = {c.pdb_id.upper(): c for c in benchmark_set.complexes}
+    missing = [p for p in wanted if p not in by_id]
+    if missing:
+        raise ValueError(f"Not in set {set_name}: {', '.join(missing)}")
+
+    merged_workflow = {**DEFAULT_WORKFLOW, **(workflow or {})}
+    started = datetime.now(timezone.utc)
+    started_monotonic = time.monotonic()
+    runs: list[ComplexRun] = []
+
+    def _say(message: str) -> None:
+        logger.info("%s", message)
+        if progress is not None:
+            progress(message)
+
+    for index, pdb_id in enumerate(wanted, start=1):
+        entry = by_id[pdb_id]
+        _say(f"[{index}/{len(wanted)}] {pdb_id}: fetching")
+        try:
+            raw_pdb = Path(download_pdb(pdb_id, rel("proteins", "raw")))
+        except Exception as exc:  # noqa: BLE001
+            runs.append(ComplexRun(pdb_id=pdb_id, status="error",
+                                   detail=f"Could not download {pdb_id}: {exc}"))
+            continue
+
+        ligand = discover_native_ligand(raw_pdb)
+        if ligand is None:
+            runs.append(ComplexRun(pdb_id=pdb_id, status="no_native_ligand",
+                                   detail="No drug-like co-crystal ligand"))
+            continue
+
+        receptor_info: dict[str, Any] = {
+            "pdb_id": pdb_id,
+            "chain_mode": entry.chain_mode,
+            "chains": list(entry.chains),
+            "padding": float(padding),
+            "active": True,
+            "native_ligand_resname": ligand["resname"],
+            "native_ligand_chain": ligand["chain"],
+        }
+        receptor_info.update(prep_overrides or {})
+
+        if box_offset_angstrom or force_cubic_size is not None:
+            try:
+                base = auto_box_from_native_ligand(
+                    str(raw_pdb), ligand["resname"], padding=float(padding),
+                    ligand_chain=ligand["chain"], log_result=False,
+                )
+            except Exception as exc:  # noqa: BLE001
+                runs.append(ComplexRun(pdb_id=pdb_id, status="error",
+                                       detail=f"Could not derive the base box: {exc}"))
+                continue
+            center = list(base["center"])
+            size = list(base["size"])
+            if force_cubic_size is not None:
+                size = [float(force_cubic_size)] * 3
+            axis = {"x": 0, "y": 1, "z": 2}[box_offset_axis.lower()]
+            center[axis] += float(box_offset_angstrom)
+            receptor_info["force_center"] = [round(v, 3) for v in center]
+            receptor_info["force_size"] = [round(v, 3) for v in size]
+            receptor_info["forced_grid_confirmed"] = True
+
+        dock_cfg = {**DEFAULT_DOCKING_PARAMS, **(dock_overrides or {})}
+        target_name = f"lever_{arm}_{pdb_id}"
+        _say(f"[{index}/{len(wanted)}] {pdb_id}: redocking {ligand['resname']} ({arm})")
+        clock = time.monotonic()
+        try:
+            result = validate_target_redocking(
+                target_name,
+                receptor_info,
+                dock_cfg=dock_cfg,
+                download_if_missing=True,
+                workflow=merged_workflow,
+                library_ligands={},
+            )
+            run = ComplexRun(
+                pdb_id=pdb_id,
+                status=result.status,
+                detail=result.detail,
+                native_ligand_resname=result.native_ligand_resname or ligand["resname"],
+                native_ligand_chain=result.native_ligand_chain or ligand.get("chain"),
+                ligand_heavy_atoms=ligand.get("n_heavy"),
+                ligand_chemistry_source=result.ligand_chemistry_source,
+                top_rmsd_angstrom=result.rmsd_angstrom,
+            )
+        except Exception as exc:  # noqa: BLE001 - one bad complex must not abort an arm
+            run = ComplexRun(pdb_id=pdb_id, status="error",
+                             native_ligand_resname=ligand["resname"],
+                             ligand_heavy_atoms=ligand.get("n_heavy"),
+                             detail=f"Unhandled error: {exc}")
+        run.seconds = round(time.monotonic() - clock, 1)
+        run.raw_pdb = str(raw_pdb)
+
+        # Mine the artefacts the production path left behind.
+        validation_dir = rel("validation", "redocking", target_name)
+        docked = (validation_dir / "docked_poses"
+                  / f"__redock_native_{run.native_ligand_resname}_{target_name}_docked.pdbqt")
+        if docked.is_file():
+            run.docked_pdbqt = str(docked)
+            run.receptor_pdbqt = _find_receptor_pdbqt(target_name)
+            try:
+                from docking_pro.validation.receptor_validation import (
+                    resolve_native_ligand_chemistry,
+                )
+
+                smiles, _source = resolve_native_ligand_chemistry(
+                    raw_pdb, run.native_ligand_resname, ligand["chain"], ligand["resnum"],
+                    library_ligands={},
+                )
+                run.native_smiles = smiles
+            except Exception:  # noqa: BLE001
+                run.native_smiles = None
+            affinities = mode_affinities(docked)
+            rmsds = per_mode_rmsds(
+                docked, raw_pdb, run.native_ligand_resname,
+                ref_smiles=run.native_smiles,
+                native_chain=ligand["chain"], native_resnum=ligand["resnum"],
+            )
+            run.poses = [
+                PoseRecord(mode_index=i + 1,
+                           vina_affinity=affinities[i] if i < len(affinities) else None,
+                           rmsd_angstrom=rmsds[i] if i < len(rmsds) else None)
+                for i in range(max(len(affinities), len(rmsds)))
+            ]
+            try:
+                box = auto_box_from_native_ligand(
+                    str(raw_pdb), run.native_ligand_resname, padding=float(padding),
+                    ligand_chain=ligand["chain"], log_result=False,
+                )
+                run.box_center = list(receptor_info.get("force_center") or box["center"])
+                run.box_size = list(receptor_info.get("force_size") or box["size"])
+            except Exception:  # noqa: BLE001
+                pass
+        _say(
+            f"[{index}/{len(wanted)}] {pdb_id}/{arm}: {run.status}"
+            + (f" top RMSD {run.top_rmsd_angstrom:.2f} A" if run.top_rmsd_angstrom is not None else "")
+            + f" ({run.seconds:.0f}s, {len(run.poses)} poses)"
+        )
+        runs.append(run)
+
+    completed = datetime.now(timezone.utc)
+    return {
+        "schema_version": 1,
+        "arm": arm,
+        "set": set_name,
+        "subset": "tuning",
+        "pdb_ids": wanted,
+        "started_at": started.isoformat(),
+        "completed_at": completed.isoformat(),
+        "wall_clock_seconds": round((completed - started).total_seconds(), 1),
+        "monotonic_seconds": round(time.monotonic() - started_monotonic, 1),
+        "settings": {
+            "padding_angstrom": float(padding),
+            "box_offset_angstrom": float(box_offset_angstrom),
+            "box_offset_axis": box_offset_axis,
+            "force_cubic_size": force_cubic_size,
+            "docking_params": {**DEFAULT_DOCKING_PARAMS, **(dock_overrides or {})},
+            "receptor_prep_overrides": dict(prep_overrides or {}),
+            "workflow_overrides": dict(workflow or {}),
+            "success_rmsd_angstrom": SUCCESS_RMSD_ANGSTROM,
+        },
+        "environment": snapshot_environment_versions(),
+        "runs": [r.as_dict() for r in runs],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Re-selection levers: no re-docking
+# ---------------------------------------------------------------------------
+
+
+def rescore_arm(payload: dict[str, Any], engines: Sequence[str] = ("vinardo",)) -> dict[str, Any]:
+    """Score every stored pose with one or more Vina-family functions.
+
+    This is rescoring, not re-docking and not minimisation: each pose's
+    coordinates are left exactly as the search produced them and only the
+    energy function changes.  The maps are computed once per complex and
+    reused across that complex's poses, which is what makes the whole lever
+    cost seconds per complex rather than another docking run.
+    """
+    from vina import Vina
+
+    for run in payload["runs"]:
+        if not run.get("poses") or not run.get("receptor_pdbqt") or not run.get("docked_pdbqt"):
+            continue
+        blocks = split_pdbqt_models(run["docked_pdbqt"])
+        center = run.get("box_center")
+        size = run.get("box_size")
+        if not center or not size:
+            continue
+        for engine in engines:
+            started = time.monotonic()
+            try:
+                vina = Vina(sf_name=str(engine), cpu=1, seed=42, verbosity=0)
+                vina.set_receptor(run["receptor_pdbqt"])
+                vina.compute_vina_maps(center=[float(c) for c in center],
+                                       box_size=[float(s) for s in size])
+            except Exception as exc:  # noqa: BLE001
+                run.setdefault("rescore_errors", {})[engine] = str(exc)
+                continue
+            for pose, block in zip(run["poses"], blocks):
+                handle = tempfile.NamedTemporaryFile(
+                    prefix="rescore_", suffix=".pdbqt", delete=False, mode="w", encoding="utf-8"
+                )
+                try:
+                    handle.write(block)
+                    handle.close()
+                    vina.set_ligand_from_file(handle.name)
+                    pose.setdefault("rescores", {})[engine] = round(float(vina.score()[0]), 3)
+                except Exception as exc:  # noqa: BLE001
+                    pose.setdefault("rescores", {})[engine] = None
+                    run.setdefault("rescore_errors", {})[engine] = str(exc)
+                finally:
+                    try:
+                        Path(handle.name).unlink()
+                    except OSError:
+                        pass
+            run.setdefault("rescore_seconds", {})[engine] = round(time.monotonic() - started, 2)
+    payload.setdefault("rescored_with", []).extend(
+        e for e in engines if e not in payload.get("rescored_with", [])
+    )
+    return payload
+
+
+def validate_arm(payload: dict[str, Any], *, compute_strain: bool = True) -> dict[str, Any]:
+    """Run the shipped pose-validity checks on every stored pose."""
+    from docking_pro.pipeline.pose_validity import check_pose_from_pdbqt, posebusters_available
+
+    payload["pose_validity_checker"] = "posebusters" if posebusters_available() else "builtin"
+    for run in payload["runs"]:
+        if not run.get("poses") or not run.get("docked_pdbqt"):
+            continue
+        started = time.monotonic()
+        for pose in run["poses"]:
+            try:
+                verdict = check_pose_from_pdbqt(
+                    run["docked_pdbqt"],
+                    reference_smiles=run.get("native_smiles"),
+                    receptor_path=run.get("receptor_pdbqt"),
+                    box_center=run.get("box_center"),
+                    box_size=run.get("box_size"),
+                    model_index=int(pose["mode_index"]) - 1,
+                    compute_strain=compute_strain,
+                )
+                pose["validity"] = verdict.as_dict()
+            except Exception as exc:  # noqa: BLE001
+                pose["validity"] = {"valid": None, "error": str(exc)}
+        run["validity_seconds"] = round(time.monotonic() - started, 2)
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# Selection policies and scoring
+# ---------------------------------------------------------------------------
+
+
+def _ranks(values: Sequence[float | None], *, ascending: bool) -> list[float | None]:
+    """Competition ranks, ties sharing the best rank; ``None`` stays ``None``."""
+    present = [(i, v) for i, v in enumerate(values) if v is not None]
+    if not present:
+        return [None] * len(values)
+    order = sorted(present, key=lambda iv: iv[1], reverse=not ascending)
+    out: list[float | None] = [None] * len(values)
+    rank = 0
+    last: float | None = None
+    for position, (index, value) in enumerate(order, start=1):
+        if last is None or value != last:
+            rank = position
+            last = value
+        out[index] = float(rank)
+    return out
+
+
+def select_pose(run: dict[str, Any], policy: str) -> int | None:
+    """Index into ``run['poses']`` chosen by ``policy``, or ``None``.
+
+    Policies
+    --------
+    ``vina_top``
+        The shipped behaviour: the first mode, which is Vina's own best.
+    ``vinardo_top``
+        Best Vinardo rescore, poses unchanged.
+    ``consensus``
+        Mean of the Vina and Vinardo ranks over this complex's poses -
+        rank-based, never an average of two incompatible energy scales, the
+        same principle :mod:`docking_pro.pipeline.consensus` applies to
+        ligands.  Ties fall back to the Vina order.
+    ``valid_vina_top``
+        First mode (Vina order) whose pose-validity verdict is not ``False``.
+    ``valid_consensus``
+        Consensus restricted to poses whose validity verdict is not ``False``.
+    ``oracle``
+        The lowest-RMSD pose in the ensemble.  **Not a usable policy** - it
+        reads the answer - but it is the ceiling every selection lever is
+        working towards, and the gap to it says whether selection or search is
+        the binding constraint.
+    """
+    poses = run.get("poses") or []
+    if not poses:
+        return None
+
+    def is_invalid(pose: dict[str, Any]) -> bool:
+        verdict = pose.get("validity") or {}
+        return verdict.get("valid") is False
+
+    if policy == "vina_top":
+        return 0
+    if policy == "oracle":
+        scored = [(i, p["rmsd_angstrom"]) for i, p in enumerate(poses)
+                  if p.get("rmsd_angstrom") is not None]
+        return min(scored, key=lambda ip: ip[1])[0] if scored else None
+    if policy == "vinardo_top":
+        scored = [(i, (p.get("rescores") or {}).get("vinardo")) for i, p in enumerate(poses)]
+        scored = [(i, v) for i, v in scored if v is not None]
+        return min(scored, key=lambda ip: ip[1])[0] if scored else None
+    if policy in ("consensus", "valid_consensus"):
+        candidates = list(range(len(poses)))
+        if policy == "valid_consensus":
+            kept = [i for i in candidates if not is_invalid(poses[i])]
+            candidates = kept or candidates
+        vina_vals = [poses[i].get("vina_affinity") for i in candidates]
+        vinardo_vals = [(poses[i].get("rescores") or {}).get("vinardo") for i in candidates]
+        if all(v is None for v in vinardo_vals):
+            return candidates[0] if candidates else None
+        vina_ranks = _ranks(vina_vals, ascending=True)
+        vinardo_ranks = _ranks(vinardo_vals, ascending=True)
+        best_index: int | None = None
+        best_key: tuple[float, int] | None = None
+        for slot, pose_index in enumerate(candidates):
+            parts = [r for r in (vina_ranks[slot], vinardo_ranks[slot]) if r is not None]
+            if not parts:
+                continue
+            key = (statistics.fmean(parts), pose_index)
+            if best_key is None or key < best_key:
+                best_key, best_index = key, pose_index
+        return best_index
+    if policy == "valid_vina_top":
+        for index, pose in enumerate(poses):
+            if not is_invalid(pose):
+                return index
+        return 0
+    raise ValueError(f"Unknown selection policy {policy!r}")
+
+
+POLICIES = (
+    "vina_top", "vinardo_top", "consensus", "valid_vina_top", "valid_consensus", "oracle",
+)
+
+
+def score_policy(payload: dict[str, Any], policy: str) -> dict[str, Any]:
+    """Success rate and RMSD distribution for one selection policy.
+
+    The denominator is the number of complexes that produced an RMSD at all,
+    exactly as :mod:`benchmark_redocking` defines it, so these percentages sit
+    on the same base as the published one.  Complexes that errored or had no
+    usable ligand are counted and named separately, never dropped.
+    """
+    rmsds: list[float] = []
+    per_complex: list[dict[str, Any]] = []
+    errors: list[str] = []
+    no_ligand: list[str] = []
+    for run in payload["runs"]:
+        if run["status"] == "no_native_ligand":
+            no_ligand.append(run["pdb_id"])
+            continue
+        index = select_pose(run, policy)
+        poses = run.get("poses") or []
+        chosen = poses[index] if index is not None and 0 <= index < len(poses) else None
+        value = chosen.get("rmsd_angstrom") if chosen else None
+        if value is None:
+            errors.append(run["pdb_id"])
+            per_complex.append({"pdb_id": run["pdb_id"], "rmsd_angstrom": None,
+                                "mode_index": None, "status": run["status"],
+                                "detail": run.get("detail", "")[:160]})
+            continue
+        rmsds.append(float(value))
+        per_complex.append({
+            "pdb_id": run["pdb_id"],
+            "rmsd_angstrom": float(value),
+            "mode_index": chosen["mode_index"],
+            "success": float(value) < SUCCESS_RMSD_ANGSTROM,
+            "status": run["status"],
+        })
+    evaluated = len(rmsds)
+    passed = sum(1 for v in rmsds if v < SUCCESS_RMSD_ANGSTROM)
+    return {
+        "policy": policy,
+        "n_complexes": len(payload["pdb_ids"]),
+        "n_evaluated": evaluated,
+        "n_pass": passed,
+        "success_rate_pct": round(100.0 * passed / evaluated, 1) if evaluated else None,
+        "median_rmsd_angstrom": round(statistics.median(rmsds), 2) if rmsds else None,
+        "mean_rmsd_angstrom": round(statistics.fmean(rmsds), 2) if rmsds else None,
+        "best_rmsd_angstrom": round(min(rmsds), 2) if rmsds else None,
+        "worst_rmsd_angstrom": round(max(rmsds), 2) if rmsds else None,
+        "n_errors": len(errors),
+        "errors": errors,
+        "n_no_ligand": len(no_ligand),
+        "no_ligand": no_ligand,
+        "per_complex": per_complex,
+    }
+
+
+def wilson_interval(passed: int, total: int, z: float = 1.959963985) -> tuple[float, float]:
+    """95 % Wilson score interval, in percent.
+
+    Reported with every success rate because on these set sizes the interval
+    is wide enough to decide whether a difference means anything, and a bare
+    percentage invites a reader to believe it does.
+    """
+    if total == 0:
+        return (0.0, 0.0)
+    phat = passed / total
+    denom = 1 + z * z / total
+    centre = (phat + z * z / (2 * total)) / denom
+    half = (z * ((phat * (1 - phat) / total + z * z / (4 * total * total)) ** 0.5)) / denom
+    return (round(100 * max(0.0, centre - half), 1), round(100 * min(1.0, centre + half), 1))
+
+
+def summarize_arm(payload: dict[str, Any], policies: Sequence[str] = POLICIES) -> dict[str, Any]:
+    """Every selection policy scored against one arm's poses."""
+    results = {}
+    for policy in policies:
+        scored = score_policy(payload, policy)
+        if scored["n_evaluated"]:
+            low, high = wilson_interval(scored["n_pass"], scored["n_evaluated"])
+            scored["success_rate_ci95_pct"] = [low, high]
+        results[policy] = scored
+    timings = [r["seconds"] for r in payload["runs"] if r.get("seconds") is not None]
+    rescore_seconds = [
+        sum((r.get("rescore_seconds") or {}).values()) for r in payload["runs"]
+    ]
+    validity_seconds = [r.get("validity_seconds") or 0.0 for r in payload["runs"]]
+    pose_counts = [len(r.get("poses") or []) for r in payload["runs"] if r.get("poses")]
+    return {
+        "arm": payload["arm"],
+        "set": payload["set"],
+        "subset": payload.get("subset", "tuning"),
+        "settings": payload["settings"],
+        "cost": {
+            "dock_seconds_total": round(sum(timings), 1),
+            "dock_seconds_median_per_complex": round(statistics.median(timings), 1) if timings else None,
+            "rescore_seconds_total": round(sum(rescore_seconds), 1),
+            "validity_seconds_total": round(sum(validity_seconds), 1),
+            "wall_clock_seconds": payload.get("wall_clock_seconds"),
+            "monotonic_seconds": payload.get("monotonic_seconds"),
+            "median_poses_per_complex": statistics.median(pose_counts) if pose_counts else None,
+        },
+        "policies": results,
+    }
