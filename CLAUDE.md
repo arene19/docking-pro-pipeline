@@ -282,10 +282,15 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   files is therefore evidence about syntax only, never about a file surviving the edit that
   produced it; the master reported "28 changed .py files compile, 0 failures" on a merge
   with exactly this hole, having proved the check could reject bad syntax and never that it
-  could reject nothing at all. Pair it with a size floor:
-  `git ls-tree -r --long <ref> -- src tests | awk '$5 ~ /\.py$/ && $4+0 < 40 {print $4, $5}'`
-  (on main that prints the two legitimate `__init__.py` markers and nothing else — which is
-  also the control proving the probe can find something).
+  could reject nothing at all. Pair it with a size floor, and **give it no pathspec — the
+  pathspec is part of the instrument**:
+  `git ls-tree -r --long <ref> | awk '$5 ~ /\.py$/ && $4+0 < 40 {print $4, $5}'`
+  (on main that prints three `__init__.py` markers, one of them genuinely 0 bytes, and
+  nothing else — which is also the control proving the probe can find an empty file). The
+  first version of this very rule carried `-- src tests`, which covers 540 of main's 577
+  `.py` blobs and excluded the only 0-byte one in the repository, while the sentence it
+  supported said "main". Read a tracked tree, never the working tree: a working tree can
+  hold a file truncated thirty seconds ago and the committed tree cannot.
 - **`open(path, "w")` TRUNCATES before it validates its own arguments.** An illegal
   `newline=` raises `ValueError` — after the file is already 0 bytes. One chat destroyed
   `methods_export.py` this way and its own check printed "parses" on the wreckage, because
