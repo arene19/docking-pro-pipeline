@@ -509,3 +509,143 @@ def test_builder_writes_a_split_where_none_exists(tmp_path: Path, split: dict) -
     module = _builder_module()
     path = tmp_path / "absent.json"
     assert module.apply_freeze_guard(path, split) == split
+
+
+# ---------------------------------------------------------------------------
+# Guarding the machine window: checkpointing and fail-fast
+# ---------------------------------------------------------------------------
+
+
+class _FakeRedock:
+    """Stands in for RedockingResult without docking anything."""
+
+    def __init__(self, status: str = "error", detail: str = "Docking run failed: boom") -> None:
+        self.status = status
+        self.detail = detail
+        self.rmsd_angstrom = None
+        self.native_ligand_resname = "LIG"
+        self.native_ligand_chain = "A"
+        self.ligand_chemistry_source = "ccd"
+
+
+@pytest.fixture
+def stub_docking(monkeypatch, tmp_path: Path):
+    """Make run_arm reach its own bookkeeping without touching Vina."""
+    import docking_pro.pipeline.protein_prep as protein_prep
+    import docking_pro.validation.benchmark_redocking as redocking
+    import docking_pro.validation.receptor_validation as receptor_validation
+
+    fake_pdb = tmp_path / "FAKE.pdb"
+    fake_pdb.write_text("END\n", encoding="utf-8")
+    monkeypatch.setattr(protein_prep, "download_pdb", lambda pdb_id, dest: str(fake_pdb))
+    monkeypatch.setattr(
+        redocking, "discover_native_ligand",
+        lambda path: {"resname": "LIG", "chain": "A", "resnum": 1, "n_heavy": 20},
+    )
+    monkeypatch.setattr(
+        receptor_validation, "validate_target_redocking",
+        lambda *a, **k: _FakeRedock(),
+    )
+    return fake_pdb
+
+
+def test_fail_fast_stops_at_the_first_poseless_complex(stub_docking, split: dict) -> None:
+    """36 complexes that cannot dock cost a whole machine window; one is enough."""
+    from docking_pro.validation.pose_levers import run_arm
+
+    with pytest.raises(RuntimeError, match="produced no pose"):
+        run_arm(split["tuning"][:4], arm="t", fail_fast=True)
+
+
+def test_fail_fast_can_be_overridden(stub_docking, split: dict) -> None:
+    from docking_pro.validation.pose_levers import run_arm
+
+    payload = run_arm(split["tuning"][:2], arm="t", fail_fast=False)
+    assert payload["n_done"] == 2
+    assert payload["complete"] is True
+    assert all(r["status"] == "error" for r in payload["runs"])
+
+
+def test_checkpoint_is_rewritten_after_every_complex(
+    stub_docking, split: dict, tmp_path: Path
+) -> None:
+    """An arm interrupted at complex 30 must leave 29 results, not nothing."""
+    from docking_pro.validation.pose_levers import run_arm
+
+    seen: list[int] = []
+    checkpoint = tmp_path / "arms" / "t.json"
+
+    def spy(message: str) -> None:
+        if checkpoint.is_file():
+            seen.append(json.loads(checkpoint.read_text(encoding="utf-8"))["n_done"])
+
+    run_arm(split["tuning"][:3], arm="t", fail_fast=False,
+            checkpoint_path=checkpoint, progress=spy)
+    assert checkpoint.is_file()
+    assert json.loads(checkpoint.read_text(encoding="utf-8"))["n_done"] == 3
+    # The checkpoint was seen partway, not only at the end.
+    assert seen and min(seen) < 3
+
+
+def test_an_incomplete_arm_says_so(stub_docking, split: dict, tmp_path: Path) -> None:
+    """A partial arm must not read as a finished one in the report."""
+    from docking_pro.validation.pose_levers import run_arm, summarize_arm
+
+    checkpoint = tmp_path / "t.json"
+    run_arm(split["tuning"][:2], arm="t", fail_fast=False, checkpoint_path=checkpoint)
+    partial = json.loads(checkpoint.read_text(encoding="utf-8"))
+    # The last checkpoint written during the loop is the incomplete one.
+    assert "complete" in partial
+    partial["complete"] = False
+    assert summarize_arm(partial)["complete"] is False
+
+
+# ---------------------------------------------------------------------------
+# The claims finding, checked rather than asserted in prose
+# ---------------------------------------------------------------------------
+
+
+def test_the_published_19_span_13_protein_systems(pose_set: dict) -> None:
+    """The headline's denominator is 19 complexes but 13 independent systems."""
+    system_of = {c["pdb_id"]: c["protein_system"] for c in pose_set["complexes"]}
+    systems = {system_of[p] for p in PUBLISHED_19}
+    assert len(PUBLISHED_19) == 19
+    assert len(systems) == 13
+
+
+def test_the_five_collapsing_groups_are_the_ones_named_in_the_write_up(
+    pose_set: dict,
+) -> None:
+    system_of = {c["pdb_id"]: c["protein_system"] for c in pose_set["complexes"]}
+    grouped: dict[str, set[str]] = {}
+    for pdb_id in PUBLISHED_19:
+        grouped.setdefault(system_of[pdb_id], set()).add(pdb_id)
+    collapsing = {frozenset(v) for v in grouped.values() if len(v) > 1}
+    assert collapsing == {
+        frozenset({"1E66", "1GPK", "1H23"}),   # acetylcholinesterase
+        frozenset({"10GS", "2GSS"}),           # glutathione S-transferase P1-1
+        frozenset({"1HFS", "1SLN"}),           # stromelysin-1
+        frozenset({"1BCU", "1OYT"}),           # alpha-thrombin
+        frozenset({"1NVQ", "2BRB"}),           # Chk1
+    }
+
+
+def test_thrombin_pair_needs_connected_components_not_equal_accession_sets(
+    pose_set: dict,
+) -> None:
+    """1OYT carries a hirudin peptide and 1BCU does not, so their sets differ."""
+    system_of = {c["pdb_id"]: c["protein_system"] for c in pose_set["complexes"]}
+    assert system_of["1BCU"] == system_of["1OYT"]
+    assert "+" in system_of["1BCU"]  # the component spans more than one accession
+
+
+def test_published_misses_match_the_committed_2026_12_06_record() -> None:
+    """The write-up cites that run's outcomes; this checks it cites them right."""
+    results = (Path(__file__).resolve().parents[1]
+               / "docs" / "validation" / "2026-12-06" / "default_results.json")
+    assert results.is_file(), f"published record missing at {results}"
+    payload = json.loads(results.read_text(encoding="utf-8"))
+    summary = payload["summary"]["vina"]
+    assert summary["failed_complexes"] == ["10GS", "1H23", "1SLN", "4TMN"]
+    assert summary["no_ligand_complexes"] == ["1A30"]
+    assert summary["n_evaluated"] == 19 and summary["n_pass"] == 15

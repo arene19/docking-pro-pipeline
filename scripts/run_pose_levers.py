@@ -71,6 +71,8 @@ def cmd_dock(args: argparse.Namespace) -> int:
     print(f"Arm       : {args.arm}")
     print(f"Complexes : {len(pdb_ids)}")
     print(f"Overrides : dock={dock_overrides} prep={prep_overrides} workflow={workflow}")
+    path = _arm_path(args, args.arm)
+    print(f"Checkpoint: {path} (rewritten after every complex)")
     payload = run_arm(
         pdb_ids,
         arm=args.arm,
@@ -82,8 +84,9 @@ def cmd_dock(args: argparse.Namespace) -> int:
         prep_overrides=prep_overrides or None,
         workflow=workflow or None,
         progress=lambda message: print(message, flush=True),
+        checkpoint_path=path,
+        fail_fast=not args.no_fail_fast,
     )
-    path = _arm_path(args, args.arm)
     path.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
     print(f"\nwrote {path}")
     return 0
@@ -167,6 +170,8 @@ def main() -> int:
     dock.add_argument("--workflow", default=None, help="JSON merged into the workflow")
     dock.add_argument("--limit", type=int, default=None)
     dock.add_argument("--only", default=None, help="Comma-separated PDB ids (tuning subset only)")
+    dock.add_argument("--no-fail-fast", action="store_true",
+                      help="Keep going when the first complex produces no pose")
     dock.set_defaults(func=cmd_dock)
 
     rescore = sub.add_parser("rescore", parents=[common], help="Rescore an arm's stored poses - no re-docking")

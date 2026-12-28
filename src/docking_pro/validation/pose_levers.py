@@ -273,6 +273,8 @@ def run_arm(
     set_name: str = "casf2013_pose_v1",
     progress: Callable[[str], None] | None = None,
     skip_split_guard: bool = False,
+    checkpoint_path: str | Path | None = None,
+    fail_fast: bool = True,
 ) -> dict[str, Any]:
     """Redock each complex once and keep every pose it produced.
 
@@ -281,6 +283,16 @@ def run_arm(
     from the wrong site" is reproduced deterministically - a real mis-centred
     box is not a setting a user can dial, so it has to be simulated, and the
     displacement is recorded in the payload.
+
+    The machine this runs on is shared and an arm gets one window on it, so
+    two things guard the window rather than the run:
+
+    * ``checkpoint_path`` is rewritten after **every** complex. An arm that is
+      interrupted at complex 30 leaves 29 usable results instead of nothing,
+      and a window that ends early still buys something.
+    * ``fail_fast`` stops the arm when the **first** complex produces no pose
+      at all. A harness that cannot dock one complex cannot dock 36, and
+      finding that out at complex 36 costs the whole window.
     """
     from docking_pro.pipeline.grid_box import auto_box_from_native_ligand
     from docking_pro.pipeline.protein_prep import download_pdb
@@ -437,13 +449,62 @@ def run_arm(
         )
         runs.append(run)
 
+        if checkpoint_path is not None:
+            payload = _arm_payload(
+                arm, set_name, wanted, runs, started, started_monotonic,
+                padding, box_offset_angstrom, box_offset_axis, force_cubic_size,
+                dock_overrides, prep_overrides, workflow, complete=False,
+            )
+            Path(checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
+            Path(checkpoint_path).write_text(
+                json.dumps(payload, indent=1) + "\n", encoding="utf-8"
+            )
+
+        if fail_fast and index == 1 and not run.poses:
+            raise RuntimeError(
+                f"Stopping arm {arm!r} at the first complex: {pdb_id} produced no pose "
+                f"(status={run.status}). {run.detail[:300]} -- a harness that cannot dock "
+                "one complex will not dock the rest, and finding that out at the end costs "
+                "the whole machine window. Fix it and re-run; pass fail_fast=False to "
+                "override."
+            )
+
+    return _arm_payload(
+        arm, set_name, wanted, runs, started, started_monotonic,
+        padding, box_offset_angstrom, box_offset_axis, force_cubic_size,
+        dock_overrides, prep_overrides, workflow, complete=True,
+    )
+
+
+def _arm_payload(
+    arm: str,
+    set_name: str,
+    wanted: Sequence[str],
+    runs: Sequence[ComplexRun],
+    started: datetime,
+    started_monotonic: float,
+    padding: float,
+    box_offset_angstrom: float,
+    box_offset_axis: str,
+    force_cubic_size: float | None,
+    dock_overrides: dict[str, Any] | None,
+    prep_overrides: dict[str, Any] | None,
+    workflow: dict[str, Any] | None,
+    *,
+    complete: bool,
+) -> dict[str, Any]:
+    from docking_pro.pipeline.run_defaults import DEFAULT_DOCKING_PARAMS, DEFAULT_WORKFLOW
+    from docking_pro.workflow.run_manager import snapshot_environment_versions
+
     completed = datetime.now(timezone.utc)
     return {
         "schema_version": 1,
         "arm": arm,
         "set": set_name,
         "subset": "tuning",
-        "pdb_ids": wanted,
+        "complete": bool(complete),
+        "pdb_ids": list(wanted),
+        "n_done": len(runs),
         "started_at": started.isoformat(),
         "completed_at": completed.isoformat(),
         "wall_clock_seconds": round((completed - started).total_seconds(), 1),
@@ -456,10 +517,11 @@ def run_arm(
             "docking_params": {**DEFAULT_DOCKING_PARAMS, **(dock_overrides or {})},
             "receptor_prep_overrides": dict(prep_overrides or {}),
             "workflow_overrides": dict(workflow or {}),
+            "default_workflow": dict(DEFAULT_WORKFLOW),
             "success_rmsd_angstrom": SUCCESS_RMSD_ANGSTROM,
         },
         "environment": snapshot_environment_versions(),
-        "runs": [r.as_dict() for r in runs],
+        "runs": [r.as_dict() if isinstance(r, ComplexRun) else r for r in runs],
     }
 
 
@@ -735,6 +797,8 @@ def summarize_arm(payload: dict[str, Any], policies: Sequence[str] = POLICIES) -
         "arm": payload["arm"],
         "set": payload["set"],
         "subset": payload.get("subset", "tuning"),
+        "complete": payload.get("complete", True),
+        "n_done": payload.get("n_done", len(payload["runs"])),
         "settings": payload["settings"],
         "cost": {
             "dock_seconds_total": round(sum(timings), 1),

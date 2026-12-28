@@ -23,14 +23,75 @@ small to tune against:
   measures how well the settings were fitted to the test set. A professor who
   asks "how many complexes, and were they the ones you tuned on?" gets an
   answer that ends the conversation.
-* The 19 are not even 19 independent systems. Grouped by shared UniProt
-  accession they are **13**: 1E66/1GPK/1H23 are one acetylcholinesterase,
-  10GS/2GSS one glutathione S-transferase, 1HFS/1SLN one stromelysin-1,
-  1BCU/1OYT one thrombin, 1NVQ/2BRB one Chk1. A set of near-duplicates
-  flatters whatever is tuned on it, because one good pose generalises to its
-  own duplicates for free.
+* The 19 are not even 19 independent systems — see the finding below. A set
+  of near-duplicates flatters whatever is tuned on it, because one good pose
+  generalises to its own duplicates for free.
 
 So the set came first, the split came second, and only then the levers.
+
+## Finding: the published 78.9 % rests on 13 protein systems, not 19
+
+**This is a claims finding, not an accuracy finding.** The measurement is
+correct and this page does not dispute a single one of its RMSDs. What is
+wrong is how strong the figure reads: a reader who sees "19 complexes" counts
+19 independent chances to be wrong, and there are 13.
+
+Grouping the 19 by connected components over shared UniProt accessions — the
+same rule the expanded set uses, and the one the existing 20-complex set file
+already gestures at when it says "one complex per cluster where the source
+list contains near-duplicates":
+
+| Protein system | Complexes in the published 19 | UniProt |
+|---|---|---|
+| Acetylcholinesterase | **1E66, 1GPK, 1H23** | P04058 |
+| Glutathione S-transferase P1-1 | **10GS, 2GSS** | P09211 |
+| Stromelysin-1 (MMP-3) | **1HFS, 1SLN** | P08254 |
+| α-Thrombin | **1BCU, 1OYT** | P00734 (+P01050, P28506 on 1OYT) |
+| Serine/threonine-protein kinase Chk1 | **1NVQ, 2BRB** | O14757 |
+| Neuraminidase | 1F8D | P03472 |
+| Phenylethanolamine N-methyltransferase | 1HNN | P11086 |
+| Orotidine 5′-monophosphate decarboxylase | 1LOL | O26232 |
+| β-Trypsin | 1O3F | P00760 |
+| Thermolysin | 4TMN | P00800 |
+| α-Mannosidase II | 1PS3 | Q24451 |
+| cAMP-dependent protein kinase | 1Q8T | P00517, P61925, P63249 |
+| Heat shock protein HSP 90-α | 1YC1 | P07900 |
+
+Five systems contribute two or three complexes each; eight contribute one.
+1BCU and 1OYT are the case that is easy to miss: 1OYT is thrombin plus a
+hirudin peptide and 1BCU is thrombin alone, so their accession *sets* differ
+and only a connected-component grouping joins them.
+
+Three consequences worth stating plainly.
+
+1. **The effective denominator is smaller than the printed one.** The four
+   misses are 10GS, 1H23, 1SLN and 4TMN, and three of them sit in a system
+   that also contributed a pass — 10GS with 2GSS, 1H23 with 1E66 and 1GPK,
+   1SLN with 1HFS. Per-system the picture is coarser than per-complex, in both
+   directions. (Those outcomes are the 2026-12-06 run's, not a measurement of
+   mine; read back from the committed record
+   [`docs/validation/2026-12-06/default_results.json`](../validation/2026-12-06/default_results.json),
+   whose `failed_complexes` is exactly `["10GS", "1H23", "1SLN", "4TMN"]`.)
+2. **It makes the interval worse, not better.** 15/19 already carries a 95 %
+   Wilson interval of 56–92 %. Treating correlated complexes as independent
+   draws is the direction that *understates* an interval, so the true
+   uncertainty on this protocol is at least that wide.
+3. **It is the reason the expanded set groups by system at all.** The held-out
+   subset takes exactly one complex per system precisely so that its n and its
+   number of independent systems are the same number, and nobody has to do
+   this arithmetic again.
+
+**Recommendation on how to disclose it: a caveat beside the figure, not a
+footnote.** The denominator is part of the claim, so it belongs wherever the
+claim is printed — "78.9 % (15/19 complexes, 13 protein systems; 95 % CI
+56–92 %)" — rather than in a note a slide or a one-page labs summary can quote
+the headline without. A footnote is what lets the strong reading travel
+unaccompanied, which is the whole problem. The figure itself needs no change
+and no re-run.
+
+Where that disclosure lands is not decided here. `VALIDATION.md` and the labs
+guide were being edited by another chat when this was written, and this page
+deliberately leaves them alone.
 
 ## 1. The expanded set
 
