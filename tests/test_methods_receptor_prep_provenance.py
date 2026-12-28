@@ -267,6 +267,17 @@ def test_the_module_compares_the_sentinel_rather_than_quoting_it() -> None:
     So: the comparison is located as a ``Compare`` node against the imported
     name, and the forbidden literal is looked for only among string constants
     that are not docstrings. Prose may discuss either freely; code may not.
+    Comments are stronger still: they are not in the AST at all, so
+    ``run_manager``'s ``#:`` block explaining why the wording changed -- which
+    quotes the old one, wrapped across lines and interrupted by the comment
+    marker, where no text search finds it -- is invisible here by construction.
+
+    **Never point this at the module that defines the constant.** There the
+    assignment ``PREP_TIER_MISSING = "..."`` is itself a non-docstring string
+    constant, so the definition site fails by necessity. Checked: pointed at
+    ``run_manager.py`` this logic flags line 141, which is the definition. The
+    guard is for consumers, and a copy of it aimed at a producer reports a
+    defect that cannot be fixed.
     """
     import ast
     from pathlib import Path
