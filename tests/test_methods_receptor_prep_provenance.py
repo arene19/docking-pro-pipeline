@@ -247,32 +247,63 @@ def test_the_snapshot_distinguishes_absent_from_present(
 
 
 def test_the_module_compares_the_sentinel_rather_than_quoting_it() -> None:
-    """A source-level guard against re-coupling to the sentinel's wording.
+    """A guard against re-coupling to the sentinel's wording, read as code.
 
     ``PREP_TIER_MISSING`` was reworded by #183 while this branch was open --
     "not found on PATH" became "not on the prep PATH", because the first was
     accurate about ``clean_subprocess_env``'s PATH and read as "not installed"
     to everyone but its author. The clause survived that rename untouched,
-    which is the property being guarded here.
+    which is the property guarded here.
 
-    Asserting the absence of a literal would pass on a module that never
-    compared anything at all, so the presence of the comparison is asserted too.
+    **Parsed, not grepped.** An earlier version matched the text
+    ``"== PREP_TIER_MISSING"`` in the source, which a comment or docstring
+    satisfies just as well as a comparison -- so deleting the real comparison
+    and leaving prose describing it would have kept this test green. A peer
+    chat hit the mirror image the same afternoon: its guard asserted
+    ``"shutil.which" not in text`` and failed on its own docstring, which named
+    the old mechanism on purpose. Same root in both -- **a guard that compares
+    text instead of the thing the text refers to.**
 
-    Only the imported value is checked. An earlier version of this test also
-    asserted the absence of a second, hardcoded wording -- taken on relay as
-    "the incoming one". It happened to be right, and it was still a literal of
-    a string this test had not read from anywhere: exactly the coupling the
-    test exists to prevent, one level up.
+    So: the comparison is located as a ``Compare`` node against the imported
+    name, and the forbidden literal is looked for only among string constants
+    that are not docstrings. Prose may discuss either freely; code may not.
     """
+    import ast
     from pathlib import Path
 
     import docking_pro.export.methods_export as module
 
-    source = Path(module.__file__).read_text(encoding="utf-8")
-    assert "== PREP_TIER_MISSING" in source, "the clause must compare the imported constant"
-    assert PREP_TIER_MISSING not in source, (
-        f"the sentinel's wording {PREP_TIER_MISSING!r} is written out in the module, so a "
-        "reword would leave the comparison dead"
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+
+    compares = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Compare)
+        and any(
+            isinstance(c, ast.Name) and c.id == "PREP_TIER_MISSING" for c in node.comparators
+        )
+    ]
+    assert compares, (
+        "no Compare node tests the imported PREP_TIER_MISSING -- the clause either "
+        "stopped comparing it or now compares a copy of its text"
+    )
+
+    # Docstrings are prose and may quote anything; every other string constant is code.
+    docstrings = {
+        ast.get_docstring(node, clean=False)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    literals = [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and node.value not in docstrings
+    ]
+    assert PREP_TIER_MISSING not in literals, (
+        f"the sentinel's wording {PREP_TIER_MISSING!r} appears as a string literal in the "
+        "module, so a reword would leave the comparison dead"
     )
 
 
