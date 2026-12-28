@@ -1,0 +1,45 @@
+# The `wsl` stage of the Docker-free Windows route (docs/INSTALL_ROUTE_B_PLAN.md,
+# step 2): the customer image, made into a filesystem that `wsl --import` can
+# boot. Build it from the image you are releasing, never from a fresh build:
+#
+#   docker build -f Dockerfile.wsl --build-arg BASE_IMAGE=docking-pro:1.0.4 -t <tag> .
+#
+# scripts/wsl/export-rootfs.sh --apply-setup does exactly that, checks the
+# result really sits on that image, and exports it.
+#
+# Why a file of its own and not `FROM runtime AS wsl` at the foot of the
+# Dockerfile. `runtime` is the Dockerfile's last stage, and nothing that builds
+# it names a target: publish-image.sh, the CI build action, compose and
+# apply-ui-everywhere.ps1 all build the default, which is the last stage. A
+# `wsl` stage appended there would become the default, and every Docker
+# customer image would silently turn into this one -- /app/workspaces and the
+# rest replaced by symlinks to /var/lib/arene, which breaks the Docker route's
+# volume mounts. Here the Dockerfile is untouched, so a Docker-route build is
+# byte-identical by construction rather than by a test someone has to keep
+# passing. It also serves Dockerfile.gpu, which has no named stage to start
+# from: BASE_IMAGE=docking-pro-gpu:<version>.
+#
+# And why FROM the published image rather than a stage of the same build: the
+# rootfs must carry the same binaries as docking-pro-image.tar, so the same
+# scores (plan, "Runtime"). Built from that image, it does; rebuilt beside it,
+# it is a second build that merely hopes to match.
+
+# No `# syntax=` line, unlike the Dockerfile: that line makes BuildKit fetch its
+# frontend image from Docker Hub, which needs the registry and a credential
+# lookup. The first build of this file died in a credential lookup ("error
+# getting credentials ... 0xc0000142") that could not be reproduced outside a
+# build; whatever caused it, a release build should not need a registry it does
+# not use. RUN --mount needs only the frontend built into the engine, and this
+# stage builds FROM a local image.
+#
+# No default. A default tag is a stale image waiting to be exported.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+# Bind-mounted rather than copied, so no layer of the image ever holds the
+# scripts' delivery copies; distro-setup.sh installs serve and init-data where
+# they belong (/opt/arene/bin) and does the rest. See its header for each step.
+RUN --mount=type=bind,source=scripts/wsl,target=/tmp/arene-src \
+    ARENE_SERVE_SRC=/tmp/arene-src/serve.sh \
+    ARENE_INIT_SRC=/tmp/arene-src/init-data.sh \
+    bash /tmp/arene-src/distro-setup.sh

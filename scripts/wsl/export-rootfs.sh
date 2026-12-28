@@ -10,11 +10,17 @@
 #   * /etc/arene/env -- the image's own ENV, which `docker export` drops
 #     (spike finding 1). scripts/wsl/write-image-env.sh reads it back out of
 #     `docker image inspect`.
-#   * with --apply-setup, the `wsl` stage's own work
-#     (scripts/wsl/distro-setup.sh): the arene user, /etc/wsl.conf, serve, the
-#     seed and the data symlinks. Pass it when exporting from the plain
-#     runtime image; leave it off once the Dockerfile's `wsl` stage has done
-#     that at build time.
+#   * with --apply-setup, the `wsl` stage (Dockerfile.wsl), built on top of
+#     <image> itself: the arene user, /etc/wsl.conf, serve, the seed and the
+#     data symlinks (scripts/wsl/distro-setup.sh). Pass it when <image> is the
+#     customer image you are releasing -- the normal case. Leave it off only to
+#     export an image that is already a built `wsl` stage.
+#
+# Either way the rootfs records the id of <image>, the customer image, because
+# that is what the release gate compares with docking-pro-image.tar. With
+# --apply-setup the script refuses to export unless the built stage's layers
+# begin with exactly <image>'s layers: proof that the stage sits on that image
+# and not on another image that happened to carry its tag by build time.
 #
 # Gzip -1 is what the installer ships: 3.35 GB of tar becomes about 1.34 GB,
 # and `wsl --import` reads the .tar.gz directly on WSL 2.6.3 (spike result 2).
@@ -41,10 +47,13 @@ if [ -z "${image}" ] || [ -z "${out}" ]; then
 fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "${here}/../.." && pwd)"
 container="arene-rootfs-export-$$"
+stage_tag="arene-rootfs-stage:$$"
 workdir="$(mktemp -d)"
 cleanup() {
   docker rm -f "${container}" >/dev/null 2>&1 || true
+  docker image rm "${stage_tag}" >/dev/null 2>&1 || true
   rm -rf "${workdir}"
 }
 trap cleanup EXIT INT TERM
@@ -66,18 +75,28 @@ hostpath() {
 
 bash "${here}/write-image-env.sh" "${image}" "${workdir}/arene-env"
 
+# Pin the customer image by id before building anything on it.
+base_id="$(docker image inspect "${image}" --format '{{.Id}}')"
+
 if [ "${apply_setup}" -eq 1 ]; then
-  # The container's own command does the set-up and then deletes the delivery
-  # directory, so /tmp/arene never reaches the exported filesystem (serve lives
-  # at /opt/arene/bin/serve, installed by distro-setup.sh).
-  docker create --name "${container}" --entrypoint bash "${image}" \
-    -c 'set -e; ARENE_SERVE_SRC=/tmp/arene/serve.sh ARENE_INIT_SRC=/tmp/arene/init-data.sh bash /tmp/arene/distro-setup.sh; rm -rf /tmp/arene' \
-    >/dev/null
-  docker cp "$(hostpath "${here}")" "${container}:/tmp/arene" >/dev/null
-  say "running distro-setup.sh inside ${container}"
-  docker start -a "${container}"
-  [ "$(docker inspect -f '{{.State.ExitCode}}' "${container}")" = "0" ] \
-    || { echo "[export-rootfs] distro-setup.sh failed inside ${container}" >&2; exit 1; }
+  say "building the wsl stage (Dockerfile.wsl) on ${image} (${base_id:0:19})"
+  DOCKER_BUILDKIT=1 docker build -q \
+    -f "$(hostpath "${repo}/Dockerfile.wsl")" \
+    --build-arg "BASE_IMAGE=${image}" \
+    -t "${stage_tag}" \
+    "$(hostpath "${repo}")" >/dev/null
+  # The stage must sit on exactly the image we pinned. Its layer list is that
+  # image's list plus its own; anything else means the tag moved under us.
+  base_layers="$(docker image inspect "${image}" --format '{{range .RootFS.Layers}}{{println .}}{{end}}')"
+  stage_layers="$(docker image inspect "${stage_tag}" --format '{{range .RootFS.Layers}}{{println .}}{{end}}')"
+  if [ "$(docker image inspect "${image}" --format '{{.Id}}')" != "${base_id}" ] \
+     || [ "${stage_layers#"${base_layers}"}" = "${stage_layers}" ] \
+     || [ "${stage_layers}" = "${base_layers}" ]; then
+    echo "[export-rootfs] the wsl stage does not sit on ${image} (${base_id}); refusing to export" >&2
+    exit 1
+  fi
+  say "the stage sits on ${image}: its first $(printf '%s' "${base_layers}" | grep -c .) layers are the image's own"
+  docker create --name "${container}" "${stage_tag}" >/dev/null
 else
   docker create --name "${container}" "${image}" >/dev/null
 fi
@@ -88,7 +107,7 @@ say "wrote /etc/arene/env into ${container}"
 # `docker export` drops the image id as well as the ENV, and the release gate
 # has to be able to prove that this rootfs and docking-pro-image.tar are the
 # same build -- same binaries, same scores. So record it in the filesystem.
-image_id="$(docker image inspect "${image}" --format '{{.Id}}')"
+image_id="${base_id}"
 image_version="$(docker run --rm --entrypoint cat "${image}" /app/VERSION 2>/dev/null | tr -d '\r\n')"
 image_build_mode="$(docker run --rm --entrypoint cat "${image}" /app/.docking_pro_build_mode 2>/dev/null | tr -d '\r\n')"
 cat > "${workdir}/rootfs.json" <<JSON
