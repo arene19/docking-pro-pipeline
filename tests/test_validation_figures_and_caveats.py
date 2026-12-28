@@ -307,3 +307,26 @@ def test_anchors_into_validation_md_point_at_headings_that_exist(name: str) -> N
 
 def test_readme_does_not_claim_a_test_count_the_suite_outgrew() -> None:
     assert "~1,400 tests" not in _read(REPO_ROOT / "README.md")
+
+
+# -------------------------------------------- a claim scoped to what was measured
+
+
+def test_exact_reproducibility_is_scoped_to_the_pair_that_was_measured() -> None:
+    """Two runs on 2026-12-06 agreed to three decimals. Two sentences said more
+    than that pair supports ("These numbers reproduce exactly"; "comes out to three
+    decimal places every time we run it"). They are scoped to the pair, and the docs
+    say the wider claim has not been established. Withdrawing an unsupported claim
+    needs no new evidence; this pins that it stays withdrawn, and that nothing
+    asserts a counter-claim (no figure for the variation, and no cause)."""
+    validation, labs = _flat(DOCS / "VALIDATION.md"), _flat(DOCS / "VALIDATION_FOR_LABS.md")
+    assert "### These numbers reproduce exactly" not in _read(DOCS / "VALIDATION.md")
+    assert "comes out to three decimal places every time we run it" not in labs
+    assert "The 2026-12-06 pair reproduced to three decimals" in validation
+    for name, text in (("VALIDATION.md", validation), ("VALIDATION_FOR_LABS.md", labs)):
+        assert "has not been established" in text.replace("**", ""), name
+        assert "2026-12-06" in text, name
+    # What must NOT be written: a number from a re-run, or a named cause.
+    for text in (validation, labs):
+        assert "n_cpu" not in text
+        assert "15 -> 17" not in text and "15 → 17" not in text

@@ -32,8 +32,9 @@ disagrees with those files, the files are right; please tell us.
    narrower than 19 suggests: the 19 complexes come from only **13 different
    proteins**. The true rate could plausibly be anywhere from 54 % to 94 % (the
    95 % Clopper-Pearson interval is 54.4–93.9 %), and even that range assumes
-   19 independent tests, which they are not quite. The same
-   result comes out to three decimal places every time we run it. **Read 78.9 %
+   19 independent tests, which they are not quite. Two runs of the
+   set on 2026-12-06 agreed to three decimal places; whether that holds across
+   machines, loads and configurations has not been established. **Read 78.9 %
    as a floor, not as the current number:** it was measured on 2026-12-06 on a
    receptor-preparation path weaker than the one the product now ships, and it
    has not been re-measured since — see

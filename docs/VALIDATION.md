@@ -313,12 +313,19 @@ Python 3.11.16, Linux x86_64 (WSL2), CPU only. Wall clock 11 minutes for
 complexes come from 13 distinct proteins, so read that interval as a lower bound
 on the uncertainty — see [Where it does worse](#where-it-does-worse).
 
-### These numbers reproduce exactly
+### The 2026-12-06 pair reproduced to three decimals
 
-The set was run twice, from scratch, in two separate workspaces with the same
-command. **Every one of the 19 RMSDs matched to three decimals.** That is the
-bar a published number has to clear, and it took a fix to reach — see
+The set was run twice on 2026-12-06, from scratch, in two separate workspaces with
+the same command. **Every one of the 19 RMSDs matched to three decimals.** That is
+the bar a published number has to clear, and it took a fix to reach — see
 [Reproducibility](#reproducibility-and-what-had-to-be-fixed-to-get-it) below.
+
+**What this establishes, and what it does not.** It is a statement about that pair
+of runs, and it is what the `reproducibility` block in
+[`latest.json`](validation/latest.json) is derived from. Reproducibility across
+machines, loads and configurations has **not** been established, and this page does
+not claim it. An earlier version of this section was headed "These numbers
+reproduce exactly", which said more than one pair of runs supports.
 
 ### GNINA could not be benchmarked at all
 
