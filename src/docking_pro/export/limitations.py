@@ -74,8 +74,10 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "PLIP_Status on the same row says which it is: 'ok' means profiling ran and the cell "
     "reports what it found, with 'none detected' where it found nothing; 'failed' means it ran "
     "and errored, so nothing was measured; 'not measured' means no interaction profile exists "
-    "for this run at all -- either none was asked for, or profiling was enabled and produced "
-    "none, which the run warnings name; 'no profile' means profiling produced profiles but "
+    "for this run at all -- nobody asked for one (the default), or the tier refused the one "
+    "that was asked for, or profiling was enabled and produced none; every case but the "
+    "default names itself in this run's warnings; 'no profile' means profiling produced "
+    "profiles but "
     "none for this pose; 'not recorded' means the run predates the flag that would say. Only "
     "'none detected' is a measured absence. The status is read from what the run RECORDED, "
     "never from what its config asked for.",

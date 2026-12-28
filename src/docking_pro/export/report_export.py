@@ -212,9 +212,25 @@ PLIP_NONE_DETECTED = "none detected"
 #: forgot to switch it on, when they switched it on and it degraded silently.
 #: A cell must not assert what nobody established; that is F4's own mistake.
 #: What False always guarantees is that nothing was measured, so say that, and
-#: leave which-of-the-two to the run warnings, which name it (#156's
-#: ``plip_unavailable_warning``: "because nothing was measured, not because
-#: nothing was found").
+#: leave WHICH cause to the run warnings. Enumerated rather than counted, because
+#: a tally in a comment rots and this one is the contract between two PRs --
+#: #156's author caught an earlier draft saying "which-of-the-two", and checking
+#: against the orchestrator showed even their own count of three was only their
+#: own function's branches. Post-#156 a False means one of:
+#:   1. nobody asked -- ``run_enable_plip: False``, the shipped default; no
+#:      warning, and none is wanted, or every run would carry one;
+#:   2. a direct request the tier refused -> ``plip_tier_downgrade_warning``;
+#:   3. the H-bond filter path the tier refused ->
+#:      ``plip_hbond_tier_downgrade_warning``;
+#:   4. enabled, but the PLIP package is absent -- every install that is not the
+#:      Docker image -> ``plip_unavailable_warning(installed=False)``;
+#:   5. enabled, but no pose was available to profile -> the same warning's
+#:      ``attempted == 0`` branch;
+#:   6. enabled, ran, produced nothing for any pose -> its third branch.
+#: Every one but the first names itself in ``manifest.json``'s warnings, which
+#: ``build_run_caveats`` reads back into the CSV, PDF and methods text. Checked
+#: against ``origin/claude/plip-profiled-records-the-outcome``, not assumed:
+#: both downgrades fire under ``not enable_plip``, so they land here too.
 PLIP_STATUS_NOT_MEASURED = "not measured"
 PLIP_STATUS_NO_PROFILE = "no profile"
 PLIP_STATUS_UNRECORDED = "not recorded"

@@ -118,7 +118,7 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
   |---|---|---|
   | `ok` | Profiling ran and reported on this pose | **Yes** — residues, or `none detected` where it found none |
   | `failed` | Profiling ran and errored (`PLIP_Error` in the profile) | No — nothing was measured |
-  | `not measured` | No interaction profile exists for this run at all: either none was asked for (the default), or profiling was enabled and produced none — the run warnings name which | No — nothing was measured |
+  | `not measured` | No interaction profile exists for this run at all: nobody asked for one (the default), or the tier refused the one that was asked for, or profiling was enabled and produced none (no PLIP package, no pose to profile, or no result for any pose). Every case but the default names itself in this run's warnings | No — nothing was measured |
   | `no profile` | Profiling produced profiles, but none for this pose | No — a gap, worth chasing |
   | `not recorded` | The run predates the flag that would say | Unknown — stated rather than guessed |
 
