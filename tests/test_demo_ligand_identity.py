@@ -103,3 +103,89 @@ def test_the_old_wrong_aspirin_is_refused() -> None:
     """The guard would have caught the string that shipped for three weeks."""
     mol = Chem.MolFromSmiles("CC(=C)OC(=O)C1=CC=CC=C1C(=O)O")
     assert CalcMolFormula(mol) == "C11H10O4" != EXPECTED["aspirin"]
+
+
+# --- Printed numbers must come from the SMILES beside them -----------------
+#
+# The removed sample_report_pack printed MW 180.2 for "aspirin" and 308.3 for
+# "warfarin_S": the correct masses of the real drugs. The SMILES in the same
+# rows were other molecules (206.20 and 218.21 Da), so the numbers were never
+# computed from them. A formula table cannot catch that, so every shipped CSV
+# that prints a molecular weight next to a SMILES is recomputed here.
+
+_SMILES_COLUMNS = {"smiles", "canonical_smiles"}
+_MW_COLUMNS = {"mw", "molwt", "mol_wt", "molecular_weight", "molecularweight"}
+
+
+def _shipped_csvs() -> list[Path]:
+    found: list[Path] = []
+    for top in ("data", "src"):
+        found.extend(p for p in (ROOT / top).rglob("*.csv") if "tests" not in p.parts)
+    return sorted(found)
+
+
+def _columns(header: list[str], wanted: set[str]) -> str | None:
+    for name in header:
+        if name.strip().lower() in wanted:
+            return name
+    return None
+
+
+def _tolerance(printed: str) -> float:
+    """Half a unit in the last printed digit, plus RDKit/PubChem atomic-weight slack."""
+    decimals = len(printed.split(".", 1)[1]) if "." in printed else 0
+    return 0.5 * 10 ** (-decimals) + 0.02
+
+
+def _mw_mismatches(rows: list[dict[str, str]], smiles_col: str, mw_col: str) -> list[str]:
+    from rdkit.Chem import Descriptors
+
+    bad = []
+    for i, row in enumerate(rows, start=2):
+        printed = (row.get(mw_col) or "").strip()
+        smiles = (row.get(smiles_col) or "").strip()
+        if not printed or not smiles:
+            continue
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            bad.append(f"line {i}: SMILES {smiles!r} does not parse")
+            continue
+        # Descriptors may be reported on the neutral parent of a shipped ion.
+        candidates = {Descriptors.MolWt(mol), Descriptors.MolWt(rdMolStandardize.Uncharger().uncharge(mol))}
+        if not any(abs(float(printed) - mw) <= _tolerance(printed) for mw in candidates):
+            bad.append(f"line {i}: prints MW {printed} but {smiles} is {min(candidates):.2f}")
+    return bad
+
+
+def _csv_rows(path: Path) -> tuple[list[str], list[dict[str, str]]]:
+    with open(path, encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        return list(reader.fieldnames or []), list(reader)
+
+
+def test_the_csv_scan_sees_the_shipped_ligand_files() -> None:
+    """The scan must reach the shipped SMILES files, or it checks nothing."""
+    with_smiles = [p for p in _shipped_csvs() if _columns(_csv_rows(p)[0], _SMILES_COLUMNS)]
+    names = {p.name for p in with_smiles}
+    assert {"demo_ligands.csv", "batch_ligand_template.csv", "drug_like_mini.csv"} <= names
+
+
+@pytest.mark.parametrize("path", _shipped_csvs(), ids=lambda p: str(p.relative_to(ROOT)))
+def test_a_printed_molecular_weight_matches_its_own_smiles(path: Path) -> None:
+    header, rows = _csv_rows(path)
+    smiles_col, mw_col = _columns(header, _SMILES_COLUMNS), _columns(header, _MW_COLUMNS)
+    if not (smiles_col and mw_col):
+        pytest.skip("no SMILES and MW columns together")
+    bad = _mw_mismatches(rows, smiles_col, mw_col)
+    assert not bad, f"{path.relative_to(ROOT)}: numbers not computed from the SMILES beside them: {bad}"
+
+
+def test_the_removed_sample_pack_would_have_failed() -> None:
+    """The rows shipped from 2026-12-06 to 2026-12-28 are refused, both of them."""
+    rows = [
+        {"Name": "warfarin_S", "SMILES": "CC(=O)O[C@H]1CC(=O)c2ccccc2C1=O", "MW": "308.3"},
+        {"Name": "aspirin", "SMILES": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O", "MW": "180.2"},
+    ]
+    assert len(_mw_mismatches(rows, "SMILES", "MW")) == 2
+    fixed = [{"SMILES": "CC(=O)OC1=CC=CC=C1C(=O)O", "MW": "180.2"}]
+    assert _mw_mismatches(fixed, "SMILES", "MW") == []
