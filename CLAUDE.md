@@ -152,6 +152,22 @@ reading files.
 - **Register the base commit beside any pre-registered count.** A count that matches its
   prediction feels like confirmation: one leg matched 3989/61/0 exactly and was unusable,
   sixteen PRs having landed during its queue wait.
+- **A baseline leg resolves its base at run time — `MAIN=$(git rev-parse origin/main)` —
+  never a literal in the script.** `folded-leg.sh` carried `git worktree add --detach
+  "$MAIN" 06006ba` and printed "base 06006ba" into the ticket, the owner file and the leg
+  header; run hours later it measured a main 18 merges and 52 files stale, and the
+  4285 -> 4587 collect delta then credited one PR with eighteen other PRs' tests. **A
+  hardcoded base does not fail — it silently answers a different question**, and the answer
+  flatters whatever you are testing. Verify the tree is what you think with
+  `git log -1 --format='%P'`: the parents are the claim.
+- **A collect delta is evidence about a PR only when both legs share a base.** Otherwise
+  count per file: `grep -c "tests/<file>\.py::"` over each collect leg. A per-file count
+  survives a moved base; an aggregate does not.
+- **A `D` in `git diff A B` is not a deletion by B.** Two dots compare endpoints, so a file
+  added on main after the branch forked reads as the branch deleting it — this fired on the
+  very file a stranded-PR repair had just restored. The merge is three-way and keeps it.
+  Check `git merge-base A B`, then read the merge result itself
+  (`git cat-file -e <merged-tree>:<path>`), never the two-dot diff.
 - **Re-check every PR head against the tree before merging.** Docs-only delta: say so and
   merge. Code delta: it does not merge on that leg's result.
 - **Two PRs can be coupled through a CLAIM, not a file** — disjointness, a clean merge and
