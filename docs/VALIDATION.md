@@ -244,7 +244,7 @@ Two qualifications on these numbers that the redocking results do not carry:
   one thread is not something we can afford to repeat. So a re-run can move a
   score in its last decimals, and that can reorder compounds that were already
   near-ties. It will not move a 0.9 AUC to 0.6, but do not expect the AUCs
-  below to repeat to three decimals the way the RMSDs do.
+  below to repeat to three decimals.
 - **The seconds reported here are VM-active seconds, not elapsed time.** The
   harness times with `time.monotonic()`, which does not advance while the
   Docker VM is suspended. The host slept partway through this run, so the
@@ -822,15 +822,19 @@ Exit 0 if every gate that ran passed, 1 if any failed.
 
 ### On every pull request — `validation-smoke-gate` (ci.yml)
 
-Runs a four-complex redocking subset **twice**, in two clean workspaces, at
-identical settings, and fails if **any** RMSD differs at three decimals.
+Runs a four-complex redocking subset **twice on one machine**, in two clean
+workspaces, at identical settings, and fails if **any** RMSD differs at three
+decimals.
 
-This is the cheap half, and deliberately the half that runs per PR. Exact
-reproducibility is the strongest claim on this page and it took three separate
-fixes to nondeterministic receptor preparation to earn (see
-[Reproducibility](#reproducibility-and-what-had-to-be-fixed-to-get-it)). A
-dependency bump can destroy it in one line, and only a repeat run can see
-that. ~15 minutes.
+This is the cheap half, and deliberately the half that runs per PR. It checks
+**same-machine repeatability** and nothing wider: that is what the three
+separate fixes to nondeterministic receptor preparation earned, shown on the
+2026-12-06 pair (see
+[Reproducibility](#reproducibility-and-what-had-to-be-fixed-to-get-it)).
+Repeatability across machines, loads and configurations has not been
+established, and this gate does not test it. A dependency bump can destroy
+same-machine repeatability in one line, and only a repeat run can see that.
+~15 minutes.
 
 The gate pins `--n-cpu 1`: AutoDock Vina is only bit-reproducible for a given
 seed when single-threaded, so without it the gate would fail on thread

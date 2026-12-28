@@ -330,3 +330,19 @@ def test_exact_reproducibility_is_scoped_to_the_pair_that_was_measured() -> None
     for text in (validation, labs):
         assert "n_cpu" not in text
         assert "15 -> 17" not in text and "15 → 17" not in text
+
+
+def test_the_release_gate_section_does_not_point_confidence_at_the_unsupported_claim() -> None:
+    """The worst of the three: "Exact reproducibility is the strongest claim on this
+    page" told a reader to rely on this above everything else, which is the claim with
+    the least support. No superlative replaces it; the section says what the three
+    fixes earned (same-machine repeatability, on the 2026-12-06 pair), says the gate
+    runs on one machine, and says wider repeatability has not been established."""
+    text = _flat(DOCS / "VALIDATION.md")
+    assert "strongest claim on this page" not in text
+    assert "the way the RMSDs do" not in text, "that clause borrowed the RMSDs' property by analogy"
+    gate = text.split("validation-smoke-gate", 1)[1].split("### Nightly", 1)[0].replace("**", "")
+    assert "twice on one machine" in gate
+    assert "same-machine repeatability" in gate
+    assert "has not been established" in gate and "does not test it" in gate
+    assert "strongest" not in gate
