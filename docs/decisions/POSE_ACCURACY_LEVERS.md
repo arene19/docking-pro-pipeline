@@ -403,6 +403,29 @@ set means anything. It is also a product question in its own right: a published
 accuracy figure that a customer cannot reproduce on their own machine is a
 support problem, not just a statistical one.
 
+**Why this reorders the whole study.** Every lever number on this set is, until
+the floor is measured, *unfalsifiable*: a lever that moves the count by one
+complex cannot be told from the thread count moving it by one. Ten points of
+run-to-run movement is wider than most of the levers this study was set up to
+evaluate - box padding, conformer count, `num_modes` - so measuring them first
+would produce numbers that look like findings and are not, which is worse than
+having none. The noise floor therefore goes first, and the replicate is cheap:
+six complexes, twice at `n_cpu=1` and twice at the shipped default, about ten
+minutes.
+
+Two consequences follow, and neither is this branch's to take:
+
+* **What the product may claim is a separate decision that follows the number.**
+  `docs/VALIDATION.md` is untouched by this branch and stays that way. A lab
+  that cannot reproduce a figure we publish - on its own machine, from our pack,
+  with our seed - is the same class of defect as a claim the software does not
+  support, except that it is a number rather than a sentence. It is not fixed by
+  editing the number.
+* **If pinning `n_cpu` turns out to be the fix, it is a shipped-default change
+  and gets its own PR.** A default that changes reproducibility for every
+  customer should not ride in on a benchmark branch, where it would be reviewed
+  as part of a measurement rather than as the product change it is.
+
 ### 4.4 Cost
 
 | Phase | Total | Per complex |
