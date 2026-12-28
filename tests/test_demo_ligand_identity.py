@@ -36,8 +36,34 @@ EXPECTED = {
     "warfarin_S": "C19H16O4",
     "ethanol": "C2H6O",
 }
-# Stereocentres a name promises: warfarin_S is (S)-warfarin.
-EXPECTED_CIP = {"warfarin_S": "S"}
+# Stereocentres a name promises: warfarin_S is (S)-warfarin. ``?`` means the
+# name promises *no* stereochemistry -- ibuprofen ships as the racemate, and
+# pinning that is what makes a silent switch to one enantiomer fail.
+EXPECTED_CIP = {"warfarin_S": "S", "ibuprofen": "?"}
+
+# Full standard InChIKeys. A formula cannot tell two isomers apart: aspirin's
+# para and meta isomers, and methyl 2-(formyloxy)benzoate, are all C9H8O4 at
+# 180.16 Da, so they pass both the formula table above and the MW scan below
+# while being different compounds. The InChIKey's first block fixes the
+# connectivity, its second the stereochemistry and isotopes, its last character
+# the protonation -- which is why ``docking_pro.registry.identity`` already keys
+# every registered compound on exactly this string. The guard over the data we
+# ship should not use a weaker notion of identity than the registry does.
+#
+# Provenance, because it decides what a failure here means:
+#   aspirin    -- PubChem CID 2244, and independently already present in this
+#                 repo at tests/test_compound_registry_migration.py.
+#   ibuprofen  -- PubChem CID 3672, the racemate (no stereo layer).
+#   ethanol    -- PubChem CID 702.
+#   warfarin_S -- skeleton from PubChem CID 54678486; its stereo layer is
+#                 corroborated here by RDKit's own CIP assignment reading 'S'
+#                 (see EXPECTED_CIP), not by a second external lookup.
+EXPECTED_INCHIKEY = {
+    "aspirin": "BSYNRYMUTXBXSQ-UHFFFAOYSA-N",
+    "ibuprofen": "HEFNNWSXXWATRW-UHFFFAOYSA-N",
+    "warfarin_S": "PJVWKTKQMONHTI-HNNXBMFYSA-N",
+    "ethanol": "LFQSCWFLJHTTHZ-UHFFFAOYSA-N",
+}
 
 
 def _from_default_yaml() -> list[tuple[str, str, str]]:
@@ -95,8 +121,107 @@ def test_each_ligand_is_the_molecule_its_name_says(source: str, name: str, smile
         f"{source}: {name!r} is {formula} ({smiles}), but {name} is {EXPECTED[name]}"
     )
     if name in EXPECTED_CIP:
-        centres = [label for _, label in Chem.FindMolChiralCenters(mol, useLegacyImplementation=False)]
+        # includeUnassigned, or a centre drawn flat reports as no centre at all
+        # and "ibuprofen: ?" could never be checked.
+        centres = [
+            label
+            for _, label in Chem.FindMolChiralCenters(
+                mol, useLegacyImplementation=False, includeUnassigned=True
+            )
+        ]
         assert centres == [EXPECTED_CIP[name]], f"{source}: {name} stereocentres are {centres}"
+
+
+@pytest.mark.parametrize("source,name,smiles", SHIPPED, ids=lambda v: str(v)[:40])
+def test_each_ligand_is_the_exact_structure_not_merely_the_right_formula(
+    source: str, name: str, smiles: str
+) -> None:
+    """Pin the full standard InChIKey, the key the registry itself uses.
+
+    This is what closes the isomer hole the formula table leaves open, and it
+    also makes the five shipped sources agree *structurally* rather than merely
+    weighing the same: every source carrying a given name must now resolve to
+    one key.
+    """
+    assert name in EXPECTED_INCHIKEY, (
+        f"{source}: {name!r} has no expected InChIKey in EXPECTED_INCHIKEY; "
+        "look the compound up and add it"
+    )
+    mol = Chem.MolFromSmiles(smiles)
+    assert mol is not None, f"{source}: {name} SMILES {smiles!r} does not parse"
+    parent = rdMolStandardize.Uncharger().uncharge(mol)
+    key = Chem.MolToInchiKey(parent)
+    assert key == EXPECTED_INCHIKEY[name], (
+        f"{source}: {name!r} is {key} ({smiles}), but {name} is "
+        f"{EXPECTED_INCHIKEY[name]}"
+    )
+
+
+# Molecules that pass the formula table and the MW scan and are still not the
+# compound. Measured, not supposed: every one is C9H8O4 at 180.16 Da.
+FORMULA_BLIND_SPOTS = {
+    "para isomer (4-acetoxybenzoic acid)": "CC(=O)OC1=CC=C(C=C1)C(=O)O",
+    "meta isomer (3-acetoxybenzoic acid)": "CC(=O)OC1=CC=CC(=C1)C(=O)O",
+    "methyl 2-(formyloxy)benzoate": "COC(=O)C1=CC=CC=C1OC=O",
+}
+
+
+@pytest.mark.parametrize("label,smiles", sorted(FORMULA_BLIND_SPOTS.items()))
+def test_a_formula_match_is_not_an_identity_match(label: str, smiles: str) -> None:
+    """The gap this file closes, stated as a test rather than as a comment.
+
+    Each of these would have passed the formula check for aspirin, and the
+    printed-MW scan too, because it genuinely has aspirin's formula and mass.
+    Only the InChIKey separates them.
+    """
+    from rdkit.Chem import Descriptors
+
+    mol = Chem.MolFromSmiles(smiles)
+    assert mol is not None, f"{label} does not parse"
+    parent = rdMolStandardize.Uncharger().uncharge(mol)
+
+    assert CalcMolFormula(parent) == EXPECTED["aspirin"], f"{label} is not C9H8O4"
+    assert Descriptors.MolWt(parent) == pytest.approx(180.16, abs=0.01)
+    assert Chem.MolToInchiKey(parent) != EXPECTED_INCHIKEY["aspirin"]
+
+
+def test_the_wrong_enantiomer_is_refused() -> None:
+    """A stereo swap keeps the formula, the mass and the InChIKey skeleton."""
+    from rdkit.Chem import Descriptors
+
+    shipped = dict((n, s) for _, n, s in SHIPPED)["warfarin_S"]
+    flipped = shipped.replace("[C@@H]", "[C@H]")
+    assert flipped != shipped, "the stereo marker moved; update this test"
+
+    mol = Chem.MolFromSmiles(flipped)
+    parent = rdMolStandardize.Uncharger().uncharge(mol)
+    key = Chem.MolToInchiKey(parent)
+
+    assert CalcMolFormula(parent) == EXPECTED["warfarin_S"]
+    assert Descriptors.MolWt(parent) == pytest.approx(308.33, abs=0.01)
+    assert key.split("-")[0] == EXPECTED_INCHIKEY["warfarin_S"].split("-")[0]
+    assert key != EXPECTED_INCHIKEY["warfarin_S"]
+
+
+def test_the_registry_resolves_every_demo_ligand_to_the_same_compound() -> None:
+    """The product's own normalisation must agree with the table above.
+
+    ``compound_identity`` is what the registry keys compounds on, and nothing
+    else checks it against a real drug. If its desalting, uncharging or
+    canonicalisation ever changes behaviour, the demo ligands are where a lab
+    would see it first.
+    """
+    from docking_pro.registry.identity import compound_identity
+
+    for name, expected in EXPECTED_INCHIKEY.items():
+        smiles = dict((n, s) for _, n, s in SHIPPED).get(name)
+        if smiles is None:
+            continue
+        identity = compound_identity(smiles)
+        assert identity.inchikey == expected, (
+            f"registry resolves {name!r} to {identity.inchikey}, table says {expected}"
+        )
+        assert identity.skeleton == expected.split("-")[0]
 
 
 def test_the_old_wrong_aspirin_is_refused() -> None:

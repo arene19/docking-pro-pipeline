@@ -111,6 +111,31 @@ def api_identity_enforced() -> bool:
     only paid *features* lapse. The lapse is required — not the bare opt-in — so
     an install that never had a license, and so could never mint per-user keys,
     is not locked out of its own shared key.
+
+    **A downgrade is not a lapse, and used to reach the same inversion.** An
+    install that was Enterprise, minted per-user keys, kept the opt-in set and
+    now holds a *current* Pro key has lapsed nothing: ``api_rbac_active()`` is
+    False because it follows the tier, and ``license_lapsed()`` is False
+    because the key verifies. Enforcement therefore switched off while the
+    per-user keys it protects still existed — the shared key was accepted,
+    those keys were refused with 401, and every ``caller is None`` gate opened.
+    The paragraph above does not reach that install, because it *did* hold a
+    license and *did* mint keys.
+
+    So the discriminating fact is not the license at all: it is whether
+    per-user keys exist. An install that has them provably minted them, which
+    required Enterprise, whatever its licence says today. Enforcement survives
+    for as long as they do, and this touches no tier logic. It still engages
+    only under the admin's own ``DOCKING_PRO_SSO_ENABLED`` opt-in, so the
+    never-licensed install above keeps its shared key.
+
+    Not cached, though this runs on every request. An install with no keys
+    answers from ``is_file()`` without opening anything, and an install that
+    has them was about to open the same database in
+    :func:`lookup_user_api_key` regardless — which calls ``init_team_db()``,
+    so the marginal cost is one connection on a path that already makes one.
+    A cache here would have to be stale in the loosening direction to be worth
+    anything, and a process-global one leaks between tests.
     """
     if api_rbac_active():
         return True
@@ -118,7 +143,11 @@ def api_identity_enforced() -> bool:
         return False
     from docking_pro.licensing.license_manager import license_lapsed
 
-    return license_lapsed()
+    if license_lapsed():
+        return True
+    from docking_pro.db.workspace_db import has_live_user_api_keys
+
+    return has_live_user_api_keys()
 
 
 def _identity_gate_bypassed(caller: "ApiCaller | None") -> bool:
