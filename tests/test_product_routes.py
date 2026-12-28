@@ -208,6 +208,45 @@ def _signed(body: dict, private_b64: str) -> bytes:
     return json.dumps(sign_manifest(body, private_b64)).encode()
 
 
+def test_an_http_manifest_address_off_this_computer_is_never_asked(client, monkeypatch) -> None:
+    """Over plain http an attacker on the path can replay an old signed manifest for ever."""
+    from docking_pro.api import product_routes
+
+    calls: list[object] = []
+    monkeypatch.setattr(product_routes.urllib.request, "urlopen", lambda *a, **k: calls.append(a) or None)
+    monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", "http://updates.example.test/latest.json")
+    body = client.post("/ui/product/update-check", headers=HEADERS).json()
+    assert body["status"] == "error"
+    assert "https://" in body["message"]
+    assert body["update_available"] is False
+    assert calls == [], "nothing was fetched"
+
+
+def test_an_announce_only_manifest_offers_the_pack_link(client, monkeypatch, update_key, tmp_path) -> None:
+    """The Docker-pack release: no payloads, a link to the pack, verified like any other."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import build_update_manifest as bum
+
+    priv, pub = update_key
+    out = tmp_path / "latest.json"
+    assert bum.main(
+        ["1.1.0", "--download-url", "https://example.test/docking-pro-pro-v1.1.0.zip", "--private-key", priv, "--output", str(out)]
+    ) == 0
+    server = _Server(out.read_bytes())
+    try:
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_MANIFEST_URL", f"{server.url}/latest.json")
+        monkeypatch.setenv("DOCKING_PRO_UPDATE_PUBLIC_KEY", pub)
+        body = client.post("/ui/product/update-check", headers=HEADERS).json()
+    finally:
+        server.close()
+    assert body["status"] == "ok" and body["verified"] is True
+    assert body["update_available"] is True and body["latest_version"] == "1.1.0"
+    assert body["download_url"] == "https://example.test/docking-pro-pro-v1.1.0.zip"
+
+
 def test_update_checks_can_be_turned_off_entirely(client, monkeypatch) -> None:
     server = _Server(json.dumps({"latest_version": "9.9.9"}).encode())
     try:

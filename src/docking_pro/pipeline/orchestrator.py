@@ -702,6 +702,12 @@ def _run_pipeline_locked(
     required_hbond_residues = parse_required_residues(workflow_cfg.get("required_hbond_residues"))
     post_dock_enforce_hbond = bool(workflow_cfg.get("post_dock_enforce_hbond", False))
     post_dock_hbond_skips: list[str] = []
+    # What PLIP actually did, accumulated across every target. ``enable_plip``
+    # is only the gate's answer: it cannot see that ``run_plip_analysis``
+    # returns None on an install without the PLIP package, which is every
+    # install that is not the Docker image.
+    plip_attempted = 0
+    plip_produced = 0
 
     allow_flexible_rigid_fallback = bool(workflow_cfg.get("allow_flexible_rigid_fallback", False))
 
@@ -715,6 +721,7 @@ def _run_pipeline_locked(
         effective_enable_plip,
         plip_hbond_tier_downgrade_warning,
         plip_tier_downgrade_warning,
+        plip_unavailable_warning,
     )
 
     # ``plip_requested`` is what the caller asked for, before any gate of its
@@ -1470,17 +1477,25 @@ def _run_pipeline_locked(
                                 receptor_pdb_path = str(
                                     protonated_pdb if protonated_pdb.exists() else raw_pdb
                                 )
-                            run_plip_analysis(
-                                receptor_pdb_path,
-                                docked_file,
-                                run_id=run_id,
-                                run_timestamp=run_timestamp,
-                                merge_mode=merge_mode,
-                                target_display_name=target_name,
-                                ligand_display_name=str(row["ligand_name"]),
-                                max_poses=plip_max_poses,
-                                plip_weights=plip_weights,
-                            )
+                            plip_attempted += 1
+                            # The return value used to be discarded, which is
+                            # how "PLIP was allowed" came to be recorded as
+                            # "PLIP ran". None means it produced nothing.
+                            if (
+                                run_plip_analysis(
+                                    receptor_pdb_path,
+                                    docked_file,
+                                    run_id=run_id,
+                                    run_timestamp=run_timestamp,
+                                    merge_mode=merge_mode,
+                                    target_display_name=target_name,
+                                    ligand_display_name=str(row["ligand_name"]),
+                                    max_poses=plip_max_poses,
+                                    plip_weights=plip_weights,
+                                )
+                                is not None
+                            ):
+                                plip_produced += 1
                 # Pose validity: every tier, every row, before the frame is
                 # collapsed or written. It runs after PLIP because both read
                 # the same pose files, and before the collapse so an enumerant
@@ -1683,6 +1698,24 @@ def _run_pipeline_locked(
             if plip_csv.exists():
                 generate_interaction_heatmap(plip_csv, include_ligands=include_ligands)
 
+        # PLIP passed the tier gate but produced nothing: disclose it on the
+        # artefact, not only in a log line that dies with the process. This is
+        # the third PLIP disclosure, beside the two tier-refusal ones; it is the
+        # one that fires on an ordinary Pro install with no PLIP package, where
+        # the methods paragraph previously asserted that profiling had used it.
+        # fpocket and P2Rank raise when missing and PoseBusters carries a reason
+        # string; PLIP alone degraded silently, and it is the one the paragraph
+        # makes a claim about.
+        if enable_plip and not plip_produced:
+            import importlib.util
+
+            plip_installed = importlib.util.find_spec("plip") is not None
+            unavailable = plip_unavailable_warning(
+                installed=plip_installed, attempted=plip_attempted
+            )
+            logger.warning(unavailable)
+            add_run_warning(unavailable)
+
         archived = archive_run_outputs(run_dir)
         run_warnings = consume_run_warnings()
         manifest_status = _manifest_status(screening_results, pipeline_error, flat_ligands)
@@ -1720,7 +1753,15 @@ def _run_pipeline_locked(
                 # above: ``effective_enable_plip`` records the refusal nowhere
                 # the snapshot can see, and a run that predates this key is
                 # reported as unrecorded rather than as either outcome.
-                "plip_profiled": bool(enable_plip),
+                # Whether PLIP PRODUCED a profile, which is what this field has
+                # always been documented to mean (``_plip_clause``: "whether PLIP
+                # ran") and what the clause emits its claim on. It used to hold
+                # ``bool(enable_plip)`` -- the gate's answer -- so on any install
+                # without the PLIP package, which is every install that is not
+                # the Docker image, the paragraph read "Interaction profiling
+                # used PLIP." over a run that profiled nothing. The gate's answer
+                # is still recorded, as ``plip_requested`` below.
+                "plip_profiled": bool(plip_produced) if enable_plip else False,
                 # The request, before the gate, recorded for the same reason
                 # ``ligand_prep.policy.tautomers_requested`` is: a caller that
                 # asked through ``run_pipeline(enable_plip=True)`` or the API

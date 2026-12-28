@@ -40,7 +40,10 @@ puckering.  The checks PoseBusters cannot know about are implemented here:
 part of the pass/fail verdict: it is a force-field heuristic (see its
 docstring), and PoseBusters' own ``internal_energy`` ratio check is excluded
 from the verdict for the same reason.  A strained pose is reported as strained
-and left for the chemist to judge.
+and left for the chemist to judge.  Because that column is discarded, the module
+that computes it is also dropped from the configuration handed to PoseBusters -
+see :func:`prune_unread_energy_modules` for the measured reason why computing a
+discarded number is not free.
 
 Fail-closed, not fail-silent
 ----------------------------
@@ -62,7 +65,9 @@ means.
 
 from __future__ import annotations
 
+import copy
 import math
+import os
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -850,6 +855,111 @@ def posebusters_available() -> bool:
     return True
 
 
+#: Set this to 1 to hand PoseBusters its stock ``mol`` configuration again,
+#: computing every module it ships with including the ones this file discards.
+#: Here so that a site which suspects the pruning below can rule it out in one
+#: environment variable rather than a patch.
+POSEBUSTERS_FULL_CONFIG_ENV = "DOCKING_PRO_POSEBUSTERS_FULL_CONFIG"
+
+
+def _module_output_names(module: Mapping[str, Any]) -> set[str]:
+    """Every column name a PoseBusters config module can contribute."""
+    names: set[str] = set()
+    outputs = module.get("chosen_binary_test_output")
+    if isinstance(outputs, (list, tuple)):
+        names.update(str(name) for name in outputs)
+    rename = module.get("rename_outputs")
+    if isinstance(rename, Mapping):
+        names.update(str(key) for key in rename)
+        names.update(str(value) for value in rename.values())
+    return names
+
+
+def prune_unread_energy_modules(config: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Drop config modules that only compute an energy column we never read.
+
+    PoseBusters' ``mol`` configuration computes an ``internal_energy`` ratio,
+    and this file has always discarded it on purpose: it is a force-field
+    heuristic, the same reason :func:`torsional_strain` is reported beside the
+    verdict rather than inside it (see the module docstring and
+    ``_POSEBUSTERS_COLUMN_MAP``).  Computing it anyway is not free.  Measured on
+    2026-12-28 over a 36-complex redocking run: for one ligand RDKit could not
+    embed, the energy-ratio module failed conformer generation **eleven times at
+    about sixty seconds each - seventeen minutes of a twenty-minute validity
+    pass** - and every second of it produced a number that was then thrown away.
+    A lab docking a few awkward ligands overnight pays that repeatedly and sees
+    nothing but a slow run.
+
+    The filter is deliberately narrow and fails safe.  A module is dropped only
+    when it is an energy module *and* nothing it declares as output appears
+    among the columns we actually read, so a future PoseBusters that moves a
+    geometry check into that module keeps it.  ``None`` means "nothing to drop",
+    including when the config is not shaped as expected, and the caller then
+    uses the stock configuration unchanged - a pruning that cannot be applied
+    confidently is not applied at all.
+    """
+    modules = config.get("modules")
+    if not isinstance(modules, (list, tuple)) or not modules:
+        return None
+    read_columns = set(_POSEBUSTERS_COLUMN_MAP) | set(_POSEBUSTERS_LOAD_COLUMNS)
+    kept: list[Any] = []
+    for module in modules:
+        if not isinstance(module, Mapping):
+            kept.append(module)
+            continue
+        label = f"{module.get('name', '')} {module.get('function', '')}".lower()
+        produced = _module_output_names(module)
+        if "energy" in label and produced and not (produced & read_columns):
+            continue
+        kept.append(module)
+    if len(kept) == len(modules):
+        return None
+    pruned = copy.deepcopy(dict(config))
+    pruned["modules"] = kept
+    return pruned
+
+
+_POSEBUSTERS_CONFIG_CACHE: dict[str, Any] = {}
+
+
+def _posebusters_config() -> Any:
+    """The configuration handed to PoseBusters, pruned once per process.
+
+    Falls back to the string ``"mol"`` - PoseBusters' own stock configuration -
+    whenever the pruning cannot be done, so this can only ever make the checker
+    faster, never change what it checks.
+    """
+    if os.environ.get(POSEBUSTERS_FULL_CONFIG_ENV, "").strip() in {"1", "true", "yes"}:
+        return "mol"
+    if "config" in _POSEBUSTERS_CONFIG_CACHE:
+        return _POSEBUSTERS_CONFIG_CACHE["config"]
+    config: Any = "mol"
+    try:
+        from posebusters import PoseBusters
+
+        stock = getattr(PoseBusters(config="mol"), "config", None)
+        if isinstance(stock, Mapping):
+            pruned = prune_unread_energy_modules(stock)
+            if pruned is not None:
+                # Prove the pruned configuration is accepted before caching it.
+                # If it were not, ``_posebusters_checks`` would catch the error
+                # per pose and fall back to the weaker built-in geometry checks
+                # - a silent downgrade of the verdict in exchange for speed,
+                # which is the opposite of the trade this is making.
+                PoseBusters(config=pruned)
+                config = pruned
+                logger.debug(
+                    "PoseBusters: dropped %d module(s) whose only output is an "
+                    "energy column this pipeline does not read",
+                    len(stock["modules"]) - len(pruned["modules"]),
+                )
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("PoseBusters config could not be pruned (%s); using 'mol'", exc)
+        config = "mol"
+    _POSEBUSTERS_CONFIG_CACHE["config"] = config
+    return config
+
+
 def _posebusters_checks(mol: Any) -> tuple[dict[str, bool | None], list[str], bool]:
     """Run PoseBusters' ``mol`` configuration over one pose.
 
@@ -871,7 +981,7 @@ def _posebusters_checks(mol: Any) -> tuple[dict[str, bool | None], list[str], bo
     _logging.getLogger("posebusters.posebusters").setLevel(_logging.WARNING)
 
     try:
-        table = PoseBusters(config="mol").bust([mol])
+        table = PoseBusters(config=_posebusters_config()).bust([mol])
     except Exception as exc:
         logger.warning("PoseBusters raised on a pose: %s", exc)
         return {}, [f"PoseBusters raised: {exc}"], False

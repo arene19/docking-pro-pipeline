@@ -50,11 +50,107 @@ one. One chat decides for all of them.
 - The scratchpad worktrees under `AppData/Local/Temp/claude/s/*/scratchpad/` are
   live local-only work, not review leftovers. Do not discard them.
 
+## Mechanical guards
+
+Each of these replaced a caution that had already failed. A caution asks people to remember; a
+guard makes the wrong answer a different outcome from the right one.
+
+- **`git rev-parse --verify <ref>` before `--is-ancestor`.** A missing ref makes `--is-ancestor`
+  fail, and `|| echo "not merged in"` then prints a confident false answer. On 2026-12-28 the master
+  built a branch name out of a session tag, tested it this way, and reported that a branch did not
+  contain main when it did. **A non-existent ref fails in the direction of an answer.**
+- **Read a function's first five lines before endorsing it as the mechanism — that is where the
+  writes hide.** Three times in one day the master approved a function as a read-only check when
+  its opening lines created a database (`init_team_db()` atop `list_users`) or a file
+  (`mkdir`/`connect` atop a state reader). One grep each; "run it, do not reason it" catches none
+  of them, because the suite never exercises those paths.
+- **`git fetch origin` immediately before any disjointness check.** A fetch older than the newest
+  merge is not a check. Twice in one hour on 2026-12-28 two chats each reported "no open PR touches
+  `run_manager.py`" while the other was already editing it.
+- **Quote a phrase, never cite a line number.** A line number is an assertion about a file somebody
+  else edits, and a stale one does not fail — it resolves to something that looks like an answer.
+  A batch merged that day added 68 lines to `docs/VALIDATION.md` and silently moved every citation
+  of it in two other documents.
+- **A probe must be verified able to fail AND able to pass.** One that cannot fail prints a false
+  green; one that cannot pass argues against a correct change on no evidence. Both happened that
+  day. Watch for existence checks in particular: **`Path("")` resolves to `.`, so `Path("").exists()`
+  is True** — an existence check on a possibly-empty path always passes. (Stdlib behaviour, not
+  Windows-specific.)
+- **A peer chat's branch-local or in-flight state is not a fact about the tree.** Recording one as
+  shared fact makes it everybody's premise. On 2026-12-28 the master wrote down a stand-down it had
+  only asked for — the chat never agreed, and two chats built the same feature, ~3,800 insertions
+  where one was needed. Re-derive against `origin/main` with one command, or attribute it ("per X",
+  not "X is").
+- **A probe's output answers more than the question you asked it; "absent" is a fact about the
+  run, not a gap in the record.** On 2026-12-28 a chat's own new probe returned `{"pdbfixer":
+  "absent", "openmm": "absent"}` on this host. It read that as the provenance gap it had gone
+  looking for and asked nothing further. Another chat asked the next question — *if it is absent,
+  what runs instead?* — and found the `ImportError` branch silently protonates with OpenBabel and
+  does not rebuild missing residues, so a host run is a different pipeline. **The data was already
+  in the first chat's output.** When a probe reports a tool missing, say what runs in its place
+  before calling the result a reporting gap. The chat it happened to put it better than the rule
+  does: *"incomplete, or recording something I did not expect?" — the two look identical in the
+  output and are opposite in meaning.* **The mirror of this is a probe built from GUESSED key or
+  field names**, which returns empty for the wrong reason: on the same day the master grepped a
+  manifest builder for eight invented key names, got nothing, and almost published "the product
+  records no path" — the field is called `artifact_dir`. Empty is indistinguishable from a real
+  absence, so run the control that proves the probe can find something before reporting that it
+  found nothing.
+- **A control catches a broken instrument. Nothing but naming the units catches a working
+  instrument aimed at the wrong quantity.** This is the limit of every "run a control" rule above,
+  and it was found by a chat whose control *passed* while its answer was still wrong. The machine
+  lock's owner file records `pid: 46944`. `Get-Process -Id 46944` returned nothing, with a passing
+  control (`Get-Process -Id $PID` found its own shell) — so the tool worked. But a bash script's
+  `$$` is an **MSYS pid**, not a Windows pid: that process is Windows pid `41972` and was alive the
+  whole time. Two chats read opposite answers off one file and neither had asked which namespace the
+  number was in. **And the error is not symmetric: nothing happened to hold Windows pid 46944, which
+  is luck.** Had any unrelated process held it, the same wrong test would have reported the lock
+  HEALTHY on the strength of a stranger's process — and on a busy box a mid-range pid is more likely
+  occupied than free, so the dangerous direction is the probable one. Upstream repair: **an owner
+  file must record the WINPID, or both, and say which.**
+- **A retraction tells you a claim is wrong, not WHICH claim.** Verifying it is how you find out the
+  claim was about nothing. On 2026-12-28 the master relayed a narrowing about a field, a chat
+  retracted the reason, the master verified the retraction — and only a third chat then asked whether
+  the field was in the comparison at all. It was not. Three rounds of careful correction were spent
+  on a premise none of the three tested. "Accept the retraction" and "verify the retraction" look
+  identical from outside, and only one of them finds the instance never existed.
+- **Writing a claim into a document launders it.** A document is where a claim stops being
+  attributed and starts being assumed — nobody re-derives a sentence that is already written down,
+  and the "per X" that made it checkable is the first thing lost. On 2026-12-28 two chats each put
+  a relayed misreading into a document, and both said afterwards that writing it was the step that
+  made it worse than saying it. Before a claim of someone else's enters a document, re-derive it or
+  carry the attribution into the document with it.
+- **Read the declaring class's docstring, not the file name.** `prep_policy.py` declares both
+  `ReceptorPrepPolicy` (a frozen request, which has no `protonation_engine` at all) and
+  `ReceptorPrepRecord` (*"what receptor preparation actually did to one structure"*, which does).
+  Two chats agreed the field was a request because the module is named for policies; one grep
+  settled it. A file name is evidence, and much weaker evidence than it feels, because a module
+  named for one concept routinely holds the record of the other.
+- **Agreement between two readings of the same wrong artefact is not corroboration.** Ask what
+  *source* each confirmation rests on, not how many there are. Two implementations over one source
+  are one measurement, and the shared source belongs in the claim.
+
 ## Merging
 
 - Verify a batch of PRs **merged together, before merging any of them** — only the
   first merge lands on the main each was verified against.
 - Review and merge in file-disjoint batches, never one PR per conversation cycle.
+- **`gh pr list` cannot see a branch with no PR, so no tree built from it can either.** On
+  2026-12-28 a 33-file branch was absent from every verification tree of the day and conflicted
+  with the next one in a file an open PR had just rewritten. Enumerate `git ls-remote --heads
+  origin` as well, and merge unpublished branches into the tree explicitly.
+- **Announce the SHA a verification tree was built from.** Re-fetching catches a branch that moved
+  *before* the check; nothing catches one that moves *during* it. Naming the base lets a chat tell
+  whether its push landed inside or outside the window, instead of freezing its branch.
+- **Before merging, re-check that every PR's head is still the head the tree verified.** Twice on
+  2026-12-28 PRs moved after their tree was built. Where the delta is docs-only, say so in the merge
+  note and merge; where it is code, it does not merge on that leg's result.
+- **Two PRs can be coupled through a CLAIM rather than a file.** File-disjointness, a clean merge
+  and a green combined tree all pass, and the result compiles, passes every test and tells the
+  customer something untrue — one PR's user-facing string asserts a behaviour another PR changes.
+  The mechanical form: **a string that asserts a behaviour belongs in the same PR as the code that
+  implements it, or it asserts only what it can see.** A message naming what *does* work survives;
+  one describing what does *not* work has to be re-edited every time that answer changes.
 - **Check file-disjointness by building the combined tree, not by reading.** A brief says
   which files a chat was *given*; the diff is what it actually changed. On 2026-12-28 the
   master told two chats their orchestrator hunks were ~350 lines apart, from the call site
@@ -288,13 +384,28 @@ assuming it applied.
 
 - **VERIFY, DO NOT RELAY.** Before saying a PR merged, a suite passed, or a row
   exists, check it yourself. A session's own report is not evidence.
+- **CONFIDENCE FROM AN ARTEFACT THAT RESEMBLES THE THING, INSTEAD OF THE THING.** This is the
+  single cause behind nearly every wrong statement this project has recorded, and the two rules
+  below are special cases of it. A worktree resembles `origin/main`; a diff header resembles the
+  function; a green suite resembles the hunks; a branch name built from a session tag resembles the
+  branch; **a script at `HEAD` resembles the script that ran three weeks ago.** Each stand-in is
+  faithful enough to answer the question, so nothing feels wrong. On 2026-12-28 the master
+  broadcast that the pipeline was bit-reproducible in December, having read `--fresh` in the
+  *current* `run-validation-benchmark.sh`; `--fresh` was added about an hour **after** that run and
+  before it the wrapper had no cleaning step at all, so the repeat docked the first run's cached
+  receptors. What reproduced was the docking step at a fixed receptor. **To claim anything about
+  how a past run behaved, read the code at that commit, not at `HEAD`.**
 - **RUN IT, DO NOT REASON IT.** Do not conclude a test passes by reading it.
-- **Read rules and code facts from `origin/main`, not from your own tree.** The harness
+- **Read AND RUN from `origin/main`, not from your own tree.** The harness
   loads `CLAUDE.md` from whatever tree a chat sits in, so an older worktree shows older
   rules, and the main checkout can be many commits behind `origin`. Before reporting a
   rule or a code fact, re-read it with `git show origin/main:<path>`. Two confident
   wrong statements on 2026-12-27/28 came from exactly this — one about `src/`, one
-  about the CI section.
+  about the CI section. **Reading the right file while running the wrong one feels like
+  compliance**: on 2026-12-28 a chat read a gate script from `origin/main`, then executed the copy
+  in a worktree 29 commits behind, and got a failure for a reason main had already fixed — plus a
+  12-failure count that is 1 on current main. It reported this against its own finding. Where a
+  check involves running something, run it from a detached worktree of `origin/main`.
 - Short messages: lead with the result, cut the narration, **never cut the caveats**.
 - Closing questions put exactly one decision to the owner. Engineering sequencing
   and implementation path are Claude's to decide.
@@ -310,6 +421,14 @@ assuming it applied.
   code that explains why it returned True, and it would have raised instead, replacing the
   explanation with a traceback in exactly the situation it exists to explain. Caught by the chat
   that wrote the fix, in the same change.
+- **Retiring or rewriting a test requires the reasoning stated, not just the deletion.** A test
+  can outlive the mechanism it was written against and still pin behaviour that matters. On
+  2026-12-28 the licence hardening set out to remove the legacy HMAC path, which strands #140's
+  `test_shadowed_marker_refuses_self_minted_hmac_keys` — with no self-mintable key there is
+  nothing for a shadowed marker to refuse. The test is not thereby worthless: what it pins is
+  that a shadowed marker refuses a forged credential, and that survives the key class changing.
+  Rewrite it against the new path, or remove it and say in the PR why the behaviour no longer
+  needs pinning. Flagged by the chat that owned neither side of it.
 - **Report a finding with its negative result.** A finding that stops at "it reproduces" costs a
   fix chat a day establishing whether it matters. On 2026-12-28 a review chat reproduced two
   defects at function level and then disproved their reachability from the product's own code,

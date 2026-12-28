@@ -21,8 +21,10 @@ Ensure `.env` includes:
 ```bash
 DOCKING_PRO_TIER=pro
 DOCKING_PRO_USE_PREBUILT=true   # customer installs
-DOCKING_PRO_IMAGE=docking-pro:1.0.0
+DOCKING_PRO_IMAGE=docking-pro:<VERSION>   # the pack's VERSION file; the launchers set this
 ```
+
+You do not type the image tag. `open.bat`, `start.sh` and `start-desktop.sh` set `DOCKING_PRO_IMAGE` to `docking-pro:<VERSION>` from the install's `VERSION` file on every start of a customer install (`scripts/set-env-image.sh`, or `.ps1` on Windows), adding the line if it is missing, and `update-from-pack` does the same on upgrade. Only set it by hand to pin a rolled-back install, together with `DOCKING_PRO_IMAGE_PIN=1`.
 
 Optional API key (only required when `DOCKING_PRO_API_KEY` is set in `.env`):
 
@@ -90,7 +92,7 @@ curl -s -X POST http://localhost:8000/jobs/dry-run \
   -H "Content-Type: application/json" \
   -d '{
     "ligands": {
-      "aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"
+      "aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"
     },
     "receptor_name": "VKORC1_Human",
     "receptor_info": {
@@ -98,8 +100,7 @@ curl -s -X POST http://localhost:8000/jobs/dry-run \
       "chain": "A",
       "active": true,
       "native_ligand_resname": "SWF"
-    },
-    "station_id": "Protein_A"
+    }
   }'
 ```
 
@@ -114,7 +115,7 @@ curl -s -X POST http://localhost:8000/jobs \
   -H "Content-Type: application/json" \
   -d '{
     "ligands": {
-      "aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"
+      "aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"
     },
     "receptor_name": "VKORC1_Human",
     "receptor_info": {
@@ -127,8 +128,7 @@ curl -s -X POST http://localhost:8000/jobs \
     "enable_flexible": true,
     "force_reprotonation": false,
     "report_current_only": true,
-    "project_name": "API screening",
-    "station_id": "Protein_A"
+    "project_name": "API screening"
   }'
 ```
 
@@ -146,7 +146,7 @@ Add `-H "X-API-Key: your-secret-key"` only when `DOCKING_PRO_API_KEY` is configu
 | `workflow` | no | Workflow overrides merged with station defaults |
 | `docking_params` | no | Docking parameter overrides |
 | `project_name` | no | Label for the run |
-| `station_id` | no* | Docking Station workspace id — scopes runs/results |
+| `station_id` | no* | Docking Station workspace id — scopes runs/results. Must be an id `GET /stations` lists (create the station first on the **Stations** page); an id this server does not know is refused with **E3023**. Leave it out to use the global workspace. |
 
 \* **Required** on Enterprise installs with SSO enabled (`DOCKING_PRO_SSO_ENABLED=1`). Omitting
 `station_id` returns **400** — jobs must not land in the global workspace when per-station RBAC is active.

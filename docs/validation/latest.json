@@ -1,14 +1,45 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-26T21:45:32Z",
+  "generated_at": "2026-12-28T14:08:14Z",
   "product": "Arene Docking",
   "product_version": "1.0.4",
   "generated_by": "scripts/publish_validation_results.py",
-  "source_of_truth": "Derived from the results.json files committed under docs/validation/. docs/VALIDATION.md is the prose for the same numbers.",
+  "source_of_truth": "Derived from the results.json files committed under docs/validation/ (docking_power, screening_power, reproducibility, screening_wall_clock: the newest committed copy of each, unless the publishing call named one). vinardo_consensus is the exception: that probe's raw output was never committed, so its figures are transcribed from docs/VALIDATION.md and the block says so. docs/VALIDATION.md is the prose for the same numbers.",
   "docking_power": {
     "measured_on": "2026-12-06",
     "set": "casf2013_core_subset20",
     "n_complexes": 20,
+    "set_breadth": {
+      "n_complexes": 20,
+      "n_distinct_receptor_proteins": 14,
+      "n_evaluated_complexes": 19,
+      "n_distinct_receptor_proteins_evaluated": 13,
+      "proteins_with_more_than_one_complex": {
+        "O14757": [
+          "1NVQ",
+          "2BRB"
+        ],
+        "P00734": [
+          "1BCU",
+          "1OYT"
+        ],
+        "P04058": [
+          "1E66",
+          "1GPK",
+          "1H23"
+        ],
+        "P08254": [
+          "1HFS",
+          "1SLN"
+        ],
+        "P09211": [
+          "10GS",
+          "2GSS"
+        ]
+      },
+      "grouped_by": "UniProt accession of each entry's receptor chain, RCSB entity records",
+      "caveat": "The evaluated complexes are not independent trials: several are the same protein. The success-rate interval assumes independence, so it understates the uncertainty, and the rate describes these proteins, not proteins in general."
+    },
     "success_criterion": "top-ranked pose RMSD < 2.0 A vs. the crystal pose, symmetry-corrected",
     "protocol": {
       "docking_mode": "standard",
@@ -40,6 +71,15 @@
         "n_evaluated": 19,
         "n_pass": 15,
         "success_rate_pct": 78.9,
+        "success_rate_ci95_estimator": "Clopper-Pearson",
+        "success_rate_ci95_clopper_pearson_pct": [
+          54.4,
+          93.9
+        ],
+        "success_rate_ci95_wilson_pct": [
+          56.7,
+          91.5
+        ],
         "median_rmsd_angstrom": 1.07,
         "mean_rmsd_angstrom": 1.22,
         "worst_rmsd_angstrom": 3.48,
@@ -184,6 +224,110 @@
     "drifted": [],
     "largest_difference_angstrom": 0.0
   },
+  "screening_wall_clock": {
+    "measured_on": "2026-12-28",
+    "kind": "screening_timing_baseline",
+    "protocol_args": [
+      "--set",
+      "pdb_ccd_screen_v1",
+      "--engines",
+      "vina",
+      "--targets",
+      "cdk2",
+      "--limit",
+      "40",
+      "--exhaustiveness",
+      "8",
+      "--seed",
+      "42"
+    ],
+    "protocol": {
+      "cnn_model": "default",
+      "cnn_scoring": "rescore",
+      "dock_timeout_s": 900,
+      "docking_mode": "standard",
+      "energy_range": 3.0,
+      "exhaustiveness": 8,
+      "min_rmsd": 1.0,
+      "n_cpu": null,
+      "num_conformers": 20,
+      "num_modes": 9,
+      "random_seed": 42,
+      "scoring_engine": "vina"
+    },
+    "compounds_per_repeat": 40,
+    "protocols_mixed": false,
+    "machine": [
+      "Windows 11 host, Docker Desktop WSL2, 16 logical host cores, 8 in container"
+    ],
+    "cores_in_container": [
+      "8"
+    ],
+    "concurrent": [
+      "nothing but the idle docking-pro-api"
+    ],
+    "n_repeats_attempted": 5,
+    "n_repeats_counted": 5,
+    "n_repeats_void": 0,
+    "statistic": "median; no mean is published",
+    "median_seconds_per_compound": 9.049,
+    "min_seconds_per_compound": 8.999,
+    "max_seconds_per_compound": 9.075,
+    "seconds_per_compound_values": [
+      8.999,
+      9.03,
+      9.049,
+      9.068,
+      9.075
+    ],
+    "spread_factor": 1.009,
+    "gate_ceiling_seconds_per_compound": 45.24,
+    "gate_slowdown_factor": 5.0,
+    "results_dir": "docs/validation/2026-12-28/",
+    "scope_warning": "A separate run from the screening_power run: one target, a fixed set of compounds, repeated. It is a throughput floor for regression gating, not the three-target run's timing, and was never measured on a GitHub-hosted runner."
+  },
+  "vinardo_consensus": {
+    "measured_on": "2026-12-26",
+    "kind": "probe",
+    "is_benchmark": false,
+    "raw_results_committed": false,
+    "source": "docs/VALIDATION.md#vinardo-and-consensus-ranking--2026-12-26",
+    "target": "1HSG (HIV-1 protease, chains A+B)",
+    "box": "co-crystal MK1, 6 A padding",
+    "protocol": {
+      "exhaustiveness": 16,
+      "random_seed": 42,
+      "num_modes": 9
+    },
+    "image": "docking-pro:1.0.4",
+    "n_actives": 7,
+    "n_presumed_inactives": 7,
+    "decoys_property_matched": false,
+    "actives_over_decoys_auc": {
+      "vina": 1.0,
+      "vinardo": 0.98,
+      "consensus_mean_rank": 1.0,
+      "consensus_rrf": 1.0
+    },
+    "ef_20pct": {
+      "vina": 2.0,
+      "vinardo": 2.0,
+      "consensus_mean_rank": 2.0,
+      "consensus_rrf": 2.0
+    },
+    "native_mk1_redock_rmsd_angstrom": {
+      "vina": 1.7,
+      "vinardo": 3.95
+    },
+    "wall_clock_seconds_15_ligands": {
+      "vina": 573,
+      "vinardo": 1028,
+      "consensus": 1601
+    },
+    "spearman_rho_vina_vs_vinardo": 0.956,
+    "finding": "Negative on the one target tested: Vinardo ranked worse than Vina, lost the native pose, and the consensus matched Vina without improving on it.",
+    "warning": "One target, fourteen ligands, seven hand-picked decoys that are not property-matched. It shows that the two functions differ and roughly how much they agree; it is not an enrichment measurement."
+  },
   "unmeasured": [
     {
       "what": "GNINA accuracy (docking power or screening power)",
@@ -210,6 +354,9 @@
     "Quote a number only with the n it was measured on and the set it came from.",
     "The screening set is NOT DUD-E or LIT-PCBA; never compare its figures with published DUD-E numbers.",
     "No CASF-2016 number exists for this app. Do not quote one.",
-    "An entry whose value is null is unmeasured, not zero and not pending."
+    "An entry whose value is null is unmeasured, not zero and not pending.",
+    "Quote a success rate with its 95 % Clopper-Pearson interval, and name the estimator.",
+    "A redocking success rate describes the proteins in its set (see set_breadth), not proteins in general.",
+    "vinardo_consensus is a one-target probe, not a benchmark; make no enrichment claim from it."
   ]
 }

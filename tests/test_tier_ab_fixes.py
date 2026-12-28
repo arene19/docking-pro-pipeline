@@ -254,7 +254,7 @@ def test_api_dry_run_endpoint(mock_validate, api_client, tmp_path, monkeypatch):
     response = api_client.post(
         "/jobs/dry-run",
         json={
-            "ligands": {"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+            "ligands": {"aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"},
             "receptor_name": "VKORC1",
             "receptor_info": {"pdb_id": "6WV3", "chain": "A", "active": True},
         },
@@ -292,7 +292,7 @@ def test_api_job_recovery_requeues_queued_job(_mock_worker, tmp_path, monkeypatc
             "job_id": "recover01",
             "status": "running",
             "request": {
-                "ligands": {"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+                "ligands": {"aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"},
                 "receptor_name": "VKORC1",
                 "receptor_info": {"pdb_id": "6WV3", "chain": "A", "active": True},
                 "enable_plip": False,

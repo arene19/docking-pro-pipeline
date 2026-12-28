@@ -36,10 +36,9 @@ when `DOCKING_PRO_API_KEY` is configured on the server (see
 
 ```python
 result = client.validate(
-    ligands={"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+    ligands={"aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"},
     receptor_name="VKORC1_Human",
     receptor_info={"pdb_id": "6WV3", "chain": "A", "active": True, "native_ligand_resname": "SWF"},
-    station_id="Protein_A",
 )
 if not result.ok:
     print(result.errors)
@@ -53,13 +52,12 @@ not an exception.
 ```python
 job = client.dock(
     ligands={
-        "aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O",
+        "aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O",
         "ibuprofen": "CC(C)Cc1ccc(cc1)C(C)C(=O)O",
     },
     receptor_name="VKORC1_Human",
     receptor_info={"pdb_id": "6WV3", "chain": "A", "active": True, "native_ligand_resname": "SWF"},
     enable_plip=False,
-    station_id="Protein_A",
 )
 job.wait(poll_interval=2.0, timeout=3600)
 print(job.status)  # JobStatus.COMPLETED / .COMPLETED_WITH_ERRORS / .FAILED

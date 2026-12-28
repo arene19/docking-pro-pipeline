@@ -20,7 +20,7 @@ from docking_pro.workflow.complexity_estimate import estimate_run_complexity
 
 
 BASE_CONFIG = {
-    "ligands": {"aspirin": {"smiles": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O", "active": True}},
+    "ligands": {"aspirin": {"smiles": "CC(=O)OC1=CC=CC=C1C(=O)O", "active": True}},
     "receptors": {
         "T1": {
             "pdb_id": "6WV3",
