@@ -42,6 +42,7 @@ from pathlib import Path
 
 import pytest
 
+from docking_pro.compliance import audit_events
 from docking_pro.pipeline import orchestrator as orch
 
 RUN_ID = "run_failure_disclosure"
@@ -72,7 +73,11 @@ def run_dir(monkeypatch, tmp_path) -> Path:
 
 def _quiet_integrations(monkeypatch) -> None:
     """Silence the three fire-and-forget integrations so one test probes one thing."""
-    monkeypatch.setattr(orch, "record_audit_event", lambda *a, **k: None)
+    # The audit seam moved: the orchestrator now calls
+    # ``record_audit_event_best_effort``, which owns the swallow and honours
+    # DOCKING_PRO_AUDIT_STRICT, instead of wrapping the primitive in a local
+    # try/except. See tests/test_audit_strict_is_honoured.py.
+    monkeypatch.setattr(orch, "record_audit_event_best_effort", lambda *a, **k: None)
     monkeypatch.setattr(orch, "maybe_notify_run_webhook", lambda **k: None)
     monkeypatch.setattr(orch, "maybe_push_eln_hits", lambda **k: None)
 
@@ -146,6 +151,19 @@ def test_the_disclosure_is_not_duplicated_when_the_same_failure_repeats(
 # --------------------------------- the three integrations, which are logged only
 
 
+#: Where each integration is patched. The audit one is patched at the PRIMITIVE
+#: in ``compliance.audit_events`` rather than on the orchestrator, because the
+#: orchestrator no longer holds a try/except of its own: the swallow lives in
+#: ``record_audit_event_best_effort``. Patching the helper itself would replace
+#: the code under test with a raiser and prove nothing. Patching the primitive
+#: drives the real helper, which is what the run actually depends on.
+_INTEGRATION_SEAMS = {
+    "record_audit_event": (audit_events, "record_audit_event"),
+    "maybe_notify_run_webhook": (orch, "maybe_notify_run_webhook"),
+    "maybe_push_eln_hits": (orch, "maybe_push_eln_hits"),
+}
+
+
 @pytest.mark.parametrize(
     "attribute",
     ["record_audit_event", "maybe_notify_run_webhook", "maybe_push_eln_hits"],
@@ -170,12 +188,14 @@ def test_a_broken_integration_does_not_take_the_run_down(
         def ok(*a, _name=name, **k):
             called.append(_name)
 
-        monkeypatch.setattr(orch, name, ok)
+        target, attr = _INTEGRATION_SEAMS[name]
+        monkeypatch.setattr(target, attr, ok)
 
     def broken(*a, **k):
         raise RuntimeError(f"{attribute} is unavailable")
 
-    monkeypatch.setattr(orch, attribute, broken)
+    target, attr = _INTEGRATION_SEAMS[attribute]
+    monkeypatch.setattr(target, attr, broken)
 
     with caplog.at_level("WARNING"):
         orch._upsert_run_status(
@@ -226,3 +246,71 @@ def test_a_missing_manifest_is_not_created_by_a_warning(run_dir) -> None:
     orch._append_manifest_warning(str(absent), "something to say")
 
     assert not absent.exists()
+
+
+# ------------------------------------- strict mode, and the one place it yields
+#
+# This file's header left a question open: "whether the audit failure should
+# also be disclosed is a question for whoever owns the compliance story." The
+# answer is DOCKING_PRO_AUDIT_STRICT, and these two tests are where it meets the
+# contract the file already pins. Strict exists so a lost audit record cannot
+# pass as a recorded one, so it propagates -- except on the path this file's own
+# test names: `_upsert_run_status` is called while a cancelled or failed run is
+# being written up, and "an exception escaping here would replace the real
+# outcome of the run with a crash in its bookkeeping". Measured on that handler:
+# with the audit write raising under strict, the caller sees the audit error,
+# the original survives only as __context__, and the pipeline outcome dict is
+# EMPTY -- the run reports no status at all. Strict must not cost the failure
+# record it was protecting, so the failure path logs instead, and says it did.
+
+
+def test_strict_does_not_cost_a_failed_run_its_own_record(
+    monkeypatch, run_dir, caplog
+) -> None:
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    monkeypatch.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    monkeypatch.setattr(orch, "upsert_run_record", lambda **k: None)
+    monkeypatch.setattr(orch, "maybe_notify_run_webhook", lambda **k: None)
+    monkeypatch.setattr(orch, "maybe_push_eln_hits", lambda **k: None)
+
+    def broken(*a, **k):
+        raise RuntimeError("audit store unavailable")
+
+    monkeypatch.setattr(audit_events, "record_audit_event", broken)
+
+    with caplog.at_level("WARNING"):
+        orch._upsert_run_status(  # must not raise
+            run_id=RUN_ID,
+            project_name=PROJECT,
+            status="failed",
+            manifest_path=str(run_dir / "manifest.json"),
+        )
+
+    assert "may_raise=False" in caplog.text, (
+        "a strict failure suppressed here must say it was suppressed, or it is "
+        "indistinguishable from strict not being set"
+    )
+
+
+def test_strict_still_propagates_when_the_run_is_not_already_failing(
+    monkeypatch, run_dir
+) -> None:
+    """The exemption is the failure path, not strict mode in general."""
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    monkeypatch.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    monkeypatch.setattr(orch, "upsert_run_record", lambda **k: None)
+    monkeypatch.setattr(orch, "maybe_notify_run_webhook", lambda **k: None)
+    monkeypatch.setattr(orch, "maybe_push_eln_hits", lambda **k: None)
+
+    def broken(*a, **k):
+        raise RuntimeError("audit store unavailable")
+
+    monkeypatch.setattr(audit_events, "record_audit_event", broken)
+
+    with pytest.raises(RuntimeError, match="audit store unavailable"):
+        orch._upsert_run_status(
+            run_id=RUN_ID,
+            project_name=PROJECT,
+            status="completed",
+            manifest_path=str(run_dir / "manifest.json"),
+        )
