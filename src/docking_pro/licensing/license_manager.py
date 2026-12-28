@@ -372,6 +372,12 @@ def license_lapsed() -> bool:
     verifying" apart from "this install never had a key" (dev tree, Academic
     pack). Access control keys off this, never off the tier: a lapse must not
     loosen anything (see :func:`docking_pro.api.auth.api_identity_enforced`).
+
+    Under perpetual licensing a past date is not a lapse: the key still
+    verifies, the tier stands, and ``api_rbac_active()`` stays True, so identity
+    enforcement holds without this branch. What lapses now is a key that stops
+    verifying (edited, foreign-signed, or an old HMAC key). Both routes are
+    pinned in ``tests/test_api_identity_survives_license_lapse.py``.
     """
     key = _installed_license_key()
     if not key:

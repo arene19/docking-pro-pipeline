@@ -216,3 +216,26 @@ def test_unlicensed_install_is_not_locked_out_of_its_own_shared_key(monkeypatch,
 
     assert auth.api_identity_enforced() is False
     assert auth.verify_and_resolve_api_caller(SHARED_KEY) is None
+
+
+@pytest.mark.parametrize("expiry", [EXPIRED, REFUSED])
+def test_identity_stays_enforced_through_either_route(monkeypatch, tmp_path, expiry) -> None:
+    """#140's protection under perpetual licensing, raised by the trust-tests chat.
+
+    ``license_lapsed()`` is still "a key is installed and does not verify", so a
+    past date no longer makes it True. That does not switch enforcement off: an
+    out-of-maintenance key keeps Enterprise, so ``api_rbac_active()`` stays True
+    and enforcement never needs the lapse branch. A key that stops verifying
+    drops the tier and takes the lapse branch instead. Either way, enforced.
+    """
+    from docking_pro.api import auth
+    from docking_pro.licensing.license_manager import license_lapsed
+
+    _enterprise_pack(monkeypatch, tmp_path, expiry=expiry)
+    if expiry == EXPIRED:
+        assert license_lapsed() is False
+        assert auth.api_rbac_active() is True
+    else:
+        assert license_lapsed() is True
+        assert auth.api_rbac_active() is False
+    assert auth.api_identity_enforced() is True
