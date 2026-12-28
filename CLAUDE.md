@@ -299,8 +299,16 @@ this machine are two different toolchains, and where they disagree the disagreem
 finding** — the first post-block failure was `undici` needing Node ≥22.19 against a pinned
 Node 20, unreproducible locally on Node 24.
 
-**Most of this repo merged unchecked:** of 130 merged PRs only #1 and #4 ever merged with
-Actions working. #5–#99 had no CI at all; #100–~#111 fell in the clear window; #112 onward
+**Most of this repo merged unchecked:** of **187** merged PRs, **exactly one in main's own
+history** ever merged with Actions working — **#4** (`2689eff`, verified an ancestor of
+`origin/main`). This line said "#1 and #4" until 2026-12-29: **#1's merge commit `681c91a`
+is NOT an ancestor of `main`.** It lives on `old-main`, which shares no merge base with
+`main` at all — the repository was re-rooted, so a PR number early enough to predate the
+re-root says nothing about whether its commit is in the tree you are running. Verified with
+a control (`--is-ancestor` on a known ancestor passes), after `rev-parse --verify` proved
+the ref exists, since a missing ref fails in the direction of an answer. **A PR number is
+not a commit, and a merge is not evidence that the merge is in your history.** Found by the
+review-scoping chat; re-derived here before this correction landed. #5–#99 had no CI at all; #100–~#111 fell in the clear window; #112 onward
 merged in the second blackout. A green run on a two-line PR does not retroactively check 95
 unexamined diffs.
 
