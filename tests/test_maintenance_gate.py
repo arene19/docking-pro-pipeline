@@ -121,13 +121,31 @@ def test_an_install_that_never_held_a_licence_is_not_gated_and_writes_nothing(_i
     assert not (_install / "workspaces" / "_team.db").exists()
 
 
-def test_taking_the_key_out_does_not_walk_past_the_gate(monkeypatch):
-    """Remove the key, install as Academic, put it back: refused on the remembered window."""
+def test_a_lapsed_install_without_its_key_takes_academic_updates(monkeypatch):
+    """MASTER 2 reversed this 2026-12-28: an ex-customer must never be worse off
+    than someone who never paid. Remove the key and the install updates as Academic."""
     _licence(monkeypatch)
-    assert maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW).allowed
+    assert not maintenance.evaluate(_manifest(released=AFTER), current_version="1.0.5", now=NOW).allowed
     monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY")
     verdict = maintenance.evaluate(_manifest(released=AFTER), current_version="1.0.5", now=NOW)
-    assert not verdict.allowed and verdict.window_source == "remembered"
+    assert verdict.allowed and verdict.window_source == "none"
+
+
+@pytest.mark.parametrize("tier", [ProductTier.PRO, ProductTier.ENTERPRISE])
+def test_removing_the_key_drops_every_paid_entitlement(monkeypatch, tier):
+    """MASTER 2's condition for the reversal: letting a keyless install update is
+    free only if removing the key really drops it to Academic. The tier gate, not
+    the updater, is what must hold - so this pins the tier gate."""
+    from docking_pro.licensing.tier_manager import _ENTERPRISE_FEATURES, _PRO_FEATURES
+
+    _licence(monkeypatch, tier, window_end="2001-01-01")
+    monkeypatch.setenv("DOCKING_PRO_TIER", tier.value)
+    assert TierManager.resolve_tier() is tier
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY")
+    assert TierManager.resolve_tier() is ProductTier.ACADEMIC
+    manager = TierManager.from_env()
+    for feature in (*_PRO_FEATURES, *_ENTERPRISE_FEATURES):
+        assert not manager.is_feature_enabled(feature), feature
 
 
 def test_the_gate_reads_the_released_field_not_minimum_version(monkeypatch):
@@ -283,7 +301,7 @@ def test_the_mark_lives_in_the_workspace_database(monkeypatch, _install):
     db = _install / "workspaces" / "_team.db"
     with sqlite3.connect(db) as conn:
         rows = dict(conn.execute("SELECT key, value FROM licence_state").fetchall())
-    assert rows == {"clock_high_water": NOW.date().isoformat(), "maintenance_window_seen": WINDOW_END}
+    assert rows == {"clock_high_water": NOW.date().isoformat()}
 
 
 # ── the update paths ──────────────────────────────────────────────────────────

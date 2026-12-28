@@ -75,9 +75,15 @@ run has no record — so **this is detectable, not preventable**: anyone with a
 shell in the container can edit one SQLite row. It raises the cost of lying to
 the gate; it does not close it.
 
-The same table remembers the latest maintenance window this install has held,
-so taking the key out to install a release as Academic and then putting it back
-is refused as well. Equally forgeable, equally recorded.
+An install with no verified key is Academic and **takes every update**, a
+lapsed customer's included: a grant ending and the lab dropping to Academic is
+the ordinary path, and an ex-customer must never be worse off than someone who
+never paid. Removing the key drops the tier to Academic (the tier gate's job,
+pinned in ``tests/test_maintenance_gate.py``). What this leaves open, stated
+plainly: take the key out, update as Academic, put the key back, and the newer
+version runs at the paid tier. Closing that belongs to the tier gate — binding
+the *running* version's signed build date to the key's window — and is not done
+here.
 
 A genuine clock reset is recovered by :func:`reanchor_clock`: an explicit,
 logged, one-time action that moves the mark to the current clock. No key-format
@@ -111,7 +117,6 @@ EXEMPT_REASONS = ("security", "data-loss")
 CLOCK_TOLERANCE = timedelta(days=2)
 
 _HIGH_WATER = "clock_high_water"
-_WINDOW = "maintenance_window_seen"
 
 
 # ------------------------------------------------------------------ dates
@@ -310,7 +315,7 @@ class MaintenanceVerdict:
     reason: str = ""
     released: str | None = None
     window_end: str | None = None
-    window_source: str = "none"  # "licence" | "remembered" | "none"
+    window_source: str = "none"  # "licence" | "none"
     exempt: dict[str, Any] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -348,18 +353,14 @@ def evaluate(
     today = _today(now)
 
     with _state(create=bool(window) and provenance == "vendor" and observe) as conn:
-        remembered = _parse_day(_get(conn, _WINDOW))
         source = "licence" if window else "none"
-        if window is None and remembered is not None:
-            # The key was taken out (or stopped verifying) after this install
-            # held one. Installing as "Academic" and putting it back would
-            # otherwise walk straight past the gate.
-            window, source = remembered, "remembered"
         mark = _parse_day(_get(conn, _HIGH_WATER))
         floor = max(d for d in (mark, released) if d is not None) if (mark or released) else None
 
         if window is None:
-            # Never licensed here: Academic, which has no update period to end.
+            # No verified key: Academic, which has no update period to end.
+            # That includes an install whose licence lapsed and whose key was
+            # removed — it takes Academic updates like anyone else.
             return MaintenanceVerdict(allowed=True, released=released_raw and str(released_raw), window_source="none")
 
         if floor is not None and today < floor - CLOCK_TOLERANCE:
@@ -379,8 +380,6 @@ def evaluate(
         if observe and conn is not None:
             newest = max(d for d in (mark, released, today) if d is not None)
             _put(conn, _HIGH_WATER, newest.isoformat())
-            if source == "licence" and (remembered is None or window > remembered):
-                _put(conn, _WINDOW, window.isoformat())
 
     if released is None:
         return MaintenanceVerdict(
