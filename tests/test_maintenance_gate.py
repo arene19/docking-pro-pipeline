@@ -436,3 +436,63 @@ def test_a_rollback_refusal_deletes_nothing(monkeypatch, _install):
     assert verdict.code == "E5005"
     assert sorted(p.relative_to(_install) for p in _install.rglob("*")) == before
     assert maintenance.high_water_mark() == NOW.date()
+
+
+# ── an unusable licence record never turns a check into a traceback ──────────
+# The decision compares two signed dates; the record only feeds rollback
+# detection. So when the record cannot be read or written, the gate decides on
+# the dates, says the clock check was skipped, and raises nothing.
+
+
+def _unusable_by_regular_file(install):
+    (install / "workspaces").write_text("not a directory", encoding="utf-8")
+
+
+def _unusable_by_corruption(install):
+    (install / "workspaces").mkdir()
+    (install / "workspaces" / "_team.db").write_bytes(b"this is not a sqlite database" * 64)
+
+
+@pytest.mark.parametrize("break_it", [_unusable_by_regular_file, _unusable_by_corruption], ids=["not-a-dir", "corrupt"])
+@pytest.mark.parametrize(("released", "allowed"), [(INSIDE, True), (AFTER, False)])
+def test_an_unusable_record_still_decides_on_the_signed_dates(monkeypatch, _install, break_it, released, allowed):
+    _licence(monkeypatch)
+    break_it(_install)
+    before = sorted((p.relative_to(_install), p.read_bytes() if p.is_file() else None) for p in _install.rglob("*"))
+    verdict = maintenance.evaluate(_manifest(released=released), current_version="1.0.5", now=NOW)
+    assert verdict.allowed is allowed
+    assert verdict.code == ("" if allowed else "E5004")
+    assert verdict.clock_record == "unavailable"
+    assert sorted((p.relative_to(_install), p.read_bytes() if p.is_file() else None) for p in _install.rglob("*")) == before
+
+
+def test_a_record_locked_past_the_busy_timeout_does_not_raise(monkeypatch):
+    _licence(monkeypatch)
+    maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW)  # creates the record
+
+    def locked(*_a, **_k):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(maintenance.sqlite3, "connect", locked)
+    verdict = maintenance.evaluate(_manifest(released=AFTER), current_version="1.0.5", now=NOW)
+    assert (verdict.allowed, verdict.code, verdict.clock_record) == (False, "E5004", "unavailable")
+
+
+def test_an_unreadable_record_on_the_install_path_is_a_refusal_not_a_traceback(monkeypatch, _install):
+    from docking_pro.updates import client
+
+    _licence(monkeypatch)
+    _unusable_by_corruption(_install)
+    monkeypatch.setattr(maintenance, "_today", lambda now=None: NOW.date())
+    signed, public = _signed(_manifest(released=AFTER))
+    result = client.update_from_manifest(signed, current_version="1.0.5", public_key=public)
+    assert result["status"] == "refused" and result["code"] == "E5004"
+
+
+def test_the_mark_only_moves_forward_even_from_a_stale_reader(monkeypatch):
+    """Two processes at once: the one that read the older mark cannot lower it."""
+    _licence(monkeypatch)
+    maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW)
+    with maintenance._state(create=True) as conn:
+        maintenance._raise_mark(conn, datetime(2027, 1, 1).date())
+    assert maintenance.high_water_mark() == NOW.date()

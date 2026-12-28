@@ -200,6 +200,20 @@ def _put(conn: sqlite3.Connection, key: str, value: str) -> None:
     )
 
 
+def _raise_mark(conn: sqlite3.Connection, day: date) -> None:
+    """Advance the high-water mark to ``day``; never move it back.
+
+    Monotonic in the statement itself, so two processes checking at once can
+    only leave the later of their two dates (ISO dates order as text).
+    """
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    conn.execute(
+        "INSERT INTO licence_state (key, value, updated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value), updated_at = excluded.updated_at",
+        (_HIGH_WATER, day.isoformat(), stamp),
+    )
+
+
 def _event(conn: sqlite3.Connection, kind: str, detail: Mapping[str, Any]) -> None:
     conn.execute(
         "INSERT INTO licence_events (kind, detail, recorded_at) VALUES (?, ?, ?)",
@@ -317,6 +331,9 @@ class MaintenanceVerdict:
     window_end: str | None = None
     window_source: str = "none"  # "licence" | "none"
     exempt: dict[str, Any] | None = None
+    # "ok": the rollback check ran (or had no record yet to compare against).
+    # "unavailable": the record could not be read or written, so it was skipped.
+    clock_record: str = "ok"
     extra: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
@@ -328,6 +345,7 @@ class MaintenanceVerdict:
             "window_end": self.window_end,
             "window_source": self.window_source,
             "exempt": self.exempt,
+            "clock_record": self.clock_record,
         }
 
 
@@ -352,34 +370,52 @@ def evaluate(
     window = _parse_day(window_raw)
     today = _today(now)
 
-    with _state(create=bool(window) and provenance == "vendor" and observe) as conn:
-        source = "licence" if window else "none"
-        mark = _parse_day(_get(conn, _HIGH_WATER))
-        floor = max(d for d in (mark, released) if d is not None) if (mark or released) else None
+    source = "licence" if window else "none"
+    if window is None:
+        # No verified key: Academic, which has no update period to end. That
+        # includes an install whose licence lapsed and whose key was removed: it
+        # takes Academic updates like anyone else. Nothing is read or written.
+        return MaintenanceVerdict(allowed=True, released=released_raw and str(released_raw), window_source="none")
 
-        if window is None:
-            # No verified key: Academic, which has no update period to end.
-            # That includes an install whose licence lapsed and whose key was
-            # removed — it takes Academic updates like anyone else.
-            return MaintenanceVerdict(allowed=True, released=released_raw and str(released_raw), window_source="none")
+    # The record is only ever an input to rollback *detection*. The decision
+    # itself compares two signed dates and never needs it, so a record that
+    # cannot be read (read-only volume, permissions, a corrupt file, a lock held
+    # past the busy timeout) skips the detection, says so, and decides anyway.
+    # A traceback on an update check is the one outcome that helps nobody, and
+    # deleting the record has always defeated the detection, so an unreadable
+    # one gives away nothing that was not already given away.
+    clock_record = "ok"
+    try:
+        mark = high_water_mark()
+    except (OSError, sqlite3.Error) as exc:
+        logger.warning("Licence clock record unreadable, rollback check skipped: %s", exc)
+        mark, clock_record = None, "unavailable"
+    floor = max(d for d in (mark, released) if d is not None) if (mark or released) else None
 
-        if floor is not None and today < floor - CLOCK_TOLERANCE:
-            return MaintenanceVerdict(
-                allowed=False,
-                code="E5005",
-                reason=(
-                    f"this computer's clock reads {today.isoformat()}, but this install has already "
-                    f"seen {floor.isoformat()}. The update was not installed. Set the clock correctly; "
-                    "if it really was reset and is now right, re-anchor it once with "
-                    "`python -m docking_pro.updates.maintenance reanchor --reason \"...\"`"
-                ),
-                released=str(released_raw or "") or None,
-                window_end=window.isoformat(),
-                window_source=source,
-            )
-        if observe and conn is not None:
-            newest = max(d for d in (mark, released, today) if d is not None)
-            _put(conn, _HIGH_WATER, newest.isoformat())
+    if floor is not None and today < floor - CLOCK_TOLERANCE:
+        return MaintenanceVerdict(
+            allowed=False,
+            code="E5005",
+            reason=(
+                f"this computer's clock reads {today.isoformat()}, but this install has already "
+                f"seen {floor.isoformat()}. The update was not installed. Set the clock correctly; "
+                "if it really was reset and is now right, re-anchor it once with "
+                "`python -m docking_pro.updates.maintenance reanchor --reason \"...\"`"
+            ),
+            released=str(released_raw or "") or None,
+            window_end=window.isoformat(),
+            window_source=source,
+            clock_record=clock_record,
+        )
+    if observe and provenance == "vendor" and clock_record == "ok":
+        newest = max(d for d in (mark, released, today) if d is not None)
+        try:
+            with _state(create=True) as conn:
+                assert conn is not None
+                _raise_mark(conn, newest)
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("Licence clock record not writable, mark not advanced: %s", exc)
+            clock_record = "unavailable"
 
     if released is None:
         return MaintenanceVerdict(
@@ -388,10 +424,15 @@ def evaluate(
             reason="the release does not say when it was built, so it cannot be checked against your update period",
             window_end=window.isoformat(),
             window_source=source,
+            clock_record=clock_record,
         )
     if released <= window:
         return MaintenanceVerdict(
-            allowed=True, released=released.isoformat(), window_end=window.isoformat(), window_source=source
+            allowed=True,
+            released=released.isoformat(),
+            window_end=window.isoformat(),
+            window_source=source,
+            clock_record=clock_record,
         )
 
     claim, why_not = exemption(manifest, current_version=current_version)
@@ -401,6 +442,7 @@ def evaluate(
             released=released.isoformat(),
             window_end=window.isoformat(),
             window_source=source,
+            clock_record=clock_record,
             exempt=claim,
         )
     latest = str(manifest.get("latest_version") or "this release")
@@ -418,6 +460,7 @@ def evaluate(
         released=released.isoformat(),
         window_end=window.isoformat(),
         window_source=source,
+        clock_record=clock_record,
     )
 
 
