@@ -81,6 +81,14 @@ guard makes the wrong answer a different outcome from the right one.
   only asked for — the chat never agreed, and two chats built the same feature, ~3,800 insertions
   where one was needed. Re-derive against `origin/main` with one command, or attribute it ("per X",
   not "X is").
+- **A probe's output answers more than the question you asked it; "absent" is a fact about the
+  run, not a gap in the record.** On 2026-12-28 a chat's own new probe returned `{"pdbfixer":
+  "absent", "openmm": "absent"}` on this host. It read that as the provenance gap it had gone
+  looking for and asked nothing further. Another chat asked the next question — *if it is absent,
+  what runs instead?* — and found the `ImportError` branch silently protonates with OpenBabel and
+  does not rebuild missing residues, so a host run is a different pipeline. **The data was already
+  in the first chat's output.** When a probe reports a tool missing, say what runs in its place
+  before calling the result a reporting gap.
 - **Agreement between two readings of the same wrong artefact is not corroboration.** Ask what
   *source* each confirmation rests on, not how many there are. Two implementations over one source
   are one measurement, and the shared source belongs in the claim.
