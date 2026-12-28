@@ -11,10 +11,10 @@ about it.
 repository: [VALIDATION.md](VALIDATION.md) (the full measurements, bad results
 included), [SCIENTIFIC_LIMITATIONS.md](SCIENTIFIC_LIMITATIONS.md) (the detailed
 caveats) and [`validation/latest.json`](validation/latest.json) (the
-machine-readable form of the docking-power, screening-power and reproducibility
-results — it does **not** carry the 2026-12-28 wall-clock baseline or the
-Vinardo/consensus probe; for those, cite
-[`validation/2026-12-28/`](validation/2026-12-28/) and VALIDATION.md).
+machine-readable form of the docking-power, screening-power, reproducibility,
+screening-wall-clock and Vinardo/consensus results; the Vinardo/consensus block is
+transcribed from VALIDATION.md because that probe's raw output was never
+committed, and says so).
 Every claim about the field cites a peer-reviewed paper, listed under
 [References](#references) with its DOI. If a sentence here
 disagrees with those files, the files are right; please tell us.
@@ -28,9 +28,13 @@ disagrees with those files, the files are right; please tell us.
    aid within one target, never as a measured affinity (Warren et al., 2006;
    Wang et al., 2016; Pantsar & Poso, 2018).
 2. **On placing a known ligand back into its own crystal structure, the app
-   succeeded on 15 of 19 test complexes (78.9 %).** The test is small, so the
-   true rate could plausibly be anywhere from about 56 % to 93 %. The same
-   result comes out to three decimal places every time we run it. **Read 78.9 %
+   succeeded on 15 of 19 test complexes (78.9 %).** The test is small, and
+   narrower than 19 suggests: the 19 complexes come from only **13 different
+   proteins**. The true rate could plausibly be anywhere from 54 % to 94 % (the
+   95 % Clopper-Pearson interval is 54.4–93.9 %), and even that range assumes
+   19 independent tests, which they are not quite. Two runs of the
+   set on 2026-12-06 agreed to three decimal places; whether that holds across
+   machines, loads and configurations has not been established. **Read 78.9 %
    as a floor, not as the current number:** it was measured on 2026-12-06 on a
    receptor-preparation path weaker than the one the product now ships, and it
    has not been re-measured since — see
@@ -111,7 +115,10 @@ The app offers this per target ("Validate this target" in Setup), and we ran it
 on a fixed benchmark set.
 
 **What we measured.** 20 complexes drawn from the CASF-2013 core set; 19 could
-be evaluated (one has a peptide ligand the tool cannot extract). **15 of 19
+be evaluated (one has a peptide ligand the tool cannot extract). **Those 19
+cover 13 different proteins, not 19:** acetylcholinesterase appears three
+times, and four other proteins twice each (the full list is in
+[VALIDATION.md, The redocking set](VALIDATION.md#the-redocking-set)). **15 of 19
 passed: 78.9 %, median error 1.07 Å.** Two independent runs from scratch agreed
 on every one of the 19 results to three decimal places. Keeping the metal ions
 in the four metal-containing proteins did not change the success rate. Full
@@ -129,8 +136,13 @@ might give. The full statement of this is in
 [VALIDATION.md, Where it does worse](VALIDATION.md#where-it-does-worse).
 
 **How to read 78.9 %.** With 19 complexes, the statistical uncertainty is wide:
-roughly 56–93 % (stated in
-[`release_floors.json`](../src/docking_pro/validation/release_floors.json)).
+the 95 % **Clopper-Pearson** interval is **54.4–93.9 %**. (The Wilson score
+interval is 56.7–91.5 %; we publish the wider, exact one. An earlier version of
+this guide said "roughly 56–93 %", which matches neither.) And the 19 are not 19
+independent tests: they come from 13 proteins, several of them the same protein
+solved with a different ligand, so the true uncertainty is wider still. **A
+success rate on this set describes these 13 proteins; it is not a promise about
+yours.**
 **Do not read it as better than published Vina results.** One study reports
 Vina at 58 % on the larger 285-complex CASF-2016 set (Röhrig et al., 2023).
 Our set is different, smaller, and drawn from an older benchmark, so the two
