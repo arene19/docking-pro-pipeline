@@ -467,3 +467,31 @@ def test_enforce_production_deploy_rejects_license_private_key(monkeypatch) -> N
 
     with pytest.raises(ProductionDeployError, match="DOCKING_PRO_LICENSE_PRIVATE_KEY"):
         enforce_production_deploy()
+
+
+def test_exports_on_the_development_path_are_marked(monkeypatch) -> None:
+    """Requirement 4: an export made under a development key says so."""
+    from docking_pro.export.report_export import build_run_caveats, has_run_caveats, run_caveats_lines
+
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY", raising=False)
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    caveats = build_run_caveats(None)
+    assert has_run_caveats(caveats)
+    assert run_caveats_lines(caveats)[0].startswith("DEVELOPMENT LICENCE")
+
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", generate_license_key(ProductTier.ENTERPRISE))
+    caveats = build_run_caveats(None)
+    assert caveats["licence_marking"] is None and not has_run_caveats(caveats)
+
+
+def test_dev_launcher_lives_outside_the_shipped_tree() -> None:
+    """The interactive dev path is reachable only from tests/, which no image copies."""
+    root = Path(__file__).resolve().parents[1]
+    assert (root / "tests" / "dev_licensed_run.py").is_file()
+    dockerfiles = [p for p in root.glob("Dockerfile*") if p.is_file()]
+    assert dockerfiles
+    for dockerfile in dockerfiles:
+        text = dockerfile.read_text(encoding="utf-8")
+        assert "COPY tests" not in text and "COPY . " not in text, dockerfile.name
+    ignored = (root / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert "tests/" in [line.strip() for line in ignored]

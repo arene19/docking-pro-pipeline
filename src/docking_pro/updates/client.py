@@ -813,6 +813,26 @@ def _verified_or_refusal(manifest: Any, public_key: str | None) -> tuple[bool, s
     return True, ""
 
 
+def _maintenance_gate(manifest: Any, current: str) -> tuple[Any, dict[str, Any] | None]:
+    """The licence's update entitlement for this release: ``(verdict, refusal or None)``.
+
+    See :mod:`docking_pro.updates.maintenance`. Run after the signature check and
+    after ``decide()`` found something to take, before anything is downloaded.
+    """
+    from docking_pro.updates.maintenance import evaluate
+
+    verdict = evaluate(manifest, current_version=current)
+    if verdict.allowed:
+        return verdict, None
+    return verdict, _refusal(
+        f"Not installed: {verdict.reason}.",
+        verified=True,
+        current_version=current,
+        code=verdict.code,
+        maintenance=verdict.as_dict(),
+    )
+
+
 def update_from_manifest(
     manifest: Any,
     *,
@@ -851,6 +871,9 @@ def update_from_manifest(
         }
     if not decision.ok or decision.payload is None:
         return _refusal(decision.reason, verified=True, current_version=current, refused=decision.refused)
+    verdict, refused_by_gate = _maintenance_gate(manifest, current)
+    if refused_by_gate is not None:
+        return refused_by_gate
 
     payload = decision.payload
     temporary = download_dir is None
@@ -876,7 +899,10 @@ def update_from_manifest(
         if temporary and not keep_download:
             shutil.rmtree(staging, ignore_errors=True)
 
-    record_applied(result)
+    record_applied({**result, "maintenance": verdict.as_dict()})
+    from docking_pro.updates.maintenance import record_exempt_delivery
+
+    record_exempt_delivery(verdict, version=decision.version, kind=payload.kind)
     logger.warning("Applied the %s update to %s.", payload.kind, decision.version)
     return {
         "status": "applied",
@@ -938,6 +964,9 @@ def apply_from_file(
         }
     if not decision.ok or decision.payload is None:
         return _refusal(decision.reason, verified=True, current_version=current, refused=decision.refused)
+    verdict, refused_by_gate = _maintenance_gate(manifest, current)
+    if refused_by_gate is not None:
+        return refused_by_gate
 
     payload = decision.payload
     staging = Path(tempfile.mkdtemp(prefix="arene-update-file-"))
@@ -949,7 +978,10 @@ def apply_from_file(
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
-    record_applied({**result, "source": "file"})
+    record_applied({**result, "source": "file", "maintenance": verdict.as_dict()})
+    from docking_pro.updates.maintenance import record_exempt_delivery
+
+    record_exempt_delivery(verdict, version=decision.version, kind=payload.kind)
     logger.warning("Applied the %s update to %s from %s.", payload.kind, decision.version, path)
     return {
         "status": "applied",

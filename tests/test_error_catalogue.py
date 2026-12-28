@@ -229,3 +229,19 @@ def test_the_help_page_is_generated_and_current():
         text=True,
     )
     assert result.returncode == 0, result.stderr or result.stdout
+
+
+@pytest.mark.parametrize("code", sorted(all_codes()))
+def test_severity_is_absent_or_an_exempting_class(code):
+    """``severity`` lets a fix reach installs outside their update period
+    (docking_pro.updates.maintenance), so the field takes only the two values
+    that justify that, and absence means ordinary."""
+    severity = all_codes()[code].get("severity")
+    assert severity in (None, "security", "data-loss"), f"{code} has severity {severity!r}"
+
+
+def test_e5002_is_retired_because_expiry_no_longer_drops_the_tier():
+    """Its hint said the install falls back to Academic when the licence expires.
+    Under perpetual licensing that is false; E5004 replaces it."""
+    assert "E5002" in catalogue()["retired"]
+    assert "E5004" in all_codes() and all_codes()["E5004"]["area"] == "licence"

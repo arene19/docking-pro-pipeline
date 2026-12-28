@@ -1,0 +1,301 @@
+"""The maintenance gate: a perpetual licence entitles an install to releases
+built inside its update period, plus security and data-loss patch releases.
+
+See ``docking_pro.updates.maintenance`` for the model. Every licence key here is
+an ephemeral Ed25519 key (``license_test_keys``); every manifest is signed with
+an ephemeral update key, so nothing in this file trusts a key that ships.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import sqlite3
+from datetime import datetime, timezone
+
+import pytest
+
+pytest.importorskip("cryptography")
+
+from docking_pro.licensing.tier_manager import ProductTier, TierManager  # noqa: E402
+from docking_pro.updates import maintenance, signing  # noqa: E402
+from license_test_keys import install_test_keypair  # noqa: E402
+
+WINDOW_END = "2027-06-30"
+INSIDE = "2027-03-01"
+AFTER = "2027-09-15"
+NOW = datetime(2027, 10, 1, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _install(monkeypatch, tmp_path, no_development_licence):
+    """An install with its own workspace, no build marker, and no licence yet."""
+    from docking_pro.licensing import license_manager
+    from docking_pro.paths import clear_paths_cache, get_project_root
+
+    monkeypatch.setattr(license_manager, "_build_mode_marker_paths", lambda: ())
+    for var in ("DOCKING_PRO_LICENSE_KEY", "DOCKING_PRO_DEPLOY", "DOCKING_PRO_USE_PREBUILT", "DOCKING_PRO_TIER"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    get_project_root.cache_clear()
+    clear_paths_cache()
+    yield tmp_path
+    get_project_root.cache_clear()
+    clear_paths_cache()
+
+
+def _licence(monkeypatch, tier: ProductTier = ProductTier.PRO, window_end: str = WINDOW_END) -> str:
+    from docking_pro.licensing.license_manager import generate_license_key
+
+    install_test_keypair(monkeypatch)
+    key = generate_license_key(tier, expiry=window_end)
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", key)
+    return key
+
+
+def _manifest(version: str = "1.0.6", released: str = AFTER, **extra) -> dict:
+    return {
+        "schema": "arene-update/1",
+        "latest_version": version,
+        "channel": "stable",
+        "released": released,
+        "payloads": {},
+        "fixes": ["E2001", "E9999"],
+        **extra,
+    }
+
+
+def _exempt(reason: str = "security", fixes=("E9999",)) -> dict:
+    return {maintenance.EXEMPT_FIELD: {"reason": reason, "fixes": list(fixes)}}
+
+
+def _update_keypair() -> tuple[str, str]:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    private = ed25519.Ed25519PrivateKey.generate()
+    raw_private = private.private_bytes(
+        serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()
+    )
+    raw_public = private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return base64.b64encode(raw_private).decode(), base64.b64encode(raw_public).decode()
+
+
+# ── the window ────────────────────────────────────────────────────────────────
+
+
+def test_a_release_inside_the_update_period_is_allowed(monkeypatch):
+    _licence(monkeypatch)
+    verdict = maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW)
+    assert verdict.allowed and verdict.exempt is None
+    assert verdict.window_end == WINDOW_END
+
+
+def test_a_release_after_the_update_period_is_refused_naming_both_dates(monkeypatch):
+    _licence(monkeypatch)
+    verdict = maintenance.evaluate(_manifest(released=AFTER), current_version="1.0.5", now=NOW)
+    assert not verdict.allowed and verdict.code == "E5004"
+    assert AFTER in verdict.reason and WINDOW_END in verdict.reason
+    assert "keep working" in verdict.reason
+
+
+def test_the_refused_install_keeps_its_tier(monkeypatch):
+    """Perpetual: refusing the update withdraws nothing from the version in use."""
+    _licence(monkeypatch, ProductTier.ENTERPRISE, window_end="2001-01-01")
+    assert not maintenance.evaluate(_manifest(), current_version="1.0.5", now=NOW).allowed
+    assert TierManager.resolve_tier() is ProductTier.ENTERPRISE
+
+
+def test_a_release_with_no_build_date_is_refused_for_a_licensed_install(monkeypatch):
+    _licence(monkeypatch)
+    manifest = _manifest()
+    del manifest["released"]
+    verdict = maintenance.evaluate(manifest, current_version="1.0.5", now=NOW)
+    assert not verdict.allowed and verdict.code == "E5004"
+
+
+def test_an_install_that_never_held_a_licence_is_not_gated_and_writes_nothing(_install):
+    verdict = maintenance.evaluate(_manifest(), current_version="1.0.5", now=NOW)
+    assert verdict.allowed and verdict.window_source == "none"
+    assert not (_install / "workspaces" / "_team.db").exists()
+
+
+def test_taking_the_key_out_does_not_walk_past_the_gate(monkeypatch):
+    """Remove the key, install as Academic, put it back: refused on the remembered window."""
+    _licence(monkeypatch)
+    assert maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW).allowed
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY")
+    verdict = maintenance.evaluate(_manifest(released=AFTER), current_version="1.0.5", now=NOW)
+    assert not verdict.allowed and verdict.window_source == "remembered"
+
+
+def test_the_gate_reads_the_released_field_not_minimum_version(monkeypatch):
+    """New logic over an existing signed field: ``released`` was never read before."""
+    _licence(monkeypatch)
+    allowed = _manifest(released=INSIDE, minimum_version="9.9.9")
+    refused = _manifest(released=AFTER, minimum_version=None)
+    assert maintenance.evaluate(allowed, current_version="1.0.5", now=NOW).allowed
+    assert not maintenance.evaluate(refused, current_version="1.0.5", now=NOW).allowed
+
+
+# ── the exemption ─────────────────────────────────────────────────────────────
+
+
+def test_a_security_patch_release_is_exempt_and_recorded(monkeypatch):
+    _licence(monkeypatch)
+    verdict = maintenance.evaluate(_manifest(**_exempt()), current_version="1.0.5", now=NOW)
+    assert verdict.allowed
+    assert verdict.exempt == {"reason": "security", "fixes": ["E9999"], "unverifiable": ["E9999"]}
+    maintenance.record_exempt_delivery(verdict, version="1.0.6", kind="code")
+    (event,) = maintenance.licence_events("exempt_delivery")
+    assert event["detail"]["version"] == "1.0.6"
+    assert event["detail"]["reason"] == "security"
+    assert event["detail"]["released"] == AFTER and event["detail"]["window_end"] == WINDOW_END
+
+
+def test_an_old_code_tagged_in_its_fixing_release_is_still_deliverable(monkeypatch):
+    """No veto by omission: E2001 exists here without a severity, because the tag
+    arrives with the release that fixes it."""
+    _licence(monkeypatch)
+    verdict = maintenance.evaluate(_manifest(**_exempt("data-loss", ["E2001"])), current_version="1.0.5", now=NOW)
+    assert verdict.allowed and verdict.exempt["unverifiable"] == ["E2001"]
+
+
+@pytest.mark.parametrize(
+    ("version", "current"),
+    [("1.1.0", "1.0.5"), ("2.0.0", "1.0.5"), ("1.0.5", "1.0.5")],
+)
+def test_only_a_patch_release_can_be_exempt(monkeypatch, version, current):
+    """Fixes-only, checked structurally: a new minor or major is never exempt."""
+    _licence(monkeypatch)
+    verdict = maintenance.evaluate(_manifest(version=version, **_exempt()), current_version=current, now=NOW)
+    assert not verdict.allowed
+    assert "patch release" in verdict.reason
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        {"reason": "performance", "fixes": ["E9999"]},
+        {"reason": "security", "fixes": []},
+        {"reason": "security", "fixes": ["E1234"]},  # not in the release's own fixes
+        {"reason": "security"},
+        "security",
+    ],
+)
+def test_a_malformed_or_overreaching_exemption_is_refused(monkeypatch, claim):
+    _licence(monkeypatch)
+    verdict = maintenance.evaluate(
+        _manifest(**{maintenance.EXEMPT_FIELD: claim}), current_version="1.0.5", now=NOW
+    )
+    assert not verdict.allowed and verdict.code == "E5004"
+    assert "not exempt" in verdict.reason
+
+
+def test_the_exemption_marker_is_not_a_signature_field():
+    """THE guard. ``canonical_bytes`` signs every field except these, so the day
+    someone adds the marker here, an exemption becomes something anyone on the
+    wire can add to a release. The two tests below keep passing until then."""
+    assert maintenance.EXEMPT_FIELD not in signing.SIGNATURE_FIELDS
+
+
+def test_canonical_bytes_change_when_the_marker_changes():
+    plain = _manifest()
+    exempt = _manifest(**_exempt())
+    relabelled = _manifest(**_exempt("data-loss"))
+    assert signing.canonical_bytes(plain) != signing.canonical_bytes(exempt)
+    assert signing.canonical_bytes(exempt) != signing.canonical_bytes(relabelled)
+
+
+def test_a_marker_inserted_after_signing_is_refused():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from update_signing import sign_manifest
+
+    private, public = _update_keypair()
+    signed = sign_manifest(_manifest(), private)
+    assert signing.verify_manifest(signed, public)[0] is True
+    tampered = json.loads(json.dumps(signed))
+    tampered.update(_exempt())
+    assert signing.verify_manifest(tampered, public)[0] is False
+
+
+# ── the clock ─────────────────────────────────────────────────────────────────
+
+
+def test_a_clock_behind_the_high_water_mark_is_refused_not_crashed(monkeypatch):
+    _licence(monkeypatch)
+    assert maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW).allowed
+    assert maintenance.high_water_mark() == NOW.date()
+    rolled_back = datetime(2027, 4, 1, tzinfo=timezone.utc)
+    verdict = maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=rolled_back)
+    assert not verdict.allowed and verdict.code == "E5005"
+    assert "reanchor" in verdict.reason
+
+
+def test_a_clock_behind_a_signed_release_date_is_refused_on_first_run(monkeypatch):
+    """No record yet, but the release's own signed date proves the clock wrong."""
+    _licence(monkeypatch)
+    early = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    verdict = maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=early)
+    assert not verdict.allowed and verdict.code == "E5005"
+
+
+def test_reanchor_is_explicit_logged_and_consumed(monkeypatch):
+    _licence(monkeypatch)
+    maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW)
+    reset = datetime(2027, 4, 1, tzinfo=timezone.utc)
+    with pytest.raises(ValueError):
+        maintenance.reanchor_clock("", now=reset)
+    done = maintenance.reanchor_clock("CMOS battery replaced", now=reset, actor="admin@lab")
+    assert done["reanchored"] is True and done["to"] == "2027-04-01"
+    (event,) = maintenance.licence_events("clock_reanchor")
+    assert event["detail"]["reason"] == "CMOS battery replaced" and event["detail"]["from"] == NOW.date().isoformat()
+    # Consumed: nothing left to re-anchor, so it cannot be issued ahead of time.
+    assert maintenance.reanchor_clock("again", now=reset)["reanchored"] is False
+    assert maintenance.evaluate(_manifest(released="2027-03-30"), current_version="1.0.5", now=reset).allowed
+
+
+def test_the_mark_lives_in_the_workspace_database(monkeypatch, _install):
+    """Next to the install's users and grants - not a standalone file."""
+    _licence(monkeypatch)
+    maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW)
+    db = _install / "workspaces" / "_team.db"
+    with sqlite3.connect(db) as conn:
+        rows = dict(conn.execute("SELECT key, value FROM licence_state").fetchall())
+    assert rows == {"clock_high_water": NOW.date().isoformat(), "maintenance_window_seen": WINDOW_END}
+
+
+# ── the update paths ──────────────────────────────────────────────────────────
+
+
+def test_update_from_manifest_refuses_before_downloading(monkeypatch):
+    from docking_pro.updates import client
+
+    # Real clock on this path, so both dates sit safely in the past.
+    _licence(monkeypatch, window_end="2026-06-30")
+    private, public = _update_keypair()
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from update_signing import sign_manifest
+
+    manifest = _manifest(released="2026-12-01")
+    manifest["payloads"] = {
+        "full": {"url": "https://example.invalid/full.areneupdate", "filename": "full.areneupdate",
+                 "size_bytes": 1, "sha256": "0" * 64}
+    }
+    signed = sign_manifest(manifest, private)
+
+    def no_fetch(url, timeout):  # pragma: no cover - reaching here is the failure
+        raise AssertionError("downloaded a release the licence does not cover")
+
+    result = client.update_from_manifest(
+        signed, current_version="1.0.5", public_key=public, fetcher=no_fetch, kinds=("full",)
+    )
+    assert result["status"] == "refused" and result["code"] == "E5004"
+    assert result["maintenance"]["window_end"] == "2026-06-30"
