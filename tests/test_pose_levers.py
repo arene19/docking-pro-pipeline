@@ -843,6 +843,53 @@ def test_the_rescore_pass_reports_and_checkpoints_each_complex(
                for run in payload["runs"] for p in run["poses"])
 
 
+def test_the_prepared_receptor_is_found_where_the_pipeline_writes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression for the 2026-12-28 baseline arm: the helper searched
+    ``proteins/``, which holds downloaded PDB input, so it returned ``None`` for
+    all 36 complexes and the whole Vinardo leg was skipped in silence."""
+    from docking_pro import paths
+    from docking_pro.validation import pose_levers
+
+    (tmp_path / "proteins" / "raw").mkdir(parents=True)
+    (tmp_path / "proteins" / "raw" / "1ABC.pdb").write_text("ATOM\n", encoding="utf-8")
+    (tmp_path / "pdbqt_receptors").mkdir()
+    wanted = tmp_path / "pdbqt_receptors" / "lever_baseline_1ABC_allchains_protonated.pdbqt"
+    wanted.write_text("ATOM\n", encoding="utf-8")
+
+    monkeypatch.setattr(paths, "rel", lambda *parts: tmp_path.joinpath(*parts))
+    assert pose_levers._find_receptor_pdbqt("lever_baseline_1ABC") == str(wanted)
+    # Still honestly None when there is genuinely no receptor.
+    assert pose_levers._find_receptor_pdbqt("lever_baseline_9ZZZ") is None
+
+
+def test_a_rescore_that_scored_nothing_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The failure that hid the bug: every complex was skipped for the same
+    missing key and the pass still printed "rescored 36 complexes", so two
+    selection levers read as "no effect" when they were never measured."""
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "vina", types.SimpleNamespace(Vina=object))
+    from docking_pro.validation.pose_levers import rescore_arm
+
+    payload = _payload_with_runs(tmp_path, 3)
+    for run in payload["runs"]:
+        run["receptor_pdbqt"] = None
+
+    rescore_arm(payload, engines=["vinardo"])
+
+    assert payload["rescore_complexes_scored"] == 0
+    assert payload["rescore_complexes_skipped"] == ["X000", "X001", "X002"]
+    assert all(run["rescore_skipped"] == "missing receptor_pdbqt"
+               for run in payload["runs"])
+    # And it must not claim the engine ran.
+    assert "rescored_with" not in payload
+
+
 # ---------------------------------------------------------------------------
 # The claims finding, checked rather than asserted in prose
 # ---------------------------------------------------------------------------

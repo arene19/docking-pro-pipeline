@@ -268,23 +268,51 @@ def per_mode_rmsds(
     return results
 
 
+#: Where the shipped pipeline writes a prepared receptor.  ``orchestrator`` and
+#: ``dry_run`` both build their expected path as ``rel("pdbqt_receptors", ...)``,
+#: so that directory - not ``proteins/``, which holds the *input* PDB files - is
+#: the one to search.  Searching the wrong one cost the 2026-12-28 baseline arm
+#: its whole rescore leg: see :func:`_find_receptor_pdbqt`.
+RECEPTOR_DIRS: tuple[tuple[str, ...], ...] = (
+    ("pdbqt_receptors",),
+    ("results", "pdbqt_receptors"),
+)
+
+
 def _find_receptor_pdbqt(target_name: str) -> str | None:
+    """Locate the prepared receptor PDBQT for one lever target.
+
+    Returns ``None`` only when there genuinely is no such file.  The earlier
+    version searched ``rel("proteins")``, which holds downloaded PDB input and
+    never contains a prepared receptor, so it returned ``None`` for every
+    complex of every arm - silently, because ``None`` is also the legitimate
+    answer for a complex whose preparation failed.
+
+    The cost of that silence was the whole point.  ``rescore_arm`` skips a run
+    with no receptor, so the Vinardo leg scored nothing while reporting
+    "rescored 36 complexes"; and ``validate_arm`` passes the receptor to
+    PoseBusters, so every pose was checked with ``receptor_clash`` disabled -
+    the one check that needs it.  Two selection levers came back looking like
+    "no effect" when they had not been measured at all, which is precisely the
+    conclusion this whole exercise exists to avoid drawing.
+    """
     from docking_pro.paths import rel
 
-    try:
-        root = rel("proteins")
-    except Exception:  # noqa: BLE001
-        return None
-    if not root.is_dir():
-        return None
-    matches = [
-        path
-        for path in root.rglob("*.pdbqt")
-        if target_name in path.name and "flex" not in path.name.lower()
-    ]
-    if not matches:
-        return None
-    return str(max(matches, key=lambda p: p.stat().st_mtime))
+    for parts in RECEPTOR_DIRS:
+        try:
+            root = rel(*parts)
+        except Exception:  # noqa: BLE001
+            continue
+        if not root.is_dir():
+            continue
+        matches = [
+            path
+            for path in root.rglob("*.pdbqt")
+            if target_name in path.name and "flex" not in path.name.lower()
+        ]
+        if matches:
+            return str(max(matches, key=lambda p: p.stat().st_mtime))
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -624,13 +652,21 @@ def rescore_arm(
         # advances the checkpoint - a pass that goes quiet on the skips looks
         # exactly like one that has stopped.
         try:
-            if not run.get("poses") or not run.get("receptor_pdbqt") or not run.get("docked_pdbqt"):
+            missing = [
+                name
+                for name in ("poses", "receptor_pdbqt", "docked_pdbqt",
+                             "box_center", "box_size")
+                if not run.get(name)
+            ]
+            if missing:
+                # Named, not silent.  A pass that skips every complex for the
+                # same missing key and still reports success is worse than one
+                # that fails: it produces a number that reads as "no effect".
+                run["rescore_skipped"] = "missing " + ", ".join(missing)
                 continue
             blocks = split_pdbqt_models(run["docked_pdbqt"])
-            center = run.get("box_center")
-            size = run.get("box_size")
-            if not center or not size:
-                continue
+            center = run["box_center"]
+            size = run["box_size"]
             for engine in engines:
                 started = time.monotonic()
                 try:
@@ -662,10 +698,19 @@ def rescore_arm(
         finally:
             _phase_checkpoint(payload, "rescore", index, total, run,
                               progress, checkpoint_path)
-            run.setdefault("rescore_seconds", {})[engine] = round(time.monotonic() - started, 2)
-    payload.setdefault("rescored_with", []).extend(
-        e for e in engines if e not in payload.get("rescored_with", [])
+    scored = sum(
+        1
+        for run in payload["runs"]
+        if any((pose.get("rescores") or {}) for pose in run.get("poses", []))
     )
+    payload["rescore_complexes_scored"] = scored
+    payload["rescore_complexes_skipped"] = sorted(
+        run["pdb_id"] for run in payload["runs"] if run.get("rescore_skipped")
+    )
+    if scored:
+        payload.setdefault("rescored_with", []).extend(
+            e for e in engines if e not in payload.get("rescored_with", [])
+        )
     return payload
 
 

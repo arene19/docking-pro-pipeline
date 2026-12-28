@@ -106,7 +106,19 @@ def cmd_rescore(args: argparse.Namespace) -> int:
         checkpoint_path=path,
     )
     atomic_write_text(path, json.dumps(payload, indent=1) + "\n")
-    print(f"rescored {len(payload['runs'])} complexes with {engines} -> {path}")
+    scored = payload.get("rescore_complexes_scored", 0)
+    skipped = payload.get("rescore_complexes_skipped") or []
+    print(f"rescored {scored}/{len(payload['runs'])} complexes with {engines} -> {path}")
+    if skipped:
+        # The count that matters is what was scored, not what was iterated over.
+        reasons = sorted({r.get("rescore_skipped", "?") for r in payload["runs"]
+                          if r.get("rescore_skipped")})
+        print(f"  SKIPPED {len(skipped)}: {', '.join(skipped)}")
+        print(f"  reason(s): {'; '.join(reasons)}")
+    if not scored:
+        print("  NOTHING WAS RESCORED - do not report this arm's rescore-dependent "
+              "policies as a measured result.")
+        return 1
     return 0
 
 
