@@ -29,12 +29,24 @@ every measurement below ran in a throwaway container against the unmodified
 3. **MM/GBSA via OpenMM is licence-clean, and OpenMM is already in the image.**
    OpenMM's API, Reference and CPU platforms are MIT — exactly the parts a CPU
    rescorer uses — and `docking-pro:1.0.4` already ships OpenMM 8.6.1 with a
-   working CPU platform. The free-energy step adds **0 MB** to the pack.
-   One problem is unsolved: the ligand force field (see §4).
-4. **`gmx_MMPBSA` is GPL-3.0 and AmberTools is partly GPL-3.0-or-later.**
+   working CPU platform. The free-energy step adds **0 MB** to the pack. The
+   ligand force field was the open question, and it now has an answer that also
+   costs nothing: RDKit's MMFF94, already in the image, fully typed all three
+   test ligands with real partial charges and vdW parameters in under a
+   millisecond each (§5). The caveat that survives is scientific, not
+   licensing: MMFF94 ligand with Amber14 protein is force-field inconsistent,
+   so this ships as a ranking score and never as an affinity.
+4. **On a laptop-class box, single-point rescoring is affordable and minimised
+   MM/GBSA is not — by a factor of about two hundred.** Measured on 8 physical
+   cores: a 40-compound screen costs **14–30 s** single-point, against
+   **47–92 minutes** if each pose is minimised for 200 steps. The usable
+   product is the single-point score. This is the difference between a feature
+   nobody notices and one nobody waits for, and it is the main engineering
+   constraint on the work (§5).
+5. **`gmx_MMPBSA` is GPL-3.0 and AmberTools is partly GPL-3.0-or-later.**
    Neither can be linked into our process; AmberTools would also add multiple
    GB to every pack, which fails the task's own usability bar.
-5. **There is a constructive route to a neural rescorer**, if one is wanted:
+6. **There is a constructive route to a neural rescorer**, if one is wanted:
    train our own on **CrossDocked2020, which is CC0 1.0** and explicitly allows
    commercial use. Pose ranking — what CPU labs actually lack — is exactly what
    CrossDocked2020 labels, so no affinity data is needed. This is new work, not
@@ -199,7 +211,11 @@ obvious, and the licence table should not carry a blocker that is not real.
 | **BindingDB** | Split, per https://www.bindingdb.org/rwd/bind/info.jsp: staff-curated data **CC BY 4.0**; data imported from ChEMBL **CC BY-SA 3.0 Unported** | Curated portion yes, with attribution. **The ChEMBL-derived portion is share-alike and would have to be excluded**, which means filtering by provenance, not taking a bulk download. |
 | **PDBbind** | PDBbind+ agreement, Article 2.4 | **No**, without written authorisation from Fudan University and TopScience. |
 
-## 4. The one unsolved piece: the ligand force field
+## 4. The ligand force field, and why it turns out to be free
+
+This was the open question when the survey started, and §5 closes it: RDKit's
+MMFF94 typed all three test ligands, with real charges and vdW parameters, at
+no size cost. What follows is why the other routes were rejected.
 
 MM/GBSA needs parameters for both sides of the complex. The protein side is
 free: `amber14-all.xml` and `implicit/gbn2.xml` ship inside the OpenMM wheel
@@ -248,14 +264,104 @@ CPU
 $ pip list | grep -iE "openmm|parmed|openff|ambertools|mdtraj|prody|oddt|torch|dgl"
 OpenMM                    8.6.1
 ProDy                     2.6.1
+
+$ pip list | grep -iE "^(numpy|scipy|scikit-learn|pandas|openmm|pdbfixer|rdkit|torch|xgboost|joblib|threadpoolctl) "
+joblib                    1.6.0
+numpy                     2.4.4
+OpenMM                    8.6.1
+pandas                    3.0.2
+pdbfixer                  1.12.0
+rdkit                     2025.9.6
+scikit-learn              1.9.1
+scipy                     1.17.1
+threadpoolctl             3.8.0
 ```
 
 So: OpenMM 8.6.1 with a working **CPU** platform, PDBFixer and RDKit are all
 there, and there is **no** torch, no DGL, no ODDT, no AmberTools, no ParmEd.
-The free-energy route builds on what is shipped; every neural route would have
-to add a deep-learning stack.
+The free-energy route builds entirely on what is already shipped.
 
-<!--TIMINGS-->
+The second line of that check corrects something this document asserted on a
+narrower grep. The image **already carries the whole classical numeric stack** —
+numpy, scipy, scikit-learn, pandas, joblib, threadpoolctl. That is ODDT's
+complete declared dependency set (`requirements.txt` of the 0.7 sdist: numpy,
+scipy, scikit-learn, joblib, pandas, six, numpydoc). ODDT would therefore add
+**about 2.3 MB**, not the ~100 MB stated earlier, and the correction cuts
+against the convenient conclusion: **ODDT is the cheapest candidate here by
+size, and it is still the one that cannot ship.** Nothing but the licence gate
+stops it. The deep-learning candidates are the ones that would add a stack.
+
+### Timings, CPU platform, measured 2026-12-28
+
+Box: AMD Ryzen AI 7 350, **8 physical / 16 logical cores**, 31.2 GB RAM, Windows
+11. That matters: this is a laptop-class chip, so it is a fair stand-in for the
+hardware the question is about. OpenMM's CPU platform uses every core it is
+given, and it was given all 16 threads. A four-core lab laptop will be slower
+than everything below, and I did not measure by how much.
+
+`docker ps` immediately before and immediately after the run showed only
+`docking-pro-api` (`docking-pro:1.0.4-dev`, up 4 hours, healthy), the
+always-present dev API — no foreign container. **These numbers are a run that
+was alone on the machine.** Lock taken 11:56:22Z, released 12:04:17Z.
+
+OpenMM reports itself as `8.6.1.dev-b399af4`; GB force resolved to
+`CustomGBForce` (the `implicit/gbn2.xml` path), nonbonded
+`CutoffNonPeriodic` at 2.0 nm.
+
+| Complex | Atoms (protein + ligand) | Receptor prep, once per target | Single point, per pose | **40-pose screen** | Minimised (200 steps), per pose |
+|---|---|---|---|---|---|
+| 1OYT / FSN | 4,565 + 30 = 4,595 | 0.98 s | 324 ms | **13.6 s** | 71.1 s |
+| 1GPK / HUP | 8,301 + 18 = 8,319 | 1.73 s | 640 ms | **25.6 s** | 130.5 s |
+| 1E66 / HUX | 8,356 + 21 = 8,377 | 7.48 s | 763 ms | **30.0 s** | 138.4 s |
+
+**The answer to "what would it cost a lab's laptop" is two different answers,
+and the gap between them is the design decision.**
+
+- **Single-point rescoring is cheap and shippable.** A 40-compound screen costs
+  **14–30 s** on top of docking, plus one receptor prep per target. Against a
+  Vina run that already takes minutes per ligand, that is noise. This is well
+  inside what the product can absorb without the user noticing.
+- **Minimised MM/GBSA is not.** At 71–138 s per pose, a 40-compound screen is
+  **47–92 minutes** of pure rescoring. That is longer than the docking it is
+  rescoring, on a box with 16 threads, for one score column. A textbook
+  MM/GBSA protocol minimises; this product cannot afford to.
+
+Receptor prep is per target, not per pose, so it amortises to nothing across a
+screen. Its spread is worth noting anyway: 1E66 took 7.48 s where 1GPK, a
+system of the same size, took 1.73 s. The difference is PDBFixer's
+missing-atom and missing-residue work, which varies by structure, not by size.
+
+### What the measured energies do and do not show
+
+The spike prints a total energy and the script says in its own docstring that
+it is not meaningful. The printed values — 2.0 × 10⁶, 1.1 × 10⁶ and 7.9 × 10⁷
+kJ/mol — confirm that plainly: those are steric-clash magnitudes, produced
+because the spike appends the ligand with Gasteiger charges and element-table
+Lennard-Jones radii rather than a real parameterisation. **Nothing about
+binding affinity, ranking quality or accuracy can be read off this run.** What
+it establishes is the *cost* of evaluating an Amber14 + GBn2 system of this
+size on CPU, which is set by system size and the generalised-Born term, not by
+where the ligand parameters came from.
+
+### The ligand force field: verified, not assumed
+
+Section 4 recommends RDKit's MMFF94. That is now checked rather than asserted,
+on the same three ligands, using only the RDKit already in the image:
+
+| Ligand | Atoms | `MMFFGetMoleculeProperties` | Formal charge sum | Partial-charge range | vdW params | Time |
+|---|---|---|---|---|---|---|
+| FSN (1OYT) | 30 | **ok** | 0.0 | −0.81 … +0.55 | yes | 0.6 ms |
+| HUX (1E66) | 21 | **ok** | 0.0 | −0.54 … +0.29 | yes | 0.4 ms |
+| HUP (1GPK) | 18 | **ok** | 0.0 | −0.54 … +0.55 | yes | 0.4 ms |
+
+All three sanitised cleanly from the co-crystal HETATM records, all three were
+fully typed, real MMFF94 partial charges and van der Waals parameters came
+back for every atom, and it cost well under a millisecond. RDKit emitted
+`Molecule does not have explicit Hs` for each, which is expected from a
+heavy-atom PDB block and is what `addMissingHydrogens` handles in the real
+path. So the zero-dependency ligand route is real. Three ligands is a spike,
+not proof that MMFF94 types every ligand a customer will submit — a fallback
+for the untypeable case is part of the work in recommendation 1.
 
 ### Size, if each candidate were licence-clean
 
@@ -266,7 +372,7 @@ to add a deep-learning stack.
 | DeepDock | 15.3 MB | PyTorch + torch-geometric | ~1–2 GB |
 | KarmaDock | 15.6 MB (+10.3 MB PDBbind CSV, must not ship) | PyTorch + torch-geometric | ~1–2 GB |
 | SCORCH | **117.6 MB** | XGBoost + Keras/TensorFlow + ODDT + MGLTools | ~2–3 GB |
-| ODDT RFScore/NNScore | 2.3 MB sdist, incl. PDBbind CSVs | scikit-learn (not in image) | ~100 MB |
+| ODDT RFScore/NNScore | 2.3 MB sdist, incl. PDBbind CSVs | **none — numpy/scipy/scikit-learn/pandas/joblib all present** | **~2.3 MB** |
 
 The deep-learning stack is the real cost, not the weights. Wheel sizes as
 published on PyPI, read 2026-12-28 (compressed, linux x86_64):
@@ -293,9 +399,13 @@ independent of the licence gate.
    parameters.** It is the only route here that is licence-clean end to end
    (MIT + BSD), adds nothing to the pack, and runs on the CPU platform that is
    already in the image. Ship it as a *relative* pose-ranking score, not as an
-   affinity, with the force-field-inconsistency caveat in the UI text. This is
-   a real piece of work — ligand typing, receptor caching, a score column, docs
-   — but it starts from zero licence risk.
+   affinity, with the force-field-inconsistency caveat in the UI text.
+   **Single-point only**: the measured 14–30 s for a 40-compound screen is
+   affordable, the 47–92 minutes a minimised protocol would cost is not, so the
+   minimisation step a textbook MM/GBSA performs has to be left out and the
+   score described accordingly. This is a real piece of work — ligand typing
+   with a fallback for untypeable ligands, receptor parameter caching, a score
+   column, docs — but it starts from zero licence risk and zero pack growth.
 2. **Ship no third-party neural rescorer.** Every one surveyed fails the gate:
    two have no licence at all, one is GPL-3.0, and the rest cannot be cleared
    because their weights encode PDBbind and the terms under which those weights
@@ -329,6 +439,13 @@ independent of the licence gate.
   made from them.
 - **The ΔG values the spike prints are not meaningful** and are labelled as such
   in the script. Only the timings and sizes are offered as evidence.
+- **The timings are n = 3, on one box, at 16 threads.** The box is laptop-class
+  (8 physical cores), which is why it is a fair stand-in, but a four-core lab
+  laptop will be slower and **I did not measure by how much**. Three complexes
+  size the problem; they do not characterise it.
+- **MMFF94 typing was verified on three ligands, not on a library.** Whether it
+  types every ligand a customer submits is unknown, and a fallback path is part
+  of the work, not a detail of it.
 - **I did not establish the pre-2024 PDBbind-CN terms** (self-signed TLS; no
   archived copy obtained). That gap is the reason the weights-only candidates
   are "unestablished" rather than "cleared" — it is not an oversight that a
