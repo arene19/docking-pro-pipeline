@@ -34,6 +34,7 @@ PULL=0
 SKIP_VERIFY=0
 NOTES_URL=""
 DOWNLOAD_URL=""
+MAINTENANCE_EXEMPT=0
 MESSAGE=""
 
 usage() {
@@ -41,6 +42,7 @@ usage() {
 Usage:
   release.sh VERSION [--channel stable|beta] [--dry-run] [--skip-verify]
              [--notes-url URL] [--message TEXT] [--download-url URL]
+             [--maintenance-exempt]
   release.sh --promote VERSION [--dry-run]
   release.sh --pull [--channel stable|beta] [--dry-run]
 
@@ -53,6 +55,11 @@ Usage:
                  payloads built, this cuts an announce-only release: the
                  manifest tells installs the version exists and links the
                  pack, which labs apply with update-from-pack.
+  --maintenance-exempt
+                 this patch release is fixes-only: also offer it to installs
+                 whose maintenance has lapsed. Refused unless it is a patch
+                 over the previous tag and some fix since then is marked
+                 security or data-loss in the error catalogue.
 
 Environment:
   DOCKING_PRO_UPDATE_PRIVATE_KEY   signing key, from vendor.env
@@ -71,6 +78,7 @@ while [[ $# -gt 0 ]]; do
     --notes-url) NOTES_URL="${2:-}"; shift 2 ;;
     --message) MESSAGE="${2:-}"; shift 2 ;;
     --download-url) DOWNLOAD_URL="${2:-}"; shift 2 ;;
+    --maintenance-exempt) MAINTENANCE_EXEMPT=1; shift ;;
     -h|--help) usage; exit 0 ;;
     -*) fail "unknown option: $1" ;;
     *) [[ -z "${VERSION}" ]] && VERSION="$1" || fail "unexpected argument: $1"; shift ;;
@@ -257,6 +265,7 @@ manifest_args+=(--manifest-url "${MANIFEST_URL}")
 [[ -n "${PREVIOUS_TAG}" ]] && manifest_args+=(--since "${PREVIOUS_TAG}")
 [[ -n "${NOTES_URL}" ]] && manifest_args+=(--notes-url "${NOTES_URL}")
 [[ -n "${DOWNLOAD_URL}" ]] && manifest_args+=(--download-url "${DOWNLOAD_URL}")
+[[ "${MAINTENANCE_EXEMPT}" == 1 ]] && manifest_args+=(--maintenance-exempt)
 [[ -n "${MESSAGE}" ]] && manifest_args+=(--message "${MESSAGE}")
 if [[ -f "${RELEASE_DIR}/arene-docking-${VERSION}-code.areneupdate" ]]; then
   base_sha="$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' VERSION)"
