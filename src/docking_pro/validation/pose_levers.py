@@ -621,6 +621,7 @@ def _arm_payload(
         # Beside it, not inside it: the product's snapshot is a published
         # contract and this is an arm's own provenance.  See prep_path_versions.
         "prep_path_versions": prep_path_versions(),
+        "run_location": run_location(),
         # The thread count Vina actually got.  DEFAULT_DOCKING_PARAMS ships
         # n_cpu: null, which Vina reads as "every core I can see", so the
         # effective number is a property of the box and the container's cpu
@@ -909,6 +910,52 @@ def select_pose(run: dict[str, Any], policy: str) -> int | None:
 POLICIES = (
     "vina_top", "vinardo_top", "consensus", "valid_vina_top", "valid_consensus", "oracle",
 )
+
+
+def run_location() -> dict[str, str]:
+    """Whether two arms ran in the same place, without saying where that is.
+
+    ``build_run_manifest`` records ``artifact_dir``, so the app's own runs say
+    where their artefacts are - but its only caller is ``run_manager`` itself.
+    The validation path never reaches it: neither ``receptor_validation`` nor
+    ``benchmark_redocking`` writes a manifest, and nor did this module.  So the
+    runs that produce the **published accuracy figures** are the ones with no
+    recorded location, which is how the 2026-12-06 receptors became
+    unfindable - and criticising that while recording nothing here would have
+    been the easier half of the job.
+
+    **Fingerprints, not paths.** The question these arms need answered is "did
+    these two runs happen on the same machine, in the same tree?", and a hash
+    answers it exactly.  The literal answer would put the owner's hostname and
+    home directory into a file committed to a Git remote, which is a
+    disclosure, not provenance - and ``artifact_dir`` alone would not even
+    settle the question, because a path says where in a filesystem and not
+    which filesystem.  Equal fingerprints mean the same place; unequal mean a
+    different one; neither says whose.
+    """
+    import hashlib
+    import socket
+
+    from docking_pro.paths import rel
+
+    def fp(value: str) -> str:
+        return hashlib.sha256(value.encode("utf-8")).hexdigest()[:12]
+
+    try:
+        root = str(rel())
+    except Exception:
+        root = "unresolved"
+    try:
+        host = socket.gethostname()
+    except Exception:
+        host = "unknown"
+    return {
+        "root_fingerprint": fp(root),
+        "host_fingerprint": fp(host),
+        "in_container": str(Path("/.dockerenv").exists()),
+        "note": "sha256[:12] of the root path and hostname: equal means the "
+                "same place, and nothing identifies the machine",
+    }
 
 
 def prep_path_versions() -> dict[str, str]:

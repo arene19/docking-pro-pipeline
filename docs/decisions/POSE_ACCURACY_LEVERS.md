@@ -603,6 +603,31 @@ Two consequences, and they point opposite ways:
    measurement, and no run has ever prepared the same receptor twice to check
    it.
 
+   **Where December's receptors went, and what is recorded about it.** Searched
+   by content rather than by date, because git operations reset mtimes: of the
+   39 `.prep_tool.json` files under the project tree, 29 are this arm's Meeko
+   receptors, 7 this arm's ADFR ones, and 3 belong to other sessions'
+   workspaces - **none records `"tool": "openbabel"`**, against a December run
+   that by `VALIDATION.md`'s account produced five. A wider sweep of the
+   scratchpad trees does find 27 OpenBabel sidecars, and **every one of them is
+   inside a `pytest-of-*` temp directory** - host test runs, where PDBFixer is
+   absent and the fallback is the normal path, not a validation run. So an
+   earlier phrasing of this, "no OpenBabel-prepared receptor survives
+   anywhere", was too broad; the accurate claim is that none survives outside a
+   test fixture, and none from the 2026-12-06 run.
+
+   They cannot be located from the record either: `scripts/run_validation_benchmark.py`
+   writes **no manifest at all**, and December's results JSON has nine
+   top-level keys, enumerated rather than guessed, not one of them naming a
+   directory, host or root. `build_run_manifest` does record `artifact_dir` -
+   but its only caller is `run_manager` itself, and neither
+   `receptor_validation` nor `benchmark_redocking` reaches it. **So the runs
+   that produce the published accuracy figures are precisely the ones with no
+   recorded location**, then and now. These arms record a `run_location`
+   fingerprint for that reason: a hash of root and hostname, which answers
+   whether two arms shared a machine and a tree without putting either into a
+   committed file.
+
 #### The one loose end in the above, and the recording gap it exposes
 
 1BCU went OpenBabel -> **Meeko**, not -> ADFR. The other four went to ADFR.
