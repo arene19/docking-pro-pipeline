@@ -269,6 +269,25 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
     passes.
   - A probe built from **tools the image lacks** prints success for something that never
     happened — a stop step "stopped" a running API because the image had no `procps`.
+  - **A MUTATION test is only as good as its mutation.** `dict(reversed(list(d.items())))`
+    reorders a dict's items and leaves every value untouched, so it mutates nothing; the
+    pass that follows reads as the assertion being weak when the control was the no-op.
+    Mutate the VALUES, and re-run the derivation, before believing a guard is soft.
+- **A syntax check cannot tell a valid module from NO module — an empty file parses.**
+  `py_compile.compile` on a 0-byte `.py` passes, verified. A compile sweep over changed
+  files is therefore evidence about syntax only, never about a file surviving the edit that
+  produced it; the master reported "28 changed .py files compile, 0 failures" on a merge
+  with exactly this hole, having proved the check could reject bad syntax and never that it
+  could reject nothing at all. Pair it with a size floor:
+  `git ls-tree -r --long <ref> -- src tests | awk '$5 ~ /\.py$/ && $4+0 < 40 {print $4, $5}'`
+  (on main that prints the two legitimate `__init__.py` markers and nothing else — which is
+  also the control proving the probe can find something).
+- **`open(path, "w")` TRUNCATES before it validates its own arguments.** An illegal
+  `newline=` raises `ValueError` — after the file is already 0 bytes. One chat destroyed
+  `methods_export.py` this way and its own check printed "parses" on the wreckage, because
+  an empty file parses. Write through a temp file and `os.replace`, never by opening the
+  target for writing. The master edited this very file with the same `io.open(p, "w")`
+  pattern an hour earlier and was saved only by passing a correct `newline`.
 - **A control catches a broken instrument; only naming the UNITS catches a working
   instrument aimed at the wrong quantity.** A bash `$$` is an MSYS pid, not a Windows pid:
   two chats read opposite answers off one lock file, and the one who was right was right by
