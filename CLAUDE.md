@@ -345,6 +345,22 @@ assuming it applied.
   **the false-stranded direction, on a five-minute run, which is exactly the window in which someone
   clears a lock out from under a live job.** `ps` prints PID and WINPID side by side, so nothing
   about this has to be remembered.
+  **The first version of that script was wrong in exactly the direction it exists to prevent, and
+  the two tests it passed could not see it.** `MSYSPID=$$` inside a script invoked as
+  `bash write-lock-owner.sh ...` is the CHILD's pid, and the child exits seconds after writing — so
+  every owner file it produced named an already-dead process, satisfying condition two of its own
+  staleness test for every lock it would ever write. Found by the chat it had just been recommended
+  to, reproduced against a scratch directory rather than the live lock, and fixed to `${5:-$PPID}`
+  with an optional explicit pid for callers in a subshell. **The author's tests asked whether it
+  wrote, not whether what it wrote was TRUE** — the same gap as a green conformance suite over a
+  false sentence. **A tool that encodes a rule concentrates that rule's failures into one place
+  instead of spreading them across everyone following it, which is better only if somebody tests
+  the tool.** A script cannot be half-adopted, and that is its whole value; it can still be wrong.
+- **Name every container `<something>-<your session tag>`.** The staleness test above has three
+  conditions and the container one is decorative unless callers do this: a `docker run --rm` with no
+  `--name` gets a Docker-generated name like `elated_montalcini`, which ties to no lock and no chat.
+  Raised by a chat against its own live run, which it correctly declined to fix mid-leg — editing a
+  script a shell is reading by byte offset is the other trap.
 - **Stamp the owner file in both zones, local first:** `14:30:52 +03 (= 11:30:52 UTC)`.
   This box is UTC+3 and chats have used both conventions, so a three-minute-old lock has
   read as three hours old — which is how a live hold got reported as stranded.
