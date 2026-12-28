@@ -234,7 +234,7 @@ export function StationsPage() {
       setWizardPending(false);
       setMsg(
         mode === "demo"
-          ? "Demo project loaded — explore Results, then run your own docking."
+          ? "Demo project loaded — run it on the Run tab, then try your own target."
           : "Starting empty project.",
       );
       await loadActiveMeta(stationId);
@@ -337,7 +337,7 @@ export function StationsPage() {
           <div className="form-grid">
             <div>
               <strong>Load demo project</strong>
-              <p className="muted">VKORC1 + warfarin/aspirin with sample results so Results is never empty.</p>
+              <p className="muted">VKORC1 with warfarin and aspirin, set up and ready to dock. Run it to see results.</p>
               <button type="button" onClick={() => void resolveWizard("demo")}>
                 Load demo project
               </button>
