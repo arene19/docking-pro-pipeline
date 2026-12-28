@@ -271,8 +271,16 @@ def key_interactions_from_row(row: dict) -> str:
         ("Metal", "Metal_Residues"),
     ]:
         value = row.get(column, "None")
-        if value and str(value).lower() != "none":
-            parts.append(f"{label}: {value}")
+        # NaN is TRUTHY and ``str(nan)`` is "nan", so the old ``value and
+        # str(value).lower() != "none"`` emitted "H-bond: nan". Reached on every
+        # read-back of interaction_profile.csv: this function writes the literal
+        # "None" for an absent contact, and "None" is in pandas' default NA list,
+        # so read_csv turns it into NaN. Flatten every spelling of "nothing".
+        if value is None or (isinstance(value, float) and pd.isna(value)):
+            continue
+        if str(value).strip().lower() in {"", "none", "nan", "<na>"}:
+            continue
+        parts.append(f"{label}: {value}")
     return "; ".join(parts) if parts else "None"
 
 
