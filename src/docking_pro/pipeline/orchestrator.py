@@ -41,7 +41,7 @@ from docking_pro.chemistry.ensemble_tools import (
     ensemble_aggregation_caption,
     normalize_ensemble_aggregation,
 )
-from docking_pro.compliance.audit_events import record_audit_event
+from docking_pro.compliance.audit_events import record_audit_event_best_effort
 from docking_pro.integrations.eln.dispatch import maybe_push_eln_hits
 from docking_pro.integrations.webhooks import maybe_notify_run_webhook
 from docking_pro.compliance.audit_trail import write_audit_trail
@@ -532,19 +532,31 @@ def _upsert_run_status(
     # matching the existing per-run write_audit_trail() gate below.
     if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
         event_type = "run_started" if status == "in_progress" else f"run_{status}"
-        try:
-            record_audit_event(
-                event_type,
-                resolve_run_user(),
-                {
-                    "run_id": run_id,
-                    "station_id": station_id,
-                    "project_name": project_name,
-                    "status": status,
-                },
-            )
-        except Exception as exc:
-            logger.warning("Could not record audit event for run %s (%s): %s", run_id, status, exc)
+        # may_raise only for a run that is NOT already failing. This function is
+        # called from `except BaseException as exc:` for status="failed" and
+        # "cancelled", and raising from there would replace the run's own failure
+        # with the audit error and skip _write_pipeline_outcome() -- measured,
+        # both branches: with the audit write succeeding the caller gets
+        # ValueError("vina segfaulted...") and outcome {'status': 'failed',
+        # 'error': ...}; with it raising under strict the caller gets the audit
+        # error, the original survives only as __context__, and the outcome dict
+        # is EMPTY, so the run reports no status at all. Strict mode exists so a
+        # lost audit record cannot pass as a recorded one; it must not cost the
+        # failure record it was protecting. A run start or completion still
+        # propagates, which is where strict has something to protect.
+        record_audit_event_best_effort(
+            event_type,
+            resolve_run_user(),
+            {
+                "run_id": run_id,
+                "station_id": station_id,
+                "project_name": project_name,
+                "status": status,
+            },
+            context=f"for run {run_id} ({status})",
+            logger=logger,
+            may_raise=status not in ("failed", "cancelled"),
+        )
 
     if status != "in_progress":
         try:
