@@ -726,6 +726,14 @@ def build_export_dataframe(
                 record.update(
                     {
                         "SMILES": ad.get("SMILES", ""),
+                        # Not an EXPORT_COLUMNS entry, so it adds no column to
+                        # the schema: ``apply_derived_columns`` runs on this
+                        # record before the frame is cut to ``export_columns``,
+                        # and ``Efficiency_Basis`` reads it to name the molecule
+                        # MW/LogP describe. Absent on an ``admet_profile.csv``
+                        # written before the key existed, which that column
+                        # reports as unrecorded rather than assuming.
+                        "Descriptor_Basis": ad.get("Descriptor_Basis"),
                         "MW": ad.get("MW"),
                         "LogP": ad.get("LogP"),
                         "QED": ad.get("QED"),

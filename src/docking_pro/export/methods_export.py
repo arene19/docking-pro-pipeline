@@ -53,6 +53,8 @@ def _context_from_manifest(manifest: dict[str, Any], snapshot: dict[str, Any] | 
     ligands = inputs.get("active_ligands") or list(((snapshot or {}).get("ligands") or {}).keys())
 
     return {
+        # A manifest exists, so a run happened and the past tense is earned.
+        "has_run": True,
         "docking_params": dock_params,
         "receptors": receptors,
         "receptor_names": receptor_names,
@@ -67,6 +69,19 @@ def _context_from_manifest(manifest: dict[str, Any], snapshot: dict[str, Any] | 
         # from the request *and* the licensed feature), while the config key
         # ``workflow.tautomer_enum`` is only the request. None means unrecorded.
         **_tautomer_record(manifest),
+        # Same rule again for PLIP, and for the same reason: the snapshot key
+        # ``workflow.run_enable_plip`` is the request, and ``effective_enable_plip``
+        # returns False on a tier without ``Feature.PLIP`` without writing the
+        # refusal anywhere the snapshot can see. ``manifest.workflow.plip_profiled``
+        # is the run's own record of whether PLIP ran; None means unrecorded.
+        "plip_profiled": (manifest.get("workflow") or {}).get("plip_profiled"),
+        # The request, as the run recorded it. A caller that asked through
+        # ``run_pipeline(enable_plip=True)`` or the API leaves nothing in the
+        # snapshot, so reading the request from ``run_enable_plip`` alone cannot
+        # tell "the tier refused it" from "nobody asked" -- and went silent on
+        # exactly the run that needed telling. None means unrecorded, which falls
+        # back to the snapshot key.
+        "plip_requested": (manifest.get("workflow") or {}).get("plip_requested"),
         "environment": manifest.get("environment") or {},
         "run_id": manifest.get("run_id"),
         "warning_count": len(manifest.get("warnings") or []),
@@ -97,8 +112,22 @@ def _tautomer_record(manifest: dict[str, Any]) -> dict[str, Any]:
 
 
 def _context_from_config(config: dict[str, Any]) -> dict[str, Any]:
+    """A configuration with no run behind it.
+
+    ``has_run`` is False, and that is the whole point of this context: there is
+    no manifest, so nothing has been docked, prepared or profiled, and every
+    clause written in the past tense would be a claim about a run that never
+    happened. Blanking ``hbond_enforced`` and the tautomer keys was not enough
+    -- the ligand count, the receptor list, the covalent test, receptor
+    protonation and PLIP all still read off the config, so a Pro install with
+    ``docking_mode: covalent`` and zero runs produced "1 compound(s) were docked
+    against KRAS_G12C. Covalent docking restraints were applied." The keys are
+    still carried here, because the paragraph names the *configured* settings;
+    ``has_run`` is what stops them being described as things that were done.
+    """
     receptors = config.get("receptors") or {}
     return {
+        "has_run": False,
         "docking_params": config.get("docking_params") or {},
         "receptors": receptors,
         "receptor_names": [name for name, info in receptors.items() if info.get("active", True)],
@@ -112,6 +141,8 @@ def _context_from_config(config: dict[str, Any]) -> dict[str, Any]:
         "tautomers_enumerated": None,
         "tautomers_requested": None,
         "tautomer_note": None,
+        "plip_profiled": None,
+        "plip_requested": None,
     }
 
 
@@ -172,12 +203,24 @@ def _gnina_clause(cnn_scoring: Any) -> str:
     )
 
 
-def _engine_clause(dock_params: dict[str, Any]) -> str:
+def _resolve_scoring_engine(dock_params: dict[str, Any]) -> str | None:
+    """The engine this install would actually use, or ``None`` when unrecorded.
+
+    A GNINA request on a tier without ``Feature.GNINA`` resolves to Vina,
+    because that is what the run does.
+    """
     if "scoring_engine" not in dock_params:
-        return "Molecular docking was performed with the Arene Docking pipeline."
+        return None
     scoring_engine = str(dock_params["scoring_engine"]).lower()
     if scoring_engine == "gnina" and not get_tier_manager().is_feature_enabled(Feature.GNINA):
-        scoring_engine = "vina"
+        return "vina"
+    return scoring_engine
+
+
+def _engine_clause(dock_params: dict[str, Any]) -> str:
+    scoring_engine = _resolve_scoring_engine(dock_params)
+    if scoring_engine is None:
+        return "Molecular docking was performed with the Arene Docking pipeline."
     if scoring_engine == "gnina":
         return _gnina_clause(dock_params.get("cnn_scoring"))
     if scoring_engine == "vina":
@@ -238,10 +281,49 @@ def _receptor_clause(receptors: dict[str, Any], workflow: dict[str, Any]) -> str
     return ". ".join(parts) + "."
 
 
-def _plip_clause(workflow: dict[str, Any]) -> str:
-    if workflow.get("run_enable_plip"):
+def _plip_clause(
+    workflow: dict[str, Any],
+    *,
+    plip_profiled: bool | None = None,
+    plip_requested: bool | None = None,
+) -> str:
+    """The interaction-profiling sentence, keyed to what the run recorded.
+
+    ``plip_profiled`` is ``manifest.workflow.plip_profiled`` -- whether PLIP ran
+    *after* the tier gate; ``None`` means the run did not record it.
+    ``workflow.run_enable_plip`` is only the request, written into
+    ``config_snapshot.yaml`` at run-folder creation, before any gate.
+
+    This clause was the last one in the paragraph still keyed to the request.
+    ``effective_enable_plip`` returns False on a tier without ``Feature.PLIP``
+    and records a run warning, so an Academic run whose own manifest warns "No
+    interaction profile was generated: no pose in this report has recorded
+    protein-ligand contacts" still read "Interaction profiling used PLIP." in
+    the paragraph this project builds to be pasted into a paper. Same class as
+    D1 (the engine label), D7 (the pharmacophore filter) and the tautomer
+    clause above it: key off what the run recorded, never off what it was
+    asked for, and say plainly what did not happen rather than going silent.
+    """
+    # The run's own record of the request wins; the snapshot key is the
+    # fallback for a manifest that predates it.
+    requested = (
+        bool(workflow.get("run_enable_plip"))
+        if plip_requested is None
+        else bool(plip_requested)
+    )
+    if plip_profiled is True:
         return "Interaction profiling used PLIP."
-    return ""
+    if not requested:
+        return ""
+    if plip_profiled is False:
+        return (
+            "PLIP interaction profiling was requested but did not run, so no "
+            "protein-ligand contacts were profiled for this run."
+        )
+    return (
+        "PLIP interaction profiling was configured; whether it ran was not "
+        "recorded for this run."
+    )
 
 
 def _ligand_prep_clause(
@@ -334,21 +416,135 @@ def _ligand_prep_clause(
     return bits[0][0].upper() + bits[0][1:] + "; " + "; ".join(bits[1:]) + "."
 
 
-def build_methods_paragraph(
-    config: dict[str, Any] | None = None,
-    *,
-    run_id: str | None = None,
-    collapse_by_parent: bool | None = None,
-) -> str:
-    """Return a manuscript-style methods blurb from the executed run manifest.
+#: Opens the paragraph when there is no run manifest to describe. A methods
+#: paragraph is written to be pasted into a paper, so a context with nothing
+#: behind it says so in its first sentence rather than reading like a record.
+NO_RUN_PREFIX = (
+    "No run manifest was found, so nothing below describes a run that happened: no "
+    "compounds have been docked, no ligands or receptors have been prepared, and no "
+    "interactions have been profiled. The settings listed are the ones currently "
+    "configured."
+)
 
-    ``collapse_by_parent`` describes the table the caller is exporting alongside
-    this paragraph, not the run: pass the value handed to
-    :func:`~docking_pro.export.report_export.build_export_dataframe`. ``None``
-    (the default, and the right answer for any caller that exports no table)
-    makes no claim about collapsing.
+
+def _configured_engine_text(dock_params: dict[str, Any]) -> str:
+    """The engine as a *configured setting*, never as something that was done.
+
+    Keeps the gate and the CNN-mode distinctions :func:`_engine_clause` makes --
+    a GNINA request an unlicensed tier would refuse reads as Vina, and
+    ``cnn_scoring: none`` is named for what it is -- but in the configured
+    voice, because no run has happened.
     """
-    ctx = _resolve_context(config, run_id)
+    scoring_engine = _resolve_scoring_engine(dock_params)
+    if scoring_engine is None:
+        return ""
+    if scoring_engine == "vina":
+        return "Configured scoring engine: AutoDock Vina."
+    if scoring_engine != "gnina":
+        return f"Configured scoring engine: '{scoring_engine}'."
+    mode = dock_params.get("cnn_scoring")
+    mode = "" if mode is None else str(mode).strip().lower()
+    if mode in CNN_RESCORING_MODES:
+        return (
+            f"Configured scoring engine: GNINA with CNN scoring mode '{mode}' "
+            f"(AI-augmented rescoring of Vina-generated poses)."
+        )
+    if mode == "none":
+        return (
+            "Configured scoring engine: GNINA with CNN scoring disabled "
+            "(cnn_scoring: none): the poses and the reported affinity would be "
+            "AutoDock Vina's, and the CNN would not rescore them."
+        )
+    if mode:
+        return f"Configured scoring engine: GNINA with CNN scoring mode '{mode}'."
+    return (
+        "Configured scoring engine: GNINA, with no cnn_scoring mode configured, "
+        "so whether the CNN would rescore the Vina-generated poses is not stated here."
+    )
+
+
+def _configured_settings_sentences(
+    ctx: dict[str, Any], *, collapse_by_parent: bool | None
+) -> list[str]:
+    """The configured settings, as settings: no past tense, no run claims."""
+    dock_params = ctx["docking_params"]
+    workflow = ctx["workflow"]
+    sentences: list[str] = [NO_RUN_PREFIX]
+
+    engine_text = _configured_engine_text(dock_params)
+    if engine_text:
+        sentences.append(engine_text)
+
+    search_bits: list[str] = []
+    if "exhaustiveness" in dock_params:
+        search_bits.append(f"exhaustiveness {dock_params['exhaustiveness']}")
+    if "num_modes" in dock_params:
+        search_bits.append(f"up to {dock_params['num_modes']} poses retained per ligand")
+    if "energy_range" in dock_params:
+        search_bits.append(f"a {dock_params['energy_range']} kcal/mol energy window")
+    if "min_rmsd" in dock_params:
+        search_bits.append(f"a minimum inter-pose RMSD of {dock_params['min_rmsd']} Å")
+    if search_bits:
+        sentences.append("Configured search settings: " + ", ".join(search_bits) + ".")
+
+    if "random_seed" in dock_params or "num_conformers" in dock_params:
+        conformer = "Configured 3D conformer generation: RDKit ETKDGv3"
+        if "random_seed" in dock_params:
+            conformer += f" with random seed {dock_params['random_seed']}"
+        if "num_conformers" in dock_params:
+            conformer += f" ({dock_params['num_conformers']} conformers per ligand)"
+        sentences.append(conformer + ".")
+
+    if ctx["receptor_names"]:
+        sentences.append("Configured targets: " + ", ".join(ctx["receptor_names"]) + ".")
+    if ctx["ligand_count"]:
+        sentences.append(
+            f"{ctx['ligand_count']} compound(s) are configured as ligands; none has been docked."
+        )
+
+    prep_bits: list[str] = []
+    if workflow.get("physiological_protonation"):
+        prep_bits.append(f"protonation at pH {workflow.get('physiological_ph', 7.4)}")
+    if workflow.get("tautomer_enum"):
+        prep_bits.append("tautomer enumeration")
+    if str(dock_params.get("docking_mode", "")).lower().strip() == "covalent":
+        prep_bits.append("covalent docking mode")
+    # ``pharmacophore_residues`` is read by no filter code and is kept on purpose
+    # (PR #111); listing it as configured, with no claim that it filtered
+    # anything, is the same qualified disclosure in the configured voice.
+    if workflow.get("required_hbond_residues") or workflow.get("pharmacophore_residues"):
+        prep_bits.append("required hydrogen-bond residues")
+    if prep_bits:
+        sentences.append("Configured ligand preparation: " + "; ".join(prep_bits) + ".")
+
+    receptor_bits: list[str] = []
+    if workflow.get("physiological_protonation"):
+        receptor_bits.append("protonation")
+    if any(
+        info.get("native_ligand_resname")
+        or info.get("box_center")
+        or info.get("box_center_x") is not None
+        for info in ctx["receptors"].values()
+        if isinstance(info, dict)
+    ):
+        receptor_bits.append(
+            "grid boxes centered on co-crystal ligands unless manually overridden"
+        )
+    if receptor_bits:
+        sentences.append("Configured receptor preparation: " + "; ".join(receptor_bits) + ".")
+    if workflow.get("run_enable_plip"):
+        sentences.append("Configured interaction profiling: PLIP.")
+
+    # Not a run fact: it describes the table the caller is exporting beside this
+    # paragraph, so it is claimed whenever the caller says True (see
+    # ``_ligand_prep_clause``).
+    if collapse_by_parent:
+        sentences.append("Enumerants were collapsed to parent compound IDs for ranking.")
+    return sentences
+
+
+def _run_sentences(ctx: dict[str, Any], *, collapse_by_parent: bool | None) -> list[str]:
+    """The methods clauses for a run that happened, in the past tense."""
     dock_params = ctx["docking_params"]
     receptor_names = ctx["receptor_names"]
     ligand_count = ctx["ligand_count"]
@@ -378,9 +574,42 @@ def build_methods_paragraph(
     receptor_text = _receptor_clause(ctx["receptors"], workflow)
     if receptor_text:
         sentences.append(receptor_text)
-    plip_text = _plip_clause(workflow)
+    plip_text = _plip_clause(
+        workflow,
+        plip_profiled=ctx.get("plip_profiled"),
+        plip_requested=ctx.get("plip_requested"),
+    )
     if plip_text:
         sentences.append(plip_text)
+    return sentences
+
+
+def build_methods_paragraph(
+    config: dict[str, Any] | None = None,
+    *,
+    run_id: str | None = None,
+    collapse_by_parent: bool | None = None,
+) -> str:
+    """Return a manuscript-style methods blurb from the executed run manifest.
+
+    ``collapse_by_parent`` describes the table the caller is exporting alongside
+    this paragraph, not the run: pass the value handed to
+    :func:`~docking_pro.export.report_export.build_export_dataframe`. ``None``
+    (the default, and the right answer for any caller that exports no table)
+    makes no claim about collapsing.
+
+    With no run manifest to read -- an install that has never docked anything,
+    or a run whose manifest is missing -- the paragraph switches to the
+    configured voice (:data:`NO_RUN_PREFIX`) and describes settings as settings.
+    It never reports a configuration as work that was done.
+    """
+    ctx = _resolve_context(config, run_id)
+    if ctx.get("has_run"):
+        sentences = _run_sentences(ctx, collapse_by_parent=collapse_by_parent)
+    else:
+        sentences = _configured_settings_sentences(
+            ctx, collapse_by_parent=collapse_by_parent
+        )
 
     env = ctx["environment"]
     python_ver = env.get("python") or sys.version.split()[0]
