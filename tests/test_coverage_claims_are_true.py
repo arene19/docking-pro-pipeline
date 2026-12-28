@@ -30,6 +30,11 @@ own, which is what this file is. The rule it mechanises:
     and a count that cannot distinguish "covered" from "never ran", is what
     turns a platform gap into a coverage claim nobody checked.
 
+What it does not see: it checks that each caller's own imports resolve, and only
+for the tables registered in ``CLAIMS``. It does not look at whether the claiming
+tests ran, so a ``skip`` or a deselection on them leaves this file green. A new
+test that names a complete set is not covered until somebody registers it.
+
 It is deliberately additive: it reads the claiming module and changes nothing
 in it, so it cannot collide with work in flight.
 """
@@ -39,6 +44,7 @@ from __future__ import annotations
 import ast
 import importlib
 import inspect
+import sys
 import textwrap
 import warnings
 from typing import Callable
@@ -54,6 +60,8 @@ CLAIMS: dict[str, tuple[str, str]] = {
     ),
 }
 
+_WINDOWS = sys.platform == "win32"
+
 #: Entries that genuinely cannot be exercised in some environments, with the
 #: reason. Keyed ``"<module attribute>::<entry>"``. A declaration here is not a
 #: way to make the guard quiet: the gap is still announced in the run output by
@@ -61,8 +69,14 @@ CLAIMS: dict[str, tuple[str, str]] = {
 #: the shortfall deliberate and attributable instead of inferred from a pile of
 #: red. ``test_a_declared_gap_has_not_quietly_been_fixed`` deletes it for you
 #: when the gap closes.
-UNEXERCISABLE: dict[str, str] = {
+#:
+#: Each value is ``(does this host have the gap, reason)``. A gap that belongs to
+#: a platform has to say which: declared unconditionally, these two failed the
+#: staleness test in the Linux container, where fcntl exists and both callers
+#: import.
+_PLATFORM_GAPS: dict[str, tuple[bool, str]] = {
     "CALLERS::api_payload": (
+        _WINDOWS,
         "docking_pro.api.server imports api/job_store.py, which does "
         "`import fcntl` at module scope (job_store.py:5). fcntl is POSIX-only, "
         "so this caller cannot be imported on Windows. The API always runs on "
@@ -70,10 +84,18 @@ UNEXERCISABLE: dict[str, str] = {
         "so the gap is in this host's coverage, not in the product."
     ),
     "CALLERS::api_request_dict": (
+        _WINDOWS,
         "Same fcntl dependence as api_payload: docking_pro.api.server is "
         "unimportable on Windows, so job recovery/resume cannot be exercised "
         "here either."
     ),
+}
+
+#: The gaps this host actually has. Empty on Linux, where both callers
+#: import: the refusal test then requires exactly that, and the staleness
+#: test has nothing to hold stale.
+UNEXERCISABLE: dict[str, str] = {
+    key: reason for key, (gap_is_here, reason) in _PLATFORM_GAPS.items() if gap_is_here
 }
 
 
