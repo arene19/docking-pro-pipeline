@@ -890,3 +890,61 @@ def render_lever_table(summaries: Sequence[dict[str, Any]], baseline_arm: str = 
             )
         )
     return "\n".join(lines) + "\n"
+
+
+def render_per_complex_table(
+    payload: dict[str, Any],
+    policies: Sequence[str] = ("vina_top", "consensus", "valid_consensus", "oracle"),
+) -> str:
+    """One row per complex: what each policy picked, and what it cost.
+
+    The distribution is what says whether a lever helps everywhere or rescues
+    two outliers, and a success rate cannot show that.  Each cell is the RMSD
+    of the pose that policy selected, with the mode it selected in brackets,
+    so a policy that "improved" by picking mode 4 is visible as such.  The
+    oracle column is the ensemble's best, and ``oracle gap`` is what a perfect
+    selector would still add on top of the shipped one.
+    """
+    chosen: dict[str, dict[str, Any]] = {}
+    for policy in policies:
+        for row in score_policy(payload, policy)["per_complex"]:
+            chosen.setdefault(row["pdb_id"], {})[policy] = row
+
+    header = ["PDB", "Ligand", "Heavy", "Metal", "Poses"]
+    header += [f"{p} RMSD (mode)" for p in policies]
+    header += ["oracle gap", "s"]
+    lines = ["| " + " | ".join(header) + " |",
+             "|" + "---|" * len(header)]
+
+    set_meta: dict[str, dict[str, Any]] = {}
+    try:
+        path = BENCHMARK_SETS_DIR / f"{payload['set']}.json"
+        set_meta = {c["pdb_id"]: c
+                    for c in json.loads(path.read_text(encoding="utf-8"))["complexes"]}
+    except Exception:  # noqa: BLE001 - the table is still useful without it
+        set_meta = {}
+
+    for run in payload["runs"]:
+        pdb_id = run["pdb_id"]
+        meta = set_meta.get(pdb_id, {})
+        rows = chosen.get(pdb_id, {})
+        cells = [
+            f"`{pdb_id}`",
+            run.get("native_ligand_resname") or "—",
+            str(meta.get("ligand_heavy_atoms") or "—"),
+            "yes" if meta.get("metal_coordinated") else "",
+            str(len(run.get("poses") or [])),
+        ]
+        for policy in policies:
+            row = rows.get(policy) or {}
+            value = row.get("rmsd_angstrom")
+            if value is None:
+                cells.append(f"— ({run['status']})")
+            else:
+                cells.append(f"{value:.2f} ({row.get('mode_index')})")
+        top = (rows.get("vina_top") or {}).get("rmsd_angstrom")
+        best = (rows.get("oracle") or {}).get("rmsd_angstrom")
+        cells.append(f"{top - best:.2f}" if top is not None and best is not None else "—")
+        cells.append(f"{run['seconds']:.0f}" if run.get("seconds") is not None else "—")
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"

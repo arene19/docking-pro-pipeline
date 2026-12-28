@@ -649,3 +649,41 @@ def test_published_misses_match_the_committed_2026_12_06_record() -> None:
     assert summary["failed_complexes"] == ["10GS", "1H23", "1SLN", "4TMN"]
     assert summary["no_ligand_complexes"] == ["1A30"]
     assert summary["n_evaluated"] == 19 and summary["n_pass"] == 15
+
+
+def test_per_complex_table_shows_the_mode_each_policy_picked() -> None:
+    """A policy that "improved" by picking mode 4 must be visible as such."""
+    from docking_pro.validation.pose_levers import render_per_complex_table
+
+    payload = {
+        "arm": "baseline", "set": "casf2013_pose_v1", "pdb_ids": ["1O3F"],
+        "runs": [{
+            "pdb_id": "1O3F", "status": "pass", "detail": "",
+            "native_ligand_resname": "696", "seconds": 31.4,
+            "poses": [
+                {"mode_index": 1, "vina_affinity": -9.0, "rmsd_angstrom": 3.10,
+                 "rescores": {"vinardo": -5.0}},
+                {"mode_index": 2, "vina_affinity": -8.6, "rmsd_angstrom": 2.40,
+                 "rescores": {"vinardo": -6.0}},
+                {"mode_index": 3, "vina_affinity": -8.1, "rmsd_angstrom": 0.80,
+                 "rescores": {"vinardo": -8.0}},
+            ],
+        }],
+    }
+    table = render_per_complex_table(payload)
+    assert "`1O3F`" in table and "696" in table
+    assert "3.10 (1)" in table      # shipped behaviour picked the worst pose
+    assert "0.80 (3)" in table      # consensus and oracle reach mode 3
+    assert "2.30" in table          # oracle gap = 3.10 - 0.80
+
+
+def test_per_complex_table_names_the_status_of_a_complex_with_no_rmsd() -> None:
+    from docking_pro.validation.pose_levers import render_per_complex_table
+
+    payload = {
+        "arm": "baseline", "set": "casf2013_pose_v1", "pdb_ids": ["XXXX"],
+        "runs": [{"pdb_id": "XXXX", "status": "error", "detail": "boom",
+                  "native_ligand_resname": None, "seconds": 2.0, "poses": []}],
+    }
+    table = render_per_complex_table(payload)
+    assert "(error)" in table
