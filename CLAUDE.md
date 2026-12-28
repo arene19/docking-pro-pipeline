@@ -75,11 +75,16 @@ reading files.
   starts you in the gap between another chat's containers.
 - **Take the lock and start your first container in one process.** The gap is where a
   third chat cuts in.
-- **Write the owner file with the helper, never by hand:**
-  `bash C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh "<job>" "<local_… id>" <minutes> "<container-prefix->"`
+- **Write the owner file with the helper, never by hand.** `LOCK_DIR` is required and has
+  no default — the command below without it exits 2, which is deliberate:
+  `LOCK_DIR=C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock bash C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh "<job>" "<local_… id>" <minutes> "<container-prefix->"`
   It emits both PID namespaces, the container prefix, both clock zones, an expected end,
   and a staleness test needing ALL THREE conditions before it says *tell the holder — do
   not remove*. Pass your own pid as arg 5 from a subshell.
+  **To try it first, point `LOCK_DIR` at a scratch directory you own.** It had a default
+  until 2026-12-28, and a self-test that set the wrong variable name therefore wrote to the
+  real lock and destroyed a running holder's owner file. Removing the default is why this
+  line now carries it; an exit 2 here is the guard working, not a broken helper.
 - **Name every container `<job>-<session tag>`.** Without `--name`, Docker invents
   `elated_montalcini`, which ties to no lock and no chat, and the third staleness
   condition becomes decorative.
