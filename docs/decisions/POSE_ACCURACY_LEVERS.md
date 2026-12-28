@@ -252,6 +252,15 @@ a held-out id rather than warning, and `tests/test_pose_levers.py` asserts the
 halves' disjointness, the system disjointness and the placement of all 19
 published complexes against the committed files.
 
+> **Citations in this document name a heading or quote a phrase, never a line
+> number.** Two citations here read `VALIDATION.md:443-460` until the batch of
+> 2026-12-28 added 68 lines above that passage and moved it to 461. A line
+> number is an assertion about a file somebody else edits, and it goes stale
+> silently and looks precise while doing it - the same coupling that put a
+> false sentence about `DOCKING_PRO_TIER` into a message in PR #168. A quoted
+> phrase survives the edit or fails loudly when the text itself changes, which
+> is the failure you want.
+
 ## 3. How a lever is measured
 
 Each **generation arm** is one docking pass over all 36 tuning complexes
@@ -477,7 +486,7 @@ the next window runs.
 
 #### And it is not the receptor-preparation path either - measured, not assumed
 
-`VALIDATION.md:443-460`, written before any of this, records that Meeko prep
+`VALIDATION.md` (the "Meeko receptor preparation failed on 5 of 19 receptors" bullet and the "**This has since changed.**" paragraph under it), written before any of this, records that Meeko prep
 failed on five of the nineteen receptors (1BCU, 1E66, 1GPK, 1H23, 1HNN) and
 fell back to OpenBabel because ADFR was absent from the image, and concludes
 that "the 2026-12-06 docking-power figures were measured on a weaker
@@ -531,8 +540,8 @@ Two consequences, and they point opposite ways:
 #### The one loose end in the above, and the recording gap it exposes
 
 1BCU went OpenBabel -> **Meeko**, not -> ADFR. The other four went to ADFR.
-`VALIDATION.md:443-460` says Meeko was installed and *failed per receptor* on
-all five - eight RDKit `AtomValenceException`s and two "no template matched",
+`VALIDATION.md`'s "Meeko receptor preparation failed on 5 of 19 receptors"
+bullet says Meeko was installed and *failed per receptor* on all five - eight RDKit `AtomValenceException`s and two "no template matched",
 after PDBFixer - while ADFR was absent. Filling an empty middle tier should
 therefore have given meeko 14 / adfr 5 among the nineteen, because nothing in
 that account fixed a Meeko failure. The measurement says meeko 15 / adfr 4: one
@@ -613,7 +622,8 @@ validates** - and that figure is a floor, measured with `receptor_clash`
 switched off by the bug above. Within it, one ligand's conformer generation
 fails inside PoseBusters' `energy_ratio` module at about 60 s per pose; eleven
 consecutive failures accounted for seventeen of the twenty minutes.
-`pose_validity.py:41` says the `internal_energy` column is deliberately
+`pose_validity.py`'s module docstring ("PoseBusters' own `internal_energy`
+ratio check is excluded from the verdict") says the column is deliberately
 excluded from the checks we read, but PoseBusters' `mol` config computes it
 regardless, so the shipped checker spends about a minute per pose on a number
 it then discards. Restricting the config is a product fix, not a harness one,
