@@ -28,6 +28,15 @@ the stale-preparation caveat on 78.9 % is a document-to-document agreement
 caveat is present, not that it is right), and whether ``latest.json`` is
 complete can only be pinned as "the two sections named as missing are still
 missing" (:func:`test_latest_json_claim_matches_the_file`).
+
+The audit left two of its four "Teaser" rows untraced. Both were traced on
+2026-12-28. Medchem was honoured all along - its Academic caption is React and
+never uses the word, so ``grep -rni teaser`` could not have found it. Guided
+first docking was not a teaser at all: that row carries no ``Feature`` because
+nothing is gated, and the table said "Teaser" while the code, both shipped docs
+and the Settings page all gave Academic the whole flow. Every tier-claim test
+here passed throughout, because the one that compared the table against the doc
+compared a single row. It now compares all of them.
 """
 
 from __future__ import annotations
@@ -55,15 +64,14 @@ from docking_pro.shared.upgrade import TIER_COMPARISON_ROWS
 ROOT = Path(__file__).resolve().parents[1]
 
 #: Every Academic cell in the in-app table that says "Teaser". A closed set, so
-#: that adding one is the deliberate step the consensus row skipped. Two of the
-#: four were traced to a real Academic branch in the UI (below); the other two
-#: were NOT traced to one by the audit that produced this file, and nothing here
-#: claims they were.
+#: that adding one is the deliberate step the consensus row skipped. All three
+#: are traced to a real Academic branch below. The audit that produced this file
+#: left two of its four untraced; both were traced on 2026-12-28, with opposite
+#: results, and the set is three because one of them was not a teaser at all.
 ACADEMIC_TEASER_ROWS = {
     "Benchmark / enrichment pack",
     "Medchem / investor pack",
     "Library screening presets",
-    "Guided first docking (first paid hour)",
 }
 
 #: Panels with an Academic branch that renders a teaser instead of the feature.
@@ -72,6 +80,18 @@ ACADEMIC_TEASER_ROWS = {
 TRACED_TEASER_PANELS = {
     Feature.BENCHMARK_PACK: "src/docking_pro/ui/components/benchmark_panel.py",
     Feature.LIBRARY_PRESETS: "src/docking_pro/ui/components/library_presets_panel.py",
+}
+
+#: The medchem teaser is React and never uses the word "teaser", which is the
+#: only reason ``grep -rni teaser`` filed its row as untraced. It is a prop test,
+#: so what pins it is the Academic branch itself and the upgrade call to action -
+#: the same protection the two Python panels above get, against the same mistake
+#: of deleting a teaser while leaving its "Teaser" row in the table.
+TRACED_REACT_TEASERS = {
+    Feature.MEDCHEM_PACK: (
+        "web/src/components/ResultsAnalyticsPanel.tsx",
+        "{!medchemEnabled ? (",
+    ),
 }
 
 
@@ -152,6 +172,9 @@ def test_react_fallback_rows_agree_with_the_served_table() -> None:
 
 
 def test_tier_comparison_doc_agrees_on_the_consensus_row() -> None:
+    """Kept beside the per-row comparison below, which would pass if *both*
+    surfaces said "Teaser". This one pins the in-app cell itself, because the
+    consensus row is a defect that shipped, not a hypothesis."""
     row = next(
         line
         for line in _read("docs/TIER_COMPARISON.md").splitlines()
@@ -159,6 +182,173 @@ def test_tier_comparison_doc_agrees_on_the_consensus_row() -> None:
     )
     cells = [cell.strip() for cell in row.strip("|").split("|")]
     assert cells[1] == "\u2014", f"docs/TIER_COMPARISON.md Academic cell is {cells[1]!r}"
+
+
+def _doc_table_rows() -> dict[str, tuple[str, str, str]]:
+    """Every four-column row of docs/TIER_COMPARISON.md, by its first cell."""
+    rows: dict[str, tuple[str, str, str]] = {}
+    for line in _read("docs/TIER_COMPARISON.md").splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|") or stripped.count("|") < 5:
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if len(cells) == 4:
+            rows[cells[0]] = (cells[1], cells[2], cells[3])
+    return rows
+
+
+#: A tick the doc qualifies and the in-app table has no room for: "\u2713 (3 poses)"
+#: against "\u2713". The qualifier is not the claim under comparison - whether the
+#: tier has the capability at all is.
+_QUALIFIED_CELL = re.compile(r"^([\u2713\u2014])\s*\(.*\)$")
+
+
+def _cell(text: str) -> str:
+    match = _QUALIFIED_CELL.match(text.strip())
+    return match.group(1) if match else text.strip()
+
+
+#: Each in-app row against the row of docs/TIER_COMPARISON.md that makes the same
+#: promise. The doc spells a capability out and the in-app table has to fit a
+#: sidebar, so no rule derives one label from the other - mapping them by hand is
+#: the point. A new row has to be mapped before the test below will pass, and
+#: once mapped its cells are compared, which is what a one-row test could not do.
+TABLE_ROW_TO_DOC_ROW = {
+    'Vina docking': 'AutoDock Vina scoring',
+    'GNINA rescoring (GPU edition)': 'GNINA CNN rescoring (GPU edition only)',
+    'P2Rank pockets': 'P2Rank pocket detection',
+    'Covalent docking': 'Covalent docking',
+    'Ensemble docking': 'Ensemble docking (\u226420 frames)',
+    'Tautomer enumeration': 'Tautomer enumeration',
+    'Stereoisomer enumeration': 'Stereoisomer enumeration',
+    'ADMET dashboard': 'ADMET dashboard',
+    'PLIP interaction analysis': 'PLIP interaction analysis',
+    'PDB structure quality gate': 'PDB structure quality gate (Setup)',
+    'Redocking validation (self-dock RMSD)': 'Redocking validation / self-dock RMSD (Setup)',
+    'Batch CSV import / queue': 'Local batch (Docker / desktop)',
+    'Run history': 'Run history',
+    'Run comparison': 'Run comparison',
+    'Publication figures': 'Publication figures (Results)',
+    'PDF embedded figures': 'PDF reports with embedded figures',
+    'REST API': 'REST API (port 8000)',
+    'Benchmark / enrichment pack': (
+        'Benchmark / enrichment pack (AUC, EF, redock summary report)'
+    ),
+    'Vinardo scoring + consensus rank (CPU)': (
+        'Vinardo scoring + consensus scoring (rank consensus across both, CPU)'
+    ),
+    'Medchem / investor pack': 'Medchem / investor pack (slide-ready PDF+ZIP from Results)',
+    'Library screening presets': 'Library screening presets (demo mini-libraries)',
+    'Compound registry (cross-run compound view, triage decisions)': (
+        'Compound registry \u2014 cross-run compound view, triage decisions, backfill, export'
+    ),
+    '\u2003\u21b3 \u201calready docked here\u201d check at ligand upload': (
+        '"Already docked here?" check at ligand upload'
+    ),
+    'Diverse (cluster-aware) export \u2014 top N per scaffold / per cluster': (
+        'Diverse (cluster-aware) export \u2014 top N per scaffold / per cluster'
+    ),
+    '\u2003\u21b3 scaffold / cluster columns + diversity summary': (
+        'Scaffold / cluster columns + chemotype diversity summary'
+    ),
+    'Guided first docking (first paid hour)': 'Guided first docking (first paid hour)',
+    'Cloud batch': 'Cloud batch (Slurm / AWS)',
+    'Audit trail': 'Audit trail',
+    'Team workspace': 'Team workspace (shared/multi-user)',
+    'Job webhooks': 'Job completion/failure webhooks',
+    'ELN / LIMS connectors': 'ELN/LIMS connectors (Benchling / Dotmatics / CDD)',
+    'Compliance & validation pack': (
+        'Compliance & validation pack (e-sign, retention hardening, IQ/OQ)'
+    ),
+    'Identity & metering': (
+        'Identity & metering (SAML bridge readiness, SCIM, seat/job quotas)'
+    ),
+}
+
+
+def test_every_in_app_row_is_mapped_to_a_doc_row() -> None:
+    """A row nobody mapped is a row nobody compared."""
+    labels = {row[0] for row in TIER_COMPARISON_ROWS}
+    assert labels == set(TABLE_ROW_TO_DOC_ROW), (
+        "TIER_COMPARISON_ROWS and TABLE_ROW_TO_DOC_ROW disagree; map the new row "
+        "to its docs/TIER_COMPARISON.md row so its cells are checked too"
+    )
+    doc_rows = _doc_table_rows()
+    missing = sorted(v for v in TABLE_ROW_TO_DOC_ROW.values() if v not in doc_rows)
+    assert not missing, f"mapped to rows docs/TIER_COMPARISON.md does not have: {missing}"
+
+
+def test_in_app_table_agrees_with_the_doc_row_by_row() -> None:
+    """The whole table against the whole doc, not one row of it.
+
+    ``test_tier_comparison_doc_agrees_on_the_consensus_row`` checked exactly one
+    row, by Feature, and a one-row test is how the guided-first-hour row shipped
+    reading "Teaser" in the app and "Academic quick start" in the doc with every
+    tier-claim test green. "Teaser" there was not a narrower wording of the same
+    promise: that row's Feature is None because nothing is gated, so the app was
+    telling Academic that a flow the tier fully includes was bait.
+    """
+    doc_rows = _doc_table_rows()
+    app_rows = {row[0]: (row[1], row[2], row[3]) for row in TIER_COMPARISON_ROWS}
+    disagreements = []
+    for label, doc_label in sorted(TABLE_ROW_TO_DOC_ROW.items()):
+        in_app = tuple(_cell(c) for c in app_rows[label])
+        in_doc = tuple(_cell(c) for c in doc_rows[doc_label])
+        if in_app != in_doc:
+            disagreements.append(
+                f"  {label!r}\n    in-app table: {in_app}\n    {doc_label!r}: {in_doc}"
+            )
+    assert not disagreements, (
+        "the in-app tier table and docs/TIER_COMPARISON.md promise Academic "
+        "different things, and upgrade.py's own docstring says they stay in "
+        "sync:\n" + "\n".join(disagreements)
+    )
+
+
+def test_the_guided_first_hour_row_is_not_sold_as_a_teaser() -> None:
+    """Academic runs the whole guided flow, so the table may not call it a taste.
+
+    ``web/src/pages/FirstRunPage.tsx`` picks ``ACADEMIC_STEPS`` for every tier
+    that is not Pro+, five steps ending in "Export CSV", and the row carries no
+    Feature because there is nothing to gate.
+    """
+    row = next(r for r in TIER_COMPARISON_ROWS if r[0].startswith("Guided first docking"))
+    assert row[4] is None, "the guided row gained a Feature; re-check what is gated"
+    assert row[1] == "Academic quick start", (
+        f"the in-app table offers Academic {row[1]!r} for a flow it fully includes"
+    )
+    first_run = _read("web/src/pages/FirstRunPage.tsx")
+    assert "const STEPS = isProPlus ? PRO_STEPS : ACADEMIC_STEPS;" in first_run, (
+        "FirstRunPage.tsx no longer picks ACADEMIC_STEPS for non-Pro tiers; the "
+        "guided row's Academic cell may now be claiming a flow that is gone"
+    )
+    # "Academic quick start" is not a wording invented for the table: it is what
+    # the Settings page already tells an Academic user they have, and what both
+    # docs/TIER_COMPARISON.md and docs/UPDATES.md call the same row. Pinned here
+    # so the cell and the copy that explains it cannot drift apart again.
+    settings = _read("web/src/pages/SettingsPage.tsx")
+    assert "Academic includes a guided quick start" in settings, (
+        "SettingsPage.tsx no longer tells Academic it has the quick start"
+    )
+    assert row[1] in settings, (
+        f"the table calls the row {row[1]!r} but SettingsPage.tsx does not use "
+        "that phrase, so the two surfaces name the same thing differently"
+    )
+
+
+def test_the_medchem_teaser_the_word_grep_missed_is_still_there() -> None:
+    """The row says Academic sees something, so something has to render."""
+    for feature, (surface, branch) in TRACED_REACT_TEASERS.items():
+        source = _read(surface)
+        assert branch in source, (
+            f"{surface} lost the Academic branch {branch!r}; its 'Teaser' row in "
+            f"TIER_COMPARISON_ROWS may now be claiming a caption that is gone"
+        )
+        assert "Upgrade to Pro" in source, f"{surface} renders no upgrade call to action"
+        assert feature.value in _read("src/docking_pro/api/results_export_routes.py"), (
+            f"the API no longer reports {feature.value}, which is the prop the "
+            f"{surface} branch turns on"
+        )
 
 
 # --------------------------------------------------------------------------
