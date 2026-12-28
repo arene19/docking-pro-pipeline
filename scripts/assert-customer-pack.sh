@@ -380,6 +380,20 @@ if [[ -f "${PACK}/launch-silent.vbs" ]]; then
   grep -q '8001/health' "${PACK}/launch-silent.vbs" \
     || fail "launch-silent.vbs must prefer :8001 over leftover :8000"
   pass "launch-silent.vbs present"
+  # The Windows exe is not optional in a pack that ships this launcher. open.bat
+  # alone opens the app in the browser, but on first run it creates the desktop
+  # shortcut, which runs launch-silent.vbs, and that stops with "Arene Docking
+  # desktop app is missing" when bin/Arene Docking.exe is not there. A pack
+  # without it works once and then breaks the way a lab will open it every day.
+  # A deliberately browser-only pack (update-customer.sh --browser-only sets
+  # ARENE_PACK_BROWSER_ONLY=1) is let through with a warning saying exactly that.
+  if [[ -f "${PACK}/bin/Arene Docking.exe" ]]; then
+    pass "Windows desktop app bin/Arene Docking.exe present"
+  elif [[ "${ARENE_PACK_BROWSER_ONLY:-}" == "1" ]]; then
+    echo "[assert-customer-pack] WARN: browser-only pack: no bin/Arene Docking.exe, so the desktop shortcut open.bat creates will report the desktop app missing; Windows users must start with open.bat"
+  else
+    fail "pack has launch-silent.vbs but no bin/Arene Docking.exe: the desktop shortcut would stop with 'desktop app is missing'. Build the Windows desktop app first, or assemble with --browser-only."
+  fi
 fi
 if [[ -f "${PACK}/scripts/create-desktop-shortcuts.ps1" ]]; then
   grep -q "'Arene Docking.lnk'" "${PACK}/scripts/create-desktop-shortcuts.ps1" \
