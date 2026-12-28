@@ -28,6 +28,8 @@ starts. Both directions are pinned below.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from docking_pro.licensing import license_manager as lm
@@ -36,20 +38,46 @@ from docking_pro.licensing.tier_manager import ProductTier
 from license_test_keys import install_test_keypair
 
 
+class _Pack:
+    """A customer pack plus keys minted before the private half was removed."""
+
+    def __init__(self, mp, enterprise: str, pro: str) -> None:
+        self.mp = mp
+        self.enterprise = enterprise
+        self.pro = pro
+
+    def setenv(self, key: str, value: str) -> None:
+        self.mp.setenv(key, value)
+
+    def delenv(self, key: str, raising: bool = False) -> None:
+        self.mp.delenv(key, raising=raising)
+
+
 @pytest.fixture()
 def customer_pack(monkeypatch, tmp_path):
     """A deploy that ``is_production_deploy()`` really does call production.
 
-    The precondition is asserted rather than assumed: without it every
-    "does not raise" case below would pass for the wrong reason, because
-    ``enforce_production_deploy`` returns on its first line when the deploy is
-    not production. That is the check-that-can-only-pass shape.
+    Two preconditions are asserted rather than assumed, and the second cost a
+    whole leg to find.
+
+    First, production itself: without it every "does not raise" case below would
+    pass for the wrong reason, because ``enforce_production_deploy`` returns on
+    its first line when the deploy is not production.
+
+    Second, the signing key. ``install_test_keypair`` sets
+    ``DOCKING_PRO_LICENSE_PRIVATE_KEY`` so test keys can be minted at all -- and
+    ``enforce_production_deploy`` refuses any customer pack carrying it, several
+    checks *before* the gate this file is about. So every test here raised
+    ProductionDeployError for that reason instead of the intended one. What
+    caught it was asserting the exact message: a bare ``pytest.raises`` would
+    have read green on all three defect cases while measuring the wrong guard
+    entirely. The keys are therefore minted inside this fixture, while the
+    private half is still present, and the private half is then removed.
     """
     for var in (
         "DOCKING_PRO_TIER",
         "DOCKING_PRO_LICENSE_KEY",
         "DOCKING_PRO_LICENSE_SECRET",
-        "DOCKING_PRO_LICENSE_PRIVATE_KEY",
         "DOCKING_PRO_AUDIT_HMAC_KEY",
         "DOCKING_PRO_SSO_ENABLED",
         "DOCKING_PRO_SSO_ALLOW_UNVERIFIED_EMAIL",
@@ -61,21 +89,23 @@ def customer_pack(monkeypatch, tmp_path):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(lm, "_build_mode_marker_paths", lambda: ())
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
-    monkeypatch.setenv("DOCKING_PRO_DEPLOY", "customer")
     install_test_keypair(monkeypatch)
+    enterprise = lm.generate_license_key(ProductTier.ENTERPRISE)
+    pro = lm.generate_license_key(ProductTier.PRO)
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
+    monkeypatch.setenv("DOCKING_PRO_DEPLOY", "customer")
+
     assert lm.is_production_deploy() is True, (
         "this fixture must produce a production deploy, or every assertion in "
         "this file is about the function's first line instead of its gate"
     )
-    return monkeypatch
-
-
-def _enterprise_key() -> str:
-    return lm.generate_license_key(ProductTier.ENTERPRISE)
-
-
-def _pro_key() -> str:
-    return lm.generate_license_key(ProductTier.PRO)
+    assert not os.environ.get("DOCKING_PRO_LICENSE_PRIVATE_KEY", "").strip(), (
+        "the signing key must not survive into the pack, or enforce_production_deploy "
+        "refuses for that reason and every assertion below measures the wrong guard"
+    )
+    assert lm.verify_license(enterprise) is ProductTier.ENTERPRISE
+    assert lm.verify_license(pro) is ProductTier.PRO
+    return _Pack(monkeypatch, enterprise, pro)
 
 
 # --- the defect, in the three spellings a lab can reach it by -------------------
@@ -93,7 +123,7 @@ def test_an_enterprise_key_is_checked_however_the_tier_variable_reads(customer_p
     """The startup check must fire for an install that RUNS as Enterprise."""
     if tier_value is not None:
         customer_pack.setenv("DOCKING_PRO_TIER", tier_value)
-    customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", _enterprise_key())
+    customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", customer_pack.enterprise)
 
     # Precondition, so a pass cannot come from the key failing to verify.
     assert lm.verify_license(lm._installed_license_key()) is ProductTier.ENTERPRISE
@@ -110,7 +140,7 @@ def test_the_same_install_starts_once_the_hmac_key_is_set(customer_pack):
     would pass the three cases above and lock out every lab on earth.
     """
     customer_pack.setenv("DOCKING_PRO_TIER", "academic")
-    customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", _enterprise_key())
+    customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", customer_pack.enterprise)
     customer_pack.setenv("DOCKING_PRO_AUDIT_HMAC_KEY", "a" * 64)
     lm.enforce_production_deploy()
 
@@ -123,7 +153,7 @@ def test_a_pro_key_does_not_pick_up_the_enterprise_requirements(customer_pack):
     to it. A fix that treated any signature as Enterprise would fail here.
     """
     customer_pack.setenv("DOCKING_PRO_TIER", "academic")
-    customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", _pro_key())
+    customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", customer_pack.pro)
     assert lm.verify_license(lm._installed_license_key()) is ProductTier.PRO
     lm.enforce_production_deploy()
 
@@ -165,7 +195,7 @@ def test_a_support_downgrade_still_starts(customer_pack):
     """
     customer_pack.setenv("DOCKING_PRO_TIER", "academic")
     customer_pack.setenv("DOCKING_PRO_FORCE_DOWNGRADE", "1")
-    customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", _enterprise_key())
+    customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", customer_pack.enterprise)
     from docking_pro.licensing.tier_manager import TierManager
 
     assert TierManager.resolve_tier() is ProductTier.ACADEMIC
@@ -209,7 +239,7 @@ def test_the_predicate_answers_the_question_the_checks_below_it_ask(customer_pac
 
     # and the two that only a signature can answer
     customer_pack.setenv("DOCKING_PRO_TIER", "academic")
-    customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", _enterprise_key())
+    customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", customer_pack.enterprise)
     assert lm._paid_tier_is_in_play() is True, "a verified enterprise key under academic"
     customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", "not-a-key")
     assert lm._paid_tier_is_in_play() is False, "an unverifiable key is not a paid tier"
