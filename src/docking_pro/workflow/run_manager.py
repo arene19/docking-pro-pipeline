@@ -105,7 +105,59 @@ def snapshot_environment_versions() -> dict[str, str]:
     obabel_cli = _tool_version_from_cli("obabel")
     if obabel_cli:
         versions["obabel"] = obabel_cli
+    versions.update(_receptor_prep_tier_snapshot())
     return versions
+
+
+_PREP_TIER_BINARIES = (
+    ("meeko_mk_prepare_receptor", "mk_prepare_receptor.py"),
+    ("adfr_prepare_receptor", "prepare_receptor"),
+    ("openbabel_obabel", "obabel"),
+)
+
+#: What a tier's entry says when the binary does not resolve. A definite
+#: negative, not an omitted key: a reader cannot tell "absent" from "the probe
+#: did not look" when the key simply is not there.
+PREP_TIER_MISSING = "not found on PATH"
+
+
+def _receptor_prep_tier_snapshot() -> dict[str, str]:
+    """Record which receptor-prep tiers resolve, as presence and not as versions.
+
+    The Meeko -> ADFR -> OpenBabel fallback is resolved from PATH per receptor,
+    so which tier prepared a receptor is a property of the *image*. Until now no
+    run artefact this product has ever written could say whether the middle tier
+    was even installed. ``docs/VALIDATION.md`` is where that fact lives for the
+    2026-12-06 docking-power figures -- ADFR was absent, ``prepare_receptor``
+    exited 127 on every attempt, and five of nineteen receptors fell through the
+    empty middle tier to the lowest-fidelity OpenBabel typing -- and prose beside
+    a published number is not a record. Two runs whose figures disagree should be
+    able to show that difference from their own artefacts.
+
+    Presence rather than a version string on purpose: ADFR's ``prepare_receptor``
+    takes no ``--version``, so a version probe would hand back its usage banner
+    and report a version for a binary it never successfully ran. A resolved path
+    can only come from a tool that is there, and :data:`PREP_TIER_MISSING` can
+    only come from one that is not.
+
+    Resolved through :func:`resolve_tool_path`, the same resolver the pipeline
+    dispatches on, so this cannot report a tool from a different installation
+    than the one that would do the work.
+    """
+    snapshot: dict[str, str] = {}
+    for label, binary in _PREP_TIER_BINARIES:
+        try:
+            resolved = resolve_tool_path(binary)
+        except Exception:  # noqa: BLE001 - provenance must never break a run
+            continue
+        snapshot[label] = str(resolved) if resolved else PREP_TIER_MISSING
+    try:
+        from docking_pro.pipeline.protein_prep import preferred_receptor_prep_tool
+
+        snapshot["receptor_prep_preference"] = preferred_receptor_prep_tool()
+    except Exception:  # noqa: BLE001 - as above
+        pass
+    return snapshot
 
 
 _MAX_RUN_ID_ATTEMPTS = 20

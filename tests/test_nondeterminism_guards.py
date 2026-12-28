@@ -37,6 +37,7 @@ or that it did not record at all, so nothing would have told us if they changed.
 
 from __future__ import annotations
 
+import json
 import os
 import random
 from pathlib import Path
@@ -51,6 +52,10 @@ from docking_pro.validation.benchmark_redocking import (
     outcomes_to_csv,
     render_markdown_report,
     source_pdb_sha256,
+)
+from docking_pro.workflow.run_manager import (
+    PREP_TIER_MISSING,
+    snapshot_environment_versions,
 )
 
 # Four undefined tetrahedral centres -> 16 possible isomers, over the shipped cap
@@ -205,9 +210,22 @@ def test_the_prep_tool_reaches_all_three_published_artefacts() -> None:
 
 
 def test_a_run_that_mixed_prep_toolchains_says_so() -> None:
-    """The 2026-12-06 case: 14 Meeko, 5 OpenBabel, published as one number."""
-    outcomes = [_outcome(f"M{i}", "meeko") for i in range(14)]
-    outcomes += [_outcome(f"O{i}", "openbabel") for i in range(5)]
+    """A mixture is named tier by tier, not bucketed as "not Meeko".
+
+    Counts chosen so they cannot be mistaken for the 19-complex set. An earlier
+    draft of this test used 14 Meeko / 5 OpenBabel, the real split documented in
+    ``docs/VALIDATION.md``, and a reader took the example line for a measurement
+    of the published run -- which it never was, and which it names the wrong tier
+    for in any case: ADFR is in the image now, so the five that fell through to
+    OpenBabel in December should come back as ADFR, not as Meeko.
+
+    Keeping ``adfr`` and ``openbabel`` apart is the point of the assertion below.
+    Collapsing them would make the two interesting outcomes -- the middle tier
+    working, and the middle tier present but not reached -- read identically.
+    """
+    outcomes = [_outcome(f"M{i}", "meeko") for i in range(3)]
+    outcomes += [_outcome(f"A{i}", "adfr") for i in range(2)]
+    outcomes += [_outcome("B0", "openbabel")]
     payload = {
         "outcomes": [o.as_dict() for o in outcomes],
         "summary": {},
@@ -215,7 +233,7 @@ def test_a_run_that_mixed_prep_toolchains_says_so() -> None:
     }
 
     report = render_markdown_report(payload)
-    assert "- Receptor prep: meeko 14, openbabel 5" in report
+    assert "- Receptor prep: meeko 3, adfr 2, openbabel 1" in report
     assert "mixes receptor-preparation toolchains" in report
 
 
@@ -233,6 +251,30 @@ def test_a_single_toolchain_run_is_not_warned_about() -> None:
     report = render_markdown_report(payload)
     assert "- Receptor prep: meeko 19" in report
     assert "mixes receptor-preparation toolchains" not in report
+
+
+def test_an_artefact_from_before_the_field_existed_claims_no_tally() -> None:
+    """Re-rendering a pre-field run must print no prep line at all.
+
+    The published 2026-12-06 artefacts have no ``receptor_prep_tool`` on any
+    row, because the field did not exist when they were written. Someone will
+    re-render them with this code. A roll-up reading "meeko 19" there would be a
+    fabricated measurement of a run that was, in fact, 14 Meeko and 5 OpenBabel,
+    and it would be fabricated in the one line a reader comparing two dated
+    figures looks at first. Silence is the only honest output.
+    """
+    published = Path("docs/validation/2026-12-06/default_results.json")
+    payload = json.loads(published.read_text(encoding="utf-8"))
+    assert payload["outcomes"], "fixture guard: the published run has outcomes"
+    assert not any(
+        row.get("receptor_prep_tool") for row in payload["outcomes"]
+    ), "fixture guard: this artefact predates the field"
+
+    report = render_markdown_report(payload)
+    assert "- Receptor prep:" not in report
+    assert "mixes receptor-preparation toolchains" not in report
+    # and the rest of the report still renders, so the guard is not vacuous
+    assert "# Redocking benchmark" in report
 
 
 def test_prep_tool_tally_is_ordered_by_fidelity_and_skips_complexes_with_no_prep() -> None:
@@ -267,3 +309,65 @@ def test_an_unrecognised_prep_tool_is_counted_rather_than_dropped() -> None:
     )
     assert tally == {"meeko": 1, "some_new_tier": 1}
     assert list(tally) == ["meeko", "some_new_tier"]
+
+
+# ---------------------------------------------------------------------------
+# Hazard 4: the artefact cannot say which prep tiers the image had.
+#
+# Which tier prepared a receptor is resolved from PATH per receptor, so it is a
+# property of the image. ``docs/VALIDATION.md`` records that ADFR was absent for
+# the 2026-12-06 figures -- ``prepare_receptor`` exited 127 every time, so five
+# Meeko failures fell straight to OpenBabel -- but no run artefact this product
+# has ever written could say so. Prose beside a published number is not a record.
+# ---------------------------------------------------------------------------
+
+
+def test_the_environment_records_whether_each_prep_tier_resolves() -> None:
+    """All three tiers get an entry, and a resolved one names a real file."""
+    env = snapshot_environment_versions()
+
+    for label in ("meeko_mk_prepare_receptor", "adfr_prepare_receptor", "openbabel_obabel"):
+        assert label in env, f"{label} missing: a reader cannot tell absent from unprobed"
+        value = env[label]
+        # The empty-string check is not decoration: ``Path("").exists()`` is True
+        # -- it resolves to the working directory -- so without it a blank value
+        # passes as "a real path" and this assertion cannot fail. Found by
+        # mutating the sentinel to "" and watching this test stay green.
+        assert value, f"{label} is blank, which says nothing"
+        assert value == PREP_TIER_MISSING or Path(value).exists(), (
+            f"{label} claims {value!r}, which is neither the missing sentinel nor a real path"
+        )
+
+    assert env["receptor_prep_preference"] in {"meeko", "adfr", "openbabel"}
+
+
+def test_the_december_image_reconstructed_records_itself_as_such(monkeypatch) -> None:
+    """The probe can fail, and the configuration it has to catch is the real one.
+
+    Reconstructs the 2026-12-06 image: Meeko importable but ADFR's
+    ``prepare_receptor`` not on PATH. The artefact must then say the middle tier
+    is missing and that the preference has degraded, rather than quietly omitting
+    the key -- which is the state the published run was actually in, and which it
+    could not report.
+
+    Both bindings are patched because ``protein_prep`` imports the resolver into
+    its own namespace; patching one would leave the preference reporting the real
+    machine and make this test agree with itself for the wrong reason.
+    """
+
+    def _only_obabel(name: str) -> str | None:
+        return "/usr/bin/obabel" if name == "obabel" else None
+
+    monkeypatch.setattr(
+        "docking_pro.workflow.run_manager.resolve_tool_path", _only_obabel
+    )
+    monkeypatch.setattr(
+        "docking_pro.pipeline.protein_prep.resolve_tool_path", _only_obabel
+    )
+
+    env = snapshot_environment_versions()
+
+    assert env["adfr_prepare_receptor"] == PREP_TIER_MISSING
+    assert env["meeko_mk_prepare_receptor"] == PREP_TIER_MISSING
+    assert env["openbabel_obabel"] == "/usr/bin/obabel"
+    assert env["receptor_prep_preference"] == "openbabel"
