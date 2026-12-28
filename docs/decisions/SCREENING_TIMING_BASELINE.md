@@ -5,16 +5,14 @@ the screening-power benchmark (Q2, `docs/validation/2026-12-26/`), which
 measured the first full run of `pdb_ccd_screen_v1` and then declined to publish
 a seconds-per-compound figure from it.
 
-> **STATUS: METHOD SETTLED, FIGURES NOT YET MEASURED.** The harness below is
-> written, tested and dry-run. The measured median, the spread and the verdict
-> on whether to set a floor are **not in this document yet**: the machine was
-> held by another workstream for a multi-hour image and pack rebuild when this
-> was written, and a timing run taken against that is not a measurement. Until
-> the "Measured" section below carries numbers, `release_floors.json` keeps
-> `screening.performance` null and the gate keeps reporting *skip*. Nothing in
-> this document is a figure anybody has measured.
+**Outcome: a floor is defensible here, and it is set.** Median 9.05 s/compound
+over five repeats on a quiet machine, run-to-run spread 1.01x, ceiling 45.2.
+`release_floors.json`'s `screening.performance` is no longer null — for the
+cut-down cdk2 protocol only. The full three-target run stays ungated, and no CI
+job yet runs the protocol this was measured on; both gaps are stated below
+rather than papered over.
 
-## Why there is nothing to gate today
+## Why there was nothing to gate
 
 `release_floors.json` carries `screening.performance.baseline_seconds_per_compound`
 and `max_seconds_per_compound` as `null`. A null floor is reported as *skip* and
@@ -195,16 +193,92 @@ not a failure.
 
 ## Measured
 
-> Not yet. See the status note at the top of this document. This section will
-> carry: the median and the range (never a mean), the number of repeats
-> attempted and the number voided with reasons, the machine and the cores
-> visible to the container, what else was on the box, and the resulting verdict
-> on `release_floors.json`.
+Five repeats, 2026-12-28, 08:14:55Z to 08:45:13Z. **All five counted; none
+voided.**
+
+| repeat | monotonic | wall clock | skew | s/compound | ran alone |
+|---|---|---|---|---|---|
+| 1 | 361.2 s | 361.2 s | -0.018 s | 9.03 | yes |
+| 2 | 359.9 s | 359.9 s | -0.018 s | 9.00 | yes |
+| 3 | 362.0 s | 361.9 s | -0.019 s | 9.05 | yes |
+| 4 | 363.0 s | 363.0 s | -0.015 s | 9.08 | yes |
+| 5 | 362.7 s | 362.7 s | -0.021 s | 9.07 | yes |
+
+- **Median 9.05 s/compound. Range 9.00-9.08, a spread of 1.01x.** No mean is
+  published; the harness has no code that could compute one.
+- **Repeats: 5** (three is the minimum; five makes the median a middle value
+  rather than a coin toss and gives the range five samples for the same sitting).
+- **Protocol:** `--set pdb_ccd_screen_v1 --targets cdk2 --limit 40 --engines vina
+  --exhaustiveness 8 --seed 42 --fresh`, identical on every repeat — 20 actives
+  and 20 decoys in committed file order, so composition is held constant by
+  construction.
+- **Machine:** Windows 11 host, Docker Desktop WSL2. **8 cores visible to the
+  container**, of 16 logical host cores. Image **`docking-pro:1.0.4-dev`,
+  `sha256:4e597251b3e5a4d2565858267b57ad5bff7bd5a17ffcc1e99c05dee9836cee3d`**,
+  built 2026-12-27 20:15:50 +03, tree mounted at `/app`.
+- **What else was running:** the long-lived `docking-pro-api` service, up and
+  idle, as it was throughout the previous night's runs. Nothing else. `docker ps`
+  was checked before each repeat; all five recorded `ran_alone: yes`. This is not
+  an empty machine and is not claimed as one.
+
+**What the quiet check does and does not establish.** It samples `docker ps`
+*between* repeats, not throughout one, so a container that started and finished
+inside a repeat would not have been caught by it, and `docker events` retains
+nothing far enough back to settle it afterwards — that was tried. **The spread is
+the better evidence, and it is the evidence relied on here:** no repeat deviates
+more than 0.9 % from the median, and a foreign process landing on one of five
+repeats would show as an outlier among them. One workstream has since confirmed
+running two 2-second containers on this box, both after the last repeat ended.
+
+### The clocks agreed, three ways
+
+Monotonic and wall clock agreed to **under 0.03 s** on every repeat, against a
+tolerance of about 5.6 s. The skew is systematically about -0.018 s because
+`read_clock` takes its monotonic reading between two wall readings; it is a
+read-ordering artefact, not drift.
+
+The host's own wall clock, recorded outside the container, put each repeat
+**1.3-1.8 s longer** than the container's monotonic delta — container start and
+teardown, which sit outside the measured interval. Consistent across all five.
+**No repeat slept**, and the void path was therefore never exercised on real
+data; it is covered by tests with fabricated readings instead, because a
+suspension cannot be reproduced by waiting.
+
+### Why this spread is 1.01x when Q2's was 2.8x
+
+Not a contradiction, and not a quieter machine alone: **they measure different
+things.** Q2's 3.1-4.9x was *between chunks of one run*, and its chunks held
+different molecules — per-chunk throughput tracked mean heavy-atom count at
+r = +0.92. That is the chemistry, and it is a property of the library, not of the
+code or the machine. Pinning the compound set removes that term completely, and
+what remains between runs of the *same* 40 molecules on a quiet box is 1 %.
+
+This is the whole reason a gate is possible here and was not possible from Q2's
+figures: **a per-chunk number can never found a per-run gate.** Anyone tempted
+to re-derive a floor from chunk spread later should read this paragraph first.
+
+### The resulting floor
+
+```
+screening.performance.baseline_seconds_per_compound = 9.05
+screening.performance.max_seconds_per_compound      = 45.2   (median x 5)
+```
+
+- Threshold clears the observed noise floor **4.96x** over (2x required).
+- Ceiling sits **4.99x** above the worst counted repeat (2x required).
+
+One basis note, so a reviewer's arithmetic matches: the gate divides the
+benchmark's own `wall_clock_seconds` by the compound count, and that runs
+**0.091 s/compound lower** than the figures above because it excludes interpreter
+start and imports (gate-basis median 8.96, same 1.01x spread). So 45.2 is 5.05x
+the gate's own metric rather than exactly 5.00x. The published baseline is the
+harness figure because it is the honest "what a caller waits" number, and the
+0.9 % difference moves nothing.
 
 ## What the gate will and will not catch
 
-Stated here in advance of the figures, because it follows from the design rather
-than from the numbers:
+This follows from the design rather than from the numbers, and was written
+before the figures were in:
 
 **It will catch** a gross, uniform slowdown of the cut-down cdk2 screen on
 hardware comparable to the box it was measured on — the dependency bump that
@@ -213,10 +287,14 @@ than a tuning matter.
 
 **It will not catch:**
 
-- Any regression smaller than the spread factor. Below that, a slowdown trips
-  the gate on some runs and not others; the honest detection figure is
-  `ceiling / fastest repeat`, not the nominal 5x, and the harness reports it
-  under that name.
+- Any regression smaller than about **5.03x** — `ceiling / fastest repeat`, the
+  point at which even the quickest healthy repeat would have tripped it. The
+  nominal 5x understates it, and the harness reports the honest figure under
+  `reliable_detection_factor`. A 2x slowdown passes cleanly. That is a wide
+  blind spot and it is the price of a ceiling that never cries wolf; with a
+  1.01x spread a tighter factor than 5 would in fact be defensible here, and 5
+  is kept only for consistency with the redocking ceiling and because a
+  dependency bump that matters is rarely subtle.
 - Anything about the **full** screening run, which is not measured and stays
   ungated.
 - A slowdown that only appears on other hardware. The baseline is one
@@ -229,7 +307,8 @@ than a tuning matter.
   poses are right. The enrichment and determinism gates are what guard that, and
   a performance ceiling must never be read as a substitute.
 - A slowdown in receptor preparation large enough to matter on its own: prep is
-  roughly 4 s of a 40-compound repeat, so it is inside the noise of this figure.
+  roughly 4 s of a ~361 s repeat, about 1 %, so prep could get several times
+  slower without moving this number past the ceiling.
 
 ## Files
 

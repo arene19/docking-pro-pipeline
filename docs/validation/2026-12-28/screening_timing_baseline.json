@@ -1,0 +1,301 @@
+{
+  "schema_version": 1,
+  "kind": "screening_timing_baseline",
+  "repeats": [
+    {
+      "repeat": 1,
+      "n_compounds": 40,
+      "exit_code": 0,
+      "ran_alone": true,
+      "clock": {
+        "monotonic_seconds": 361.216,
+        "wall_seconds": 361.198,
+        "skew_seconds": -0.018,
+        "tolerance_seconds": 5.612,
+        "agree": true,
+        "detail": "monotonic 361.2 s and wall clock 361.2 s agree to 0.02 s (tolerance 5.61 s).",
+        "started_at": "2026-12-28T08:14:56.245190+00:00",
+        "ended_at": "2026-12-28T08:20:57.442843+00:00"
+      },
+      "payload_wall_clock_seconds": 357.7,
+      "seconds_per_compound": 9.03,
+      "void": false,
+      "void_reason": null,
+      "notes": {
+        "protocol_args": [
+          "--set",
+          "pdb_ccd_screen_v1",
+          "--engines",
+          "vina",
+          "--targets",
+          "cdk2",
+          "--limit",
+          "40",
+          "--exhaustiveness",
+          "8",
+          "--seed",
+          "42"
+        ],
+        "results_json": "workspaces/_q8_timing/run/repeat-01-run/results.json",
+        "machine": "Windows 11 host, Docker Desktop WSL2, 16 logical host cores, 8 in container",
+        "cores": "8",
+        "image": "docking-pro:1.0.4-dev",
+        "host_wall_start": "2026-12-28T08:14:55.240Z",
+        "host_wall_end": "",
+        "concurrent": "nothing but the idle docking-pro-api"
+      }
+    },
+    {
+      "repeat": 2,
+      "n_compounds": 40,
+      "exit_code": 0,
+      "ran_alone": true,
+      "clock": {
+        "monotonic_seconds": 359.948,
+        "wall_seconds": 359.93,
+        "skew_seconds": -0.018,
+        "tolerance_seconds": 5.599,
+        "agree": true,
+        "detail": "monotonic 359.9 s and wall clock 359.9 s agree to 0.02 s (tolerance 5.60 s).",
+        "started_at": "2026-12-28T08:20:59.205936+00:00",
+        "ended_at": "2026-12-28T08:26:59.136072+00:00"
+      },
+      "payload_wall_clock_seconds": 356.4,
+      "seconds_per_compound": 8.999,
+      "void": false,
+      "void_reason": null,
+      "notes": {
+        "protocol_args": [
+          "--set",
+          "pdb_ccd_screen_v1",
+          "--engines",
+          "vina",
+          "--targets",
+          "cdk2",
+          "--limit",
+          "40",
+          "--exhaustiveness",
+          "8",
+          "--seed",
+          "42"
+        ],
+        "results_json": "workspaces/_q8_timing/run/repeat-02-run/results.json",
+        "machine": "Windows 11 host, Docker Desktop WSL2, 16 logical host cores, 8 in container",
+        "cores": "8",
+        "image": "docking-pro:1.0.4-dev",
+        "host_wall_start": "2026-12-28T08:20:58.221Z",
+        "host_wall_end": "",
+        "concurrent": "nothing but the idle docking-pro-api"
+      }
+    },
+    {
+      "repeat": 3,
+      "n_compounds": 40,
+      "exit_code": 0,
+      "ran_alone": true,
+      "clock": {
+        "monotonic_seconds": 361.96,
+        "wall_seconds": 361.941,
+        "skew_seconds": -0.019,
+        "tolerance_seconds": 5.62,
+        "agree": true,
+        "detail": "monotonic 362.0 s and wall clock 361.9 s agree to 0.02 s (tolerance 5.62 s).",
+        "started_at": "2026-12-28T08:27:00.955197+00:00",
+        "ended_at": "2026-12-28T08:33:02.896426+00:00"
+      },
+      "payload_wall_clock_seconds": 358.3,
+      "seconds_per_compound": 9.049,
+      "void": false,
+      "void_reason": null,
+      "notes": {
+        "protocol_args": [
+          "--set",
+          "pdb_ccd_screen_v1",
+          "--engines",
+          "vina",
+          "--targets",
+          "cdk2",
+          "--limit",
+          "40",
+          "--exhaustiveness",
+          "8",
+          "--seed",
+          "42"
+        ],
+        "results_json": "workspaces/_q8_timing/run/repeat-03-run/results.json",
+        "machine": "Windows 11 host, Docker Desktop WSL2, 16 logical host cores, 8 in container",
+        "cores": "8",
+        "image": "docking-pro:1.0.4-dev",
+        "host_wall_start": "2026-12-28T08:26:59.960Z",
+        "host_wall_end": "",
+        "concurrent": "nothing but the idle docking-pro-api"
+      }
+    },
+    {
+      "repeat": 4,
+      "n_compounds": 40,
+      "exit_code": 0,
+      "ran_alone": true,
+      "clock": {
+        "monotonic_seconds": 363.008,
+        "wall_seconds": 362.992,
+        "skew_seconds": -0.015,
+        "tolerance_seconds": 5.63,
+        "agree": true,
+        "detail": "monotonic 363.0 s and wall clock 363.0 s agree to 0.02 s (tolerance 5.63 s).",
+        "started_at": "2026-12-28T08:33:04.624477+00:00",
+        "ended_at": "2026-12-28T08:39:07.616727+00:00"
+      },
+      "payload_wall_clock_seconds": 359.2,
+      "seconds_per_compound": 9.075,
+      "void": false,
+      "void_reason": null,
+      "notes": {
+        "protocol_args": [
+          "--set",
+          "pdb_ccd_screen_v1",
+          "--engines",
+          "vina",
+          "--targets",
+          "cdk2",
+          "--limit",
+          "40",
+          "--exhaustiveness",
+          "8",
+          "--seed",
+          "42"
+        ],
+        "results_json": "workspaces/_q8_timing/run/repeat-04-run/results.json",
+        "machine": "Windows 11 host, Docker Desktop WSL2, 16 logical host cores, 8 in container",
+        "cores": "8",
+        "image": "docking-pro:1.0.4-dev",
+        "host_wall_start": "2026-12-28T08:33:03.667Z",
+        "host_wall_end": "",
+        "concurrent": "nothing but the idle docking-pro-api"
+      }
+    },
+    {
+      "repeat": 5,
+      "n_compounds": 40,
+      "exit_code": 0,
+      "ran_alone": true,
+      "clock": {
+        "monotonic_seconds": 362.713,
+        "wall_seconds": 362.692,
+        "skew_seconds": -0.021,
+        "tolerance_seconds": 5.627,
+        "agree": true,
+        "detail": "monotonic 362.7 s and wall clock 362.7 s agree to 0.02 s (tolerance 5.63 s).",
+        "started_at": "2026-12-28T08:39:09.763404+00:00",
+        "ended_at": "2026-12-28T08:45:12.455628+00:00"
+      },
+      "payload_wall_clock_seconds": 359.1,
+      "seconds_per_compound": 9.068,
+      "void": false,
+      "void_reason": null,
+      "notes": {
+        "protocol_args": [
+          "--set",
+          "pdb_ccd_screen_v1",
+          "--engines",
+          "vina",
+          "--targets",
+          "cdk2",
+          "--limit",
+          "40",
+          "--exhaustiveness",
+          "8",
+          "--seed",
+          "42"
+        ],
+        "results_json": "workspaces/_q8_timing/run/repeat-05-run/results.json",
+        "machine": "Windows 11 host, Docker Desktop WSL2, 16 logical host cores, 8 in container",
+        "cores": "8",
+        "image": "docking-pro:1.0.4-dev",
+        "host_wall_start": "2026-12-28T08:39:08.421Z",
+        "host_wall_end": "",
+        "concurrent": "nothing but the idle docking-pro-api"
+      }
+    }
+  ],
+  "summary": {
+    "n_repeats_attempted": 5,
+    "n_repeats_counted": 5,
+    "n_repeats_void": 0,
+    "min_repeats_required": 3,
+    "void_repeats": [],
+    "seconds_per_compound_values": [
+      8.999,
+      9.03,
+      9.049,
+      9.068,
+      9.075
+    ],
+    "usable": true,
+    "median_seconds_per_compound": 9.049,
+    "min_seconds_per_compound": 8.999,
+    "max_seconds_per_compound": 9.075,
+    "spread_factor": 1.009,
+    "max_over_median": 1.003,
+    "detail": "Median 9.05 s/compound over 5 counted repeats, range 9.00-9.08 (1.01x). Median and range, never a mean."
+  },
+  "recommendation": {
+    "gate": true,
+    "baseline_seconds_per_compound": 9.05,
+    "max_seconds_per_compound": 45.24,
+    "slowdown_factor": 5.0,
+    "false_alarm_margin": 4.99,
+    "min_false_alarm_margin": 2.0,
+    "observed_spread_factor": 1.009,
+    "spread_headroom": 4.96,
+    "min_spread_headroom": 2.0,
+    "reliable_detection_factor": 5.03,
+    "detection_threshold": "A ceiling of 45.2 s/compound fires on every healthy repeat only once the figure rises 5.03x (ceiling over the fastest counted repeat, 9.00 s/compound), not the nominal 5x. Between 5x and 5.03x a regression trips the gate on some runs and not others; below that it passes, however real. Nothing about correctness is checked here at all.",
+    "reason": "Ceiling 45.2 s/compound = median 9.05 x 5. Run-to-run spread was 1.01x, so the threshold clears the noise floor 4.96x over (required 2x), and the ceiling sits 4.99x above the worst counted repeat, 9.07 s/compound (required 2x)."
+  },
+  "protocols_seen": {
+    "compounds_per_target_limit": 40,
+    "docking_params": {
+      "cnn_model": "default",
+      "cnn_scoring": "rescore",
+      "dock_timeout_s": 900,
+      "docking_mode": "standard",
+      "energy_range": 3.0,
+      "exhaustiveness": 8,
+      "min_rmsd": 1.0,
+      "n_cpu": null,
+      "num_conformers": 20,
+      "num_modes": 9,
+      "random_seed": 42,
+      "scoring_engine": "vina"
+    },
+    "protocol_args": [
+      "--set",
+      "pdb_ccd_screen_v1",
+      "--engines",
+      "vina",
+      "--targets",
+      "cdk2",
+      "--limit",
+      "40",
+      "--exhaustiveness",
+      "8",
+      "--seed",
+      "42"
+    ],
+    "screening_set": "pdb_ccd_screen_v1",
+    "target_keys": [
+      "cdk2"
+    ]
+  },
+  "protocols_mixed": false,
+  "machine": [
+    "Windows 11 host, Docker Desktop WSL2, 16 logical host cores, 8 in container"
+  ],
+  "cores": [
+    "8"
+  ],
+  "concurrent": [
+    "nothing but the idle docking-pro-api"
+  ]
+}

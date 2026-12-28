@@ -800,3 +800,85 @@ def test_cli_fail_on_skip_still_fires_on_a_null_floor(tmp_path: Path) -> None:
     result = _run_cli(tmp_path, "--screening", run, "--floors", floors, "--fail-on-skip")
     assert result.returncode == 1, result.stdout + result.stderr
     assert "did not run" in result.stderr
+
+
+# --------------------------------------------------------------------------
+# the shipped screening wall-clock floor, measured 2026-12-28
+# --------------------------------------------------------------------------
+
+
+def test_the_shipped_screening_ceiling_records_the_protocol_it_was_measured_on() -> None:
+    """A ceiling with no protocol beside it cannot be checked, and for screening
+    the compound composition is most of the protocol."""
+    perf = load_floors()["screening"]["performance"]
+    assert perf["baseline_seconds_per_compound"] == 9.05
+    assert perf["max_seconds_per_compound"] == 45.2
+    assert perf["baseline_docking_params"]["exhaustiveness"] == 8
+    assert perf["baseline_protocol"] == {
+        "screening_set": "pdb_ccd_screen_v1",
+        "target_keys": ["cdk2"],
+        "compounds_per_target_limit": 40,
+    }
+    # The measured block must carry a median and a spread and no mean.
+    measured = perf["measured_2026_12_28"]
+    assert measured["n_repeats_counted"] >= 3
+    assert measured["spread_factor"] == 1.01
+    assert not any("mean" in key for key in measured)
+
+
+def test_the_shipped_screening_ceiling_is_its_stated_multiple_of_its_baseline() -> None:
+    """Loosening one of the two without the other would otherwise pass quietly."""
+    perf = load_floors()["screening"]["performance"]
+    baseline = perf["baseline_seconds_per_compound"]
+    factor = perf["slowdown_factor"]
+    assert perf["max_seconds_per_compound"] == pytest.approx(baseline * factor, abs=0.05)
+
+
+def test_the_shipped_screening_ceiling_says_the_full_run_is_not_gated() -> None:
+    """The gap is the kind a later reader must not have to rediscover."""
+    perf = load_floors()["screening"]["performance"]
+    assert "full" in perf["scope"].lower()
+    assert "not gated" in perf["scope"].lower() or "NOT gated" in perf["scope"]
+
+
+def test_a_run_at_the_measured_protocol_is_judged_by_the_shipped_floors() -> None:
+    """End to end against the real floors file, in both directions.
+
+    The numbers are the ones actually measured on 2026-12-28: 40 compounds in
+    about 359 s. A run five times slower must fail.
+    """
+    floors = load_floors()
+    ok = check_screening_performance(
+        _screening_run(total_seconds=359.1, n_total=40), floors
+    )
+    assert ok.ok and not ok.skipped, ok.render()
+
+    slow = check_screening_performance(
+        _screening_run(total_seconds=359.1 * 6, n_total=40), floors
+    )
+    assert not slow.ok, slow.render()
+
+
+def test_the_nightly_screening_protocol_is_skipped_by_the_shipped_floors() -> None:
+    """Honest about the live gap: no CI job runs the measured protocol.
+
+    The nightly screening job runs three targets at --limit 300 and app defaults.
+    Against the shipped baseline that is not comparable, and the gate must say so
+    rather than read a different protocol as a slowdown. This test exists so that
+    wiring a nightly leg for the measured protocol later is a deliberate change
+    with a visible diff, not something anybody assumes already happened.
+    """
+    report = check_screening_performance(
+        _screening_run(
+            total_seconds=26000.0,
+            n_total=900,
+            exhaustiveness=16,
+            target_keys=["cdk2", "thrombin", "ca2"],
+            limit=300,
+        ),
+        load_floors(),
+    )
+    assert report.ok, "an incomparable run must not fail the gate"
+    assert len(report.incomparable) == 1, report.render()
+    detail = report.incomparable[0].detail
+    assert "targets" in detail and "per-target limit" in detail

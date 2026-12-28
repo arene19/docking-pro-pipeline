@@ -576,8 +576,11 @@ none at all where a screening user actually looks.
   enrichment number is affected** — scores do not come from the clock.
 - **Seconds here are VM-active seconds, not elapsed time**, for the same
   reason. The run reports 23.9 hours; it spanned rather more than that.
-- **No performance floor is set from this run.** See
-  [What each gate actually checks](#what-each-gate-actually-checks).
+- **No performance floor is set from this run**, and none ever will be: a
+  per-chunk figure cannot found a per-run gate. A floor was measured separately
+  on 2026-12-28 from repeats of a *fixed* compound cut — see
+  [Results — screening wall clock](#results--screening-wall-clock-2026-12-28)
+  and [What each gate actually checks](#what-each-gate-actually-checks).
 
 ### What would make this number better, and what would not
 
@@ -597,6 +600,64 @@ going to present tuning as a fix.
   It stays.
 
 <!-- RESULTS:END -->
+
+## Results — screening wall clock (2026-12-28)
+
+Measured for this document, on a quiet machine, to replace the null performance
+floor the screening run above could not support. **These figures are from a
+separate run and are not the 2026-12-26 run's**; nothing above has been changed.
+Reasoning in
+[`docs/decisions/SCREENING_TIMING_BASELINE.md`](decisions/SCREENING_TIMING_BASELINE.md).
+
+Protocol, identical on every repeat:
+
+```
+python scripts/run_screening_benchmark.py --set pdb_ccd_screen_v1 \
+    --targets cdk2 --limit 40 --engines vina --exhaustiveness 8 --seed 42 --fresh
+```
+
+| repeat | elapsed | s/compound |
+|---|---|---|
+| 1 | 361.2 s | 9.03 |
+| 2 | 359.9 s | 9.00 |
+| 3 | 362.0 s | 9.05 |
+| 4 | 363.0 s | 9.08 |
+| 5 | 362.7 s | 9.07 |
+
+**Median 9.05 s/compound, range 9.00–9.08 — a run-to-run spread of 1.01×.**
+Five repeats, none voided. No mean is published.
+
+- **Machine:** Windows 11 host, Docker Desktop WSL2, image
+  `docking-pro:1.0.4-dev` (`sha256:4e597251b3e5…`), **8 cores visible to the
+  container** of 16 logical host cores, tree mounted at `/app`.
+- **What else was running:** the long-lived `docking-pro-api` service, up and
+  idle. Nothing else; `docker ps` checked before each repeat and never during
+  one.
+- **Both clocks were reconciled either side of every repeat.** Monotonic and
+  wall agreed to under 0.03 s against a ~5.6 s tolerance, and the host's own
+  clock put each repeat 1.3–1.8 s longer than the container's monotonic —
+  container start and teardown, outside the measured interval. A repeat whose
+  clocks disagree is discarded, not corrected; none had to be.
+
+### Why 1.01× here and 3.1–4.9× above
+
+They are not the same measurement. The spread above is **between chunks of one
+run**, and those chunks held different molecules — per-chunk throughput tracked
+mean heavy-atom count at r = +0.92. That is the library's chemistry, not the
+code or the machine. Holding the compound set fixed removes it, and what is left
+between runs of the *same* 40 molecules is 1 %.
+
+### What this floor does not cover
+
+- **The full three-target run.** It took 86 117 s on 2026-12-26, so the three
+  repeats a median needs are roughly three days of exclusive machine time. Not
+  measured, not gated, and closing the gap costs machine days rather than a
+  better harness.
+- **Any regression smaller than about 5×.** A 2× slowdown passes cleanly. That
+  is the price of a ceiling that never fires on a busy afternoon.
+- **Other hardware.** Never measured on a GitHub-hosted runner.
+- **Correctness.** A wall-clock ceiling is indifferent to whether the poses are
+  right; the enrichment and determinism gates are what guard that.
 
 ## Vinardo and consensus ranking — 2026-12-26
 
@@ -784,7 +845,7 @@ be quoted as a published number.
 | `screening.<engine>.worst_roc_auc` | Any single target below 0.40 — a mean must not hide a target at chance (measured worst 0.481, which is *already* below chance; the floor sits under it deliberately) |
 | `screening.<engine>.mean_ef_1pct` | **Not set.** Measured 1.58, but that is the mean of 0.00, 0.00 and 4.75, and the 4.75 is one active inside a five-compound cut. One compound moving one rank takes it to zero, and the screening run is not bit-reproducible, so a floor here would fire on noise rather than regression |
 | `screening.<engine>.scored_fraction` | More than a tenth of the library never produced a score |
-| `screening.performance.seconds_per_compound` | **Not set.** The only screening run we have was made on a machine that was doing other work, and its per-chunk throughput varies several-fold; a floor off that would be a number we invented. The gate reports this as *skipped*, never as passed |
+| `screening.performance.seconds_per_compound` | Above 45.2 s, i.e. 5× the median 9.05 s measured on 2026-12-28 — but **only** for a run of the cdk2 40-compound cut at exhaustiveness 8. The gate compares the run's set, targets, per-target cut *and* docking parameters against the floors file and skips, naming the differences, when any of them differ, because seconds per compound depends on which molecules a run holds. The **full three-target run is not gated for wall clock** |
 
 The gate is itself tested, including that it fails: `tests/test_release_gate.py`
 feeds it below-floor results and injected RMSD drift and asserts a non-zero
