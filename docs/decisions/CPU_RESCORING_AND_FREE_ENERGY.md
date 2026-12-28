@@ -1,0 +1,318 @@
+# A CPU-capable neural rescorer, and a binding-free-energy step: what we may sell
+
+Date: 2026-12-28. Survey against `origin/main` at `09837dc`.
+Follows `docs/decisions/GNINA_CPU_AND_ADFR.md`, which established that GNINA's
+CNN rescoring cannot run in the CPU image, and that the NVIDIA libraries it
+needs may not be shipped to non-NVIDIA systems. CPU-only labs — most of the
+target market — therefore have empirical scoring only (Vina, Vinardo, and the
+consensus rank across them).
+
+This is a reading of licence text, not legal advice.
+
+**No integration was done.** No scoring code, pipeline default or published
+figure was changed. Nothing was added to the image or to `requirements*.txt`;
+every measurement below ran in a throwaway container against the unmodified
+`docking-pro:1.0.4`.
+
+## The answer
+
+1. **No neural rescorer surveyed here can be shipped in a sold offline pack.**
+   The blocker is not the code licence — most are BSD/MIT/Apache — it is the
+   **training data**. Every candidate is trained on PDBbind, whose live terms
+   forbid passing derivative data to third parties without written
+   authorisation from Fudan University and TopScience.
+2. **ODDT is the clearest case and should not be shipped.** `pip install oddt`
+   does not merely use PDBbind — it **redistributes 4,631 PDBbind binding
+   affinities and the PDBbind v2007–v2016 set-membership index** as plain CSV
+   inside the wheel. That is the dataset itself, not an arguable claim about
+   whether trained weights are derivative.
+3. **MM/GBSA via OpenMM is licence-clean, and OpenMM is already in the image.**
+   OpenMM's API, Reference and CPU platforms are MIT — exactly the parts a CPU
+   rescorer uses — and `docking-pro:1.0.4` already ships OpenMM 8.6.1 with a
+   working CPU platform. The free-energy step adds **0 MB** to the pack.
+   One problem is unsolved: the ligand force field (see §4).
+4. **`gmx_MMPBSA` is GPL-3.0 and AmberTools is partly GPL-3.0-or-later.**
+   Neither can be linked into our process; AmberTools would also add multiple
+   GB to every pack, which fails the task's own usability bar.
+5. **There is a constructive route to a neural rescorer**, if one is wanted:
+   train our own on **CrossDocked2020, which is CC0 1.0** and explicitly allows
+   commercial use. Pose ranking — what CPU labs actually lack — is exactly what
+   CrossDocked2020 labels, so no affinity data is needed. This is new work, not
+   an adoption, and it is not recommended before the pose benchmark lands.
+
+## 1. Why the licence question lands on the training data
+
+For a scorer shipped in an offline pack, four licences have to clear, not one:
+the **code**, the **weights**, the **training data** that the weights encode,
+and whether **redistribution inside a commercial bundle** is permitted. Code is
+usually the permissive one, so checking only the repository badge gives a
+false pass.
+
+### The PDBbind terms
+
+PDBbind is the training set for every structure-based ML scoring function in
+this survey. Since January 2024 it is distributed through PDBbind+, which is
+explicit that this is a commercial product:
+
+> "We have taken a significant step towards the commercialization of the
+> PDBbind database starting from version 2021."
+> — https://www.pdbbind-plus.org.cn/subscription-benefits (read 2026-12-28)
+
+The operative clause is Article 2.4 of the licence agreement:
+
+> "you may not, in any way, re-distribute, disseminate, lend, or transfer the
+> raw data obtained from the PDBbind+ platform to third parties. You may
+> generate derivative data based on the raw data obtained from PDBbind+, but
+> these derivative data are limited to internal use only by yourself and
+> members of your organization at the same site. Without specific written
+> authorization from Fudan University and TopScience, you also may not, in any
+> way, re-distribute, disseminate, lend, or transfer the derivative data you
+> generate to third parties."
+> — https://www.pdbbind-plus.org.cn/termofuse, "LICENSE AGREEMENT FOR DEMO
+> USERS", Article 2.4 (read 2026-12-28)
+
+Two readings matter to us. Trained weights are plausibly "derivative data
+generated from the raw data", in which case redistributing them needs written
+authorisation. A table of PDBbind affinities is unambiguously the raw data.
+
+**What I could not establish, and it matters.** The weights in these
+repositories were trained between about 2019 and 2023, on PDBbind v2016–v2020,
+obtained from the older free PDBbind-CN site — *not* under the PDBbind+
+agreement quoted above. PDBbind+ says v2020 and earlier remain free on
+`http://www.pdbbind.org.cn/`, which "will not be updated in the future". That
+site now serves a self-signed TLS certificate and could not be read, and I did
+not obtain an archived copy, so **I have not read the terms under which these
+weights were actually made.** Under this task's own rule, a candidate whose
+terms cannot be established is not a candidate. That is the position every
+weights-only candidate below sits in: not proven fatal, but not clearable
+either, and the burden is on us as the redistributor.
+
+### The ODDT case is different, and it is settled
+
+ODDT does not ship trained weights at all. It ships PDBbind-derived descriptor
+tables and trains the model on the lab's own machine at first use. Those tables
+are declared as package data and are present in the published sdist:
+
+```
+# oddt-0.7/setup.py:13-14
+package_data={'oddt.scoring.functions': ['NNScore/*.csv',
+                                         'RFScore/*.csv',
+```
+
+```
+$ tar tzf oddt-0.7.tar.gz | grep csv
+oddt-0.7/oddt/scoring/functions/RFScore/rfscore_descs_v3.csv
+oddt-0.7/oddt/scoring/functions/RFScore/rfscore_descs_v2.csv
+oddt-0.7/oddt/scoring/functions/RFScore/rfscore_descs_v1.csv
+oddt-0.7/oddt/scoring/functions/NNScore/nnscore_descs.csv
+```
+
+The header of `rfscore_descs_v2.csv` is the PDBbind index:
+
+```
+pdbid,2016_general,2016_refined,2016_core,2015_general,...,2007_core,act,0,1,2,...,215
+```
+
+```
+{'pdbid': '10gs', 'act': '6.4',  '2016_general': 'True', '2016_refined': 'True', '2007_core': 'True'}
+{'pdbid': '11gs', 'act': '5.82', '2016_general': 'True', '2016_refined': 'False','2007_core': 'False'}
+{'pdbid': '184l', 'act': '4.72', '2016_general': 'True', '2016_refined': 'True', '2007_core': 'False'}
+```
+
+4,631 rows; `act` runs 0.49–13.96 with mean 6.35, which is PDBbind's
+`-logKd/Ki` scale, and `10GS = 6.40` matches the PDBbind index. So the file
+carries, per PDB code, **the curated binding affinity and the general/refined/
+core set membership for seven PDBbind releases**. Shipping the ODDT wheel in a
+pack redistributes that. ODDT's own BSD-3-Clause licence does not help: the
+BSD grant is Maciej Wójcikowski's to give over his code, not Fudan's over
+PDBbind's affinities.
+
+This is also why the usual mitigation does not work. Running the scorer as a
+separate process cures copyleft linking; it does nothing about redistributing
+someone else's data.
+
+### For contrast: our own benchmark set is clean
+
+`src/docking_pro/validation/benchmark_sets/casf2013_core_subset20.json` lists
+20 PDB codes and nothing else — no affinities — and fetches structures from
+RCSB at run time. The ID list was taken from a public third-party mirror, and
+PDB coordinates are public domain. Our published 78.9 % figure carries no
+PDBbind redistribution exposure. No change is needed there.
+
+## 2. Licence table — neural rescorers
+
+Read 2026-12-28. Repositories pinned to the commit read.
+
+| Candidate | Code licence | Weights licence | Training data | Ship in a sold offline pack? |
+|---|---|---|---|---|
+| **ODDT RFScore v1/v2/v3, NNScore** `oddt/oddt` @ `65fd6410cb2c` | BSD-3-Clause (`LICENSE`, © 2014 Maciej Wójcikowski) | No weights shipped — model is trained on the lab's machine at first `load()` | **PDBbind v2007–v2016, redistributed in the wheel** as `rfscore_descs_v*.csv`, `nnscore_descs.csv` (`setup.py:13-14`) | **No.** Direct redistribution of PDBbind affinities + set index. Not curable by subprocess isolation. |
+| **RTMScore** `sc8668/RTMScore` @ `3280de1b1041` | MIT (`LICENSE`, © 2023 sc8668) | Same MIT, no separate weights terms. `trained_models/rtmscore_model{1,2,3}.pth`, 10.8 MB each — pleasingly small | PDBbind (README cites PDBbind + CASF-2016 + PDBbind-CrossDocked-Core) | **No — unestablished.** Weights-only, so it turns on whether weights are "derivative data" and on the pre-2024 terms I could not read. Also pins `mdanalysis==2.0.0`, GPL-2.0+ at that version (current MDAnalysis is LGPLv3+, so this part is fixable). |
+| **DeepDock** `OptiMaL-PSE-Lab/DeepDock` @ `ab1e45044c5e` | MIT (`LICENSE`, © 2021 OptiMaL PSE Lab) | Same MIT. `Trained_models/DeepDock_pdbbindv2019_13K_minTestLoss.chk`, 15.3 MB | **PDBbind v2019** — named in the weight filename | **No — unestablished.** Same position as RTMScore. |
+| **KarmaDock** `schrojunzhang/KarmaDock` @ `9a35d0cb7caa` | Apache-2.0 (`LICENSE`) | Same Apache-2.0. `trained_models/karmadock_screening.pkl`, 15.6 MB | PDBbind 2020. Repo **also ships `pdbbind2020.csv`, 10.3 MB** — a PDBbind index table, the same problem as ODDT, though it is only needed for training/eval and is separable from inference | **No — unestablished** for the weights; the bundled CSV must not be shipped at all. Built for GPU; CPU inference not assessed, as the licence gate fails first. |
+| **SCORCH** `SMVDGroup/SCORCH` @ `9af46257b375` | MIT (`LICENSE.txt`, © 2021 McGibbon, Money-Kyrle, Blay & Houston) | Same MIT. **117.6 MB of weights** of a 118.7 MB repo (495 XGBoost boosters + hundreds of Keras `.hdf5`) | PDBbind-derived poses labelled by RMSD, plus DeepCoy decoys | **No.** Two independent blockers: the training data, and the documented pipeline requires **MGLTools 1.5.6**, which is not licensed for commercial use. 117.6 MB per pack would also be the largest single addition in the product. |
+| **OnionNet** `zhenglz/onionnet` @ `f8dd8440a09c` | **GPL-3.0** (`LICENSE`) | — | PDBbind | **No.** Copyleft, before the data question is even reached. OnionNet-2 is also GPL-3.0. |
+| **OnionNet-SFCT** `zhenglz/OnionNet-SFCT` | **No LICENSE file** (GitHub licence API returns 404) | — | — | **No.** No grant at all means all rights reserved. Not a candidate. |
+| **PLANet** `ligaili01/PLANet` | **No LICENSE file** (404) | — | — | **No.** Same. Not a candidate. |
+| **AEV-PLIG** `isakvals/AEV-PLIG` @ `98a28c515be6` | 3-Clause BSD (`LICENSE.txt`, © Ísak Valsson / OPIG 2024; GitHub reports NOASSERTION only because of the file's formatting) | Same BSD | PDBbind v2020 + BindingNet + BindingDB-DCS (README download steps) | **No — unestablished.** Cleanest code licence of the set, but adds BindingNet's terms on top of PDBbind's. |
+
+Not assessed, because the gate above disposes of them: CarsiDock (Apache-2.0,
+GPU-oriented), GenScore, PIGNet. Any of them would face the same PDBbind
+question.
+
+## 3. Licence table — binding free energy
+
+| Candidate | Licence | Redistributable in a sold offline pack? |
+|---|---|---|
+| **OpenMM 8.6.1** (already in the image) | **MIT for the API, Reference Platform and CPU Platform**; LGPL only for the CUDA and OpenCL platforms — `docs-source/licenses/Licenses.txt` §1–2, repo `openmm/openmm` @ `4cdcf2b8ed3c` | **Yes.** A CPU rescorer touches only the MIT parts. Already shipped and already in `docs/THIRD_PARTY_LICENSES.md` (#10). |
+| **openmmforcefields** `openmm/openmmforcefields` @ `0edd3bb8111b` | MIT (`LICENSE`) | Wrapper yes — but its GAFF path shells out to AmberTools `antechamber`/`parmchk2`, so it drags AmberTools in. |
+| **AmberTools 24** | `GPL-3.0-or-later AND LGPL-3.0-or-later AND BSD-3-Clause AND MIT` — conda-forge `ambertools-feedstock` @ `f79213ab0a8d`, `recipe/meta.yaml:196` | **Not in-process.** As separate binaries it is the same arms-length pattern the product already accepts for `obabel`/`gnina`, needing the GPL text and a source offer — but it is multi-GB, which fails the stated usability bar. |
+| **gmx_MMPBSA** `Valdes-Tresanco-MS/gmx_MMPBSA` @ `519c36960fd2` | **GPL-3.0** (`LICENSE.txt`) | **No.** Copyleft, and it needs AmberTools and GROMACS besides. |
+| **MM/PBSA via AmberTools `MMPBSA.py`** | Within AmberTools, above | **No**, on size, for a laptop-targeted pack. |
+
+### Datasets, if we ever train our own
+
+| Dataset | Licence | Commercial use / redistribution |
+|---|---|---|
+| **CrossDocked2020** | **CC0 1.0** — `https://bits.csb.pitt.edu/files/crossdock2020/LICENSE`: "CrossDocked2020 data files are available under the CC0 1.0 Universal (CC0 1.0) Public Domain Dedication", and "You can copy, modify, distribute and perform the work, even for commercial purposes, all without asking permission" | **Yes, unconditionally.** Note `gnina/models` is Apache-2.0 and its data README states no licence; the CC0 file sits with the dataset archives, so reconcile with the rights holders before relying on it. |
+| **BindingDB** | Split, per https://www.bindingdb.org/rwd/bind/info.jsp: staff-curated data **CC BY 4.0**; data imported from ChEMBL **CC BY-SA 3.0 Unported** | Curated portion yes, with attribution. **The ChEMBL-derived portion is share-alike and would have to be excluded**, which means filtering by provenance, not taking a bulk download. |
+| **PDBbind** | PDBbind+ agreement, Article 2.4 | **No**, without written authorisation from Fudan University and TopScience. |
+
+## 4. The one unsolved piece: the ligand force field
+
+MM/GBSA needs parameters for both sides of the complex. The protein side is
+free: `amber14-all.xml` and `implicit/gbn2.xml` ship inside the OpenMM wheel
+that is already in the image. The ligand side is the whole problem, because a
+docking ligand is an arbitrary small molecule with no residue template.
+
+| Route to ligand parameters | Licence | Size added to every pack | Verdict |
+|---|---|---|---|
+| **RDKit MMFF94** — `AllChem.MMFFGetMoleculeProperties`, giving real published partial charges and Lennard-Jones parameters | **BSD-3-Clause**, in RDKit's own core (`Code/ForceField/MMFF`), and RDKit 2025.09.6 is already in the image | **0 MB** | **The recommended route.** Real parameters, no new dependency. Caveat below. |
+| GAFF via `openmmforcefields` | MIT wrapper, but shells out to AmberTools `antechamber`/`parmchk2` → `GPL-3.0-or-later AND LGPL-3.0-or-later AND …` | **multi-GB** | Rejected on size; fails the task's own "not 2 GB per pack" bar. |
+| OpenFF / SMIRNOFF via `openff-toolkit` | MIT toolkit | moderate, **but** AM1-BCC charges still need AmberTools `sqm` or a commercial OpenEye licence | Rejected: the charge model drags AmberTools back in. |
+| `openff-nagl` (ML charges) or Espaloma | MIT | CPU PyTorch, ~1–2 GB | Rejected on size. |
+| Gasteiger charges + element LJ table | — | 0 MB | **Not acceptable for shipped numbers.** This is what the timing spike used; it is adequate to measure cost, not to produce a score. |
+
+**The caveat, stated plainly.** MMFF94 for the ligand and Amber14 for the
+protein is a force-field-inconsistent combination. The vdW combining rules and
+the charge derivation differ, so the absolute ΔG is not comparable to a
+published MM/GBSA number from a consistent Amber/GAFF setup. For *ranking poses
+of one ligand against one receptor*, which is what a rescorer is for, this
+matters much less than it would for absolute affinity — but it has not been
+validated here and must not be shipped as an affinity.
+
+## 5. Feasibility, measured on this box
+
+All runs: `docking-pro:1.0.4` (5.00 GB), unmodified, in a throwaway container
+with the spike mounted read-only. Nothing was installed into the image and
+nothing was added to `requirements.txt` or `requirements-docker.txt`.
+Host: the shared Windows box. The suite lock
+`C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock` was taken with
+`mkdir` and released in a shell trap; `docker ps` was recorded before and after
+so the timings can be read as runs that were alone on the machine.
+
+What is already present in `docking-pro:1.0.4`:
+
+```
+$ docker run --rm --entrypoint sh docking-pro:1.0.4 -c 'python -c "..."'
+openmm 8.6.1
+openmm.app OK
+pdbfixer OK
+rdkit 2025.09.6
+
+$ ... Platform.getPlatform(i).getName()
+Reference
+CPU
+
+$ pip list | grep -iE "openmm|parmed|openff|ambertools|mdtraj|prody|oddt|torch|dgl"
+OpenMM                    8.6.1
+ProDy                     2.6.1
+```
+
+So: OpenMM 8.6.1 with a working **CPU** platform, PDBFixer and RDKit are all
+there, and there is **no** torch, no DGL, no ODDT, no AmberTools, no ParmEd.
+The free-energy route builds on what is shipped; every neural route would have
+to add a deep-learning stack.
+
+<!--TIMINGS-->
+
+### Size, if each candidate were licence-clean
+
+| Candidate | Weights / data shipped | Runtime it needs that the image lacks | Pack delta |
+|---|---|---|---|
+| OpenMM MM/GBSA | none | none | **0 MB** |
+| RTMScore | 10.8 MB (×1 model) | PyTorch + DGL + MDAnalysis | ~1–2 GB |
+| DeepDock | 15.3 MB | PyTorch + torch-geometric | ~1–2 GB |
+| KarmaDock | 15.6 MB (+10.3 MB PDBbind CSV, must not ship) | PyTorch + torch-geometric | ~1–2 GB |
+| SCORCH | **117.6 MB** | XGBoost + Keras/TensorFlow + ODDT + MGLTools | ~2–3 GB |
+| ODDT RFScore/NNScore | 2.3 MB sdist, incl. PDBbind CSVs | scikit-learn (not in image) | ~100 MB |
+
+The deep-learning stack is the real cost, not the weights. Wheel sizes as
+published on PyPI, read 2026-12-28 (compressed, linux x86_64):
+
+| Wheel | Version | Compressed size |
+|---|---|---|
+| `torch` (PyPI default `manylinux_2_28_x86_64`) | 2.16.0 | **547.2 MB** |
+| `xgboost` | 3.5.0 | 65.5 MB |
+| `scipy` | 1.18.1 | 37.5 MB |
+| `scikit-learn` | 1.10.0 | 9.6 MB |
+| `torch-geometric` (pure Python, needs `torch`) | 2.8.1 | 1.3 MB |
+
+The default `torch` wheel bundles CUDA, which a CPU pack does not want; a
+CPU-only build from `download.pytorch.org/whl/cpu` is materially smaller, and
+**I did not measure it**, so no figure for it is offered here. Even so, the
+direction is not in doubt: the smallest neural route adds hundreds of MB
+compressed to a 5.00 GB pack that every lab downloads and every update
+re-ships, to gain one score column. That is a finding in its own right,
+independent of the licence gate.
+
+## 6. Recommendation, ranked
+
+1. **Build the free-energy rescorer on OpenMM, with RDKit MMFF94 ligand
+   parameters.** It is the only route here that is licence-clean end to end
+   (MIT + BSD), adds nothing to the pack, and runs on the CPU platform that is
+   already in the image. Ship it as a *relative* pose-ranking score, not as an
+   affinity, with the force-field-inconsistency caveat in the UI text. This is
+   a real piece of work — ligand typing, receptor caching, a score column, docs
+   — but it starts from zero licence risk.
+2. **Ship no third-party neural rescorer.** Every one surveyed fails the gate:
+   two have no licence at all, one is GPL-3.0, one additionally needs
+   non-commercial MGLTools, and the rest cannot be cleared because their
+   weights encode PDBbind and the terms under which those weights were made
+   could not be read. "Probably fine" is not a basis for redistributing someone
+   else's curated dataset to paying customers.
+3. **Do not add ODDT to the image, in any form.** It is the one candidate where
+   the breach is concrete rather than arguable: the wheel carries 4,631 PDBbind
+   affinities and the v2007–v2016 set index. Subprocess isolation does not help.
+4. **If a neural rescorer is wanted later, train our own on CrossDocked2020
+   (CC0 1.0).** Pose ranking is exactly what that set labels, so no affinity
+   data is needed, and CC0 removes the training-data question entirely. This is
+   a research project, not an integration, and it should wait until the pose
+   benchmark that another chat is expanding has landed — there is nothing to
+   tune against until then.
+5. **Ask the owner nothing yet.** The only owner-level question this survey
+   could raise is whether to seek written authorisation from Fudan University
+   and TopScience for PDBbind-derived weights. That is not worth asking: option
+   1 delivers CPU rescoring without it, and option 4 is a cleaner answer if a
+   neural scorer is ever wanted.
+
+## 7. Scope, and what this does not establish
+
+- **No integration.** No change to the scoring stack, pipeline defaults, image,
+  requirements, or any published figure. `src/docking_pro/pipeline/` was not
+  touched.
+- The pose benchmark, its tuning/held-out split and its harness belong to
+  another chat and were not read or modified. No accuracy was measured on any
+  held-out data. The structures used for timing (1OYT, 1E66, 1GPK) are three of
+  the existing 19, which are already on the tuning side, and they were used
+  **only to size a protein-ligand system for timing** — no accuracy claim is
+  made from them.
+- **The ΔG values the spike prints are not meaningful** and are labelled as such
+  in the script. Only the timings and sizes are offered as evidence.
+- **I did not establish the pre-2024 PDBbind-CN terms** (self-signed TLS; no
+  archived copy obtained). That gap is the reason the weights-only candidates
+  are "unestablished" rather than "cleared" — it is not an oversight that a
+  further hour would close, it is the state of the evidence.
+- Licence readings are from the files and pages cited, on 2026-12-28, at the
+  commits named. They are an engineering inventory in the same spirit as
+  `docs/THIRD_PARTY_LICENSES.md`, and like that document they need counsel
+  before anything ships.
