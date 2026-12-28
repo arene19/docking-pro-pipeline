@@ -578,24 +578,21 @@ def _finalize_run_terminal(
 
     audit_event = "run_cancelled" if status == "cancelled" else "run_failed"
     if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
-        from docking_pro.compliance.audit_events import record_audit_event
+        from docking_pro.compliance.audit_events import record_audit_event_best_effort
 
-        try:
-            record_audit_event(
-                audit_event,
-                resolve_run_user(),
-                {
-                    "run_id": manifest.get("run_id", path.name),
-                    "station_id": get_active_station(),
-                    "project_name": manifest.get("project_name"),
-                    "status": status,
-                    "error": error,
-                },
-            )
-        except Exception as exc:
-            logger.warning(
-                "Could not record audit event for %s run %s: %s", status, path.name, exc
-            )
+        record_audit_event_best_effort(
+            audit_event,
+            resolve_run_user(),
+            {
+                "run_id": manifest.get("run_id", path.name),
+                "station_id": get_active_station(),
+                "project_name": manifest.get("project_name"),
+                "status": status,
+                "error": error,
+            },
+            context=f"for {status} run {path.name}",
+            logger=logger,
+        )
 
     try:
         from docking_pro.integrations.webhooks import maybe_notify_run_webhook

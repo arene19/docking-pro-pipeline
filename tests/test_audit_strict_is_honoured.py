@@ -208,7 +208,6 @@ DIRECT_CALLERS_ALLOWED = {
     "compliance/pack/esign.py": "fail-closed by design for 21 CFR 11 e-signing",
     # held by other open PRs at the time of writing; one-line follow-up each
     "pipeline/orchestrator.py": "held by PR #156 — follow-up",
-    "workflow/run_manager.py": "held by PR #145 — follow-up",
 }
 
 
