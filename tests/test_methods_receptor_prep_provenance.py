@@ -1,0 +1,290 @@
+"""The methods paragraph must name the toolchain that typed the receptors.
+
+``Software:`` lists a version for everything installed, so a run whose receptors
+were typed by OpenBabel -- because Meeko and ADFR were both absent -- produced a
+paragraph *identical* to a Meeko run's. Atom typing and partial charges are an
+input to every affinity in the table beside that paragraph, and this is the
+paragraph the product builds to be pasted into a paper.
+
+``docs/VALIDATION.md`` records the case that makes this concrete: on 2026-12-06
+ADFR was absent, ``prepare_receptor`` exited 127 on every attempt, and five of
+nineteen receptors fell through to OpenBabel typing. Prose beside a published
+number is not a record; two runs whose figures disagree should be able to show
+that difference from their own artefacts.
+
+Every test here drives ``build_methods_paragraph`` against a manifest written to
+disk, the way a real export reads one -- not a patched clause function. A test
+that stubbed the clause would have passed before the fix as happily as after.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+import yaml
+
+from docking_pro.export.methods_export import build_methods_paragraph
+from docking_pro.workflow.run_manager import PREP_TIER_MISSING
+
+#: The primary tier's key in the run's own tool snapshot.
+MEEKO_KEY = "meeko_mk_prepare_receptor"
+MEEKO_PATH = "/opt/meeko/bin/mk_prepare_receptor.py"
+
+
+def _station(monkeypatch, tmp_path, name: str):
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    monkeypatch.setenv("DOCKING_PRO_STATION", name)
+    from docking_pro.paths import clear_paths_cache, get_project_root, set_active_station
+
+    get_project_root.cache_clear()
+    clear_paths_cache()
+    set_active_station(name)
+    return tmp_path / "workspaces" / name
+
+
+def _write_run(station_root, run_id: str, *, receptor_prep=None, environment=None):
+    """A run manifest with just enough for a methods paragraph.
+
+    ``receptor_prep`` is passed through exactly as given, including ``None`` --
+    which is the pre-record manifest, not an empty one.
+    """
+    run_dir = station_root / "runs" / run_id
+    run_dir.mkdir(parents=True)
+    manifest = {
+        "run_id": run_id,
+        "inputs": {
+            "active_ligands": ["lig1"],
+            "active_receptors": ["T1"],
+            "docking_params": {"scoring_engine": "vina", "exhaustiveness": 8},
+        },
+    }
+    if receptor_prep is not None:
+        manifest["receptor_prep"] = receptor_prep
+    if environment is not None:
+        manifest["environment"] = environment
+    (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (run_dir / "config_snapshot.yaml").write_text(
+        yaml.safe_dump({"receptors": {"T1": {"active": True}}, "workflow": {}}),
+        encoding="utf-8",
+    )
+
+
+def _methods(text: str) -> str:
+    """The paragraph alone, without the boilerplate that follows it."""
+    return text.split("Size-normalised ranking metrics")[0]
+
+
+def _paragraph(monkeypatch, tmp_path, name, run_id, **kwargs) -> str:
+    root = _station(monkeypatch, tmp_path, name)
+    _write_run(root, run_id, **kwargs)
+    return _methods(build_methods_paragraph(None, run_id=run_id))
+
+
+# --------------------------------------------------------------------------
+# Naming the tool the run actually used
+# --------------------------------------------------------------------------
+
+
+def test_meeko_run_names_meeko(monkeypatch, tmp_path) -> None:
+    text = _paragraph(
+        monkeypatch, tmp_path, "PrepMeeko", "run_meeko",
+        receptor_prep={"T1": {"tool": "meeko", "heterogens_stripped": []}},
+    )
+    assert "Receptor PDBQT preparation used Meeko (mk_prepare_receptor)." in text
+    # A Meeko run is the good case and must not be hedged.
+    assert "lower fidelity" not in text
+    assert "may therefore differ" not in text
+
+
+def test_adfr_fallback_is_named_and_its_consequence_stated(monkeypatch, tmp_path) -> None:
+    text = _paragraph(
+        monkeypatch, tmp_path, "PrepAdfr", "run_adfr",
+        receptor_prep={"T1": {"tool": "adfr"}},
+    )
+    assert "ADFR prepare_receptor" in text
+    assert "Atom typing and partial charges may therefore differ" in text
+    # The run did not use Meeko, so the paragraph must not say it did.
+    assert "used Meeko" not in text
+
+
+def test_openbabel_fallback_carries_the_stronger_caution(monkeypatch, tmp_path) -> None:
+    text = _paragraph(
+        monkeypatch, tmp_path, "PrepObabel", "run_obabel",
+        receptor_prep={"T1": {"tool": "openbabel"}},
+    )
+    assert "OpenBabel" in text
+    assert "lower fidelity than the primary Meeko toolchain" in text
+    assert "extra caution" in text
+    assert "used Meeko" not in text
+
+
+def test_an_openbabel_run_does_not_read_like_a_meeko_run(monkeypatch, tmp_path) -> None:
+    """The defect itself, stated as a comparison.
+
+    Both paragraphs come from manifests identical but for the recorded tool. On
+    ``dcd9670`` they were byte-identical once the run id was removed, because
+    nothing downstream of ``receptor_prep`` was read at all.
+
+    **The run id has to come out before comparing.** Written without that, this
+    test passed on the unfixed baseline: two runs have two ids, the paragraph
+    opens with ``Run <id>:``, and ``!=`` was satisfied by the id alone while the
+    provenance it exists to check was identical. An assertion that two texts
+    *differ* is as weak as one that they *agree* if anything irrelevant differs.
+    """
+    env = {"python": "3.12.0", "platform": "linux", "obabel": "3.1.1"}
+    meeko = _paragraph(
+        monkeypatch, tmp_path, "PrepCmpMeeko", "run_cmp_meeko",
+        receptor_prep={"T1": {"tool": "meeko"}}, environment=env,
+    ).replace("Run run_cmp_meeko: ", "")
+    obabel = _paragraph(
+        monkeypatch, tmp_path, "PrepCmpObabel", "run_cmp_obabel",
+        receptor_prep={"T1": {"tool": "openbabel"}}, environment=env,
+    ).replace("Run run_cmp_obabel: ", "")
+    assert "run_cmp" not in meeko and "run_cmp" not in obabel, (
+        "the run id must be gone, or this comparison measures the id"
+    )
+    assert meeko != obabel, (
+        "a receptor typed by OpenBabel and one typed by Meeko produced the same "
+        "methods paragraph"
+    )
+
+
+# --------------------------------------------------------------------------
+# What the record cannot answer
+# --------------------------------------------------------------------------
+
+
+def test_a_run_with_no_record_says_it_was_not_recorded(monkeypatch, tmp_path) -> None:
+    """"Not recorded" is a real answer, and the only honest one here.
+
+    Reconstructing the tier from what resolves on PATH now would describe this
+    machine today, not that run.
+    """
+    text = _paragraph(
+        monkeypatch, tmp_path, "PrepUnrecorded", "run_unrecorded",
+        receptor_prep=None,
+        environment={MEEKO_KEY: MEEKO_PATH},
+    )
+    assert "The receptor preparation toolchain was not recorded for this run" in text
+    # Meeko resolving on PATH must not be read as Meeko having been used.
+    assert "used Meeko" not in text
+
+
+def test_a_target_with_no_tool_is_named_rather_than_dropped(monkeypatch, tmp_path) -> None:
+    """A partial record must not read as a complete one.
+
+    Dropping the unrecorded target would leave a paragraph naming the toolchain
+    for some receptors while appearing to cover them all.
+    """
+    text = _paragraph(
+        monkeypatch, tmp_path, "PrepPartial", "run_partial",
+        receptor_prep={"T1": {"tool": "meeko"}, "T2": {"heterogens_stripped": []}},
+    )
+    assert "not recorded for T2" in text
+    assert "Meeko (mk_prepare_receptor) for T1" in text
+
+
+def test_an_unrecognised_tool_is_reported_with_no_fidelity_claim(monkeypatch, tmp_path) -> None:
+    """A tool this code has never heard of gets named, not ranked.
+
+    Asserting that an unknown tool "may differ from Meeko" would be the same
+    unearned claim as the one being fixed, one tool along.
+    """
+    text = _paragraph(
+        monkeypatch, tmp_path, "PrepFuture", "run_future",
+        receptor_prep={"T1": {"tool": "futuretool"}},
+    )
+    assert "futuretool" in text
+    assert "not one this report can characterise" in text
+    assert "may therefore differ" not in text
+    assert "lower fidelity" not in text
+
+
+def test_mixed_targets_are_named_worst_first(monkeypatch, tmp_path) -> None:
+    text = _paragraph(
+        monkeypatch, tmp_path, "PrepMixed", "run_mixed",
+        receptor_prep={"KRAS": {"tool": "meeko"}, "HIV": {"tool": "openbabel"}},
+    )
+    assert "differed by target" in text
+    assert text.index("for HIV") < text.index("for KRAS"), (
+        "the weakest receptor should be met first"
+    )
+    assert "lower fidelity" in text
+
+
+# --------------------------------------------------------------------------
+# The tier snapshot: absent is not the same fact as present-and-failed
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "station, meeko_entry, expected, forbidden",
+    [
+        ("PrepSnapAbsent", PREP_TIER_MISSING, "was not on this installation's prep PATH",
+         "absence does not account"),
+        ("PrepSnapPresent", MEEKO_PATH, "absence does not account for the fallback",
+         "was not on this installation"),
+    ],
+    ids=["primary-absent", "primary-present"],
+)
+def test_the_snapshot_distinguishes_absent_from_present(
+    monkeypatch, tmp_path, station, meeko_entry, expected, forbidden
+) -> None:
+    """Meeko missing and Meeko failing are different facts about a fallback.
+
+    ``PREP_TIER_MISSING`` is imported, never spelled out: the sentinel's wording
+    is being changed in another branch, and a test that pinned its text would
+    pass against a stale string while the code compared a live one.
+    """
+    text = _paragraph(
+        monkeypatch, tmp_path, station, "run_snapshot",
+        receptor_prep={"T1": {"tool": "adfr"}},
+        environment={"python": "3.12.0", MEEKO_KEY: meeko_entry},
+    )
+    assert expected in text
+    assert forbidden not in text
+
+
+def test_the_module_compares_the_sentinel_rather_than_quoting_it() -> None:
+    """A source-level guard against re-coupling to the sentinel's wording.
+
+    ``PREP_TIER_MISSING`` is being reworded in another branch. A literal copy of
+    either wording would make this comparison silently dead -- a branch that can
+    only take one path, which is the failure mode this suite keeps finding.
+
+    Asserting the absence of a literal would pass on a module that never
+    compared anything at all, so the presence of the comparison is asserted too.
+    """
+    from pathlib import Path
+
+    import docking_pro.export.methods_export as module
+
+    source = Path(module.__file__).read_text(encoding="utf-8")
+    assert "== PREP_TIER_MISSING" in source, "the clause must compare the imported constant"
+    assert PREP_TIER_MISSING not in source, (
+        f"the sentinel's current wording {PREP_TIER_MISSING!r} is written out in the module"
+    )
+    assert "not on the prep PATH" not in source, "the sentinel's incoming wording is written out too"
+
+
+def test_a_config_without_a_run_makes_no_prep_claim(monkeypatch, tmp_path) -> None:
+    """No run, so no receptor was typed by anything.
+
+    A guard rather than a branch-point test: it passes on main too, where the
+    clause does not exist. It is here so that the clause cannot later start
+    describing a config as though it were a run.
+    """
+    _station(monkeypatch, tmp_path, "PrepNoRun")
+    monkeypatch.setattr("docking_pro.export.methods_export.latest_run_id", lambda: None)
+    text = _methods(
+        build_methods_paragraph(
+            {
+                "ligands": {"a": {"smiles": "CCO"}},
+                "receptors": {"T1": {"active": True}},
+                "docking_params": {"exhaustiveness": 8},
+            }
+        )
+    )
+    assert "Receptor PDBQT preparation" not in text
+    assert "was not recorded for this run" not in text
