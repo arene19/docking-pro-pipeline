@@ -149,7 +149,7 @@ Read 2026-12-28. Repositories pinned to the commit read.
 | **RTMScore** `sc8668/RTMScore` @ `3280de1b1041` | MIT (`LICENSE`, © 2023 sc8668) | Same MIT, no separate weights terms. `trained_models/rtmscore_model{1,2,3}.pth`, 10.8 MB each — pleasingly small | PDBbind (README cites PDBbind + CASF-2016 + PDBbind-CrossDocked-Core) | **No — unestablished.** Weights-only, so it turns on whether weights are "derivative data" and on the pre-2024 terms I could not read. Also pins `mdanalysis==2.0.0`, GPL-2.0+ at that version (current MDAnalysis is LGPLv3+, so this part is fixable). |
 | **DeepDock** `OptiMaL-PSE-Lab/DeepDock` @ `ab1e45044c5e` | MIT (`LICENSE`, © 2021 OptiMaL PSE Lab) | Same MIT. `Trained_models/DeepDock_pdbbindv2019_13K_minTestLoss.chk`, 15.3 MB | **PDBbind v2019** — named in the weight filename | **No — unestablished.** Same position as RTMScore. |
 | **KarmaDock** `schrojunzhang/KarmaDock` @ `9a35d0cb7caa` | Apache-2.0 (`LICENSE`) | Same Apache-2.0. `trained_models/karmadock_screening.pkl`, 15.6 MB | PDBbind 2020. Repo **also ships `pdbbind2020.csv`, 10.3 MB** — a PDBbind index table, the same problem as ODDT, though it is only needed for training/eval and is separable from inference | **No — unestablished** for the weights; the bundled CSV must not be shipped at all. Built for GPU; CPU inference not assessed, as the licence gate fails first. |
-| **SCORCH** `SMVDGroup/SCORCH` @ `9af46257b375` | MIT (`LICENSE.txt`, © 2021 McGibbon, Money-Kyrle, Blay & Houston) | Same MIT. **117.6 MB of weights** of a 118.7 MB repo (495 XGBoost boosters + hundreds of Keras `.hdf5`) | PDBbind-derived poses labelled by RMSD, plus DeepCoy decoys | **No.** Two independent blockers: the training data, and the documented pipeline requires **MGLTools 1.5.6**, which is not licensed for commercial use. 117.6 MB per pack would also be the largest single addition in the product. |
+| **SCORCH** `SMVDGroup/SCORCH` @ `9af46257b375` | MIT (`LICENSE.txt`, © 2021 McGibbon, Money-Kyrle, Blay & Houston) | Same MIT. **117.6 MB of weights** of a 118.7 MB repo (495 XGBoost boosters + hundreds of Keras `.hdf5`) | PDBbind-derived poses labelled by RMSD, plus DeepCoy decoys | **No — unestablished**, on the training data. Its MGLTools dependency is *not* a blocker (see note below). 117.6 MB of weights plus a TensorFlow/XGBoost stack would be the largest single addition in the product. |
 | **OnionNet** `zhenglz/onionnet` @ `f8dd8440a09c` | **GPL-3.0** (`LICENSE`) | — | PDBbind | **No.** Copyleft, before the data question is even reached. OnionNet-2 is also GPL-3.0. |
 | **OnionNet-SFCT** `zhenglz/OnionNet-SFCT` | **No LICENSE file** (GitHub licence API returns 404) | — | — | **No.** No grant at all means all rights reserved. Not a candidate. |
 | **PLANet** `ligaili01/PLANet` | **No LICENSE file** (404) | — | — | **No.** Same. Not a candidate. |
@@ -158,6 +158,28 @@ Read 2026-12-28. Repositories pinned to the commit read.
 Not assessed, because the gate above disposes of them: CarsiDock (Apache-2.0,
 GPU-oriented), GenScore, PIGNet. Any of them would face the same PDBbind
 question.
+
+**A correction worth recording, because the obvious answer was wrong.** SCORCH's
+documented pipeline installs **MGLTools 1.5.6**, which is widely described as
+academic-only. It is not. MGLTools is distributed under the **Sannerlab MIT-like
+Source-Available License, version 1.0** — the same licence as the ADFR suite this
+product already ships (`docs/THIRD_PARTY_LICENSES.md` #11). Its grant is explicit:
+
+> "Distribute or sell copies of the Software, including modified versions"
+>
+> "This permission is granted without restriction on commercial, academic,
+> educational, scientific, or other fields of use, except as expressly provided
+> in Sections 2 and 3."
+> — https://sannerlab.github.io/software/license.html §1 (read 2026-12-28;
+> © 2026 Prof. Michel F. Sanner and Scripps Research)
+
+Section 2 excludes only Schrödinger, Inc. and its personnel — a sales-side
+condition the product already carries for ADFR. The academic-only component is
+**MSMS**, used for molecular surfaces, which "needs a commercial license" for
+any non-academic use; it is not needed to prepare `.pdbqt` files and the image
+build already removes it. So MGLTools would have been shippable. SCORCH still
+fails, on its training data and its size — but not for the reason that looked
+obvious, and the licence table should not carry a blocker that is not real.
 
 ## 3. Licence table — binding free energy
 
@@ -275,11 +297,10 @@ independent of the licence gate.
    a real piece of work — ligand typing, receptor caching, a score column, docs
    — but it starts from zero licence risk.
 2. **Ship no third-party neural rescorer.** Every one surveyed fails the gate:
-   two have no licence at all, one is GPL-3.0, one additionally needs
-   non-commercial MGLTools, and the rest cannot be cleared because their
-   weights encode PDBbind and the terms under which those weights were made
-   could not be read. "Probably fine" is not a basis for redistributing someone
-   else's curated dataset to paying customers.
+   two have no licence at all, one is GPL-3.0, and the rest cannot be cleared
+   because their weights encode PDBbind and the terms under which those weights
+   were made could not be read. "Probably fine" is not a basis for
+   redistributing someone else's curated dataset to paying customers.
 3. **Do not add ODDT to the image, in any form.** It is the one candidate where
    the breach is concrete rather than arguable: the wheel carries 4,631 PDBbind
    affinities and the v2007–v2016 set index. Subprocess isolation does not help.
