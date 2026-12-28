@@ -310,6 +310,48 @@ than a tuning matter.
   roughly 4 s of a ~361 s repeat, about 1 %, so prep could get several times
   slower without moving this number past the ceiling.
 
+## The fan-out branch is abandoned, and what survives it
+
+**Decided 2026-12-29 (MASTER 3), recorded here so the branch stops reading as pending.**
+`claude/bold-greider-915b1b` (commit `6469980`, 6 files, +563) implements concurrent screening
+workers. It is **not for merge and is not to be revived as it stands.** The branch is kept —
+this project deletes no branch — and this paragraph is what makes it documentation rather than
+litter.
+
+**Why it was abandoned, in the order the reasons actually weigh:**
+
+1. Its own arms are negative: **0.92x and 0.81x against main's 244.3 s** on the 8-core
+   container, measured by its author with the scores shown bit-identical. The full method, the
+   per-process plateau, the contention analysis and the fixed per-worker cost are in
+   `docs/reviews/SCREENING-THROUGHPUT-2026-12-28.md`, merged as #126; they are not repeated
+   here.
+2. The valuable half is therefore already on `main` without the branch — the measurement, the
+   negative result and the manifest execution record all landed in #126.
+3. It ships **off** (`DEFAULT_SCREENING_WORKERS = 1`, exactly main's behaviour), so the 563
+   lines buy a configuration surface and no measured gain.
+4. It conflicts with `main` in `workflow/run_manager.py`, which took changes from #163, #183
+   and this branch on 2026-12-28, so the conflict grows with every merge and the author's
+   session is long dead.
+
+**The sentence that must survive, and the reason this is a record rather than a deletion: the
+fan-out was never measured on the 16-core host where the original defect was seen** — one Vina
+process at 281-799 % CPU of a possible 1600 %, half the machine idle. Docker Desktop exposes 8
+cores to the container, so no arm run here could either confirm or contradict that figure.
+**Concurrency is therefore unproven on the hardware it was written for, not disproven**, and the
+branch's author said so rather than claiming the win. Anyone who gets 16 cores into the
+container, or runs host-side, has the implementation on that branch and the arms in #126's
+write-up as the comparison to re-run. **Do not re-derive the 8-core result; it is done.**
+
+**One claim on that branch must not be carried forward as a defect report.** Its commit message
+says `MAX_SCREENING_WORKERS` *"had only ever capped the automatic path; an override of 1024
+would have spawned 1024 interpreters. It now binds every path."* That describes a real and
+alarming bug — and **nothing a customer can reach**, because `MAX_SCREENING_WORKERS`,
+`DEFAULT_SCREENING_WORKERS` and `screening_workers` do not exist in `src/` on `main` at all. The
+whole feature including its cap is branch-local, so the sentence is true of its own branch and
+false as a statement about the product. `CLAUDE.md` carries the general rule as of #195: a
+commit message is an artefact that resembles the code, and a past-tense claim in one is a claim
+about a tree it does not name.
+
 ## Files
 
 - `src/docking_pro/validation/timing_baseline.py` — clock reconciliation, median

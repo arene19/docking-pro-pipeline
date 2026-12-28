@@ -161,6 +161,11 @@ rather than shipped unmeasured.
   that run many times the CPU it asked for.
 - `MAX_SCREENING_WORKERS` now binds an explicit override too, not only the automatic
   path; before that fix an override of 1024 would have spawned 1024 interpreters.
+  **Branch-local, and not a defect on `main`:** that constant, `DEFAULT_SCREENING_WORKERS`
+  and `screening_workers` exist nowhere in `src/` on `main`, so there is no override to raise
+  and nothing here to extract as a fix. Read as a statement about the product rather than
+  about this branch, the sentence above invites a chat to go after a bug that is not there —
+  the trap `CLAUDE.md` records as of #195.
 
 If anyone gets 16 cores into the container, the implementation is there and the arms
 in this document are the comparison to re-run.
