@@ -361,7 +361,13 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   substitution rather than to `echo`. Three legs of a verification runner carried this, so
   their `pytest exit: 0` lines were true by construction and evidence of nothing; the runs
   stood only on pytest's own summary and an empty `-rf` list, which do not depend on the
-  exit code. **Capture `rc=$?` on its own line, before anything else runs.** Same family as
+  exit code. **Capture `rc=$?` on its own line, before anything else runs.**
+  **The hazard is the ORDER, not the presence of a substitution near a status line:**
+  `RC=$?` on the line after the command, then `echo "... $(date) ... rc=$RC"`, is correct —
+  the value is already in `RC` and no later substitution can reach it. A reader who takes
+  this rule as "substitutions near exit codes are suspect" will go and "fix" a line that is
+  already right, which is the probe-that-cannot-pass arguing against a correct change. The
+  test is whether `$?` is read INSIDE an expansion that runs something else. Same family as
   the pipe above: a status line nobody questioned, printing the reassuring value by
   construction — and it was built by the chat recording that failure class, for the
   verification it was recording it in.
