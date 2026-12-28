@@ -9,6 +9,14 @@ working at the same moment, so an expired licence made an Enterprise deployment
 **less** restricted than a licensed one and locked its users out.
 
 Paid features may lapse with the tier. Who may do what may not.
+
+Since tier hardening (2026-12-28, perpetual licence with paid updates) a past
+date no longer drops the tier at all: an out-of-maintenance key keeps
+Enterprise. The tier now lapses only when the installed key stops verifying —
+an edited key, a foreign-signed key, or one of the old HMAC keys that are no
+longer accepted anywhere. ``REFUSED`` below is that case, and it is the one the
+access-control assertions now exercise; ``EXPIRED`` checks that a past date
+changes nothing.
 """
 
 from __future__ import annotations
@@ -51,7 +59,11 @@ def _enterprise_pack(monkeypatch, tmp_path, *, expiry: str) -> str:
     from docking_pro.licensing.license_manager import generate_license_key
     from docking_pro.licensing.tier_manager import ProductTier
 
-    key = generate_license_key(ProductTier.ENTERPRISE, expiry=expiry)
+    key = generate_license_key(ProductTier.ENTERPRISE, expiry=VALID if expiry == REFUSED else expiry)
+    if expiry == REFUSED:
+        # The key was signed by a pair this install does not trust any more:
+        # it is installed, and it does not verify.
+        install_test_keypair(monkeypatch)
     monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", key)
     # A customer box never holds the signing key — only the vendor mints.
     monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
@@ -67,9 +79,10 @@ def _enterprise_pack(monkeypatch, tmp_path, *, expiry: str) -> str:
 
 VALID = "2099-12-31"
 EXPIRED = "2020-01-01"
+REFUSED = "refused"
 
 
-@pytest.mark.parametrize("expiry", [VALID, EXPIRED])
+@pytest.mark.parametrize("expiry", [VALID, EXPIRED, REFUSED])
 def test_shared_env_key_is_refused_licensed_or_lapsed(monkeypatch, tmp_path, expiry) -> None:
     from docking_pro.api.auth import verify_and_resolve_api_caller
 
@@ -80,7 +93,7 @@ def test_shared_env_key_is_refused_licensed_or_lapsed(monkeypatch, tmp_path, exp
     assert excinfo.value.status_code == 403
 
 
-@pytest.mark.parametrize("expiry", [VALID, EXPIRED])
+@pytest.mark.parametrize("expiry", [VALID, EXPIRED, REFUSED])
 def test_per_user_key_keeps_working_licensed_or_lapsed(monkeypatch, tmp_path, expiry) -> None:
     from docking_pro.api.auth import verify_and_resolve_api_caller
 
@@ -93,11 +106,37 @@ def test_per_user_key_keeps_working_licensed_or_lapsed(monkeypatch, tmp_path, ex
     assert caller.granted_station_ids == frozenset({"station-a"})
 
 
-def test_expiry_still_withdraws_paid_features(monkeypatch, tmp_path) -> None:
-    """The fix must not keep paid features alive — only access control."""
+def test_expiry_no_longer_withdraws_paid_features(monkeypatch, tmp_path) -> None:
+    """INVERTED 2026-12-28, deliberately. This was
+    ``test_expiry_still_withdraws_paid_features`` and asserted that one day past
+    the key's date the tier fell to Academic and GNINA, cloud batch and the audit
+    trail went away.
+
+    The owner chose a perpetual licence with paid annual updates: a valid
+    signature grants its tier for ever, and the key's date is the end of the
+    maintenance window — whether *new versions* may be installed — not a kill
+    switch. Under that model the old assertion is the bug. The window is now
+    enforced in the update path only (``docking_pro.updates.maintenance``).
+    What still withdraws paid features is a key that does not verify, checked
+    in ``test_unverifiable_key_still_withdraws_paid_features`` below.
+    """
     from docking_pro.licensing.tier_manager import Feature, ProductTier, TierManager
 
     _enterprise_pack(monkeypatch, tmp_path, expiry=EXPIRED)
+
+    tier = TierManager.resolve_tier()
+    assert tier is ProductTier.ENTERPRISE
+    manager = TierManager(tier)
+    assert manager.is_feature_enabled(Feature.GNINA)
+    assert manager.is_feature_enabled(Feature.CLOUD_BATCH)
+    assert manager.is_feature_enabled(Feature.AUDIT_TRAIL)
+
+
+def test_unverifiable_key_still_withdraws_paid_features(monkeypatch, tmp_path) -> None:
+    """The half of the old assertion that is still true: no verified key, no paid tier."""
+    from docking_pro.licensing.tier_manager import Feature, ProductTier, TierManager
+
+    _enterprise_pack(monkeypatch, tmp_path, expiry=REFUSED)
 
     tier = TierManager.resolve_tier()
     assert tier is ProductTier.ACADEMIC
@@ -111,7 +150,7 @@ def test_unresolved_caller_is_not_treated_as_unrestricted(monkeypatch, tmp_path)
     """``caller is None`` must stop meaning "no restrictions" under enforcement."""
     from docking_pro.api import auth
 
-    _enterprise_pack(monkeypatch, tmp_path, expiry=EXPIRED)
+    _enterprise_pack(monkeypatch, tmp_path, expiry=REFUSED)
     assert auth.api_rbac_active() is False
     assert auth.api_identity_enforced() is True
 
@@ -131,7 +170,7 @@ def test_lapse_does_not_block_startup_for_want_of_a_shared_key(monkeypatch, tmp_
     """An install that authenticates per user has no shared key to be missing."""
     from docking_pro.api.auth import startup_api_security_error
 
-    _enterprise_pack(monkeypatch, tmp_path, expiry=EXPIRED)
+    _enterprise_pack(monkeypatch, tmp_path, expiry=REFUSED)
     monkeypatch.delenv("DOCKING_PRO_API_KEY", raising=False)
 
     assert startup_api_security_error() is None

@@ -28,10 +28,10 @@ def _no_baked_build_marker(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _secret(monkeypatch):
-    monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", "test-secret")
-    # Never inherit a vendor private key from the ambient shell (vendor.env).
-    monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
+def _test_keypair(monkeypatch):
+    # Every key in this module is minted with an ephemeral Ed25519 pair, never
+    # the vendor key from the ambient shell (vendor.env) and never HMAC.
+    install_test_keypair(monkeypatch)
 
 
 def test_generate_and_verify_pro_license() -> None:
@@ -55,6 +55,7 @@ def test_enforce_production_deploy_allows_missing_secret(monkeypatch) -> None:
     monkeypatch.setenv("DOCKING_PRO_USE_PREBUILT", "true")
     monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
     monkeypatch.delenv("DOCKING_PRO_LICENSE_SECRET", raising=False)
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
     from docking_pro.licensing.license_manager import enforce_production_deploy
 
     enforce_production_deploy()
@@ -98,6 +99,7 @@ def test_academic_boot_ignores_invalid_license_key(monkeypatch) -> None:
     monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
     monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", "not-a-valid-key")
     monkeypatch.delenv("DOCKING_PRO_LICENSE_SECRET", raising=False)
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
     from docking_pro.licensing.license_manager import enforce_production_deploy
 
     enforce_production_deploy()
@@ -110,19 +112,138 @@ def test_academic_boot_ignores_expired_license_key(monkeypatch) -> None:
     monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
     monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", expired_key)
     monkeypatch.delenv("DOCKING_PRO_LICENSE_SECRET", raising=False)
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
     from docking_pro.licensing.license_manager import enforce_production_deploy
 
     enforce_production_deploy()
 
 
-def test_production_deploy_rejects_hmac_license_verify(monkeypatch) -> None:
-    """Customer/prod must not accept self-forged HMAC keys even if SECRET is set in process."""
+def _old_style_hmac_key(tier: str, secret: str = "docking-pro-dev-secret") -> str:
+    """Mint a key the way the removed HMAC path did, with the secret that shipped in src/."""
+    import base64
+    import hashlib
+    import hmac
+
+    payload = f"{tier}:2099-12-31"
+    sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:32]
+    return base64.urlsafe_b64encode(f"{payload}:{sig}".encode()).decode("ascii")
+
+
+@pytest.mark.parametrize("deploy", ["", "customer"])
+def test_customer_minted_hmac_key_is_refused_everywhere(monkeypatch, deploy) -> None:
+    """The bypass this PR closes: anyone could mint an HMAC key with the default
+    secret that shipped inside src/. Refused in development as well as in a
+    customer deploy, and whatever DOCKING_PRO_LICENSE_SECRET says."""
+    from docking_pro.licensing import license_manager as lm
+
+    assert not hasattr(lm, "_DEFAULT_LICENSE_SECRET")
+    assert not hasattr(lm, "_verify_hmac")
+    monkeypatch.setenv("DOCKING_PRO_DEPLOY", deploy)
+    for secret in ("docking-pro-dev-secret", "forge-me"):
+        monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", secret)
+        key = _old_style_hmac_key("enterprise", secret)
+        assert verify_license(key) is None
+        assert lm.diagnose_license_key(key)[:2] == (None, "legacy_rejected")
+        monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", key)
+        monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
+        assert TierManager.resolve_tier() is ProductTier.ACADEMIC
+
+
+def test_generate_license_key_has_no_hmac_fallback(monkeypatch) -> None:
     monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
-    monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", "forge-me")
-    hmac_key = generate_license_key(ProductTier.ENTERPRISE)
-    assert verify_license(hmac_key) == ProductTier.ENTERPRISE  # non-prod OK
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", "a-long-non-default-secret")
+    with pytest.raises(RuntimeError, match="DOCKING_PRO_LICENSE_PRIVATE_KEY"):
+        generate_license_key(ProductTier.PRO)
+
+
+@pytest.mark.parametrize("tier", ["pro", "biotech", "premium", "enterprise"])
+def test_env_tier_alone_grants_nothing_in_a_dev_tree(monkeypatch, no_development_licence, tier) -> None:
+    """Requirement 1: no key means Academic, always - dev tree included."""
+    from docking_pro.licensing.license_manager import is_production_deploy
+
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY", raising=False)
+    monkeypatch.delenv("DOCKING_PRO_DEPLOY", raising=False)
+    monkeypatch.delenv("DOCKING_PRO_USE_PREBUILT", raising=False)
+    monkeypatch.setenv("DOCKING_PRO_TIER", tier)
+    assert is_production_deploy() is False
+    assert TierManager.resolve_tier() is ProductTier.ACADEMIC
+
+
+def test_out_of_maintenance_key_keeps_its_tier(monkeypatch) -> None:
+    """Perpetual licence: the date ends the update window, never the tier."""
+    from docking_pro.licensing import license_manager as lm
+
+    key = generate_license_key(ProductTier.ENTERPRISE, expiry="2001-01-01")
     monkeypatch.setenv("DOCKING_PRO_DEPLOY", "customer")
-    assert verify_license(hmac_key) is None
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", key)
+    assert verify_license(key) is ProductTier.ENTERPRISE
+    assert TierManager.resolve_tier() is ProductTier.ENTERPRISE
+    assert lm.diagnose_license_key(key) == (ProductTier.ENTERPRISE, "maintenance_expired", "2001-01-01")
+    assert lm.maintenance_window_expired(key) is True
+    assert lm.license_maintenance_expiry(key) == "2001-01-01"
+
+
+def test_edited_key_is_refused(monkeypatch) -> None:
+    """Changing the tier or the date inside a signed key breaks its signature."""
+    import base64
+
+    from docking_pro.licensing import license_manager as lm
+
+    key = generate_license_key(ProductTier.PRO, expiry="2027-01-01")
+    raw = lm._b64decode(key).decode()
+    for edited in (raw.replace(":pro:", ":enterprise:"), raw.replace("2027-01-01", "2099-12-31")):
+        forged = base64.urlsafe_b64encode(edited.encode()).decode().rstrip("=")
+        assert verify_license(forged) is None
+        assert lm.diagnose_license_key(forged)[1] == "bad_signature"
+
+
+def test_development_issuer_refuses_to_arm_from_shipped_code() -> None:
+    """Only code outside the docking_pro package (tests/) may arm the issuer."""
+    from docking_pro.licensing import license_manager as lm
+
+    shipped = {"__name__": "docking_pro.api.server"}
+    with pytest.raises(RuntimeError, match="refuses to arm"):
+        exec(
+            "from docking_pro.licensing.license_manager import arm_development_licence_issuer\n"
+            "arm_development_licence_issuer(lambda t: '', 'AAAA')",
+            shipped,
+        )
+    assert lm.development_licence_issuer_armed() is True  # the session's own, untouched
+
+
+def test_development_issuer_issues_nothing_in_a_customer_deploy(monkeypatch) -> None:
+    """Deny-only: an issuer armed inside a customer pack still yields Academic."""
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY", raising=False)
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    assert TierManager.resolve_tier() is ProductTier.ENTERPRISE  # dev tree, issuer armed
+    monkeypatch.setenv("DOCKING_PRO_DEPLOY", "customer")
+    assert TierManager.resolve_tier() is ProductTier.ACADEMIC
+
+
+def test_development_key_does_not_verify_once_disarmed(monkeypatch) -> None:
+    """A key the issuer minted is worthless outside the process that armed it."""
+    from docking_pro.licensing import license_manager as lm
+
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY", raising=False)
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    minted = lm._installed_license_key()
+    assert verify_license(minted) is ProductTier.ENTERPRISE
+    assert lm.licence_provenance() == "development"
+    saved = (lm._DEV_LICENSE_ISSUER, lm._DEV_LICENSE_PUBLIC_KEY_B64)
+    lm.disarm_development_licence_issuer()
+    try:
+        assert verify_license(minted) is None
+        assert lm.licence_provenance() == "none"
+    finally:
+        lm._DEV_LICENSE_ISSUER, lm._DEV_LICENSE_PUBLIC_KEY_B64 = saved
+
+
+def test_vendor_signed_key_reports_vendor_provenance(monkeypatch) -> None:
+    from docking_pro.licensing import license_manager as lm
+
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", generate_license_key(ProductTier.PRO))
+    assert lm.licence_provenance() == "vendor"
+    assert lm.development_licence_marking() is None
 
 
 def _bake_marker(monkeypatch, directory, value: str = "customer"):
@@ -271,7 +392,7 @@ def test_customer_deploy_pro_tier_requires_valid_license(monkeypatch) -> None:
     monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
     monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", "not-a-valid-key")
     monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
-    with pytest.raises(ProductionDeployError, match="invalid or expired"):
+    with pytest.raises(ProductionDeployError, match="invalid"):
         enforce_production_deploy()
 
     install_test_keypair(monkeypatch)

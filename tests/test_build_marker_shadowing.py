@@ -90,10 +90,17 @@ def test_shadowed_marker_refuses_self_minted_hmac_keys(monkeypatch, tmp_path) ->
     """The default HMAC secret is in the published source; customer packs must refuse it."""
     from docking_pro.licensing import license_manager
 
-    _customer_image_paths(monkeypatch, tmp_path, markers_shadowed=True)
-    monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", license_manager._DEFAULT_LICENSE_SECRET)
+    import base64
+    import hashlib
+    import hmac
 
-    forged = license_manager._sign_hmac("enterprise:2099-12-31")
+    _customer_image_paths(monkeypatch, tmp_path, markers_shadowed=True)
+    # The secret that shipped in src/ until the HMAC path was removed.
+    secret = "docking-pro-dev-secret"
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", secret)
+    payload = "enterprise:2099-12-31"
+    sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:32]
+    forged = base64.urlsafe_b64encode(f"{payload}:{sig}".encode()).decode("ascii")
     assert license_manager.verify_license(forged) is None
 
 
@@ -164,8 +171,11 @@ def test_mount_targets_decodes_octal_escapes(monkeypatch, tmp_path) -> None:
     assert license_manager._mount_targets() == frozenset({"/app/a b"})
 
 
-def test_unlicensed_paid_tier_is_disclosed_not_reported_as_fine(monkeypatch, tmp_path) -> None:
-    """A dev build running Pro with no key must say so, every boot."""
+def test_dev_build_asking_for_pro_with_no_key_is_academic(monkeypatch, tmp_path, no_development_licence) -> None:
+    """Revised 2026-12-28 (tier hardening): this was "a dev build running Pro with
+    no key must say so". A dev build no longer runs Pro with no key at all:
+    ``DOCKING_PRO_TIER`` grants nothing, so the shadowed-marker bypass has nothing
+    left to unlock. The state is still reported, as a locked tier."""
     from docking_pro.licensing import license_manager
 
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
@@ -175,14 +185,12 @@ def test_unlicensed_paid_tier_is_disclosed_not_reported_as_fine(monkeypatch, tmp
     monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
     monkeypatch.setattr(license_manager, "_build_mode_marker_paths", lambda: ())
 
-    assert license_manager.unlicensed_paid_tier() is True
+    assert license_manager.unlicensed_paid_tier() is False
     status = license_manager.license_status()
-    assert status["state"] == "unlicensed"
-    assert status["severity"] == "warning"
-    assert "no license key" in str(status["message"])
-    assert any(
-        "no verified license key" in message for message in license_manager.validate_deploy_secrets()
-    )
+    assert status["effective_tier"] == "academic"
+    assert status["state"] == "missing"
+    assert status["severity"] == "error"
+    assert "stay locked" in str(status["message"])
 
 
 def test_academic_without_a_key_is_still_fine(monkeypatch, tmp_path) -> None:
@@ -196,5 +204,8 @@ def test_academic_without_a_key_is_still_fine(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(license_manager, "_build_mode_marker_paths", lambda: ())
 
     assert license_manager.unlicensed_paid_tier() is False
-    assert license_manager.license_status()["state"] == "not_required"
+    status = license_manager.license_status()
+    # Was "not_required": a key-less dev tree now reads exactly like a key-less
+    # customer pack, Academic and said so (requirement 3).
+    assert status["state"] == "missing" and status["severity"] == "info"
     assert license_manager.validate_deploy_secrets() == []

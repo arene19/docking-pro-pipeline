@@ -38,6 +38,34 @@ def _production_deploy_cause() -> str:
     return "unknown"
 
 
+def _arm_development_licence_issuer() -> None:
+    """Let ``DOCKING_PRO_TIER=pro`` in a test mean "this test holds a Pro licence".
+
+    ``DOCKING_PRO_TIER`` grants nothing by itself any more, anywhere. About 220
+    tests set it inside the test body, after every fixture has run, so no fixture
+    could translate it into a key; the translation happens where the tier is read.
+    This arms an in-process issuer that mints a real Ed25519 key for the requested
+    tier with a keypair generated for this session, and the production verifier
+    checks it like any vendor key. ``tests/`` is not in the shipped image, so a
+    customer pack has no caller for this. Tests that need "no licence at all" use
+    the ``no_development_licence`` fixture.
+    """
+    from license_test_keys import arm_development_issuer
+
+    arm_development_issuer()
+
+
+@pytest.fixture
+def no_development_licence():
+    """Disarm the session's licence issuer for one test, so env alone is tested."""
+    from docking_pro.licensing import license_manager as lm
+
+    saved = (lm._DEV_LICENSE_ISSUER, lm._DEV_LICENSE_PUBLIC_KEY_B64)
+    lm.disarm_development_licence_issuer()
+    yield
+    lm._DEV_LICENSE_ISSUER, lm._DEV_LICENSE_PUBLIC_KEY_B64 = saved
+
+
 def pytest_sessionstart(session: pytest.Session) -> None:
     """Refuse to run the suite as a customer production deployment.
 
@@ -68,6 +96,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
     from docking_pro.licensing.license_manager import is_production_deploy
 
+    _arm_development_licence_issuer()
     if os.environ.get("DOCKING_PRO_TESTS_AGAINST_CUSTOMER_IMAGE", "").strip() == "1":
         return
     if is_production_deploy():

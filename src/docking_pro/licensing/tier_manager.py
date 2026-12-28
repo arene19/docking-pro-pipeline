@@ -161,30 +161,49 @@ class TierManager:
         self._tier = tier
 
     @classmethod
-    def resolve_tier(cls, raw: str | None = None) -> ProductTier:
-        from docking_pro.licensing.license_manager import is_production_deploy
+    def resolve_tier(cls) -> ProductTier:
+        """The tier this install runs as. One grant path: a verified signature.
+
+        ``DOCKING_PRO_TIER`` does not grant anything any more, in any
+        environment. It used to grant Pro or Enterprise whenever
+        ``is_production_deploy()`` was False, which made the whole question
+        *"does this look like a customer pack?"* — and that question is answered
+        by files inside a container whose compose file the customer writes. Two
+        bind-mounts shadowed both build markers and the tier followed (sweep D's
+        F1, fixed defensively in PR #140). Asking instead *"is there a signature
+        we can verify?"* removes the question rather than hardening the answer.
+
+        What still takes a tier away, never gives one:
+          * ``DOCKING_PRO_FORCE_DOWNGRADE`` — support can pin an install to
+            Academic without touching its key;
+          * a key that does not verify, or no key at all → Academic.
+
+        What the date in the key does **not** do: end the tier. An
+        out-of-maintenance key keeps its tier permanently and is reported as
+        "updates expired". The window is enforced only in the update path.
+
+        Dev and test installs reach paid tiers by *being issued a real key*
+        (:func:`docking_pro.licensing.license_manager.arm_development_licence_issuer`),
+        which this verifier then checks like any other. There is no branch here
+        that skips verification.
+        """
+        from docking_pro.licensing.license_manager import (
+            _installed_license_key,
+            verify_license,
+        )
 
         force_downgrade = os.environ.get(cls.FORCE_DOWNGRADE_ENV_VAR, "").strip().lower() in {
             "1",
             "true",
             "yes",
         }
-        license_key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "").strip()
-        if license_key and not force_downgrade:
-            from docking_pro.licensing.license_manager import verify_license
-
+        if force_downgrade:
+            return ProductTier.ACADEMIC
+        license_key = _installed_license_key()
+        if license_key:
             licensed = verify_license(license_key)
             if licensed is not None:
                 return licensed
-        value = (raw if raw is not None else os.environ.get(cls.ENV_VAR, "academic")).strip().lower()
-        # Production: Pro/Enterprise require a valid DOCKING_PRO_LICENSE_KEY (enforce_production_deploy).
-        # Without a verified license, never grant paid tiers from env alone.
-        if is_production_deploy():
-            return ProductTier.ACADEMIC
-        if value == ProductTier.ENTERPRISE.value:
-            return ProductTier.ENTERPRISE
-        if value in cls.PRO_ALIASES:
-            return ProductTier.PRO
         return ProductTier.ACADEMIC
 
     @classmethod

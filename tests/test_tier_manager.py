@@ -87,7 +87,7 @@ def test_production_deploy_honors_verified_license(monkeypatch) -> None:
 def test_force_downgrade_ignores_present_license_key(monkeypatch) -> None:
     from docking_pro.licensing.license_manager import generate_license_key
 
-    monkeypatch.setenv("DOCKING_PRO_LICENSE_SECRET", "test-secret")
+    install_test_keypair(monkeypatch)
     key = generate_license_key(ProductTier.PRO)
     monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", key)
     monkeypatch.setenv("DOCKING_PRO_FORCE_DOWNGRADE", "1")
