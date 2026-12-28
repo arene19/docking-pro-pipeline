@@ -19,11 +19,15 @@ one fixture Enterprise pack with no ``DOCKING_PRO_AUDIT_STRICT=1``:
 
 ``release.sh`` assembles packs through ``update-customer.sh``, which always
 names them ``release/docking-pro-<tier>-v<version>``, so the automated path was
-never affected. What was affected is every hand-run of the gate -- which is how
-``docs/BETA_PRO_SMOKE.md`` and ``docs/BETA_PRO_INVITE.md`` tell you to run it --
-on a directory that was copied, unzipped or renamed. And ``release.sh`` globs
-``docking-pro-*-v${VERSION}``, which is wider than the three names the ``case``
-places, so a fourth pack kind would have skipped the tier half silently too.
+never affected. Neither are the documented commands: ``docs/BETA_PRO_SMOKE.md:6``
+and ``docs/BETA_PRO_INVITE.md:97`` both name ``release/docking-pro-pro-v1.0.2``,
+which MATCHES ``docking-pro-pro-*``, so the command as printed places the pack and
+runs every Pro check. What is exposed is the hand-run at the step after that, on a
+directory that is not the one the docs name -- copied, unzipped or renamed for a
+customer. And ``release.sh:200`` globs ``docking-pro-*-v${VERSION}``, wider than
+the three names the ``case`` places, so a fourth pack kind would have skipped the
+tier half silently too; that half is automated, which makes it the more serious
+one.
 
 The script's own rule, from its no-arguments branch: *"a gate that checks
 nothing must not pass."*
