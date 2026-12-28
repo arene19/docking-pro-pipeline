@@ -14,6 +14,7 @@ from docking_pro.export.limitations import limitations_block
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.paths import rel
 from docking_pro.workflow.results_view import latest_run_id
+from docking_pro.workflow.run_manager import PREP_TIER_MISSING
 
 
 def _load_manifest_context(run_id: str | None = None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -87,10 +88,198 @@ def _context_from_manifest(manifest: dict[str, Any], snapshot: dict[str, Any] | 
         # back to the snapshot key.
         "plip_requested": (manifest.get("workflow") or {}).get("plip_requested"),
         "environment": manifest.get("environment") or {},
+        **_receptor_prep_record(manifest),
         "run_id": manifest.get("run_id"),
         "warning_count": len(manifest.get("warnings") or []),
         "status": manifest.get("status"),
     }
+
+
+#: The recognised toolchains, **best fidelity first**, as (key, display name).
+#: The keys are the values ``protein_prep.ReceptorPrepResult.tool`` can take.
+#:
+#: This order is the fidelity order, and it is the only place either fact lives:
+#: the display-name map and the worst-first rank below are both derived from it.
+#: They were two hand-written dicts that happened to share a key set, so adding a
+#: tier to one and not the other let a tool through the filter and then raised
+#: ``KeyError`` on the rank lookup -- inside an export a user triggers.
+#: Reproduced before fixing: adding ``gnina_prep`` to the names map alone raised
+#: ``KeyError('gnina_prep')`` from :func:`_receptor_prep_clause`.
+#:
+#: Adding a tier means adding one entry here, in its fidelity position.
+#: **Reordering these entries changes the ranking**, which is what the polarity
+#: assertion in ``test_methods_receptor_prep_provenance.py`` exists to catch.
+_PREP_TOOLS: tuple[tuple[str, str], ...] = (
+    ("meeko", "Meeko (mk_prepare_receptor)"),
+    ("adfr", "ADFR prepare_receptor"),
+    ("openbabel", "a basic OpenBabel (obabel) conversion"),
+)
+
+#: Display names. Derived -- never maintain in parallel with the rank below.
+_PREP_TOOL_NAMES: dict[str, str] = dict(_PREP_TOOLS)
+
+#: Worst fidelity first, for the per-target list: the reverse of the declaration
+#: order. No default and no ``unknown`` entry, deliberately. This codebase holds
+#: two other ``*_TOOL_RANK`` tables over these same names with OPPOSITE polarity
+#: -- ``orchestrator._PREP_TOOL_RANK`` (higher = worse, feeding the ``max`` that
+#: produces the value read here) and ``protein_prep._RECEPTOR_PREP_TOOL_RANK``
+#: (higher = better, gating the prep cache), both in scope in ``orchestrator`` at
+#: once -- so a copied ``.get(tool, 3)`` means "worst" in one and "best" in the
+#: other. A tool absent from this map must never reach it.
+_WORST_FIRST: dict[str, int] = {
+    key: index for index, (key, _) in enumerate(reversed(_PREP_TOOLS))
+}
+
+#: Which snapshot key holds the primary tier's availability. Compared against
+#: :data:`PREP_TIER_MISSING` -- imported, never written out -- so a reword of that
+#: sentinel cannot silently turn this comparison into a dead branch.
+_MEEKO_TIER_KEY = "meeko_mk_prepare_receptor"
+
+
+def _receptor_prep_record(manifest: dict[str, Any]) -> dict[str, Any]:
+    """What the run recorded about the toolchain that typed each receptor.
+
+    ``manifest.receptor_prep`` is written per target by
+    ``orchestrator._summarize_receptor_prep`` from the ``tool`` field of each
+    :class:`~docking_pro.pipeline.protein_prep.ReceptorPrepResult` -- the tool
+    that actually produced the PDBQT, not the one the installation prefers. For
+    an ensemble it is the *worst* tool used across members, which is the fidelity
+    the target as a whole deserves.
+
+    ``None`` when the manifest has no such record: runs that predate it, and runs
+    whose receptors all came from cache, cannot answer, and the clause says so.
+    Reconstructing the tier from what resolves on PATH *now* would answer a
+    different question -- what this machine could do today, not what that run did.
+
+    **Every target in the record is kept, including one whose ``tool`` is missing
+    or blank**, mapped to ``None``. Dropping it would leave a paragraph naming the
+    toolchain for *some* of the receptors while reading as though it covered them
+    all, which is the shape of the defect this clause exists to fix.
+    """
+    prep = manifest.get("receptor_prep")
+    if not isinstance(prep, dict) or not prep:
+        return {"receptor_prep_tools": None}
+    tools: dict[str, str | None] = {}
+    for target, entry in prep.items():
+        tool = entry.get("tool") if isinstance(entry, dict) else None
+        tool = str(tool).strip().lower() if tool else ""
+        tools[str(target)] = tool or None
+    return {"receptor_prep_tools": tools or None}
+
+
+def _prep_tier_availability_clause(env: dict[str, Any]) -> str:
+    """What the run's own tier snapshot says about the primary tier.
+
+    Only ever called once a fallback to a *recognised* lower tier is known to
+    have happened, and it states only what the snapshot records: whether the
+    primary binary resolved. It does not claim that explains the fallback --
+    Meeko being present and failing is a different fact from Meeko being absent,
+    and a reader who knows which one it was can act on it.
+    """
+    meeko = env.get(_MEEKO_TIER_KEY)
+    if not meeko:
+        return ""
+    if meeko == PREP_TIER_MISSING:
+        return " Meeko was not on this installation's prep PATH when the run was recorded."
+    return (
+        " Meeko was on this installation's prep PATH when the run was recorded, so its "
+        "absence does not account for the fallback."
+    )
+
+
+def _join(items: list[str]) -> str:
+    """Join target names for prose: "A", "A and B", "A, B and C"."""
+    if len(items) == 1:
+        return items[0]
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _receptor_prep_clause(tools: dict[str, str | None] | None, env: dict[str, Any]) -> str:
+    """Name the toolchain that prepared the receptors, or say it was not recorded.
+
+    The ``Software:`` sentence lists versions for whatever is installed, so a run
+    typed by OpenBabel after Meeko and ADFR were both absent reads exactly like a
+    Meeko run -- in the paragraph this product builds to be pasted into a paper.
+    Atom typing and partial charges are not a packaging detail: they are an input
+    to every score in the table beside it.
+
+    Three kinds of entry, kept apart on purpose. A **recognised** tool is named
+    and, below Meeko, carries the fidelity consequence. An **unrecognised** value
+    is reported verbatim and carries *no* consequence, because this function
+    cannot know whether a tool it has never heard of types better or worse than
+    Meeko -- asserting that it differs would be the same unearned claim one tool
+    along. An entry with **no tool recorded** is reported as such.
+    """
+    if tools is None:
+        return (
+            "The receptor preparation toolchain was not recorded for this run, so this "
+            "paragraph cannot say which tool typed the receptors."
+        )
+    recognised = {t for t in tools.values() if t in _PREP_TOOL_NAMES}
+    unrecognised = sorted({t for t in tools.values() if t and t not in _PREP_TOOL_NAMES})
+    unrecorded = sorted(target for target, tool in tools.items() if tool is None)
+    downgraded = recognised - {"meeko"}
+
+    if len(set(tools.values())) == 1 and not unrecorded:
+        only = next(iter(set(tools.values())))
+        named = _PREP_TOOL_NAMES.get(only) or f"an unrecognised toolchain recorded as {only!r}"
+        text = f"Receptor PDBQT preparation used {named}."
+    else:
+        # Worst fidelity first among the tools this code can rank, so a reader
+        # scanning one sentence meets the weakest receptor before the strongest.
+        #
+        # Unrecognised tools are NOT in this list. In a worst-first ordering a
+        # position is a fidelity claim, so putting an unknown tool after
+        # OpenBabel says it is better than OpenBabel -- the exact unearned
+        # comparison the unrecognised branch exists to refuse. They get their own
+        # clause below, where no neighbour implies a rank.
+        #
+        # This subscript cannot raise: _WORST_FIRST and _PREP_TOOL_NAMES are
+        # derived from one declaration, so the filter's key set IS the rank's.
+        known = sorted(
+            ((t, tool) for t, tool in tools.items() if tool in _PREP_TOOL_NAMES),
+            key=lambda kv: (_WORST_FIRST[kv[1]], kv[0]),
+        )
+        parts = [f"{_PREP_TOOL_NAMES[tool]} for {target}" for target, tool in known]
+        if parts:
+            text = "Receptor PDBQT preparation differed by target: " + "; ".join(parts) + "."
+        elif unrecognised:
+            text = "Receptor PDBQT preparation recorded only toolchains this report cannot rank."
+        else:
+            # Nothing recognised and nothing unrecognised: every entry is blank, so
+            # the per-target clause below says the whole of it. A lead sentence here
+            # would either repeat it or imply a tool was used and could not be named,
+            # which is a different and unsupported claim.
+            text = ""
+        for value in unrecognised:
+            targets = sorted(t for t, tool in tools.items() if tool == value)
+            text += (
+                f" For {_join(targets)} the recorded toolchain is {value!r}, which this report "
+                "cannot rank against the others."
+            )
+        if unrecorded:
+            text += f" No toolchain is recorded for {_join(unrecorded)}."
+
+    if "openbabel" in downgraded:
+        text += (
+            " OpenBabel typing and charges are lower fidelity than the primary Meeko "
+            "toolchain; treat affinities for those targets with extra caution."
+        )
+    elif downgraded:
+        text += (
+            " Atom typing and partial charges may therefore differ from the primary "
+            "Meeko toolchain."
+        )
+    if unrecognised and len(set(tools.values())) == 1:
+        # Sole tool, unrecognised: the "used X" sentence above named it with no
+        # list to sit in, so the refusal to rank it has to be said outright.
+        text += (
+            " That toolchain is not one this report can characterise, so no comparison "
+            "with the primary Meeko toolchain is stated here."
+        )
+    if downgraded:
+        text += _prep_tier_availability_clause(env)
+    return text.lstrip()
 
 
 def _tautomer_record(manifest: dict[str, Any]) -> dict[str, Any]:
@@ -169,6 +358,9 @@ def _context_from_config(config: dict[str, Any]) -> dict[str, Any]:
         "ligand_count": len(config.get("ligands") or {}),
         "workflow": config.get("workflow") or {},
         "environment": {},
+        # No run, so no receptor was typed by anything. The clause must not read
+        # this as "a run that did not record it" -- see _receptor_prep_clause.
+        "receptor_prep_tools": None,
         "run_id": None,
         "warning_count": 0,
         # No run, so nothing ran: a config alone can never evidence a filter.
@@ -724,6 +916,11 @@ def build_methods_paragraph(
         value = env.get(key)
         if value:
             tool_bits.append(f"{label} {value}")
+    # Before Software:, not after. The versions list is what a reader takes for
+    # provenance, and it is the thing this clause qualifies: it names what is
+    # installed, while this says what the run used.
+    if ctx.get("has_run"):
+        sentences.append(_receptor_prep_clause(ctx.get("receptor_prep_tools"), env))
     if tool_bits:
         sentences.append(
             f"Software: Python {python_ver} on {platform_txt} ({'; '.join(tool_bits)})."

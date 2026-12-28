@@ -120,10 +120,16 @@ else
     } >> .env
   fi
   info "Wrote dev .env for tier=${TIER} (live src/ bind-mount, React UI)"
-  if [[ "${TIER}" != "academic" ]] && ! grep -qE '^DOCKING_PRO_LICENSE_KEY=v2:' .env; then
-    echo "WARNING: ${TEMPLATE} has no vendor-signed DOCKING_PRO_LICENSE_KEY, so this stack" >&2
-    echo "         runs as Academic: DOCKING_PRO_TIER=${TIER} grants nothing on its own." >&2
-    echo "         Add a key to the template, or use tests/dev_licensed_run.py ${TIER}." >&2
+  # A key is base64 of "v2:<tier>:<expiry>:<sig>" (license_manager._sign_ed25519), so in a
+  # .env it begins "djI6", never "v2:". Matching "v2:" made this warning fire with a valid
+  # key in the template exactly as it fired with none, which is a check that can only fire.
+  # Test for a key being PRESENT, which is all a grep can honestly answer; a key that is
+  # present but does not verify is reported at startup by license_status()/the first-run
+  # notice, and this script must not claim to have checked a signature it never read.
+  if [[ "${TIER}" != "academic" ]] && ! grep -qE '^DOCKING_PRO_LICENSE_KEY=.+' .env; then
+    echo "WARNING: ${TEMPLATE} has no DOCKING_PRO_LICENSE_KEY, so this stack runs as" >&2
+    echo "         Academic: DOCKING_PRO_TIER=${TIER} grants nothing on its own." >&2
+    echo "         Add a vendor-signed key to the template, or use tests/dev_licensed_run.py ${TIER}." >&2
   fi
 fi
 

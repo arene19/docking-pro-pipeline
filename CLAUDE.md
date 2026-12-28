@@ -33,7 +33,12 @@ author hours after merging them.
   mailbox/domain. Do not raise either until the owner does.**
 - **Before starting a chat, check whether the work is already staffed** — the same look
   that merging a PR needs. Two chats once built the same feature, ~3,800 insertions where
-  one was needed.
+  one was needed. **Staffed means a LIVE chat, so read `state`, `live` and `lastActivityAt`
+  from `list_sessions`, not your own note that you assigned it.** "I assigned it" is not
+  "someone is doing it", and an idle row with `live: false` looks exactly like a working one
+  until you read those three fields. The master came one message from standing a live
+  reviewer down off a stale assignment whose owner had been dead for half an hour — which
+  would have left the work staffed by nobody while reading as staffed.
 - A chat that has filled its context is a worse chat, and only the master is watching for
   it. The master starts continuations, its own included, and judges when it is worth it.
   A continuation brief stands alone: task, what is verified and by which commands, what is
@@ -94,6 +99,23 @@ reading files.
   condition becomes decorative.
 - **Never clear a lock you did not take.** Tell the master. A lock released and retaken
   looks identical to one long hold, and an overrunning window looks exactly like a dead one.
+- **RE-READ THE OWNER FILE AT THE MOMENT YOU TEST IT. A pid from an earlier read belongs to
+  a holder who may already be gone.** On 2026-12-28 the master checked a held lock at
+  21:16:58Z, found no `leg155-*` container and `Get-Process -Id 22756` empty with the control
+  passing, and judged it healthy because `list_sessions` showed `c2683702` still working.
+  Every observation was true and the conclusion was right. **The mechanism was invented.**
+  `c2683702`'s trap had released at 21:16:16Z and `d02d6d80` had taken the lock in the gap;
+  pid 22756 was dead because that leg had genuinely finished, and the session was "working"
+  on its write-up, not on the lock. The master had applied a three-condition test about the
+  CURRENT holder to a pid cached from a read 25 minutes earlier, across two different
+  holders, and was right by luck — the owner file names the holder precisely so that it is
+  read when tested, and `[ -d "$LOCK" ]` answers only whether SOMEBODY holds it. This is the
+  "released and retaken looks identical to one long hold" hazard above, realised, by the
+  chat that had committed the fabricated-mechanism guard twenty minutes earlier.
+- **Before judging a lock stale, read the owner file now and check THAT session's `state`,
+  `isRunning` and `lastActivityAt`** — the same three fields that separate a staffed task
+  from a stale assignment. Telling the holder is still the only action; this stops you
+  testing the previous holder's pid and believing you learned something about this one.
 - **Release in a trap on EXIT/INT/TERM, guarded by a flag set only on your own successful
   `mkdir`** — so a dying run neither strands the lock nor releases someone else's.
   **`TaskStop` does not run the trap** (confirmed empirically), so a trap is not a guarantee.
@@ -118,6 +140,19 @@ reading files.
   your own lock, in that order. The master did exactly this to itself on 2026-12-28, having killed
   a waiter it believed was still queued; it had taken the lock 90 seconds earlier. **Check whether
   your waiter has already acquired before you kill it** — `[ -s "$OUT" ]` answers it.
+- **`(unhealthy)` on a suite container is a probe that CANNOT PASS, never a signal about the
+  leg.** The image carries `CMD-SHELL python -c "...urlopen('http://127.0.0.1:8000/health')"`,
+  so a container running `python -m pytest` serves nothing and fails the probe by
+  construction — ConnectionRefused, with a FailingStreak that climbs all run. **Every image
+  this project builds carries the identical probe** — `docking-pro:1.0.4-dev`,
+  `docking-pro:1.0.4` and `docking-pro-gpu:1.0.4`, verified byte-identical — so this is not
+  a fact about the dev image and a GPU or non-dev leg is not exempt. `docking-pro-api`
+  sitting beside it at `healthy` is what makes it look diagnostic. **Read the probe, not the
+  status**, over every image rather than the one you happen to be running, which also
+  survives a version bump:
+  `for i in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^docking-pro'); do docker inspect --format "$i {{json .Config.Healthcheck}}" "$i"; done`
+  — the tell is the port. This is the Guards section's probe rule inverted: one that cannot fail prints
+  a false green, and this one cannot pass, so it prints a false alarm.
 - **Never edit a script a shell is still running.** Bash reads lazily by byte offset and
   will resume at a stale one, executing garbage with plausible output. Kill, edit, restart.
 - Label every timing run with whether it ran alone. A run overlapping a foreign container
@@ -169,6 +204,19 @@ reading files.
   hardcoded base does not fail — it silently answers a different question**, and the answer
   flatters whatever you are testing. Verify the tree is what you think with
   `git log -1 --format='%P'`: the parents are the claim.
+- **`merge-base == origin/main` CANNOT TELL A MERGE FROM A REBASE, and in this repo one of
+  those is forbidden.** `git merge-base --is-ancestor origin/main <branch>` passes for both,
+  so it answers "is main in there" and never "how did it get in there".
+  **`git rev-list --merges origin/main..<branch>`** discriminates: a merge is listed, a
+  rebase lists nothing. On 2026-12-28 the master read a one-parent tip, found
+  `merge-base == 90f7c05`, and wrote into #155's merge body that the branch "sat linearly on
+  top of current main" — which describes a **rebase**, which this project forbids, from a
+  record whose own grandparent (`11e75e5`, parents `16b2cdb 90f7c05`, "Merge
+  remote-tracking branch 'origin/main' into HEAD") disproves it. The verdict was right and
+  the mechanism was assembled, one step short: the tip had one parent because the merge was
+  one commit back. **A merge body cannot be amended**, so that sentence is permanent in
+  main's history and the correction lives on the PR. Walk the parents until you reach main,
+  or run `--merges`; never narrate a shape from `merge-base` alone.
 - **A collect delta is evidence about a PR only when both legs share a base.** Otherwise
   count per file: `grep -c "tests/<file>\.py::"` over each collect leg. A per-file count
   survives a moved base; an aggregate does not.
@@ -255,13 +303,74 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
     passes.
   - A probe built from **tools the image lacks** prints success for something that never
     happened — a stop step "stopped" a running API because the image had no `procps`.
+  - **A MUTATION test is only as good as its mutation.** `dict(reversed(list(d.items())))`
+    reorders a dict's items and leaves every value untouched, so it mutates nothing; the
+    pass that follows reads as the assertion being weak when the control was the no-op.
+    Mutate the VALUES, and re-run the derivation, before believing a guard is soft.
+  - **Assert the EXACT SET a probe should flag, not membership.** Membership answers "can
+    the instrument see anything"; the exact set answers "does it see only what I think is
+    there", and only the second finds the case you did not know about. A sweep for empty
+    `.py` files was asserted to flag exactly one planted path, raised because it flagged
+    two, and the second was a real 0-byte file nobody had noticed. Recorded as
+    yours-by-observation: it was written carelessly expecting one file, not designed.
+- **A syntax check cannot tell a valid module from NO module — an empty file parses.**
+  `py_compile.compile` on a 0-byte `.py` passes, verified. A compile sweep over changed
+  files is therefore evidence about syntax only, never about a file surviving the edit that
+  produced it; the master reported "28 changed .py files compile, 0 failures" on a merge
+  with exactly this hole, having proved the check could reject bad syntax and never that it
+  could reject nothing at all. Pair it with a size floor, and **give it no pathspec — the
+  pathspec is part of the instrument**:
+  `git ls-tree -r --long <ref> | awk '$5 ~ /\.py$/ && $4+0 < 40 {print $4, $5}'`
+  (on main that prints three `__init__.py` markers, one of them genuinely 0 bytes, and
+  nothing else — which is also the control proving the probe can find an empty file). The
+  first version of this very rule carried `-- src tests`, which covers 540 of main's 577
+  `.py` blobs and excluded the only 0-byte one in the repository, while the sentence it
+  supported said "main". Read a tracked tree, never the working tree: a working tree can
+  hold a file truncated thirty seconds ago and the committed tree cannot.
+- **`open(path, "w")` TRUNCATES before it validates its own arguments.** An illegal
+  `newline=` raises `ValueError` — after the file is already 0 bytes. One chat destroyed
+  `methods_export.py` this way and its own check printed "parses" on the wreckage, because
+  an empty file parses. Write through a temp file and `os.replace`, never by opening the
+  target for writing. The master edited this very file with the same `io.open(p, "w")`
+  pattern an hour earlier and was saved only by passing a correct `newline`.
 - **A control catches a broken instrument; only naming the UNITS catches a working
   instrument aimed at the wrong quantity.** A bash `$$` is an MSYS pid, not a Windows pid:
   two chats read opposite answers off one lock file, and the one who was right was right by
   luck — had any stranger's process held that number, the same wrong test would have
   reported HEALTHY.
+- **A check can be SOUND AND NARROWER than the sentence it supports** — the instrument is
+  not broken and is not aimed at the wrong quantity, it is aimed at too small a sample, so
+  every control passes and the conclusion still overreaches. Three in one hour on
+  2026-12-28: a healthcheck verified on `docking-pro:1.0.4-dev` written up as a rule about
+  suite containers, when all three images carry it; a size sweep run with `-- src tests`
+  — 540 of 577 `.py` blobs — reported as a fact about "main", excluding the only 0-byte
+  `.py` in the repository (there is a second 0-byte file, a `.gitkeep`, which the sentence
+  "the one 0-byte file" would also have got wrong — caught by this rule one line after
+  writing it); and the same error a third time inside the rule about instruments.
+  **A pathspec is part of the instrument, and `-- src tests` is the nastiest form because it
+  reads as diligence.** Before reporting, say out loud what the sentence claims and what the
+  command covered; if the command names a path, a tag or an image, the sentence may not
+  omit it.
 - **A pipe replaces the exit status.** `runner.sh | tail` reports tail's; a run that aborted
   with exit 9 was recorded as 0. Use `${PIPESTATUS[0]}` or do not pipe.
+- **A COMMAND SUBSTITUTION IN THE SAME LINE ALSO REPLACES `$?`.** `echo "[$(date)] exit: $?"`
+  reports the date's status, not your command's, because the substitution runs during the
+  same word expansion — so the line prints `0` whatever happened. Reproduced with controls:
+  `( false; echo "[$(date)] exit: $?" )` prints **0**; `( false; rc=$?; echo "$rc" )` prints
+  **1**; and `( false; echo "exit: $?" )` prints **1**, which isolates the cause to the
+  substitution rather than to `echo`. Three legs of a verification runner carried this, so
+  their `pytest exit: 0` lines were true by construction and evidence of nothing; the runs
+  stood only on pytest's own summary and an empty `-rf` list, which do not depend on the
+  exit code. **Capture `rc=$?` on its own line, before anything else runs.**
+  **The hazard is the ORDER, not the presence of a substitution near a status line:**
+  `RC=$?` on the line after the command, then `echo "... $(date) ... rc=$RC"`, is correct —
+  the value is already in `RC` and no later substitution can reach it. A reader who takes
+  this rule as "substitutions near exit codes are suspect" will go and "fix" a line that is
+  already right, which is the probe-that-cannot-pass arguing against a correct change. The
+  test is whether `$?` is read INSIDE an expansion that runs something else. Same family as
+  the pipe above: a status line nobody questioned, printing the reassuring value by
+  construction — and it was built by the chat recording that failure class, for the
+  verification it was recording it in.
 - **`git rev-parse --verify <ref>` before `--is-ancestor`.** A missing ref makes it fail, and
   `|| echo "not merged in"` then prints a confident false answer. **A non-existent ref fails
   in the direction of an answer.**
@@ -279,6 +388,15 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
 - **A retraction tells you a claim is wrong, not WHICH claim.** Three rounds of correction
   once went to a premise none of the three had tested — the field was not in the comparison
   at all.
+- **A CORRECT CONCLUSION WITH A FABRICATED MECHANISM is harder to catch than a wrong one,
+  because what it predicts is true.** A chat found a real discrepancy in a peer's empty-file
+  sweep, then explained it with the mechanism nearest to hand — its own `0 < s < 40` filter,
+  which does exclude zero — instead of reading the peer's, which was `< 40` and does not.
+  The finding was right, the diagnosis was invented, and every check of the finding
+  confirmed it. **Having been right is not evidence that you were right for the stated
+  reason.** When you explain someone else's result, read their artefact, not yours; when you
+  accept a diagnosis of your own error, re-derive the mechanism before writing it down,
+  because a cause nobody verified propagates under cover of a conclusion everybody did.
 - **Writing a claim into a document launders it.** The "per X" that made it checkable is the
   first thing lost. Re-derive it, or carry the attribution in with it.
 - **A tool that encodes a rule concentrates that rule's failures into one place instead of
