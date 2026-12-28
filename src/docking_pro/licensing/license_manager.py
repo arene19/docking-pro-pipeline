@@ -18,7 +18,8 @@ A valid signature grants its tier **forever**. The date in the key is a
 not a kill switch, so an out-of-maintenance key keeps every paid feature and is
 reported as "updates expired", never as unlicensed. The window is enforced in
 one place only, the update path
-(:func:`docking_pro.updates.client.maintenance_refusal`); nothing in this module
+(:func:`docking_pro.updates.maintenance.evaluate`, called by
+:func:`docking_pro.updates.client._maintenance_gate`); nothing in this module
 withdraws a feature because a date passed. Expiry must not withdraw a paid
 feature and must not loosen access control (PR #140) — those are the same rule
 seen from two sides, and both are now structural rather than a dated check.

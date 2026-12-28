@@ -70,18 +70,26 @@ The high-water mark, and what it does not close
 The parts of this that do read the clock — the "updates ended" status and the
 timestamps on the delivery record — are protected by a monotonic high-water
 mark of the latest date this install has seen, from its clock and from every
-signed ``released`` date. A clock materially earlier than the mark refuses the
-update (``E5005``) rather than crashing or guessing.
+signed ``released`` date. A clock materially earlier than the mark, **or
+earlier than the signed date of the release being installed**, refuses the
+update (``E5005``) rather than crashing or guessing. The refusal says which of
+the two dates it is, because only one of them is recoverable: see
+:func:`reanchor_clock`.
 
 The mark lives in the workspace database (``workspaces/_team.db``), next to the
-install's users, stations and grants, and deliberately **not** in a file of its
-own: a standalone file found through ``get_project_root()`` is relocatable from
-configuration (``DOCKING_PRO_ROOT`` is set by the customer's compose file) and,
-read as "lowest" when missing, fails open. Discarding this mark means
-discarding the workspace with it. It still cannot be fatal on absence — a first
-run has no record — so **this is detectable, not preventable**: anyone with a
-shell in the container can edit one SQLite row. It raises the cost of lying to
-the gate; it does not close it.
+install's users, stations and grants, rather than in a file of its own. Be
+exact about what that buys, because it is **not** unreachability from
+configuration: ``team_db_path()`` is ``get_project_root() / "workspaces" /
+"_team.db"``, and ``get_project_root()`` honours ``DOCKING_PRO_ROOT``, which the
+customer's compose file sets — so pointing the root elsewhere does yield an
+install with no mark, exactly as a standalone file would
+(``tests/test_maintenance_gate.py`` relies on that to give each test its own
+record). What the placement buys is **co-location**: the same database holds the
+install's users, stations and grants, so discarding this mark means discarding
+the workspace with it, and there is no file a lab can delete that costs it
+nothing. Absence still cannot be fatal — a first run has no record — so **this
+is detectable, not preventable**: anyone with a shell in the container can edit
+one SQLite row. It raises the cost of lying to the gate; it does not close it.
 
 An install with no verified key is Academic and **takes every update**, a
 lapsed customer's included: a grant ending and the lab dropping to Academic is
@@ -411,6 +419,13 @@ def evaluate(
         logger.warning("Licence clock record unreadable, rollback check skipped: %s", exc)
         mark, clock_record = None, "unavailable"
     floor = max(d for d in (mark, released) if d is not None) if (mark or released) else None
+    # WHICH date refuses matters, because only one of the two is recoverable.
+    # ``reanchor_clock()`` moves the mark and nothing else, so when the floor is
+    # the release's own signed date (no record yet, or a record older than the
+    # release) a re-anchor is a no-op and must not be offered. Saying "this
+    # install has already seen <date>" of a release date is also simply untrue:
+    # a fresh install has seen nothing.
+    floor_is_mark = mark is not None and (released is None or mark >= released)
 
     if floor is not None and today < floor - CLOCK_TOLERANCE:
         if exemption(manifest, current_version=current_version)[0] is not None:
@@ -418,21 +433,33 @@ def evaluate(
             # Decide on the signed dates as usual, leave the mark alone, and
             # say the clock was behind so the delivery record carries it.
             logger.warning(
-                "Clock reads %s, behind this install's record %s; letting an exempt release through",
+                "Clock reads %s, behind %s %s; letting an exempt release through",
                 today.isoformat(),
+                "this install's record" if floor_is_mark else "the signed release date",
                 floor.isoformat(),
             )
             clock_record = "behind"
     if clock_record != "behind" and floor is not None and today < floor - CLOCK_TOLERANCE:
-        return MaintenanceVerdict(
-            allowed=False,
-            code="E5005",
-            reason=(
+        if floor_is_mark:
+            why = (
                 f"this computer's clock reads {today.isoformat()}, but this install has already "
                 f"seen {floor.isoformat()}. The update was not installed. Set the clock correctly; "
                 "if it really was reset and is now right, re-anchor it once with "
                 "`python -m docking_pro.updates.maintenance reanchor --reason \"...\"`"
-            ),
+            )
+        else:
+            # No record of that date here: the signed release date is what proves
+            # the clock wrong, and only fixing the clock clears it.
+            why = (
+                f"this computer's clock reads {today.isoformat()}, but this release was built on "
+                f"{floor.isoformat()}, which is later — so the clock on this computer is wrong. "
+                "The update was not installed. Set the computer's date and time correctly, then "
+                "try the update again"
+            )
+        return MaintenanceVerdict(
+            allowed=False,
+            code="E5005",
+            reason=why,
             released=str(released_raw or "") or None,
             window_end=window.isoformat(),
             window_source=source,
@@ -496,8 +523,22 @@ def evaluate(
 
 
 def record_exempt_delivery(verdict: MaintenanceVerdict, *, version: str, kind: str) -> None:
-    """Write one exempt delivery to the record. Called after the payload applied."""
-    if not verdict.exempt:
+    """Write one exempt delivery, or one waived clock check, to the record.
+
+    Called after the payload applied. Two things earn a row:
+
+    * an **exempt delivery** (``exempt_delivery``) — a release the update period
+      did not cover, taken on the vendor's signed security or data-loss claim;
+    * a **waived rollback** (``clock_waived``) — ``clock_record == "behind"``,
+      meaning the clock was behind this install's floor and an exemption on the
+      manifest waived the E5005 refusal. When that release turns out to be
+      *inside* the update period, :func:`evaluate` returns on the in-window
+      branch and never sets ``exempt``, so without this second case the waiver
+      is recorded nowhere and the event log claims a completeness it does not
+      have.
+    """
+    waived = verdict.clock_record == "behind"
+    if not verdict.exempt and not waived:
         return
     detail = {
         "version": version,
@@ -506,22 +547,33 @@ def record_exempt_delivery(verdict: MaintenanceVerdict, *, version: str, kind: s
         "window_end": verdict.window_end,
         "window_source": verdict.window_source,
         "clock_record": verdict.clock_record,
-        **verdict.exempt,
+        **(verdict.exempt or {}),
     }
-    logger.warning(
-        "Installed %s outside this install's update period (ended %s) under a %s exemption for %s. "
-        "The exemption is the vendor's signed claim; this install cannot verify that it is true.",
-        version,
-        verdict.window_end,
-        verdict.exempt.get("reason"),
-        ", ".join(verdict.exempt.get("fixes") or []),
-    )
+    if verdict.exempt:
+        event_kind = "exempt_delivery"
+        logger.warning(
+            "Installed %s outside this install's update period (ended %s) under a %s exemption for %s. "
+            "The exemption is the vendor's signed claim; this install cannot verify that it is true.",
+            version,
+            verdict.window_end,
+            verdict.exempt.get("reason"),
+            ", ".join(verdict.exempt.get("fixes") or []),
+        )
+    else:
+        event_kind = "clock_waived"
+        logger.warning(
+            "Installed %s with the clock-rollback check waived: this computer's clock was behind "
+            "a date this install trusts (its own record, or the release's signed build date) and "
+            "the release carried a security or data-loss claim. The release itself was inside "
+            "this install's update period, so no exemption was needed for the period.",
+            version,
+        )
     try:
         with _state(create=True) as conn:
             assert conn is not None
-            _event(conn, "exempt_delivery", detail)
+            _event(conn, event_kind, detail)
     except (OSError, sqlite3.Error) as exc:  # pragma: no cover - the log line above still stands
-        logger.error("Could not record the exempt delivery of %s: %s", version, exc)
+        logger.error("Could not record the %s of %s: %s", event_kind, version, exc)
 
 
 # ------------------------------------------------------------------ recovery

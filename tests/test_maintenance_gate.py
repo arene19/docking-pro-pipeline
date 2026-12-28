@@ -536,3 +536,121 @@ def test_a_force_downgraded_install_is_gated_like_academic(monkeypatch, value):
     assert verdict.allowed and verdict.window_source == "none"
     monkeypatch.delenv(TierManager.FORCE_DOWNGRADE_ENV_VAR)
     assert maintenance.evaluate(_manifest(released=AFTER), current_version="1.0.5", now=NOW).code == "E5004"
+
+
+# ── E5005 must say WHICH date refused it ─────────────────────────────────────
+# Two dates can refuse: the install's own high-water mark, and the signed date
+# the release was built on. Only the first is what ``reanchor_clock()`` moves,
+# so a refusal driven by the second must neither claim the install "has already
+# seen" that date nor offer a re-anchor that cannot clear it. The refusal itself
+# is unchanged either way; these pin the words, not the decision.
+
+
+def test_a_release_date_refusal_claims_no_record_and_offers_no_reanchor(monkeypatch):
+    _licence(monkeypatch)
+    assert maintenance.high_water_mark() is None, "this test needs an install with no record"
+    early = datetime(2027, 1, 1, tzinfo=timezone.utc)
+
+    verdict = maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=early)
+
+    assert not verdict.allowed and verdict.code == "E5005", "the refusal itself must not change"
+    assert INSIDE in verdict.reason and early.date().isoformat() in verdict.reason
+    assert "already seen" not in verdict.reason, "the install has seen nothing; saying so is false"
+    assert "reanchor" not in verdict.reason, "a re-anchor cannot clear a release-date refusal"
+    assert "the clock on this computer is wrong" in verdict.reason
+    assert not verdict.reason.endswith("."), "the UI appends the full stop (ProductSettings.tsx)"
+
+    # ...and the reason it is not offered: it would do nothing if it were taken.
+    assert maintenance.reanchor_clock("tried what the message said", now=early)["reanchored"] is False
+    assert maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=early).code == "E5005"
+
+
+def test_a_high_water_mark_refusal_still_names_the_record_and_the_reanchor(monkeypatch):
+    """The other half: when the mark IS the floor, both sentences are true."""
+    _licence(monkeypatch)
+    assert maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW).allowed
+    assert maintenance.high_water_mark() == NOW.date()
+    rolled_back = datetime(2026, 11, 1, tzinfo=timezone.utc)
+
+    verdict = maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=rolled_back)
+
+    assert not verdict.allowed and verdict.code == "E5005"
+    assert "already seen" in verdict.reason and NOW.date().isoformat() in verdict.reason
+    assert "reanchor" in verdict.reason
+    assert maintenance.reanchor_clock("CMOS battery replaced", now=rolled_back)["reanchored"] is True
+
+
+# ── where the mark actually lives ────────────────────────────────────────────
+
+
+def test_the_mark_is_found_through_the_project_root_and_moves_with_it(monkeypatch, tmp_path):
+    """Pin the property the module docstring must keep describing honestly.
+
+    ``_team.db`` is ``get_project_root() / "workspaces" / "_team.db"``, and
+    ``get_project_root()`` honours ``DOCKING_PRO_ROOT``. So the mark IS
+    relocatable from configuration; what placing it in the workspace database
+    buys is co-location with the install's users and grants, not unreachability.
+    The module docstring once claimed the opposite — that the mark was
+    "deliberately not in a file of its own" because such a file would be
+    "relocatable from configuration". It is in a file found exactly that way.
+    """
+    from docking_pro.db.workspace_db import team_db_path
+    from docking_pro.paths import clear_paths_cache, get_project_root
+
+    _licence(monkeypatch)
+    first_root = get_project_root()
+    assert team_db_path() == first_root / "workspaces" / "_team.db"
+
+    assert maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW).allowed
+    assert maintenance.high_water_mark() == NOW.date()
+
+    elsewhere = tmp_path / "relocated"
+    elsewhere.mkdir()
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(elsewhere))
+    get_project_root.cache_clear()
+    clear_paths_cache()
+    assert get_project_root() == elsewhere
+    assert maintenance.high_water_mark() is None, "the mark did not follow DOCKING_PRO_ROOT"
+    assert not team_db_path().is_file(), "and neither did the workspace it sits beside"
+
+
+# ── a waived rollback is on the record even when the release needed no exemption ──
+
+
+def test_a_waived_rollback_is_recorded_even_for_an_in_window_release(monkeypatch):
+    """``clock_record == "behind"`` means an E5005 refusal was waived.
+
+    ``evaluate()`` waives it before it compares the release against the window,
+    so an exempt patch that turns out to be INSIDE the window returns on the
+    in-window branch with ``exempt`` unset. As #172 merged it, nothing was then
+    written at all, and the event log claimed a completeness it did not have.
+    """
+    _licence(monkeypatch)
+    assert maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW).allowed
+    rolled_back = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    verdict = maintenance.evaluate(
+        _manifest(released=INSIDE, **_exempt()), current_version="1.0.5", now=rolled_back
+    )
+
+    assert verdict.allowed and verdict.code == ""
+    assert verdict.clock_record == "behind"
+    assert verdict.exempt is None, "the release was inside the window, so no exemption was used"
+    assert maintenance.high_water_mark() == NOW.date(), "a behind clock never lowers the mark"
+
+    maintenance.record_exempt_delivery(verdict, version="1.0.6", kind="code")
+
+    assert maintenance.licence_events("exempt_delivery") == []
+    (event,) = maintenance.licence_events("clock_waived")
+    assert event["detail"]["clock_record"] == "behind"
+    assert event["detail"]["version"] == "1.0.6"
+    assert event["detail"]["released"] == INSIDE
+
+
+def test_a_verdict_with_nothing_to_report_still_writes_nothing(monkeypatch):
+    """The control for the test above: an ordinary delivery earns no row."""
+    _licence(monkeypatch)
+    verdict = maintenance.evaluate(_manifest(released=INSIDE), current_version="1.0.5", now=NOW)
+    assert verdict.allowed and verdict.exempt is None and verdict.clock_record == "ok"
+    maintenance.record_exempt_delivery(verdict, version="1.0.6", kind="code")
+    assert maintenance.licence_events() == []

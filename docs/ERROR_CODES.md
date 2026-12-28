@@ -323,9 +323,9 @@ Nothing stops working: your edition's features stay on the version you have, for
 
 *HTTP 403 · since 1.0.5*
 
-### E5005 — The computer's clock is earlier than this install has already seen
+### E5005 — The computer's clock is earlier than a date this install trusts
 
-Set the computer's date and time correctly, then try the update again. If the clock really was reset and is now right, an administrator can re-anchor it once with: python -m docking_pro.updates.maintenance reanchor --reason "why" (inside the app container).
+Set the computer's date and time correctly, then try the update again — that clears this in every case. The refusal says which date the clock was behind: either a date this install had already recorded, or the signed date the release itself was built on. Only the first can also be re-anchored, and only once the clock is right: an administrator runs python -m docking_pro.updates.maintenance reanchor --reason "why" (inside the app container).
 
 *HTTP 409 · since 1.0.5*
 
