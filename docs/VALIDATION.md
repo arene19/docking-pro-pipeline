@@ -13,21 +13,21 @@ for what docking fundamentally cannot tell you, see
 > (see [Release gates](#release-gates-what-ci-will-not-let-you-lose)). What is
 > still unmeasured is listed under [Not yet measured](#not-yet-measured).
 >
-> **The machine-readable form of the docking-power, screening-power and
-> reproducibility results is**
+> **The machine-readable form of the docking-power, screening-power,
+> reproducibility, screening-wall-clock and Vinardo/consensus results is**
 > [`docs/validation/latest.json`](validation/latest.json) (keys `docking_power`,
-> `screening_power`, `reproducibility`) — cite that from a benchmark pack or a
-> script rather than parsing this Markdown. It does **not** hold every number on
-> this page: [`scripts/publish_validation_results.py`](../scripts/publish_validation_results.py)
-> builds those three blocks and no others, so the
-> [screening wall clock (2026-12-28)](#results--screening-wall-clock-2026-12-28)
-> and the [Vinardo and consensus ranking](#vinardo-and-consensus-ranking--2026-12-26)
-> probe are absent from it. Cite those two from their own result files —
-> [`docs/validation/2026-12-28/`](validation/2026-12-28/) and
-> [`docs/validation/2026-12-26/`](validation/2026-12-26/) — or from this page.
-> Widening `latest.json` to cover them needs the generator extended; until that
-> happens, do not read a figure's absence from the file as "unmeasured", which
-> is what its own `citation_rules` reserve a `null` *value* for.
+> `screening_power`, `reproducibility`, `screening_wall_clock`,
+> `vinardo_consensus`) — cite that from a benchmark pack or a script rather than
+> parsing this Markdown. The first four are derived by
+> [`scripts/publish_validation_results.py`](../scripts/publish_validation_results.py)
+> from the results files committed under `docs/validation/`. **`vinardo_consensus`
+> is not derived:** that probe's raw output was never committed, so its figures
+> are transcribed from
+> [this page's section](#vinardo-and-consensus-ranking--2026-12-26) and the
+> block says so (`raw_results_committed: false`); a test pins each figure to
+> this page. Every success rate in the file carries its 95 % Clopper-Pearson
+> interval with the estimator named. Where a number is absent, read the file's
+> own `citation_rules`: a `null` *value* means unmeasured.
 
 ## Reproducing these numbers
 
@@ -95,8 +95,16 @@ Set definition and provenance:
 [`src/docking_pro/validation/benchmark_sets/casf2013_core_subset20.json`](../src/docking_pro/validation/benchmark_sets/casf2013_core_subset20.json).
 The PDB ids were taken from the public mirror of the v2013 core set listed in
 that file's `source_url`, not from memory; one complex was kept per
-near-duplicate cluster (e.g. 1F8B/1F8C/1F8D) so 20 complexes span 20 different
-systems.
+near-duplicate cluster (e.g. 1F8B/1F8C/1F8D). That removes near-identical
+copies, **not** repeats of the same protein: the 20 complexes span **14 distinct
+receptor proteins**, and the 19 that could be evaluated span **13**.
+Acetylcholinesterase appears three times (1E66, 1GPK, 1H23); Chk1 (1NVQ, 2BRB),
+thrombin (1BCU, 1OYT), stromelysin-1 (1HFS, 1SLN) and glutathione
+S-transferase P1-1 (10GS, 2GSS) twice each. Grouped by the UniProt accession of
+each entry's receptor chain in RCSB's own entity records. An earlier version of
+this page said the 20 complexes span 20 different systems; they do not, and the
+difference matters to how far a success rate on this set reaches — see
+[Where it does worse](#where-it-does-worse).
 
 **The co-crystal ligand is not hard-coded.** For each structure the harness
 picks the largest non-solvent, non-buffer HETATM residue with at least 12 heavy
@@ -301,6 +309,10 @@ Python 3.11.16, Linux x86_64 (WSL2), CPU only. Wall clock 11 minutes for
 | AutoDock Vina | 19/20 | 15 | **78.9 %** | 1.07 Å | 1.22 Å | 0.07 Å | 3.48 Å | 0 | 1 |
 | GNINA | 0/20 | 0 | **not measurable** | — | — | — | — | 19 | 1 |
 
+95 % **Clopper-Pearson** interval on Vina's 15/19: **54.4–93.9 %**. The 19
+complexes come from 13 distinct proteins, so read that interval as a lower bound
+on the uncertainty — see [Where it does worse](#where-it-does-worse).
+
 ### These numbers reproduce exactly
 
 The set was run twice, from scratch, in two separate workspaces with the same
@@ -470,10 +482,21 @@ a published number always comes from a cleared workspace.
   Prospective docking into a different structure of the same protein
   (cross-docking), or into a predicted pocket, is materially harder and is
   not measured here.
-- **n = 19 is small.** The 95 % confidence interval on 78.9 % is roughly
-  56–93 %. Treat it as "Vina self-docking works on this app's pipeline", not
-  as a precise figure, and do not compare it with a published CASF number
-  computed on 195 or 285 complexes.
+- **n = 19 is small, and it is 13 proteins, not 19.** The 95 %
+  **Clopper-Pearson** ("exact") interval on 15/19 is **54.4–93.9 %**; the
+  Wilson score interval, for anyone recomputing with it, is 56.7–91.5 %. An
+  earlier version of this page printed "roughly 56–93 %", which is neither: it
+  took Wilson's lower bound and Clopper-Pearson's upper, and so was narrower
+  than the exact interval at both ends. Both intervals assume 19 independent
+  trials, and these are not: the 19 come from **13 distinct proteins**, five of
+  them represented more than once (see [The redocking set](#the-redocking-set)).
+  Complexes of one protein share its pocket and its preparation, so the real
+  uncertainty is wider than either interval says. Clopper-Pearson's extra width
+  over Wilson is the discreteness of the binomial, **not** an allowance for that
+  clustering, and should not be read as one. Treat 78.9 % as "Vina self-docking
+  works on this app's pipeline, on these 13 proteins", not as a precise figure
+  and not as a rate for proteins outside the set, and do not compare it with a
+  published CASF number computed on 195 or 285 complexes.
 
 
 ## Results — screening power (2026-12-26)

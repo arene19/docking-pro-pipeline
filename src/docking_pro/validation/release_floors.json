@@ -20,7 +20,7 @@
         "measured_median_rmsd_angstrom": 1.07,
         "min_evaluated_fraction": 0.9,
         "set_on": "2026-12-26",
-        "reason": "Measured 78.9 % (15/19) on 2026-12-06 and reproduced to three decimals. The 95 % CI on n=19 is roughly 56-93 %, so the floor sits at 70 %: below the lower end of ordinary sampling noise for this n, but far above the ~50 % a broken prep or box step would produce. Median RMSD is floored at 1.6 A against a measured 1.07 A for the same reason \u2014 a pipeline that still passes 15 complexes but drifts every pose half an angstrom has regressed."
+        "reason": "Measured 78.9 % (15/19) on 2026-12-06 and reproduced to three decimals. The 95 % Clopper-Pearson interval on 15/19 is 54.4-93.9 % (Wilson 56.7-91.5 %), over 13 distinct proteins. The floor sits at 70 %, which is inside that interval, not below it: it is not set against sampling noise, which a re-run of this deterministic set does not have (it reproduces to three decimals), but far above the ~50 % a broken prep or box step would produce. Median RMSD is floored at 1.6 A against a measured 1.07 A for the same reason \u2014 a pipeline that still passes 15 complexes but drifts every pose half an angstrom has regressed."
       }
     },
     "determinism": {

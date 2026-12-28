@@ -117,7 +117,7 @@ Uses [`Dockerfile.gpu`](Dockerfile.gpu) and [`docker-compose.gpu.yml`](docker-co
 ## Verify pipeline (developer)
 
 ```bash
-# All tests inside running container (~1,400 tests)
+# All tests inside running container (~4,000 tests)
 docker exec docking-pro python -m pytest tests/ -q
 
 # Dry-run validation
