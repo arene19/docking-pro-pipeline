@@ -452,9 +452,30 @@ def check_redocking_performance(
     summary = payload.get("summary") or {}
     total_seconds = 0.0
     total_attempts = 0
-    for row in summary.values():
-        total_seconds += _number((row or {}).get("total_seconds")) or 0.0
+    untimed_rows: list[str] = []
+    for key, row in summary.items():
+        seconds = _number((row or {}).get("total_seconds"))
+        if seconds is None:
+            untimed_rows.append(str(key))
+            continue
+        total_seconds += seconds
         total_attempts += int((row or {}).get("n_attempted") or 0)
+    if untimed_rows:
+        # Same defect as the screening ceiling above: 0.0 for an untimed row let a
+        # payload with no timing pass the gate it was meant to be judged by.
+        report.add(
+            GateResult(
+                name="redocking.performance.seconds_per_complex",
+                status="skip",
+                detail=(
+                    "No timing was recorded for "
+                    + ", ".join(untimed_rows)
+                    + ". An untimed run is unmeasured, not instant, so no verdict is given."
+                ),
+                skip_kind=SKIP_NOT_COMPARABLE,
+            )
+        )
+        return report
     measured = (total_seconds / total_attempts) if total_attempts else None
 
     ceiling = _number(config.get("max_seconds_per_complex"))
@@ -757,14 +778,40 @@ def check_screening_performance(
     per_target = ((payload.get("summary") or {}).get("per_target")) or []
     # Wall clock, not engine time: the ceiling guards what a customer waits.
     # Older payloads only carry total_seconds, so fall back to it.
-    total_seconds = sum(
-        _number(t.get("wall_clock_seconds"))
-        or _number(t.get("engine_seconds"))
-        or _number(t.get("total_seconds"))
-        or 0.0
-        for t in per_target
-    )
-    total_compounds = sum(int(t.get("n_compounds_in_set") or 0) for t in per_target)
+    #
+    # A target that recorded NO timing is unmeasured, not instant. Summing it as
+    # 0.0 made a payload with no timing key at all report
+    # "[PASS] seconds per compound 0 s <= ceiling 45.2 s" and exit 0, so the gate
+    # was loudest exactly when it knew least (found 2026-12-28, reviewing #132).
+    total_seconds = 0.0
+    total_compounds = 0
+    untimed: list[str] = []
+    for index, target in enumerate(per_target):
+        seconds = (
+            _number(target.get("wall_clock_seconds"))
+            or _number(target.get("engine_seconds"))
+            or _number(target.get("total_seconds"))
+        )
+        if seconds is None:
+            untimed.append(str(target.get("target_key") or f"target[{index}]"))
+            continue
+        total_seconds += seconds
+        total_compounds += int(target.get("n_compounds_in_set") or 0)
+    if untimed:
+        report.add(
+            GateResult(
+                name="screening.performance.seconds_per_compound",
+                status="skip",
+                detail=(
+                    "No wall-clock timing was recorded for "
+                    + ", ".join(untimed)
+                    + ". An untimed run is unmeasured, not instant, so no verdict is "
+                    "given: a missing number must never clear a ceiling."
+                ),
+                skip_kind=SKIP_NOT_COMPARABLE,
+            )
+        )
+        return report
     measured = (total_seconds / total_compounds) if total_compounds else None
 
     ceiling = _number(config.get("max_seconds_per_compound"))
