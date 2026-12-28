@@ -416,7 +416,7 @@ def build_medchem_pack_pdf(
         )
     pdf.ln(1)
 
-    has_cnn = "CNN_Affinity_kcal_mol" in top.columns and top["CNN_Affinity_kcal_mol"].notna().any()
+    has_cnn = "CNN_Affinity_pK" in top.columns and top["CNN_Affinity_pK"].notna().any()
     headers = ["#", "Ligand", "Affinity", "Target"]
     widths = [12.0, 90.0, 40.0, 90.0]
     if has_cnn:
@@ -445,7 +445,7 @@ def build_medchem_pack_pdf(
                 _fmt_score(row.get("Docking_Score_kcal_mol")),
             ]
             if has_cnn:
-                cells.append(_fmt_score(row.get("CNN_Affinity_kcal_mol")))
+                cells.append(_fmt_score(row.get("CNN_Affinity_pK")))
             cells.append(str(row.get("Target", ""))[:40])
             for text, width in zip(cells, widths):
                 pdf.cell(width, 6, _pdf_safe(text), border=1)

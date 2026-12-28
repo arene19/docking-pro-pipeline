@@ -283,14 +283,33 @@ The pre-existing `test_limitations_bullets_cover_the_size_bias` is untouched and
 still passes. `tests/test_pose_validity_docs.py` likewise: the generated check
 is in addition to both, not in place of them.
 
-## 5. Recorded, not fixed
+## 5. Recorded here, fixed later — the two columns are now `_pK`
 
-`CNN_AFFINITY_COLUMN = "CNN_Affinity_kcal_mol"` (`derived_columns.py`) and
-`GNINA_Ranking_Score_kcal_mol` (`EXPORT_COLUMNS`) both name a predicted pK as
-kcal/mol. It is the same contradiction PR #108 fixed in the Streamlit header
-(D5), except these two are in the **exported schema**. Renaming either is a
-schema change across eleven sites including the `web/src` TypeScript mirror, so
-it is a defect of its own and not this PR's.
+**Superseded.** This section recorded that `CNN_Affinity_kcal_mol`
+(`derived_columns.py`) and `GNINA_Ranking_Score_kcal_mol` (`EXPORT_COLUMNS`)
+both named a predicted pK as kcal/mol — the same contradiction PR #108 fixed in
+the Streamlit header (D5), except these two were in the **exported schema** —
+and deferred the rename as "a defect of its own and not this PR's". It was
+taken as its own change: both are now `CNN_Affinity_pK` and
+`GNINA_Ranking_Score_pK`, with **no compatibility alias**.
+
+Two corrections to what this section said, kept rather than quietly dropped:
+
+* **"Eleven sites" was never counted.** It is 12 code lines in 5 files and 24
+  lines in 6 test files, counted with no pathspec. The figure was the reason the
+  rename read as a day's work, so it was load-bearing for the deferral.
+* **The error was in the sign, not only the unit.** A pK is larger-is-better and
+  kcal/mol is more-negative-is-better, so a reader who trusted the header sorted
+  the CSV backwards. `web/src/hitSort.ts` had both columns in its
+  `LOWER_IS_BETTER` set, which the wrong unit had made look correct; they are now
+  in a `HIGHER_IS_BETTER` set. That set was not reachable from the hit table
+  (`ResultsPage`'s `hitColumns` never offers either column), so it was a latent
+  wrong answer rather than a live inverted sort. Python was never wrong:
+  `_export_rank_key` negates CNN-ranked rows before sorting.
+
+**Still recorded, not fixed:** `report_export.py` assigns `best_cnn_affinity` to
+*both* columns, so they carry the identical value under two names. Collapsing
+them is a contract change with its own argument and is not this change's.
 
 `ColumnSurfaces` has no field for it. A `unit_note` was drafted and removed:
 neither column is a registry entry, so the field would have had no live user,

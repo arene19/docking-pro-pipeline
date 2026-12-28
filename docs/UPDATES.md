@@ -6,6 +6,32 @@ Most updates are a **new Docker image only**. The desktop launcher (`.exe` / `.a
 
 ---
 
+## Unreleased — two exported column names change (Pro and Enterprise)
+
+**If you have a script that reads an exported CSV, this will break it, on purpose.**
+
+| Old name | New name |
+|---|---|
+| `CNN_Affinity_kcal_mol` | `CNN_Affinity_pK` |
+| `GNINA_Ranking_Score_kcal_mol` | `GNINA_Ranking_Score_pK` |
+
+Both columns hold GNINA's CNN affinity, which is a **predicted pK**, not an
+energy in kcal/mol. The two differ in which direction is better: for a pK a
+**larger** number is the better compound, and for kcal/mol a **more negative**
+one is. So anyone who sorted either column the way its old name implied — most
+negative first — was reading the *worst* compounds as the best.
+
+There is deliberately **no column under the old name**. An alias would leave the
+false name readable and in use; a rename breaks a script now, while someone who
+can fix it is watching. The exported row order was always correct: the product
+ranked these rows on the right direction even while the header said otherwise.
+Only a reader re-sorting the file themselves was misled.
+
+These columns appear in Pro and Enterprise exports only. Academic exports never
+carried either name.
+
+---
+
 ## v1.0.4 (Enterprise security fix)
 
 | Change | Academic | Pro | Enterprise |

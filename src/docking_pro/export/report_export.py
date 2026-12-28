@@ -412,8 +412,8 @@ EXPORT_COLUMNS = [
     "Status",
     "Scoring_Engine",
     "CNN_Score",
-    "GNINA_Ranking_Score_kcal_mol",
-    "CNN_Affinity_kcal_mol",
+    "GNINA_Ranking_Score_pK",
+    "CNN_Affinity_pK",
     "run_id",
 ]
 
@@ -437,7 +437,7 @@ def binder_band_value(row: pd.Series) -> str:
             return str(value)
     return "Unknown"
 
-_PRO_ONLY_EXPORT_COLUMNS = frozenset({"CNN_Score", "CNN_Affinity_kcal_mol", "GNINA_Ranking_Score_kcal_mol"})
+_PRO_ONLY_EXPORT_COLUMNS = frozenset({"CNN_Score", "CNN_Affinity_pK", "GNINA_Ranking_Score_pK"})
 
 
 def neutralize_spreadsheet_formulas(value: Any) -> Any:
@@ -553,9 +553,9 @@ def _export_rank_key(df: pd.DataFrame) -> pd.Series:
     from docking_pro.shared.score_direction import CNN_SCORE_COLUMN, lower_is_better_key
 
     score = pd.to_numeric(df["Docking_Score_kcal_mol"], errors="coerce")
-    if "CNN_Affinity_kcal_mol" not in df.columns or "Scoring_Engine" not in df.columns:
+    if "CNN_Affinity_pK" not in df.columns or "Scoring_Engine" not in df.columns:
         return score
-    cnn = pd.to_numeric(df["CNN_Affinity_kcal_mol"], errors="coerce")
+    cnn = pd.to_numeric(df["CNN_Affinity_pK"], errors="coerce")
     engine = df["Scoring_Engine"].astype(str).str.lower().str.strip()
     is_cnn = engine.eq("gnina") & cnn.notna() & cnn.eq(score)
     return score.where(~is_cnn, lower_is_better_key(score, CNN_SCORE_COLUMN))
@@ -842,8 +842,8 @@ def build_export_dataframe(
             "Status": _row_status(row, run_status_cache),
             "Scoring_Engine": engine,
             "CNN_Score": row.get("best_cnn_score") if gnina_enabled else None,
-            "GNINA_Ranking_Score_kcal_mol": row.get("best_cnn_affinity") if gnina_enabled else None,
-            "CNN_Affinity_kcal_mol": row.get("best_cnn_affinity") if gnina_enabled else None,
+            "GNINA_Ranking_Score_pK": row.get("best_cnn_affinity") if gnina_enabled else None,
+            "CNN_Affinity_pK": row.get("best_cnn_affinity") if gnina_enabled else None,
             "ADMET_Ranking_Note": "",
             "SMILES": "",
             "Stereocenters": "",

@@ -177,7 +177,7 @@ def test_the_band_and_the_efficiency_gate_agree_on_the_same_row() -> None:
     record = {
         "Scoring_Engine": "gnina",
         "Docking_Score_kcal_mol": -9.0,
-        "CNN_Affinity_kcal_mol": None,
+        "CNN_Affinity_pK": None,
     }
     assert row_has_kcal_score(record) is True
     assert _binder_band(-9.0, "gnina", record=record) == "Strong"
@@ -186,7 +186,7 @@ def test_the_band_and_the_efficiency_gate_agree_on_the_same_row() -> None:
 def test_a_gnina_row_ranked_on_cnn_affinity_is_still_withheld() -> None:
     """The row the band genuinely must not be applied to.
 
-    ``Docking_Score_kcal_mol`` equals ``CNN_Affinity_kcal_mol``, which is how
+    ``Docking_Score_kcal_mol`` equals ``CNN_Affinity_pK``, which is how
     a row says it is ranked on the CNN affinity — a predicted pK, not an
     energy, so the -8.0 / -6.0 cut points mean nothing on it.  This is the
     intent the older ``test_binder_band_is_not_applied_to_gnina_cnn_score``
@@ -195,7 +195,7 @@ def test_a_gnina_row_ranked_on_cnn_affinity_is_still_withheld() -> None:
     record = {
         "Scoring_Engine": "gnina",
         "Docking_Score_kcal_mol": 7.4,
-        "CNN_Affinity_kcal_mol": 7.4,
+        "CNN_Affinity_pK": 7.4,
     }
     assert _binder_band(7.4, "gnina", record=record) == BAND_WITHHELD
 
@@ -245,7 +245,7 @@ def test_the_export_bands_a_cnn_scoring_none_row(monkeypatch) -> None:
     record = {
         "Scoring_Engine": "gnina",
         "Docking_Score_kcal_mol": -9.3,
-        "CNN_Affinity_kcal_mol": None,
+        "CNN_Affinity_pK": None,
     }
     record["Heuristic_Binder_Band"] = report_export._binder_band(
         record["Docking_Score_kcal_mol"], record["Scoring_Engine"], record=record
@@ -266,7 +266,7 @@ def test_the_pdf_band_agrees_with_the_export_band() -> None:
         {
             "Scoring_Engine": "gnina",
             "Docking_Score_kcal_mol": -9.0,
-            "CNN_Affinity_kcal_mol": None,
+            "CNN_Affinity_pK": None,
         }
     )
     assert _heuristic_band(row) == "Strong"
@@ -275,7 +275,7 @@ def test_the_pdf_band_agrees_with_the_export_band() -> None:
         {
             "Scoring_Engine": "gnina",
             "Docking_Score_kcal_mol": 7.4,
-            "CNN_Affinity_kcal_mol": 7.4,
+            "CNN_Affinity_pK": 7.4,
         }
     )
     assert _heuristic_band(cnn_row) == BAND_WITHHELD
@@ -298,12 +298,12 @@ def test_a_gnina_frame_holding_vina_scores_is_not_called_cnn_affinity() -> None:
             {
                 "Scoring_Engine": "gnina",
                 "Docking_Score_kcal_mol": -9.0,
-                "CNN_Affinity_kcal_mol": None,
+                "CNN_Affinity_pK": None,
             },
             {
                 "Scoring_Engine": "gnina",
                 "Docking_Score_kcal_mol": -8.1,
-                "CNN_Affinity_kcal_mol": None,
+                "CNN_Affinity_pK": None,
             },
         ]
     )
@@ -323,8 +323,8 @@ def test_a_frame_actually_ranked_on_cnn_affinity_says_so_and_drops_the_unit() ->
     """
     frame = pd.DataFrame(
         [
-            {"Scoring_Engine": "gnina", "Docking_Score_kcal_mol": 7.4, "CNN_Affinity_kcal_mol": 7.4},
-            {"Scoring_Engine": "gnina", "Docking_Score_kcal_mol": 6.2, "CNN_Affinity_kcal_mol": 6.2},
+            {"Scoring_Engine": "gnina", "Docking_Score_kcal_mol": 7.4, "CNN_Affinity_pK": 7.4},
+            {"Scoring_Engine": "gnina", "Docking_Score_kcal_mol": 6.2, "CNN_Affinity_pK": 6.2},
         ]
     )
     label = docking_score_column_label(frame)
@@ -337,11 +337,11 @@ def test_a_mixed_frame_points_at_the_engine_column() -> None:
     """Some rows CNN-ranked, some not: no single header is true of all of them."""
     frame = pd.DataFrame(
         [
-            {"Scoring_Engine": "gnina", "Docking_Score_kcal_mol": 7.4, "CNN_Affinity_kcal_mol": 7.4},
+            {"Scoring_Engine": "gnina", "Docking_Score_kcal_mol": 7.4, "CNN_Affinity_pK": 7.4},
             {
                 "Scoring_Engine": "gnina",
                 "Docking_Score_kcal_mol": -9.0,
-                "CNN_Affinity_kcal_mol": None,
+                "CNN_Affinity_pK": None,
             },
         ]
     )

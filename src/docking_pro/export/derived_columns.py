@@ -128,13 +128,21 @@ ENGINE_COLUMN = "Scoring_Engine"
 #: ``Docking_Score_kcal_mol`` when that is what the run ranks on.  Comparing the
 #: two is how a row says which of the two scores it is carrying.
 #:
-#: RECORDED, NOT FIXED: the name says kcal/mol and the value is a predicted pK,
-#: which is the same contradiction #108 fixed in the Streamlit header — except
-#: this one is in the exported schema, as is ``GNINA_Ranking_Score_kcal_mol``
-#: beside it in ``EXPORT_COLUMNS``.  Renaming either is a schema change across
-#: eleven sites including the ``web/src`` TypeScript mirror, so it is recorded
-#: in ``docs/decisions/DERIVED_COLUMN_SURFACES.md`` and left alone here.
-CNN_AFFINITY_COLUMN = "CNN_Affinity_kcal_mol"
+#: FIXED: this was ``CNN_Affinity_kcal_mol``, which named a predicted pK as
+#: kcal/mol — the same contradiction #108 fixed in the Streamlit header, except
+#: this one was in the **exported schema**, as was ``GNINA_Ranking_Score_pK``
+#: beside it in ``EXPORT_COLUMNS``.  The error was in the sign as well as the
+#: unit: a pK is larger-is-better and kcal/mol is more-negative-is-better, so a
+#: reader who trusted the header sorted the CSV backwards and read the bottom of
+#: their hit list as the top.  Renamed with **no compatibility alias**: an alias
+#: leaves the false name readable and labs keep using it, while a rename breaks
+#: an analysis script loudly, today, in front of someone who can fix it.
+#:
+#: The old comment here estimated the rename at "eleven sites"; the figure was
+#: never derived.  It is 12 code lines in 5 files and 24 lines in 6 test files,
+#: counted with no pathspec.  Recorded because the figure was load-bearing for
+#: the decision to defer.
+CNN_AFFINITY_COLUMN = "CNN_Affinity_pK"
 
 # Pose-validity column names and the strain caption live in the pipeline
 # module that produces them, so there is one spelling of each. Imported at

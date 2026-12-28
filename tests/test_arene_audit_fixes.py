@@ -134,7 +134,7 @@ def test_binder_band_is_not_applied_to_gnina_cnn_score() -> None:
     cnn_ranked = {
         "Scoring_Engine": "gnina",
         "Docking_Score_kcal_mol": 7.4,
-        "CNN_Affinity_kcal_mol": 7.4,
+        "CNN_Affinity_pK": 7.4,
     }
     assert "n/a" in _binder_band(7.4, "gnina", record=cnn_ranked)
 
