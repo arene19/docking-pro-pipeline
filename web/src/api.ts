@@ -354,8 +354,14 @@ export type ClientConfig = {
   license?: LicenseStatus;
 };
 
+/** Mirrors `license_status()` in src/docking_pro/licensing/license_manager.py. */
 export type LicenseStatus = {
-  state: "valid" | "missing" | "invalid" | "expired" | "not_required" | "downgraded";
+  /**
+   * "maintenance_expired": the key's update period has ended; its tier is kept
+   * for good and only newer releases stop installing. There is no "expired"
+   * state: under the perpetual licence a key's date never removes its tier.
+   */
+  state: "valid" | "missing" | "invalid" | "maintenance_expired" | "downgraded";
   severity: "ok" | "info" | "warning" | "error";
   message: string;
   reason_code?: string;
@@ -364,6 +370,10 @@ export type LicenseStatus = {
   licensed_tier?: string | null;
   expiry?: string | null;
   customer_build?: boolean;
+  production?: boolean;
+  build_marker_tampered?: boolean;
+  /** Who signed the installed key: the vendor, the test-suite issuer, or nobody. */
+  provenance?: "vendor" | "development" | "none";
 };
 
 export type DesktopExchangeResult = {
@@ -1901,6 +1911,26 @@ export type UpdateCheckResult = {
   /** Set when this check was told, with a valid signature, to use another address next time. */
   manifest_url_moved_to?: string | null;
   message?: string | null;
+  /**
+   * Whether this install's licence covers the newer release (null when there is
+   * no verified newer release to judge). A check never refuses: this only reports
+   * what an install attempt would do.
+   */
+  entitled?: boolean | null;
+  maintenance?: MaintenanceVerdict | null;
+};
+
+/** Mirrors `MaintenanceVerdict.as_dict()` in src/docking_pro/updates/maintenance.py. */
+export type MaintenanceVerdict = {
+  allowed: boolean;
+  /** "E5004" (outside the update period) or "E5005" (clock behind the record). */
+  code: string | null;
+  reason: string;
+  released: string | null;
+  window_end: string | null;
+  window_source: "licence" | "none";
+  /** The signed security/data-loss claim that let a late patch release through. */
+  exempt: { reason: "security" | "data-loss"; fixes: string[] } | null;
 };
 
 export type CrashReportInput = {
