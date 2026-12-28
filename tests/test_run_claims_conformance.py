@@ -62,9 +62,24 @@ def write_run(
     *,
     warnings: list[str],
     workflow_request: dict,
+    workflow_record: dict | None = None,
     status: str = "completed",
 ) -> None:
-    """A finished run: the manifest the pipeline writes, and its config snapshot."""
+    """A finished run: the manifest the pipeline writes, and its config snapshot.
+
+    The two workflow arguments are deliberately separate, because the two files
+    are:
+
+    * ``workflow_request`` lands in ``config_snapshot.yaml``, which
+      ``create_run_dir`` writes verbatim from the config the run was *given*.
+      It is the request, and nothing corrects it afterwards.
+    * ``workflow_record`` is merged into ``manifest.workflow``, which
+      ``finalize_run_manifest`` writes from what the run actually did.
+
+    A clause keyed to the first can claim what the second denies -- which is
+    the defect this file exists to pin. A fixture that wrote one value into
+    both files could not tell the two readings apart, and so could not fail.
+    """
     (run_dir / "manifest.json").write_text(
         json.dumps(
             {
@@ -82,6 +97,7 @@ def write_run(
                     "results_policy": "merge",
                     "post_dock_hbond_enforced": False,
                     "post_dock_hbond_skips": [],
+                    **(workflow_record or {}),
                 },
             }
         ),
@@ -123,6 +139,7 @@ def test_the_methods_paragraph_does_not_contradict_the_runs_own_caveats(station)
         station,
         warnings=[downgrade],
         workflow_request={"run_enable_plip": True},
+        workflow_record={"plip_profiled": False},
     )
     text = build_methods_paragraph(run_id=station.name)
 
@@ -147,7 +164,12 @@ def test_a_run_that_did_profile_still_says_so(station) -> None:
     """
     from docking_pro.export.methods_export import build_methods_paragraph
 
-    write_run(station, warnings=[], workflow_request={"run_enable_plip": True})
+    write_run(
+        station,
+        warnings=[],
+        workflow_request={"run_enable_plip": True},
+        workflow_record={"plip_profiled": True},
+    )
     text = build_methods_paragraph(run_id=station.name)
 
     assert PLIP_CLAIM in text
@@ -156,7 +178,12 @@ def test_a_run_that_did_profile_still_says_so(station) -> None:
 def test_a_run_that_never_asked_for_plip_claims_nothing(station) -> None:
     from docking_pro.export.methods_export import build_methods_paragraph
 
-    write_run(station, warnings=[], workflow_request={"run_enable_plip": False})
+    write_run(
+        station,
+        warnings=[],
+        workflow_request={"run_enable_plip": False},
+        workflow_record={"plip_profiled": False},
+    )
     text = build_methods_paragraph(run_id=station.name)
 
     assert PLIP_CLAIM not in text
