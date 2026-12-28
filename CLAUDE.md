@@ -74,6 +74,25 @@ merges the other's PRs**, even when the delta looks trivially disjoint.
 - **Owner-only items are unchanged and belong to whichever master the owner addresses.** The
   parked pair — the `s3:PutObject` role and the support mailbox/domain — stays parked for
   both.
+- **Each master staffs its own line.** It starts that line's chats, writes their briefs,
+  answers their questions and judges when one needs a continuation. **Check staffing across
+  BOTH lines before starting anything** — `list_sessions` and its `state`, `live` and
+  `lastActivityAt`, never your own note that you assigned it. The other master's chats do
+  not appear in your notes at all, so the duplicate-build hazard this file already records
+  is strictly worse with two masters than it was with one.
+- **Neither master re-staffs, re-briefs, re-models, stops or archives the other's chats.**
+  A chat reports only to the master that started it, and takes instruction only from that
+  master. If you believe another master's chat is doing the wrong thing, say so to that
+  master; do not message its worker.
+- **A worker that finds work on the other line reports it to its OWN master**, which passes
+  it master-to-master. A master does not hand a task directly to the other master's worker.
+  One hop, always, so that every task has exactly one chat that owns it.
+- **Pass `model` explicitly on every chat you start** — see the Models section. A chat
+  inherits its parent, so the two lines would otherwise default differently for no reason
+  but which master happened to start them: MASTER 3 is Opus 5, so its children default to
+  Opus 5; MASTER 4 is `claude-opus-5-6`, so **a `pipeline/` or `viz/` chat started from
+  MASTER 4 would inherit exactly the model the bio classifier stops there.** The exemption
+  is decided by the diff, not by which master is staffing it.
 
 ## Git
 
