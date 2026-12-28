@@ -25,6 +25,8 @@ Untagged findings are NOT necessarily still bugs — they simply haven't been re
 | Batch 26 untagged re-verify | **Done 2026-07-09** — ALREADY OK / WONTFIX / FIXED tags applied; see **Batch 26** section |
 | **P12-001** | **`[FIXED v2026-07-09 — Batch 26]`** — Batch 23 (5) + Batch 25/25.1 (4) + prior UI helpers + Batch 26 (`results_table`, `receptor_input`, `complexity_panel`); remaining UI helper gaps closed |
 | **P12-009** | **`[FIXED v2026-07-13]`** — `gpu-image-smoke` CI + `docker-compose.customer.gpu.yml` |
+| **R-001** (found 2026-12-18, not from the audit) | **FIXED on `main`** (#29, `f094b1a`; #28's duplicate resolved into it at `905e371`) — tests called `subprocess.run(["bash", ...])`, which on Windows resolves to the WSL launcher in System32, not Git Bash, and could block forever. Cost four confirming full-suite runs. `shutil.which`-based guards did not catch it; `conftest.posix_shell()` resolves an absolute path instead. See **Found during remediation** at the end of this file |
+| **R-002** (found 2026-12-20, not from the audit) | **Open, unowned** — on the shipped Docker deployment the API's own project backups land in the container's writable layer (`backups` is mounted in no compose file, so `backup_dir()` always picks `/app/backups` over the mounted `/app/data/backups`) and are destroyed every time the app is stopped (`start.bat:136-138` runs `docker compose down` on a keypress), while `GET /ui/backup-status` still reports them as the latest good backup. Verified up to Docker semantics; no container run. See **Found during remediation** at the end of this file |
 | Customer **v1.0.1** image tars | **`[ALREADY OK — verified 2026-07-09]`** — release tars contain `app/.docking_pro_build_mode=customer` |
 | Mac `.dmg` / code-signing | **Deferred** — Docker Desktop + browser/`start.sh` on Mac for now |
 
@@ -1344,9 +1346,256 @@ P11-008, P11-012, P11-013, P11-015, P4-017, P10-15, P2-006, P2-016, P2-019, P5-0
 
 P3-012 (pre-dock filter order), P3-018, P4-011, P5-014, P6-014, P7-019, P9-011, P12-005, P12-006, P12-007, P12-008, P12-010, P12-011, P12-012, P12-015.
 
+Plus **R-001** (tests invoked `bash`, which resolves to the WSL launcher and could block — **fixed on
+`main`** by #29; #28's duplicate fix was resolved into it) and **R-002** (the API's own project backups are destroyed every time the shipped Docker
+deployment is stopped, while the status endpoint reports them as good), found during the
+2026-12 remediation pass rather than by the audit — see **Found during remediation** at
+the end of this file.
+
 **Closed this pass (2026-07-13):** P12-009 (GPU Dockerfile CI + `docker-compose.customer.gpu.yml`).
 
 **Deferred:** Mac `.dmg` / Apple code-signing / notarization — Mac customers use Docker Desktop + browser/`start.sh` for now (see `CUSTOMER_INSTALL.md` GPU/Mac note).
 
 **Hygiene:** NEW-006 / P2-007 / P5-008 / P10-06 findings-table rows were already tagged in Batch 25 — not re-touched.
 
+
+## Found during remediation (not from the audit pass) — open
+
+These were observed while fixing the audit findings, not reported by the audit itself.
+They are **open and unowned** unless a row says otherwise.
+
+### R-001 — Tests invoke `bash`, which resolves to the WSL launcher and can block forever
+
+- **Status:** **FIXED and on `main`** (diagnosed 2026-12-18, fixed 2026-12-20, landed
+  2026-12-21). #29 merged as `f094b1a`, bringing `tests/_bash.py`; #28's conflicting
+  copy was resolved into it at `905e371` and #28 is `MERGEABLE` again. **The workaround
+  below is no longer needed on `main`.** History, because the duplicate is the
+  instructive part: it was fixed **twice, and the two fixes conflicted**. Both
+  implemented fix idea 1 — resolve an **absolute** path
+  and reject the System32 WSL launcher — in the same three test files, by different
+  mechanisms:
+    - [#28](https://github.com/arene19/docking-pro-pipeline/pull/28)
+      (`claude/release-tooling-pr23`) adds `posix_shell()` to **`tests/conftest.py`**, with
+      `@lru_cache(maxsize=1)`.
+    - [#29](https://github.com/arene19/docking-pro-pipeline/pull/29)
+      (`claude/test-bash-resolution`) adds a dedicated **`tests/_bash.py`**.
+  `git merge-tree` reports **`changed in both`** for `test_customer_pack_asserts.py`,
+  `test_cloud_job_submitter.py` and `test_beta_gate_fixes.py`. **Whoever merges must pick
+  one mechanism, not take both** — the three call sites cannot import two helpers for the
+  same job.
+- **Decided 2026-12-20: reconcile at merge time, taking #29's `tests/_bash.py`.** #28 is not
+  being rebased. The deciding reason is not which docstring reads better:
+  `pyproject.toml:22` sets `--import-mode=importlib` and `tests/conftest.py:11-12` puts
+  `tests/` on `sys.path` by hand, so `from conftest import posix_shell` imports that file a
+  **second** time as a separate top-level module — its body runs twice and
+  `@lru_cache(maxsize=1)` caches per module object (probed: three distinct objects). #30
+  adds an autouse fixture to that same file, so duplicating its state is the wrong
+  direction. `_bash.py` is a plain module imported once.
+- **The resolution is per-line, not per-file.** Taking #29's whole version of those three
+  files would silently drop two #28 changes that have nothing to do with the shell helper:
+  the anchor fix in `test_start_sh_tightens_env_permissions_non_fatally` (16#8 deletes the
+  `source <(sed` line it used to anchor on, so the old assertion cannot pass against #28's
+  `start.sh`), and `capture_output=True` on the injected-script `subprocess.run` in
+  `test_cloud_job_submitter.py`, which is fix idea 4 below. Keep #29's import and call
+  sites; keep #28's anchor assertion and `capture_output`; delete `posix_shell()` from
+  `conftest.py`. The full recipe and its post-merge check are in the merge notes.
+  Either way the defect is closed and the suite then completes **with no exclusions**
+  (3m47s via #28's form).
+  Keep the workaround below on any branch that has neither.
+- **Observed:** 2026-12-18, Windows 11, Python 3.12. Cost four confirming full-suite runs
+  across three sessions before it was understood: #20's (wedged 4.8 h on 15.5 s of CPU),
+  #22's first (~23%) and second (~43 s in), and #20's re-run (~72 s in).
+
+**Root cause.** Several tests call `subprocess.run(["bash", ...])`. On Windows that goes
+through `CreateProcess`, whose search order checks the **system directory before PATH**.
+So `bash` resolves to `C:\WINDOWS\system32\bash.exe` — the **WSL launcher** — not to
+Git Bash. When WSL is in a state where it waits (installing, starting a distro, no distro
+configured), the launcher never returns and the test blocks forever. The parent pytest
+shows the signature: ~0 CPU, a `bash.exe` child created at the log's last-write time, and
+`wsl.exe` beneath it.
+
+**Why this was invisible until now.** All 15 of the affected tests are *already* failures
+in the 163-name Windows baseline. WSL used to exit quickly with an error, so they failed
+fast and nobody looked. Something in WSL's state changed on 2026-12-18 and it began to
+block instead. The bug was always there; only the symptom changed.
+
+**The guards in the suite are wrong, and this part is a real defect.**
+`tests/test_release_secrets.py:134` and `tests/test_update_from_pack.py:21` gate on
+`shutil.which("bash")`, which searches **PATH only** and returns
+`C:\Program Files\Git\usr\bin\bash.EXE`. That is not the binary `subprocess` will
+run. Any guard of this shape gives a false sense of safety on Windows.
+
+**Call sites** (`grep -rn '"bash"' tests/ src/`):
+
+| File | Line | Exposure |
+|---|---|---|
+| `tests/test_cloud_job_submitter.py` | 137 | 1 test. Also passes no `capture_output`, so its pipes are undrained as well |
+| `tests/test_customer_pack_asserts.py` | 143 | the shared `_run_assert()` helper — **14 tests** |
+| `tests/test_beta_gate_fixes.py` | 22 | 1 test; skips only when no release pack is on disk |
+
+**Fix ideas**, in the order they are worth doing:
+
+1. Resolve the interpreter explicitly rather than by name — locate Git Bash (or
+   `shutil.which`'s answer) and pass that **absolute path** to `subprocess`. This fixes
+   the cause and makes the 15 tests meaningful on Windows instead of baseline noise.
+2. Replace every `shutil.which(...)`-based guard with one that checks the path actually
+   being executed.
+3. Add `pytest-timeout` with a per-test limit, so a future block names its test instead
+   of wedging the suite. Note the external `timeout 3000` wrapper is **not** sufficient:
+   it sends SIGTERM, which Python on Windows does not reliably act on, and it leaves the
+   same orphan behind.
+4. Give `tests/test_cloud_job_submitter.py:137` a `capture_output` or file-backed stream,
+   as 08#4 did for the PLIP subprocess in #23.
+
+**Workaround, no longer needed** now #29 is on `main` — kept for branches cut before
+`f094b1a`. It excluded exactly the 15 affected names, all baseline failures, leaving a
+148-name baseline:
+
+```
+--ignore=tests/test_customer_pack_asserts.py
+--deselect tests/test_cloud_job_submitter.py::test_slurm_script_escapes_project_name_command_injection
+--deselect tests/test_beta_gate_fixes.py::test_assert_customer_pack_script_passes_scrubbed_release
+```
+
+**Not a product bug.** Nothing here affects shipped behaviour; `bash` is only invoked from
+tests. But it is a genuine defect in the test suite, and on Windows it is capable of
+burning an afternoon of wall clock with no result, which it has now done four times.
+
+---
+
+### R-002 — On the shipped Docker deployment the API's own project backups are destroyed every time the app is stopped, while the status endpoint still reports them as good
+
+- **Status:** open, unowned. **Verified up to Docker semantics** 2026-12-20 by two
+  sessions independently; **no container was run.**
+- **Severity:** high. Silent data loss of the artifact a user makes specifically to
+  protect against data loss, reported as present until the moment it is gone — and the
+  trigger is closing the app, not some rare upgrade path.
+- **Scope — read this before quoting the severity.** What is destroyed is only a backup
+  created through `POST /ui/backup-projects`. The zips a customer accumulates by
+  double-clicking `backup-projects.bat` live in the **host** `backups/` folder, are written
+  by the launcher rather than by the API, and are untouched. The finding is "backups made
+  through the API do not survive a stop", **not** "all backups are destroyed".
+- **Where:** `src/docking_pro/api/backup_routes.py:34-47` (`_backup_candidates`,
+  `backup_dir`), `docker-compose.customer.yml`, `docker-compose.customer.gpu.yml`,
+  `Dockerfile`, `Dockerfile.gpu`.
+
+**What happens.** `_backup_candidates()` returns
+`[root/"backups", root/"data"/"backups"]` and `backup_dir()` returns the **first** one it
+can create and write a probe file into. On the shipped customer deployment:
+
+| Fact | Verified |
+|---|---|
+| `backups` is mounted in **no** compose file | `grep -l backups docker-compose*.yml` returns nothing |
+| `DOCKING_PRO_ROOT=/app` | twice in each of `docker-compose.customer.yml` and `docker-compose.customer.gpu.yml` |
+| `./data:/app/data` **is** mounted | both files, both services |
+| No `USER` in either image | `Dockerfile`, `Dockerfile.gpu` — so the container runs as root |
+
+So `/app/backups` is first, it is writable because nothing stops it being writable, and
+`backup_dir()` therefore **always** returns it. The persistent `/app/data/backups` — which
+*is* a bind mount to the host — is never reached. Every backup made through
+`POST /ui/backup-projects` lands in the container's own writable layer.
+
+That layer does not survive the container being **removed**, and `docker compose down`
+removes it. **This is not only an upgrade path — it is the ordinary stop path**, found
+2026-12-20 while writing this entry up:
+
+- `stop-desktop.sh:22` — `docker compose ... down`. A script whose **entire purpose** is
+  stopping the app. This is the strongest case: nobody can argue it is an unusual thing to
+  run.
+- `start.bat:136-138` — `echo Press any key to stop services (docker compose down)...` /
+  `pause >nul` / `docker compose -f %COMPOSE_FILE% down`. The primary Windows launcher
+  tears the container down on a keypress, and says so on screen in words the user will not
+  connect to their backups.
+- `start.sh:348`, `:350`, `:479` — all three print `docker compose ... down` as **the
+  documented way to stop**, so the instruction the user is given is the same on every
+  platform.
+- `update-from-pack.sh:77` and `update-from-pack.bat:97` — the two upgrade paths, and
+  **both reassure the operator about backups immediately after the teardown**:
+  `update-from-pack.sh:79` prints `Copying app files (keeping .env, workspaces, runs,
+  results, backups)...` two lines after the `down`, with the exclusion list at `:80`;
+  `update-from-pack.bat` prints `Keeping workspaces, runs, results, backups, and .env`
+  three lines after its own, with the `robocopy /XD` exclusion next. Both are telling the
+  truth about the **host** folder, and the operator cannot tell that from their API-made
+  backup surviving.
+- `refresh.sh:21` then `:27` — `down`, then `up -d --build --force-recreate`.
+
+**So there is no supported way to stop or upgrade this application that preserves an
+API-created backup.** That does not change the severity — reachability below still governs
+— but it removes any reading in which this is a corner case.
+
+**The failure is not silent; it is reassuring, which is worse.** There are **three** places
+where the product actively tells the operator their backups are fine:
+`update-from-pack.sh:79`, `update-from-pack.bat:97`, and `GET /ui/backup-status`. Each is
+individually truthful — the host folder really is kept, and the zip really does exist at
+the moment status is called. An operator who goes looking for confirmation **finds it**,
+twice on the upgrade path and once in the API. That is the characterisation to lead with,
+not the deletion itself.
+
+**That a removed container's writable layer does not survive is Docker semantics, not a
+claim about this repository; every step above it is a fact about these files.**
+
+Meanwhile `GET /ui/backup-status` goes on reporting that backup as the latest good one
+right up until the container is replaced — so the failure mode is not merely "the backup
+is gone", it is "the product said you had one".
+
+**Mitigating, and the reason this is not catastrophic today:** `POST /ui/backup-projects`
+has **no in-product caller at all** — it appears once in `src/` as its own route
+definition (`backup_routes.py:202`), and `web/src/pages/ExportPage.tsx:565` tells the user
+to "close the app and double-click `backup-projects.bat` in the install folder" instead.
+The launcher writes to the host `backups/` folder, which is fine. So in practice a
+customer's real backups are safe, and this bites whoever calls the API directly.
+
+**Before acting on this, verify the one step nobody has.** Every claim above is static and
+was checked twice, by two sessions, against these files. The single step neither could
+check is the one the whole finding rests on: **that a removed container's writable layer
+does not persist.** It is ordinary Docker behaviour and neither of us doubts it, but it has
+not been exercised. Two sessions tried independently and both were stopped the same way:
+the Docker client is installed at `/c/Program Files/Docker/Docker/resources/bin/docker`,
+but `docker info` **hangs** — killed at 10 s here, at 20 s with exit 124 and no output on
+either stream there. Not an error: the daemon is not running. Neither session started
+Docker Desktop to get around it, since that is a heavy, user-visible change to the
+machine.
+
+**The check does not need the Arene install, and should not use it.** A throwaway
+container from any stock image is enough:
+
+1. `docker run -d --name probe <any image> sleep 600`
+2. write a file inside it at a path that is **not** a mounted volume, e.g.
+   `docker exec probe sh -c 'echo x > /app-probe.txt'`
+3. `docker rm -f probe`, then start it again from the same image
+4. look for `/app-probe.txt`
+
+Thirty seconds, no compose stack, and no contact with the user's `workspaces`, `runs`,
+`results` or `backups`. That is a safer instruction to leave behind than "run
+`docker compose down` on your install and restart it", which would stop a running
+deployment and, on a shared machine, disturb whatever else is using it.
+
+Do this before writing any fix. The persuasive thing about this entry is the density of
+verified detail, and **that density is itself a risk**: it makes the conclusion feel checked
+when one load-bearing premise is not. A reader who has seen thirty verified facts does not
+go looking for the thirty-first. It would be a poor outcome if the only unverified step in
+a carefully checked finding were the wrong one.
+
+**Fix — and one trap worth reading before starting.** Prefer a **persistent** candidate
+rather than the first writable one.
+
+- A **writability probe cannot distinguish the two candidates, because both are
+  writable** — that is precisely why the current code picks the wrong one. The test has to
+  be for persistence (a bind mount / different device), not for writability.
+- **Do not simply reorder the list.** On a host-rooted install (`run_local.sh`,
+  `DOCKING_PRO_ROOT=<install>`) `root/backups` is the *correct* location and is the folder
+  the `backup-projects` launchers share; moving that install to `data/backups` would
+  strand its existing zips and break that relationship.
+- The variant with no behavioural risk is to **mount `./backups`** in both customer compose
+  files, at the cost of a compose change customers must pull. The few-lines variant is to
+  detect persistence and prefer it, leaving the host-rooted path alone.
+
+**Adjacent, same function, separate concern:** `last_backup_status()` globs
+`arene-projects-*.zip` across both candidates, so it reports whichever zip is newest
+regardless of which tool wrote it. It does not misattribute the *contents* —
+`describes_latest` gates `scope` and `stations` on the sidecar filename matching the zip
+being reported — but it does report a file whose writer it cannot identify.
+
+**Provenance.** Found while reviewing
+[#24](https://github.com/arene19/docking-pro-pipeline/pull/24)'s retention defaults; it is
+not #24's bug and was deliberately kept out of that PR. Pre-existing on `main`.
