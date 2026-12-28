@@ -305,3 +305,33 @@ def test_paragraph_says_unrecorded_for_a_manifest_without_the_record(station) ->
     assert "was not\nrecorded" in text or "was not recorded" in text, (
         f"paragraph: {text.splitlines()[0]}"
     )
+
+
+def test_the_outcome_arguments_are_required_not_defaulted() -> None:
+    """The outcome must not be omittable.
+
+    Two tests already on main called ``_build_ligand_prep_summary`` without the
+    outcome and broke with a TypeError when it was added. The cheap repair is a
+    default, and it is the wrong one: this function builds the manifest's
+    ``ligand_prep`` block, and the manifest is the record of what the run DID.
+    An optional outcome is an outcome that can go missing, and a caller that
+    says nothing would be recorded as having run no protonation -- a positive
+    claim assembled from an absent argument, which is the defect this whole
+    change exists to remove.
+
+    Required is loud: a caller that has not decided gets a TypeError at the
+    call, not a wrong sentence in a manuscript. This test exists so that a
+    future TypeError is not silenced by adding ``= False`` here.
+    """
+    import inspect
+
+    from docking_pro.pipeline.orchestrator import _build_ligand_prep_summary
+
+    params = inspect.signature(_build_ligand_prep_summary).parameters
+    for name in ("protonation_requested", "protonation_skipped"):
+        assert name in params, f"{name} is gone from the signature"
+        assert params[name].default is inspect.Parameter.empty, (
+            f"{name} has acquired a default. If an older call site is failing, "
+            "pass the outcome it actually had -- do not let it be omitted."
+        )
+        assert params[name].kind is inspect.Parameter.KEYWORD_ONLY, name
