@@ -56,6 +56,14 @@ say() { echo "[export-rootfs] $*"; }
 export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL='*'
 
+# Those two switch the conversion off for EVERY argument, which is what the
+# container side needs and what the host side must then do for itself: docker
+# is a Windows program and cannot stat a path like /c/Users/... or /tmp/x. Pass
+# host-side arguments through this and leave `container:/path` alone.
+hostpath() {
+  if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi
+}
+
 bash "${here}/write-image-env.sh" "${image}" "${workdir}/arene-env"
 
 if [ "${apply_setup}" -eq 1 ]; then
@@ -65,7 +73,7 @@ if [ "${apply_setup}" -eq 1 ]; then
   docker create --name "${container}" --entrypoint bash "${image}" \
     -c 'set -e; ARENE_SERVE_SRC=/tmp/arene/serve.sh ARENE_INIT_SRC=/tmp/arene/init-data.sh bash /tmp/arene/distro-setup.sh; rm -rf /tmp/arene' \
     >/dev/null
-  docker cp "${here}" "${container}:/tmp/arene" >/dev/null
+  docker cp "$(hostpath "${here}")" "${container}:/tmp/arene" >/dev/null
   say "running distro-setup.sh inside ${container}"
   docker start -a "${container}"
   [ "$(docker inspect -f '{{.State.ExitCode}}' "${container}")" = "0" ] \
@@ -74,7 +82,7 @@ else
   docker create --name "${container}" "${image}" >/dev/null
 fi
 
-docker cp "${workdir}/arene-env" "${container}:/etc/arene/env" >/dev/null
+docker cp "$(hostpath "${workdir}/arene-env")" "${container}:/etc/arene/env" >/dev/null
 say "wrote /etc/arene/env into ${container}"
 
 # `docker export` drops the image id as well as the ENV, and the release gate
@@ -92,7 +100,7 @@ cat > "${workdir}/rootfs.json" <<JSON
   "exported_by": "scripts/wsl/export-rootfs.sh"
 }
 JSON
-docker cp "${workdir}/rootfs.json" "${container}:/etc/arene/rootfs.json" >/dev/null
+docker cp "$(hostpath "${workdir}/rootfs.json")" "${container}:/etc/arene/rootfs.json" >/dev/null
 say "recorded ${image_id} in /etc/arene/rootfs.json"
 
 mkdir -p "$(dirname "${out}")"
