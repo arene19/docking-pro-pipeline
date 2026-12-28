@@ -234,6 +234,17 @@ a future held-out figure may read a little high for reasons that have nothing
 to do with any lever. Redrawing the split after seeing that would be worse
 than saying it.
 
+**The seal is enforced in code, not remembered.** `refuse_held_out` raises on
+any held-out id and is **not skippable**: it runs at docking time regardless of
+`skip_split_guard`, which exists only to let a stubbed run skip tuning-membership
+bookkeeping, and again inside `summarize_arm`, because a *rate* is what leaks and
+an arm file can arrive from another machine, an older harness or a hand edit that
+the docking-time guard never sees. Three tests pin it. The reason it is a
+mechanism rather than a sentence: the property being protected is destroyed
+quietly - one exploratory run, or one lever chosen because it looked better
+there, and the subset stops being held out while still being called held out,
+with nothing visible from the outside.
+
 **Held-out is UNMEASURED and stays that way.** Running it is the benchmark
 itself: it is a single run, it is the owner's machine time to spend, and a
 held-out set measured twice is a tuning set. `assert_tuning_only()` raises on

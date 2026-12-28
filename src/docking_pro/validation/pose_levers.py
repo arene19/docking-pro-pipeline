@@ -104,6 +104,43 @@ def load_split(name: str = "casf2013_pose_v1_split") -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def refuse_held_out(
+    pdb_ids: Iterable[str], split: dict[str, Any] | None = None
+) -> list[str]:
+    """Raise if any id belongs to the held-out subset.  Never skippable.
+
+    Separate from :func:`assert_tuning_only` because the two checks protect
+    different things and only one of them is ever safe to bypass.  "Is this id
+    in the tuning list?" is bookkeeping, and a caller with a stub or a
+    hand-built payload has honest reasons to skip it.  "Is this id held out?" is
+    the seal on the only subset that can carry a published number, and there is
+    no legitimate reason to skip it - so it is enforced on its own, including on
+    the paths that skip the other check.
+
+    The held-out 58 are 58 complexes across 58 proteins, one per system, which
+    makes them the one part of this set where a binomial interval is defensible
+    (see the decision document, section 4.1).  That property is destroyed
+    quietly: one exploratory run, or one lever chosen because it looked better
+    there, and the subset stops being held out while still being called held
+    out.  Nobody sees that from the outside, which is exactly why it is checked
+    here rather than remembered.
+    """
+    split = split or load_split()
+    held_out = {str(p).upper() for p in split["held_out"]}
+    wanted = [str(p).upper() for p in pdb_ids]
+    leaked = sorted({p for p in wanted if p in held_out})
+    if leaked:
+        raise ValueError(
+            "Refusing to touch the HELD-OUT subset: "
+            f"{', '.join(leaked)}. These complexes must stay unmeasured until "
+            "that benchmark is authorised and its configuration frozen in "
+            "advance; measuring them here would turn the only "
+            "independence-clean subset into a second tuning set while it was "
+            "still being called held out."
+        )
+    return wanted
+
+
 def assert_tuning_only(pdb_ids: Iterable[str], split: dict[str, Any] | None = None) -> list[str]:
     """Refuse any id that is not in the tuning subset.
 
@@ -114,14 +151,7 @@ def assert_tuning_only(pdb_ids: Iterable[str], split: dict[str, Any] | None = No
     """
     split = split or load_split()
     tuning = {str(p).upper() for p in split["tuning"]}
-    held_out = {str(p).upper() for p in split["held_out"]}
-    wanted = [str(p).upper() for p in pdb_ids]
-    leaked = sorted({p for p in wanted if p in held_out})
-    if leaked:
-        raise ValueError(
-            "Refusing to run: these complexes are in the HELD-OUT subset and must stay "
-            f"unmeasured until that benchmark is authorised: {', '.join(leaked)}"
-        )
+    wanted = refuse_held_out(pdb_ids, split)
     unknown = sorted({p for p in wanted if p not in tuning})
     if unknown:
         raise ValueError(
@@ -366,7 +396,10 @@ def run_arm(
     from docking_pro.validation.receptor_validation import validate_target_redocking
     from docking_pro.workflow.run_manager import snapshot_environment_versions
 
-    wanted = [str(p).upper() for p in pdb_ids]
+    # The held-out refusal runs whatever skip_split_guard says: that flag
+    # exists so a stubbed or hand-built run can skip the tuning-membership
+    # bookkeeping, not so anything can reach the sealed subset.
+    wanted = refuse_held_out(pdb_ids)
     if not skip_split_guard:
         wanted = assert_tuning_only(wanted)
     benchmark_set = load_benchmark_set(set_name)
@@ -1031,7 +1064,17 @@ def clopper_pearson_interval(
 
 
 def summarize_arm(payload: dict[str, Any], policies: Sequence[str] = POLICIES) -> dict[str, Any]:
-    """Every selection policy scored against one arm's poses."""
+    """Every selection policy scored against one arm's poses.
+
+    Checked here as well as in :func:`run_arm`, because a *rate* is what leaks.
+    An arm file can arrive from anywhere - another machine, an older harness, a
+    hand edit - and the guard at docking time cannot see it.  This is the last
+    point before a held-out complex would become a published-looking number.
+    """
+    refuse_held_out(
+        [str(run.get("pdb_id", "")) for run in payload.get("runs", [])
+         if run.get("pdb_id")]
+    )
     results = {}
     for policy in policies:
         scored = score_policy(payload, policy)

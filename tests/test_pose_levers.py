@@ -928,6 +928,49 @@ def test_the_lever_table_prints_the_protein_count() -> None:
     assert "proteins" not in render_lever_table(summaries)
 
 
+def test_the_held_out_seal_cannot_be_skipped(split: dict, tmp_path: Path) -> None:
+    """``skip_split_guard`` exists so a stubbed run can skip tuning-membership
+    bookkeeping. It must not open a path to the sealed subset."""
+    from docking_pro.validation.pose_levers import run_arm
+
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        run_arm([split["held_out"][0]], arm="t", skip_split_guard=True,
+                checkpoint_path=tmp_path / "t.json")
+
+
+def test_a_rate_cannot_be_computed_from_a_held_out_complex(split: dict) -> None:
+    """The last gate before a number: an arm file can arrive from anywhere, and
+    the guard at docking time cannot see it."""
+    from docking_pro.validation.pose_levers import summarize_arm
+
+    payload = {
+        "arm": "smuggled",
+        "set": "casf2013_pose_v1",
+        "pdb_ids": [split["held_out"][0]],
+        "runs": [{
+            "pdb_id": split["held_out"][0],
+            "status": "pass",
+            "poses": [{"mode_index": 1, "vina_affinity": -9.0, "rmsd_angstrom": 0.5}],
+        }],
+    }
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        summarize_arm(payload)
+
+
+def test_the_refusal_names_the_complexes_and_says_why(split: dict) -> None:
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    first, second = split["held_out"][0], split["held_out"][1]
+    with pytest.raises(ValueError) as caught:
+        refuse_held_out([first, "10GS", second], split)
+    message = str(caught.value)
+    assert first in message and second in message
+    assert "10GS" not in message          # a tuning id is not accused
+    assert "frozen in advance" in message
+    # And it passes a pure-tuning list straight through, upper-cased.
+    assert refuse_held_out(["10gs"], split) == ["10GS"]
+
+
 # ---------------------------------------------------------------------------
 # The claims finding, checked rather than asserted in prose
 # ---------------------------------------------------------------------------
