@@ -214,6 +214,19 @@ def _run_spa_check(tmp_path: Path, tar_path: Path) -> int:
     ).returncode
 
 
+def test_spa_check_tells_cannot_read_apart_from_not_present(tmp_path: Path) -> None:
+    """Exit 4 is "could not determine"; 1 stays "no web/dist in this image".
+
+    Run against the probe this file extracts from the script, so the two verdicts
+    are pinned where they are produced rather than where they are interpreted.
+    """
+    broken = tmp_path / "broken.tar"
+    broken.write_bytes(b"not a tar archive")
+    assert _run_spa_check(tmp_path, broken) == 4, (
+        "an unreadable archive must not read as 'no React SPA'"
+    )
+
+
 def test_pack_check_rejects_a_gpu_image_without_web_dist(tmp_path: Path) -> None:
     """16#6: react_static.py names web/dist/index.html in an error string, and
     /app/src ships in the image, so the raw byte fallback passed a GPU image
