@@ -13,9 +13,21 @@ for what docking fundamentally cannot tell you, see
 > (see [Release gates](#release-gates-what-ci-will-not-let-you-lose)). What is
 > still unmeasured is listed under [Not yet measured](#not-yet-measured).
 >
-> The machine-readable form of every number on this page is
-> [`docs/validation/latest.json`](validation/latest.json) — cite that from a
-> benchmark pack or a script rather than parsing this Markdown.
+> **The machine-readable form of the docking-power, screening-power and
+> reproducibility results is**
+> [`docs/validation/latest.json`](validation/latest.json) (keys `docking_power`,
+> `screening_power`, `reproducibility`) — cite that from a benchmark pack or a
+> script rather than parsing this Markdown. It does **not** hold every number on
+> this page: [`scripts/publish_validation_results.py`](../scripts/publish_validation_results.py)
+> builds those three blocks and no others, so the
+> [screening wall clock (2026-12-28)](#results--screening-wall-clock-2026-12-28)
+> and the [Vinardo and consensus ranking](#vinardo-and-consensus-ranking--2026-12-26)
+> probe are absent from it. Cite those two from their own result files —
+> [`docs/validation/2026-12-28/`](validation/2026-12-28/) and
+> [`docs/validation/2026-12-26/`](validation/2026-12-26/) — or from this page.
+> Widening `latest.json` to cover them needs the generator extended; until that
+> happens, do not read a figure's absence from the file as "unmeasured", which
+> is what its own `citation_rules` reserve a `null` *value* for.
 
 ## Reproducing these numbers
 

@@ -101,7 +101,7 @@ Templates: `.env.customer.academic`, `.env.customer.pro`, `.env.customer.enterpr
 
 ## Upgrade path
 
-- **Academic → Pro:** Add a Pro license key and restart. Unlocks Vinardo and consensus scoring (no GPU needed), GNINA, ADMET, ensemble docking, REST API, and extended PLIP.
+- **Academic → Pro:** Add a Pro license key and restart. Unlocks Vinardo and consensus scoring (no GPU needed), GNINA (GPU edition only — the CPU image carries no GNINA binary), ADMET, ensemble docking, REST API, and extended PLIP.
 - **Pro → Enterprise:** Replace with an Enterprise license key. Adds cloud batch, audit trail, job webhooks, ELN/LIMS connectors, and team workspace.
 
 Contact your vendor for license keys and pricing at commercial launch: [arene.docking.support@gmail.com](mailto:arene.docking.support@gmail.com). This is also the destination linked from the in-app "Upgrade" call-to-action (`ui/components/upgrade_panel.py`).
