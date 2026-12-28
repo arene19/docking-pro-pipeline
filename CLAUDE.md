@@ -204,6 +204,19 @@ reading files.
   hardcoded base does not fail — it silently answers a different question**, and the answer
   flatters whatever you are testing. Verify the tree is what you think with
   `git log -1 --format='%P'`: the parents are the claim.
+- **`merge-base == origin/main` CANNOT TELL A MERGE FROM A REBASE, and in this repo one of
+  those is forbidden.** `git merge-base --is-ancestor origin/main <branch>` passes for both,
+  so it answers "is main in there" and never "how did it get in there".
+  **`git rev-list --merges origin/main..<branch>`** discriminates: a merge is listed, a
+  rebase lists nothing. On 2026-12-28 the master read a one-parent tip, found
+  `merge-base == 90f7c05`, and wrote into #155's merge body that the branch "sat linearly on
+  top of current main" — which describes a **rebase**, which this project forbids, from a
+  record whose own grandparent (`11e75e5`, parents `16b2cdb 90f7c05`, "Merge
+  remote-tracking branch 'origin/main' into HEAD") disproves it. The verdict was right and
+  the mechanism was assembled, one step short: the tip had one parent because the merge was
+  one commit back. **A merge body cannot be amended**, so that sentence is permanent in
+  main's history and the correction lives on the PR. Walk the parents until you reach main,
+  or run `--merges`; never narrate a shape from `merge-base` alone.
 - **A collect delta is evidence about a PR only when both legs share a base.** Otherwise
   count per file: `grep -c "tests/<file>\.py::"` over each collect leg. A per-file count
   survives a moved base; an aggregate does not.
@@ -340,6 +353,18 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   omit it.
 - **A pipe replaces the exit status.** `runner.sh | tail` reports tail's; a run that aborted
   with exit 9 was recorded as 0. Use `${PIPESTATUS[0]}` or do not pipe.
+- **A COMMAND SUBSTITUTION IN THE SAME LINE ALSO REPLACES `$?`.** `echo "[$(date)] exit: $?"`
+  reports the date's status, not your command's, because the substitution runs during the
+  same word expansion — so the line prints `0` whatever happened. Reproduced with controls:
+  `( false; echo "[$(date)] exit: $?" )` prints **0**; `( false; rc=$?; echo "$rc" )` prints
+  **1**; and `( false; echo "exit: $?" )` prints **1**, which isolates the cause to the
+  substitution rather than to `echo`. Three legs of a verification runner carried this, so
+  their `pytest exit: 0` lines were true by construction and evidence of nothing; the runs
+  stood only on pytest's own summary and an empty `-rf` list, which do not depend on the
+  exit code. **Capture `rc=$?` on its own line, before anything else runs.** Same family as
+  the pipe above: a status line nobody questioned, printing the reassuring value by
+  construction — and it was built by the chat recording that failure class, for the
+  verification it was recording it in.
 - **`git rev-parse --verify <ref>` before `--is-ancestor`.** A missing ref makes it fail, and
   `|| echo "not merged in"` then prints a confident false answer. **A non-existent ref fails
   in the direction of an answer.**
