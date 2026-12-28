@@ -8,7 +8,9 @@ Everything (RDKit, AutoDock Vina, PLIP, Open Babel, Meeko, Streamlit) runs insid
 
 ## Product tiers
 
-Controlled by **`DOCKING_PRO_TIER`** (set in `.env` or shell before `./start.sh`). Gate logic: [`src/docking_pro/licensing/tier_manager.py`](src/docking_pro/licensing/tier_manager.py).
+Granted by a **vendor-signed `DOCKING_PRO_LICENSE_KEY`** and nothing else. `DOCKING_PRO_TIER` names the tier an install is *set up for*; on its own it unlocks nothing, in a customer pack or in a development tree. No key means Academic. Gate logic: [`src/docking_pro/licensing/tier_manager.py`](src/docking_pro/licensing/tier_manager.py).
+
+Licences are **perpetual with paid annual updates**: a key's tier never expires, and its date ends the *update period* — releases built after it need a maintenance renewal to install (security and data-loss patch releases excepted). See `docs/VENDOR_LICENSE_KEYS.md`.
 
 | Value | Tier | Unlocks |
 |-------|------|---------|
@@ -16,15 +18,14 @@ Controlled by **`DOCKING_PRO_TIER`** (set in `.env` or shell before `./start.sh`
 | `pro`, `biotech`, `premium` | Pro | Vinardo + consensus ranking (CPU), GNINA AI rescoring (GPU edition only), P2Rank pockets, tautomers, ADMET dashboard, stereoisomer enum, run comparison, REST API |
 | `enterprise` | Enterprise | Slurm/AWS Batch cloud, audit trail PDF, compliance sidebar |
 
-**Customer/production installs:** Pro and Enterprise also require `DOCKING_PRO_LICENSE_KEY` (vendor-signed). Generate with `./scripts/generate-customer-license.sh pro`.
+Generate a key with `./scripts/generate-customer-license.sh pro [update-period-end]` (vendor only).
 
-The sidebar shows an **Academic / Pro / Enterprise** badge. If Pro features appear locked, restart with the tier set — changing env vars after start has no effect.
+The sidebar shows an **Academic / Pro / Enterprise** badge, and an install with no verified key says so on its first screen. If Pro features appear locked, check that `DOCKING_PRO_LICENSE_KEY` is in `.env` and restart — changing env vars after start has no effect.
 
-Persist Pro tier in `.env`:
+**Developers** get a paid tier without any shipped secret through the development launcher, which mints an in-process key the real verifier checks (exports made under it are marked *DEVELOPMENT LICENCE*):
 
 ```bash
-echo "DOCKING_PRO_TIER=pro" >> .env
-./start.sh
+python tests/dev_licensed_run.py pro -m streamlit run src/docking_pro/ui/app.py
 ```
 
 ---
