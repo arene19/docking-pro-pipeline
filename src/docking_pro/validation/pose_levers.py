@@ -198,6 +198,7 @@ class ComplexRun:
     box_size: list[float] | None = None
     docked_pdbqt: str | None = None
     receptor_pdbqt: str | None = None
+    receptor_prep_tool: str | None = None
     raw_pdb: str | None = None
     native_smiles: str | None = None
     poses: list[PoseRecord] = field(default_factory=list)
@@ -503,6 +504,7 @@ def run_arm(
         if docked.is_file():
             run.docked_pdbqt = str(docked)
             run.receptor_pdbqt = _find_receptor_pdbqt(target_name)
+            run.receptor_prep_tool = read_prep_tool(run.receptor_pdbqt)
             try:
                 from docking_pro.validation.receptor_validation import (
                     resolve_native_ligand_chemistry,
@@ -591,7 +593,7 @@ def _arm_payload(
     from docking_pro.workflow.run_manager import snapshot_environment_versions
 
     completed = datetime.now(timezone.utc)
-    return {
+    payload = {
         "schema_version": 1,
         "arm": arm,
         "set": set_name,
@@ -615,8 +617,21 @@ def _arm_payload(
             "success_rmsd_angstrom": SUCCESS_RMSD_ANGSTROM,
         },
         "environment": snapshot_environment_versions(),
+        # The thread count Vina actually got.  DEFAULT_DOCKING_PARAMS ships
+        # n_cpu: null, which Vina reads as "every core I can see", so the
+        # effective number is a property of the box and the container's cpu
+        # allocation and not of the configuration - two runs with byte-identical
+        # settings can differ here.  Vina seeds its random stream per thread, so
+        # this is the one unrecorded input that can move a pose while every
+        # version string stays equal.  Recorded, not inferred.
+        "effective_n_cpu": effective_n_cpu(
+            {**DEFAULT_DOCKING_PARAMS, **(dock_overrides or {})}.get("n_cpu")
+        ),
+        "prep_tool_tally": None,  # filled below, once every run is in
         "runs": [r.as_dict() if isinstance(r, ComplexRun) else r for r in runs],
     }
+    payload["prep_tool_tally"] = prep_tool_tally(payload)
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -890,6 +905,73 @@ def select_pose(run: dict[str, Any], policy: str) -> int | None:
 POLICIES = (
     "vina_top", "vinardo_top", "consensus", "valid_vina_top", "valid_consensus", "oracle",
 )
+
+
+def visible_cpu_count() -> int | None:
+    """Cores this process may actually run on, affinity included."""
+    try:
+        return len(os.sched_getaffinity(0))  # type: ignore[attr-defined]
+    except AttributeError:
+        return os.cpu_count()
+
+
+def effective_n_cpu(configured: int | None) -> dict[str, Any]:
+    """What Vina will really use, beside what the configuration asked for."""
+    visible = visible_cpu_count()
+    return {
+        "configured": configured,
+        "visible_to_process": visible,
+        "effective": int(configured) if configured else visible,
+        "source": "config" if configured else "cpu_count",
+    }
+
+
+#: Sidecar the receptor-prep step writes beside every ``.pdbqt`` it produces,
+#: REPLACING that extension (``orchestrator.py``: ``with_suffix``).
+PREP_TOOL_SIDECAR_SUFFIX = ".prep_tool.json"
+
+
+def read_prep_tool(receptor_pdbqt: str | None) -> str | None:
+    """Which tool actually prepared this receptor, from the pipeline's own record.
+
+    Not inferred and not assumed: ``protein_prep`` writes
+    ``<receptor>.prep_tool.json`` beside each PDBQT with a ``tool`` key, because
+    the three-tier fallback (Meeko -> ADFR -> OpenBabel) picks per receptor at
+    run time from what is on PATH.  Two runs of the same arm on the same box can
+    therefore use different tools for the same receptor, and nothing in an RMSD
+    says which.
+
+    This is recorded per complex in every arm because the alternative is
+    reconstructing it afterwards from file mtimes and image history, which is
+    what made the 2026-12-06 comparison expensive.  ``None`` when there is no
+    sidecar - never a guess, and never "meeko" as a default, since defaulting to
+    the best tier is exactly the error that would hide a silent fallback.
+    """
+    if not receptor_pdbqt:
+        return None
+    # ``with_suffix``, not ``path + suffix``: ``orchestrator`` writes
+    # ``expected_pdbqt.with_suffix(".prep_tool.json")``, so the sidecar REPLACES
+    # the ``.pdbqt`` extension.  Appending instead looks right, matches a
+    # hand-made fixture, and silently finds nothing on a real workspace - which
+    # is how the first version of this function reported 36 unrecorded
+    # receptors next to 36 sidecars that were sitting right there.
+    side = Path(receptor_pdbqt).with_suffix(PREP_TOOL_SIDECAR_SUFFIX)
+    if not side.is_file():
+        return None
+    try:
+        tool = json.loads(side.read_text(encoding="utf-8")).get("tool")
+    except (OSError, ValueError):
+        return None
+    return str(tool) if tool else None
+
+
+def prep_tool_tally(payload: dict[str, Any]) -> dict[str, int]:
+    """How many receptors each tool prepared in this arm, unknowns included."""
+    tally: dict[str, int] = {}
+    for run in payload.get("runs", []):
+        key = run.get("receptor_prep_tool") or "unrecorded"
+        tally[key] = tally.get(key, 0) + 1
+    return dict(sorted(tally.items()))
 
 
 def count_protein_systems(

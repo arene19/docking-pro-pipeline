@@ -1096,3 +1096,104 @@ def test_the_lever_table_names_the_estimator_it_prints() -> None:
     summaries[0]["policies"]["vina_top"]["success_rate_ci95_estimator"] = "Clopper-Pearson"
     table = render_lever_table(summaries)
     assert "(Clopper-Pearson)" in table
+
+
+# ---------------------------------------------------------------------------
+# What prepared each receptor, and how many threads Vina got.  Both were
+# unrecorded in the 2026-12-06 run and in my own baseline arm, and between them
+# they are the whole difference between "the number did not reproduce" and
+# "a different pipeline was measured".
+
+
+def test_the_prep_tool_is_read_from_the_pipelines_own_sidecar(tmp_path: Path) -> None:
+    from docking_pro.validation.pose_levers import read_prep_tool
+
+    receptor = tmp_path / "lever_baseline_1H23_allchains_protonated.pdbqt"
+    receptor.write_text("ATOM\n", encoding="utf-8")
+    assert read_prep_tool(str(receptor)) is None          # no sidecar: say so
+
+    # The sidecar REPLACES the .pdbqt extension. Writing it at the appended
+    # path - receptor.pdbqt.prep_tool.json - is the mistake the first version of
+    # this function made, and a fixture built the same wrong way agrees with it,
+    # so pin the wrong path as NOT read before pinning the right one as read.
+    wrong = Path(str(receptor) + ".prep_tool.json")
+    wrong.write_text(json.dumps({"tool": "meeko"}), encoding="utf-8")
+    assert read_prep_tool(str(receptor)) is None
+    wrong.unlink()
+
+    side = receptor.with_suffix(".prep_tool.json")
+    side.write_text(json.dumps({"tool": "adfr", "heterogens_stripped": []}), encoding="utf-8")
+    assert read_prep_tool(str(receptor)) == "adfr"
+    # Never a guess and never a default to the best tier: a silent fallback must
+    # not come back looking like Meeko.
+    side.write_text("{not json", encoding="utf-8")
+    assert read_prep_tool(str(receptor)) is None
+    side.write_text(json.dumps({"heterogens_stripped": []}), encoding="utf-8")
+    assert read_prep_tool(str(receptor)) is None
+    assert read_prep_tool(None) is None
+
+
+def test_the_tally_counts_unrecorded_receptors_too() -> None:
+    from docking_pro.validation.pose_levers import prep_tool_tally
+
+    payload = {"runs": [{"receptor_prep_tool": "meeko"}, {"receptor_prep_tool": "adfr"},
+                        {"receptor_prep_tool": "meeko"}, {"pdb_id": "1H23"}]}
+    assert prep_tool_tally(payload) == {"adfr": 1, "meeko": 2, "unrecorded": 1}
+
+
+def test_effective_n_cpu_separates_what_was_asked_from_what_vina_gets() -> None:
+    from docking_pro.validation.pose_levers import effective_n_cpu, visible_cpu_count
+
+    pinned = effective_n_cpu(4)
+    assert pinned["configured"] == 4 and pinned["effective"] == 4
+    assert pinned["source"] == "config"
+    # The shipped default is null, and that is the case that cannot be read off
+    # the configuration at all.
+    shipped = effective_n_cpu(None)
+    assert shipped["configured"] is None
+    assert shipped["source"] == "cpu_count"
+    assert shipped["effective"] == visible_cpu_count()
+    assert shipped["effective"] is not None and shipped["effective"] >= 1
+
+
+def test_the_arm_payload_really_carries_both(monkeypatch, tmp_path: Path) -> None:
+    """Exercised through the builder, not read off the source.
+
+    The first version of this recording was a line after ``return {`` - correct
+    to read, never executed, and every arm file would have carried
+    ``prep_tool_tally: None`` while the tests stayed green.  So the assertion
+    that matters is on the dict the builder hands back.
+    """
+    from datetime import datetime, timezone
+
+    from docking_pro.validation import pose_levers as pl
+
+    receptor = tmp_path / "lever_x_1H23_allchains_protonated.pdbqt"
+    receptor.write_text("ATOM\n", encoding="utf-8")
+    receptor.with_suffix(".prep_tool.json").write_text(
+        json.dumps({"tool": "adfr"}), encoding="utf-8"
+    )
+    run = pl.ComplexRun(pdb_id="1H23", status="pass")
+    run.receptor_pdbqt = str(receptor)
+    run.receptor_prep_tool = pl.read_prep_tool(run.receptor_pdbqt)
+
+    payload = pl._arm_payload(
+        arm="x", set_name="casf2013_pose_v1", wanted=["1H23"], runs=[run],
+        started=datetime.now(timezone.utc), started_monotonic=0.0, padding=4.0,
+        box_offset_angstrom=0.0, box_offset_axis="x", force_cubic_size=None,
+        dock_overrides=None, prep_overrides=None, workflow=None, complete=True,
+    )
+    assert payload["prep_tool_tally"] == {"adfr": 1}
+    assert payload["runs"][0]["receptor_prep_tool"] == "adfr"
+    assert payload["effective_n_cpu"]["source"] == "cpu_count"
+
+    pinned = pl._arm_payload(
+        arm="x", set_name="casf2013_pose_v1", wanted=["1H23"], runs=[run],
+        started=datetime.now(timezone.utc), started_monotonic=0.0, padding=4.0,
+        box_offset_angstrom=0.0, box_offset_axis="x", force_cubic_size=None,
+        dock_overrides={"n_cpu": 1}, prep_overrides=None, workflow=None, complete=True,
+    )
+    assert pinned["effective_n_cpu"] == {
+        "configured": 1, "visible_to_process": pl.visible_cpu_count(),
+        "effective": 1, "source": "config",
+    }

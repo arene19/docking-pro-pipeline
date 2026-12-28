@@ -458,16 +458,81 @@ the 19 is 0.023 A, so most complexes are stable and a few are not.
 **The pass count on the published 19 therefore moves by two complexes between
 runs of the same code on the same inputs - about ten percentage points at
 n=19.** Any lever whose effect is smaller than that cannot be distinguished
-from noise on this subset, however carefully it is measured. The leading
-suspect is `n_cpu: null`, the shipped default: Vina partitions its search
-across threads, so the thread count participates in the random stream and a
-fixed seed does not pin the result across machines or loads. That is a
-hypothesis with a cheap test - the same handful of complexes twice at
-`n_cpu=1` and twice at the default - and it should be the first thing the next
-window runs, because until the noise floor is known, no lever number on this
-set means anything. It is also a product question in its own right: a published
-accuracy figure that a customer cannot reproduce on their own machine is a
-support problem, not just a statistical one.
+from noise on this subset, however carefully it is measured.
+
+#### It is not nondeterminism in the code: December repeated itself exactly
+
+`docs/validation/2026-12-06/default_results.json` and
+`default_repeat_results.json` are two runs of the same 19, eleven minutes apart
+on the same box (15:51:48Z and 16:02:44Z). Compared outcome by outcome: same 20
+ids, `settings` equal, `environment` equal, and **every RMSD agrees to three
+decimals** - 4TMN at 3.481 and 1H23 at 2.570 included. Both ran `n_cpu: null`,
+so both took `cpu_count()` on one machine: the same count.
+
+So the pipeline was bit-reproducible in December, and whatever moves 3 of 19
+today is not a per-run coin flip. **A repeat at a fixed thread count is
+therefore the one experiment that cannot discriminate here** - it is the case
+that already agreed. The informative axis is *varying* the count, which is what
+the next window runs.
+
+#### And it is not the receptor-preparation path either - measured, not assumed
+
+`VALIDATION.md:443-460`, written before any of this, records that Meeko prep
+failed on five of the nineteen receptors (1BCU, 1E66, 1GPK, 1H23, 1HNN) and
+fell back to OpenBabel because ADFR was absent from the image, and concludes
+that "the 2026-12-06 docking-power figures were measured on a weaker
+preparation path than the product now ships" - so 78.9 % should be read as a
+floor. 1H23 is on that list and is one of the three complexes that moved, which
+makes prep drift the obvious explanation.
+
+It is not the explanation, and the pipeline's own records say so. Receptor prep
+writes `<receptor>.prep_tool.json` beside every PDBQT naming the tool that won
+the three-tier fallback. Read back for this arm (now recorded per complex in
+the arm file itself, `prep_tool_tally`):
+
+| | Dec 2026-12-06 | this arm | top-pose RMSD |
+|---|---|---|---|
+| 1BCU | OpenBabel | **Meeko** | 0.067 -> 0.067 |
+| 1GPK | OpenBabel | **ADFR** | 0.188 -> 0.188 |
+| 1E66 | OpenBabel | **ADFR** | 0.226 -> 0.225 |
+| 1HNN | OpenBabel | **ADFR** | 1.125 -> 1.134 |
+| 1H23 | OpenBabel | **ADFR** | 2.570 -> 3.910 |
+| the other 14 | Meeko | Meeko | 11 of 14 within 0.05 |
+
+**All five receptors that fell back to OpenBabel were prepared by a better tool
+this time - exactly as `VALIDATION.md` predicted - and four of the five did not
+move at all**, three of them agreeing to three decimals. An identical RMSD to
+three decimals from a differently-prepared receptor is the strongest form the
+answer can take: the prep upgrade reached these complexes and changed nothing
+about where the ligand lands.
+
+Two consequences, and they point opposite ways:
+
+1. **The prep upgrade bought no accuracy on this set.** Not one of the five
+   changed its pass/fail verdict. The two complexes that flipped a miss into a
+   pass, 4TMN and 10GS, were prepared by **Meeko in both runs** - same tool,
+   same inputs, different answer. So the upgrade cannot explain the improvement
+   it would have been credited with. `VALIDATION.md`'s "floor" reading is
+   sound as caution and wrong as prediction, at least here; that is worth
+   recording where it was written, once this arm is not the only evidence.
+2. **The movement still needs a cause, and prep is no longer a candidate for
+   it.** `rdkit 2025.09.6`, `meeko 0.7.1`, `vina 1.2.7` and `obabel 3.2.1` are
+   byte-identical between the two runs' `environment` blocks, so library drift
+   is out too. What is left unrecorded in both runs is the thread count - and
+   the three that moved were December's three worst poses (3.481, 2.929,
+   2.570), which is where a changed random stream would show and nowhere else.
+
+That is a hypothesis, not a finding, and it is named as one. The test is
+**different** counts, not repeats: 4TMN, 10GS and 1H23 against two stable
+controls, at `n_cpu` 1, 4 and 16, plus one repeat at a fixed count to confirm
+in this container what December showed in that one. Arms now record
+`effective_n_cpu` - what the configuration asked for *and* what the process can
+actually see - because with the shipped `n_cpu: null` the two differ and only
+the second one reaches Vina.
+
+It is also a product question in its own right: a published accuracy figure
+that a customer cannot reproduce on their own machine is a support problem, not
+just a statistical one.
 
 **Why this reorders the whole study.** Every lever number on this set is, until
 the floor is measured, *unfalsifiable*: a lever that moves the count by one

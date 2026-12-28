@@ -405,7 +405,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 4.17
+   "validity_seconds": 4.17,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_10GS_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1BCU",
@@ -723,7 +725,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 0.74
+   "validity_seconds": 0.74,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1BCU_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1E66",
@@ -783,7 +787,9 @@
    ],
    "evaluated": true,
    "n_poses": 1,
-   "validity_seconds": 0.68
+   "validity_seconds": 0.68,
+   "receptor_prep_tool": "adfr",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1E66_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1F8B",
@@ -1083,7 +1089,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.34
+   "validity_seconds": 1.34,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1F8B_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1F8C",
@@ -1383,7 +1391,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.3
+   "validity_seconds": 1.3,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1F8C_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1F8D",
@@ -1683,7 +1693,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.26
+   "validity_seconds": 1.26,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1F8D_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1GPK",
@@ -1977,7 +1989,9 @@
    ],
    "evaluated": true,
    "n_poses": 8,
-   "validity_seconds": 1.05
+   "validity_seconds": 1.05,
+   "receptor_prep_tool": "adfr",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1GPK_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1H23",
@@ -2277,7 +2291,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 4.76
+   "validity_seconds": 4.76,
+   "receptor_prep_tool": "adfr",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1H23_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1HFS",
@@ -2577,7 +2593,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 10.24
+   "validity_seconds": 10.24,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1HFS_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1HNN",
@@ -2847,7 +2865,9 @@
    ],
    "evaluated": true,
    "n_poses": 8,
-   "validity_seconds": 1.77
+   "validity_seconds": 1.77,
+   "receptor_prep_tool": "adfr",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1HNN_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1LOL",
@@ -3147,7 +3167,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.29
+   "validity_seconds": 1.29,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1LOL_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1LOQ",
@@ -3447,7 +3469,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.28
+   "validity_seconds": 1.28,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1LOQ_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1LOR",
@@ -3747,7 +3771,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.18
+   "validity_seconds": 1.18,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1LOR_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1NVQ",
@@ -3867,7 +3893,9 @@
    ],
    "evaluated": true,
    "n_poses": 3,
-   "validity_seconds": 2.13
+   "validity_seconds": 2.13,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1NVQ_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1O3F",
@@ -4185,7 +4213,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.5
+   "validity_seconds": 1.5,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1O3F_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1OS0",
@@ -4485,7 +4515,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 3.77
+   "validity_seconds": 3.77,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1OS0_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1OYT",
@@ -4785,7 +4817,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 2.24
+   "validity_seconds": 2.24,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1OYT_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1PS3",
@@ -5085,7 +5119,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 0.77
+   "validity_seconds": 0.77,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1PS3_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1Q8T",
@@ -5385,7 +5421,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.42
+   "validity_seconds": 1.42,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1Q8T_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1Q8U",
@@ -5730,7 +5768,9 @@
    ],
    "evaluated": false,
    "n_poses": 9,
-   "validity_seconds": 1102.74
+   "validity_seconds": 1102.74,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1Q8U_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1SLN",
@@ -6030,7 +6070,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 4.46
+   "validity_seconds": 4.46,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1SLN_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "1YC1",
@@ -6348,7 +6390,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.97
+   "validity_seconds": 1.97,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_1YC1_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "2BRB",
@@ -6634,7 +6678,9 @@
    ],
    "evaluated": true,
    "n_poses": 8,
-   "validity_seconds": 1.37
+   "validity_seconds": 1.37,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_2BRB_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "2D1O",
@@ -6934,7 +6980,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 4.27
+   "validity_seconds": 4.27,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_2D1O_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "2G70",
@@ -7234,7 +7282,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 2.41
+   "validity_seconds": 2.41,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_2G70_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "2GSS",
@@ -7552,7 +7602,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.18
+   "validity_seconds": 1.18,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_2GSS_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "2OBF",
@@ -7762,7 +7814,9 @@
    ],
    "evaluated": true,
    "n_poses": 6,
-   "validity_seconds": 0.91
+   "validity_seconds": 0.91,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_2OBF_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "2XDL",
@@ -8080,7 +8134,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.02
+   "validity_seconds": 1.02,
+   "receptor_prep_tool": "adfr",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_2XDL_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "2YKI",
@@ -8170,7 +8226,9 @@
    ],
    "evaluated": true,
    "n_poses": 2,
-   "validity_seconds": 1.24
+   "validity_seconds": 1.24,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_2YKI_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "3AG9",
@@ -8470,7 +8528,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 19.42
+   "validity_seconds": 19.42,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_3AG9_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "3D4Z",
@@ -8770,7 +8830,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 1.29
+   "validity_seconds": 1.29,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_3D4Z_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "3EJR",
@@ -9070,7 +9132,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 2.12
+   "validity_seconds": 2.12,
+   "receptor_prep_tool": "adfr",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_3EJR_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "3FCQ",
@@ -9388,7 +9452,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 0.6
+   "validity_seconds": 0.6,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_3FCQ_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "3JVS",
@@ -9706,7 +9772,9 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 2.25
+   "validity_seconds": 2.25,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_3JVS_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "3UTU",
@@ -9976,7 +10044,9 @@
    ],
    "evaluated": true,
    "n_poses": 8,
-   "validity_seconds": 5.39
+   "validity_seconds": 5.39,
+   "receptor_prep_tool": "adfr",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_3UTU_allchains_protonated.pdbqt"
   },
   {
    "pdb_id": "4TMN",
@@ -10279,11 +10349,18 @@
    ],
    "evaluated": true,
    "n_poses": 9,
-   "validity_seconds": 4.17
+   "validity_seconds": 4.17,
+   "receptor_prep_tool": "meeko",
+   "receptor_pdbqt_backfilled": "workspaces/_pose_levers/pdbqt_receptors/lever_baseline_4TMN_allchains_protonated.pdbqt"
   }
  ],
  "rescored_with": [
   "vinardo"
  ],
- "pose_validity_checker": "posebusters"
+ "pose_validity_checker": "posebusters",
+ "prep_tool_tally": {
+  "adfr": 7,
+  "meeko": 29
+ },
+ "prep_tool_backfilled": "receptor_prep_tool and receptor_pdbqt_backfilled were read after the run from the pipeline's own .prep_tool.json sidecars in workspaces/_pose_levers/pdbqt_receptors/, because this arm predates the _find_receptor_pdbqt fix (6a3c7b4) and stored receptor_pdbqt: null. Later arms record both at run time."
 }
