@@ -95,10 +95,14 @@ one parenthesis changes, nothing is withdrawn and nothing is re-measured.
 > **78.9 % (15/19 complexes, 13 protein systems; 95 % CI 54.4–93.9 %,
 > Clopper-Pearson)**
 
-Keep near it the part a reader cannot reconstruct alone: **three of the four
-misses share a protein system with a pass** — 10GS with 2GSS, 1H23 with 1E66
-and 1GPK, 1SLN with 1HFS — so the per-system picture is coarser than the
-per-complex table in both directions.
+**That interval is binomial, and it does not absorb the 13-systems problem.**
+Its extra width over Wilson's is the discreteness of the binomial and nothing
+else — it is not a clustering correction and must never be offered as one. No
+binomial interval knows that **three of the four misses share a protein system
+with a pass**: 10GS with 2GSS, 1H23 with 1E66 and 1GPK, 1SLN with 1HFS. That
+is the part a reader cannot reconstruct alone, it makes the per-system picture
+coarser than the per-complex table in both directions, and it has to be said
+in words beside the number or it is not said at all.
 
 What should *not* change: the figure is a correct measurement of a real
 protocol and must keep reading as one. Do not retitle it, and do not call it
@@ -107,10 +111,13 @@ the number.
 
 #### Name the estimator, and why this one
 
-| | 15/19 = 78.9 % | 46/58, for comparison |
-|---|---|---|
-| Wilson score | 56.7 – 91.5 % | 67.2 – 87.7 % |
-| Clopper-Pearson ("exact") | **54.4 – 93.9 %** | 66.6 – 88.8 % |
+| | 15/19, the published figure | 26/36, a tuning-subset rate | 46/58, a held-out rate |
+|---|---|---|---|
+| Wilson score | 56.7 – 91.5 % | 56.0 – 84.2 % | 67.2 – 87.7 % |
+| Clopper-Pearson ("exact") | **54.4 – 93.9 %** | **54.8 – 85.8 %** | **66.6 – 88.8 %** |
+
+(The middle and right columns use illustrative pass counts at those two set
+sizes; neither has been measured.)
 
 Both computed by `pose_levers.wilson_interval` and
 `pose_levers.clopper_pearson_interval`, the second by bisection on the
@@ -122,23 +129,24 @@ thing to avoid: the two disagree by more than two points at each end on n = 19,
 so a reader who recomputes the other one reads the difference as a thumb on
 the scale.
 
-Clopper-Pearson is the recommendation, for two reasons and one
-non-reason.
+Clopper-Pearson is the house estimator for every published rate — not a
+concession made once for this figure. Two reasons:
 
 * **It is the bound that cannot be argued with.** A reader who recomputes
-  Wilson lands *inside* it. Printing the narrower of two intervals while
-  saying in the same breath that the true interval is wider than both is
-  internally awkward; printing the wider one is not.
-* **It costs almost nothing where it will matter.** The two estimators
-  diverge by 2.3 and 2.4 points at n = 19 and by 0.6 and 1.1 points at n = 58,
-  the held-out size. So adopting it as the house estimator for every published
-  rate buys the argument away now at close to zero cost on the figure that
-  will actually be published later.
-* **The non-reason:** its extra width comes from the discreteness of the
-  binomial, **not** from any allowance for correlated complexes. It is not a
-  clustering correction and must not be presented as one. Whichever estimator
-  is printed, the 13-systems point still has to be stated in words, because
-  no binomial interval knows about it.
+  Wilson lands *inside* it, so the recompute confirms the claim instead of
+  catching it out. Printing the narrower of two intervals while saying in the
+  same breath that the true interval is wider than both is internally awkward
+  in a way a label blunts but does not remove; printing the wider one removes
+  it.
+* **It costs almost nothing where it will matter.** The bounds move by 2.2 and
+  2.5 points at n = 19, but by only 0.6 and 1.1 at n = 58 — the held-out size,
+  and so the size of the figure actually intended for publication. (Those are
+  differences of the unrounded bounds; subtracting the one-decimal endpoints
+  printed above gives 2.3 and 2.4.) A conservative convention that costs under
+  a point where it is going to be used is a convention, not a concession.
+
+What it is **not** is a clustering correction — see the paragraph under the
+boxed caveat above, which is where that sentence belongs.
 
 Where that disclosure lands is not decided here. `VALIDATION.md` and the labs
 guide were being edited by another chat when this was written, and this page
@@ -270,7 +278,7 @@ stored ensemble:
 | Success | Top-selected pose RMSD **< 2.0 Å**, symmetry-corrected — the CASF criterion, the same constant the published figure uses |
 | Denominator | Complexes that produced an RMSD. Errors and missing ligands are counted and named, never dropped. |
 | Baseline settings | Exactly the published protocol: 6.0 Å padding, exhaustiveness 16, 9 modes, 20 conformers, seed 42, `n_cpu` at the app default, ions removed |
-| Interval | 95 %, **named**, reported with every success rate: Wilson and Clopper-Pearson are both computed and both stored (`success_rate_ci95_wilson_pct`, `success_rate_ci95_clopper_pearson_pct`) |
+| Interval | 95 % **Clopper-Pearson**, the house estimator, named wherever it is printed. Wilson is computed and stored alongside it (`success_rate_ci95_wilson_pct`, `success_rate_ci95_clopper_pearson_pct`) so either can be quoted without a re-run |
 
 Deltas against the baseline are quoted **in complexes**, not in percentage
 points: on 36 complexes one complex is 2.8 points, and a reader shown

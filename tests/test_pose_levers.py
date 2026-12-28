@@ -743,11 +743,15 @@ def test_a_scored_policy_carries_both_intervals_each_named() -> None:
         ],
     }
     scored = summarize_arm(payload)["policies"]["vina_top"]
-    assert scored["success_rate_ci95_estimator"] == "wilson"
     assert scored["success_rate_ci95_wilson_pct"] == list(wilson_interval(1, 2))
     assert scored["success_rate_ci95_clopper_pearson_pct"] == list(
         clopper_pearson_interval(1, 2)
     )
+    # The house estimator is the conservative one, and the printed field says so.
+    assert scored["success_rate_ci95_estimator"] == "Clopper-Pearson"
+    assert scored["success_rate_ci95_pct"] == scored[
+        "success_rate_ci95_clopper_pearson_pct"
+    ]
 
 
 def test_the_lever_table_names_the_estimator_it_prints() -> None:
@@ -757,6 +761,6 @@ def test_the_lever_table_names_the_estimator_it_prints() -> None:
         _summary("baseline", {"vina_top": 7, "consensus": 7, "valid_vina_top": 7,
                               "oracle": 9}),
     ]
-    summaries[0]["policies"]["vina_top"]["success_rate_ci95_estimator"] = "wilson"
+    summaries[0]["policies"]["vina_top"]["success_rate_ci95_estimator"] = "Clopper-Pearson"
     table = render_lever_table(summaries)
-    assert "(wilson)" in table
+    assert "(Clopper-Pearson)" in table

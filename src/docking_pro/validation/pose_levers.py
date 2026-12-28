@@ -850,8 +850,14 @@ def summarize_arm(payload: dict[str, Any], policies: Sequence[str] = POLICIES) -
             scored["success_rate_ci95_clopper_pearson_pct"] = list(
                 clopper_pearson_interval(scored["n_pass"], scored["n_evaluated"])
             )
-            scored["success_rate_ci95_pct"] = scored["success_rate_ci95_wilson_pct"]
-            scored["success_rate_ci95_estimator"] = "wilson"
+            # Clopper-Pearson is the house estimator for every published rate
+            # (master chat, 2026-12-28): the conservative bound is the one a
+            # reader's own recompute confirms rather than catches out, and at
+            # the held-out set's size the two differ by under a point.
+            scored["success_rate_ci95_pct"] = scored[
+                "success_rate_ci95_clopper_pearson_pct"
+            ]
+            scored["success_rate_ci95_estimator"] = "Clopper-Pearson"
         results[policy] = scored
     timings = [r["seconds"] for r in payload["runs"] if r.get("seconds") is not None]
     rescore_seconds = [
