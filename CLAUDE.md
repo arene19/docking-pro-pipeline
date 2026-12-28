@@ -15,8 +15,10 @@ author hours after merging them.
 
 **Owner rule, 2026-12-28, standing.** The owner does not supervise chats one by one.
 
-- **The master chat is "MASTER 2 — Docking Pro decisions"**, session
-  `local_b80dfa3c-ca2e-46f1-982f-47d6dfdd65b3`, Opus 5 at extra high. It owns the work
+- **The master chat is "MASTER 3 — Docking Pro decisions"**, session
+  `local_35a16041-64df-474c-a52f-ad1f0d7979b2`, Opus 5 at extra high. It took the role on
+  2026-12-28 from `local_b80dfa3c` (MASTER 2), which handed on after a day of merges had
+  filled its context; MASTER 2 had taken it the same day from `local_56c59cf9`. It owns the work
   queue, sequencing, which chats exist, who uses the machine, and every merge.
 - **Every other chat reports to the master, not the owner.** Finished, blocked, found a
   defect, needs the machine: `SendMessage` the master. Never put a question to the owner
