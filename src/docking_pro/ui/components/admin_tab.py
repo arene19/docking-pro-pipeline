@@ -724,21 +724,25 @@ def _render_retention_section(active_station: str) -> None:
                     st.error(str(exc))
                     return
                 if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
-                    from docking_pro.compliance.audit_events import record_audit_event
+                    from docking_pro.compliance.audit_events import (
+                        record_audit_event_best_effort,
+                    )
 
-                    try:
-                        record_audit_event(
-                            "retention_purge_applied",
-                            _scoped_user_id(),
-                            {
-                                "retention_days": result.retention_days,
-                                "runs_purged": len(result.purged),
-                                "bytes_freed": result.total_bytes_freed,
-                                "station_scope": preview_state.get("station_id") or "all",
-                            },
-                        )
-                    except Exception:
-                        pass
+                    # Was ``except Exception: pass`` with no log line, directly
+                    # above an st.success() telling the user "Audit envelopes and
+                    # manifests were preserved." for a purge whose own audit
+                    # record had just been lost without trace.
+                    record_audit_event_best_effort(
+                        "retention_purge_applied",
+                        _scoped_user_id(),
+                        {
+                            "retention_days": result.retention_days,
+                            "runs_purged": len(result.purged),
+                            "bytes_freed": result.total_bytes_freed,
+                            "station_scope": preview_state.get("station_id") or "all",
+                        },
+                        context="retention purge",
+                    )
                 st.session_state.pop("_retention_preview", None)
                 st.success(
                     f"Purged bulk artifacts from {len(result.purged)} run(s) "
@@ -875,8 +879,17 @@ def _quota_soft_warning(used: int | None, limit: int | None) -> bool:
     return (used / limit) >= 0.8
 
 
-def _format_quota(used: int | None, limit: int | None) -> str:
+def _format_quota(used: int | None, limit: int | None, *, unknown: bool = False) -> str:
+    """The metric tile's text. ``unknown`` is not ``limit is None``.
+
+    A limit of None reads "unlimited", which is right when nothing was
+    configured and wrong when a configured quota failed to load — the tile said
+    "9 / unlimited" for a 25-seat licence whose entitlements file could not be
+    read.
+    """
     used_txt = "—" if used is None else str(used)
+    if unknown:
+        return f"{used_txt} / unknown"
     if limit is None:
         return f"{used_txt} / unlimited"
     return f"{used_txt} / {limit}"
@@ -951,11 +964,19 @@ def _render_identity_metering_section() -> None:
     jobs_used = summary.get("jobs_used")
     jobs_limit = summary.get("jobs_limit")
 
+    limits_unknown = bool(summary.get("limits_unknown"))
+
     col_seats, col_jobs = st.columns(2)
     with col_seats:
-        st.metric("Seats used / limit", _format_quota(seats_used, seats_limit))
+        st.metric(
+            "Seats used / limit",
+            _format_quota(seats_used, seats_limit, unknown=limits_unknown),
+        )
     with col_jobs:
-        st.metric("Jobs used / limit (UTC month)", _format_quota(jobs_used, jobs_limit))
+        st.metric(
+            "Jobs used / limit (UTC month)",
+            _format_quota(jobs_used, jobs_limit, unknown=limits_unknown),
+        )
 
     if _quota_soft_warning(seats_used, seats_limit):
         st.warning(
@@ -968,7 +989,20 @@ def _render_identity_metering_section() -> None:
             f"({jobs_used}/{jobs_limit}). Raise `DOCKING_PRO_LICENSE_JOBS_PER_MONTH` or wait for next month."
         )
 
-    if seats_limit is None and jobs_limit is None:
+    if summary.get("limits_unknown"):
+        # A null limit is "unlimited" only when nothing was configured. A quota
+        # that was configured and failed to load used to reach this block as two
+        # Nones and render "unlimited for both dimensions" — on a 25-seat licence
+        # whose entitlements file had a trailing comma.
+        st.error(
+            "Seat and job limits could not be read, so they are **unknown, not "
+            f"unlimited**: {summary.get('limits_error')}. Approving a billable user "
+            "is refused until this is fixed; pipeline runs are still allowed. Fix "
+            "`DOCKING_PRO_LICENSE_ENTITLEMENTS_JSON` / `DOCKING_PRO_LICENSE_SEATS` "
+            "(see `docs/IDENTITY_METERING.md`), or unset them for a genuinely "
+            "unlimited licence."
+        )
+    elif seats_limit is None and jobs_limit is None:
         st.caption(
             "No seat or job quotas configured — unlimited for both dimensions. "
             "Optional: `DOCKING_PRO_LICENSE_SEATS`, `DOCKING_PRO_LICENSE_JOBS_PER_MONTH`, "

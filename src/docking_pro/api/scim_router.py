@@ -12,7 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 
-from docking_pro.compliance.audit_events import record_audit_event
+from docking_pro.compliance.audit_events import record_audit_event_best_effort
 from docking_pro.db.workspace_db import (
     get_user,
     list_users,
@@ -70,13 +70,17 @@ def verify_scim_bearer(authorization: str | None = Header(default=None)) -> None
 
 
 def _safe_audit(event_type: str, detail: dict[str, Any]) -> None:
-    try:
-        # _AUDIT_USER is a fixed service-principal label, not a user name, and this
-        # runs only after the SCIM bearer token has been validated: nothing here is
-        # taken from the spoofable env hint.
-        record_audit_event(event_type, _AUDIT_USER, detail, user_source="authenticated")
-    except Exception:
-        logger.exception("Failed to record SCIM audit event %s", event_type)
+    # _AUDIT_USER is a fixed service-principal label, not a user name, and this
+    # runs only after the SCIM bearer token has been validated: nothing here is
+    # taken from the spoofable env hint.
+    record_audit_event_best_effort(
+        event_type,
+        _AUDIT_USER,
+        detail,
+        user_source="authenticated",
+        context="SCIM",
+        logger=logger,
+    )
 
 
 def _patch_ops_touch_roles(patch_body: dict[str, Any]) -> bool:

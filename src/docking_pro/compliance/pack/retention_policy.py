@@ -37,7 +37,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from docking_pro.compliance.audit_events import record_audit_event, verify_audit_event
+from docking_pro.compliance.audit_events import (
+    record_audit_event_best_effort,
+    verify_audit_event,
+)
 from docking_pro.compliance.audit_trail import AuditIntegrityError
 from docking_pro.compliance.audit_trail import _safe_run_id
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
@@ -271,18 +274,17 @@ def set_legal_hold(
         user_id=user,
         held_at=held_at,
     )
-    try:
-        record_audit_event(
-            "legal_hold_set",
-            user,
-            {
-                "station_id": sid,
-                "run_id": rid,
-                "reason": reason_text,
-            },
-        )
-    except Exception as exc:  # noqa: BLE001 — best-effort audit
-        logger.warning("Could not record legal_hold_set audit event: %s", exc)
+    record_audit_event_best_effort(
+        "legal_hold_set",
+        user,
+        {
+            "station_id": sid,
+            "run_id": rid,
+            "reason": reason_text,
+        },
+        context=f"legal hold on {sid}/{rid}",
+        logger=logger,
+    )
     return hold
 
 
@@ -310,14 +312,13 @@ def clear_legal_hold(station_id: str, run_id: str | None, *, user_id: str) -> bo
             _write_holds_unlocked(path, kept)
 
     if removed:
-        try:
-            record_audit_event(
-                "legal_hold_cleared",
-                user,
-                {"station_id": sid, "run_id": rid},
-            )
-        except Exception as exc:  # noqa: BLE001 — best-effort audit
-            logger.warning("Could not record legal_hold_cleared audit event: %s", exc)
+        record_audit_event_best_effort(
+            "legal_hold_cleared",
+            user,
+            {"station_id": sid, "run_id": rid},
+            context=f"legal hold on {sid}/{rid}",
+            logger=logger,
+        )
     return removed
 
 
@@ -397,20 +398,22 @@ def purge_old_audit_events(
 
         # Delete only the rows that are in the archive.
         deleted = delete_audit_events_by_ids(archived_ids)
-        try:
-            record_audit_event(
-                "audit_events_purged",
-                user,
-                {
-                    "retention_days": days,
-                    "cutoff": cutoff_iso,
-                    "events_deleted": deleted,
-                    "archive_path": archive_path,
-                    "integrity_failures": integrity_failures,
-                },
-            )
-        except Exception as exc:  # noqa: BLE001 — best-effort audit
-            logger.warning("Could not record audit_events_purged event: %s", exc)
+        # This is the audit of an audit deletion. Swallowing its failure leaves
+        # rows gone with nothing saying who removed them or when, which is the
+        # one case DOCKING_PRO_AUDIT_STRICT most obviously exists for.
+        record_audit_event_best_effort(
+            "audit_events_purged",
+            user,
+            {
+                "retention_days": days,
+                "cutoff": cutoff_iso,
+                "events_deleted": deleted,
+                "archive_path": archive_path,
+                "integrity_failures": integrity_failures,
+            },
+            context=f"{deleted} audit event(s) deleted",
+            logger=logger,
+        )
 
         return AuditEventPurgeResult(
             retention_days=days,

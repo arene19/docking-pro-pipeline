@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from docking_pro.compliance.audit_events import is_audit_strict, record_audit_event
+from docking_pro.compliance.audit_events import record_audit_event_best_effort
 from docking_pro.db.workspace_db import (
     count_users_by_role,
     grant_station_access,
@@ -95,14 +95,11 @@ def _record_admin_event(event_type: str, actor_email: str, detail: dict) -> None
     lets a bookkeeping failure block the role/access change it's recording."""
     if not get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
         return
-    try:
-        # Every caller passes identity.email from current_identity(), i.e. the signed-in
-        # admin session rather than the env hint.
-        record_audit_event(event_type, actor_email, detail, user_source="authenticated")
-    except Exception as exc:
-        if is_audit_strict():
-            raise
-        logger.warning("Could not record audit event %s for %s: %s", event_type, actor_email, exc)
+    # Every caller passes identity.email from current_identity(), i.e. the signed-in
+    # admin session rather than the env hint.
+    record_audit_event_best_effort(
+        event_type, actor_email, detail, user_source="authenticated", logger=logger
+    )
 
 
 def pending_user_count() -> int:

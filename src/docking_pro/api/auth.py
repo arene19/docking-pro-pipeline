@@ -338,21 +338,20 @@ def caller_request_identity(
 
 
 def _record_station_access_denied(caller: ApiCaller, station_id: str, *, context: str) -> None:
-    from docking_pro.compliance.audit_events import record_audit_event
+    from docking_pro.compliance.audit_events import record_audit_event_best_effort
     from docking_pro.licensing.tier_manager import Feature
 
     if not get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
         return
-    try:
-        record_audit_event(
-            "api_station_access_denied",
-            caller.email,
-            {"station_id": station_id, "context": context},
-            # caller came from a validated API key, so this email is verified.
-            user_source="authenticated",
-        )
-    except Exception as exc:
-        logger.warning("Could not record api_station_access_denied for %s: %s", caller.email, exc)
+    record_audit_event_best_effort(
+        "api_station_access_denied",
+        caller.email,
+        {"station_id": station_id, "context": context},
+        # caller came from a validated API key, so this email is verified.
+        user_source="authenticated",
+        context=f"station {station_id}",
+        logger=logger,
+    )
 
 
 def assert_station_id_required(caller: ApiCaller | None, station_id: str | None) -> None:

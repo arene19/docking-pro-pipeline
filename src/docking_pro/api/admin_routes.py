@@ -519,7 +519,7 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         caller = auth_fn(x_api_key)
         _require_feature(Feature.AUDIT_TRAIL, "Data retention")
         _require_permission(caller, Permission.DELETE_STATIONS, "Apply retention")
-        from docking_pro.compliance.audit_events import record_audit_event
+        from docking_pro.compliance.audit_events import record_audit_event_best_effort
         from docking_pro.compliance.retention import apply_retention_policy
 
         result = apply_retention_policy(
@@ -528,19 +528,21 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
             run_ids=frozenset(body.run_ids) if body.run_ids else None,
             dry_run=False,
         )
-        try:
-            record_audit_event(
-                "retention_purge_applied",
-                _caller_email(caller),
-                {
-                    "retention_days": result.retention_days,
-                    "runs_purged": len(result.purged),
-                    "bytes_freed": result.total_bytes_freed,
-                    "station_scope": body.station_id or "all",
-                },
-            )
-        except Exception:
-            logger.exception("Failed to record retention audit event")
+        # The purge has already deleted the lab's run artifacts by the time this
+        # runs; under DOCKING_PRO_AUDIT_STRICT the failure to record it must reach
+        # the caller rather than be answered with a 200 and a purge list.
+        record_audit_event_best_effort(
+            "retention_purge_applied",
+            _caller_email(caller),
+            {
+                "retention_days": result.retention_days,
+                "runs_purged": len(result.purged),
+                "bytes_freed": result.total_bytes_freed,
+                "station_scope": body.station_id or "all",
+            },
+            context="retention purge",
+            logger=logger,
+        )
         return {
             "retention_days": result.retention_days,
             "purged": [

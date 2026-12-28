@@ -271,12 +271,45 @@ def test_assert_fails_missing_cpu_image(tmp_path: Path) -> None:
     assert "docking-pro-image.tar" in result.stderr
 
 
+def _filesystem_stores_unix_permissions(directory: Path) -> bool:
+    """Mirror of the probe in assert-customer-pack.sh: can chmod clear other-read?
+
+    On a Windows drive, and on drvfs without the "metadata" option, every file
+    reads 0777 and chmod is a no-op, so no pack could ever satisfy a hard check.
+    """
+    probe = directory / ".perm-probe"
+    probe.write_text("", encoding="utf-8")
+    try:
+        probe.chmod(0o600)
+        return not (probe.stat().st_mode & stat.S_IROTH)
+    finally:
+        probe.unlink()
+
+
 def test_assert_fails_world_readable_env(tmp_path: Path) -> None:
+    """A world-readable .env fails the gate where permissions mean something, and
+    warns where they do not.
+
+    This asserted ``returncode == 1`` unconditionally until 2026-12-28, which
+    pinned the opposite of what the script documents. The .env probe exits 3 on a
+    filesystem that cannot store Unix permissions, and assert-customer-pack.sh
+    downgrades that to a WARN on purpose, because chmod there is a no-op and no
+    pack could pass. So the old assertion held only on Linux and failed on the
+    very platform the downgrade exists for -- it was pinning one branch while
+    looking like it pinned the contract. What it pins now is both branches: a
+    hard fail naming "world-readable" where permissions are enforceable, and the
+    documented WARN with a zero exit where they are not. The behaviour still
+    worth pinning is that a world-readable .env never passes silently.
+    """
     pack = _make_pack(tmp_path, env_mode=0o644)
     assert (pack / ".env").stat().st_mode & stat.S_IROTH
     result = _run_assert(pack)
-    assert result.returncode == 1
-    assert "world-readable" in result.stderr
+    if _filesystem_stores_unix_permissions(tmp_path):
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "world-readable" in result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "not enforceable on this filesystem" in result.stdout
 
 
 def test_assert_accepts_env_mode_600(tmp_path: Path) -> None:

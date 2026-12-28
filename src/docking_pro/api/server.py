@@ -193,7 +193,14 @@ try:
             default=None,
             description="Multi-target map name -> receptor_info (Streamlit all-active parity)",
         )
-        enable_plip: bool = False
+        enable_plip: bool | None = Field(
+            default=None,
+            description=(
+                "Run PLIP interaction profiling. None (the default) means the "
+                "caller did not say, and workflow.run_enable_plip decides -- the "
+                "same precedence the batch routes and the UI already use."
+            ),
+        )
         enable_flexible: bool = True
         force_reprotonation: bool = False
         report_current_only: bool = True
@@ -635,10 +642,39 @@ def _build_runtime_config(payload: DockJobRequestModel) -> dict[str, Any]:
     }
 
 
+def _merged_workflow(workflow: dict[str, Any] | None) -> dict[str, Any]:
+    """The caller's workflow over the station's persisted defaults.
+
+    The same merge :func:`_build_runtime_config` writes into the run's
+    ``config_snapshot.yaml``, so what the snapshot records a caller asked for
+    and what the run options resolve from cannot drift apart.
+    """
+    return {**merge_run_defaults(load_config()).get("workflow", {}), **(workflow or {})}
+
+
+def _plip_request(explicit: bool | None, workflow: dict[str, Any]) -> bool:
+    """What the caller asked for, before any tier gate is applied.
+
+    ``workflow.run_enable_plip`` is the switch everywhere else in the product:
+    ``run_defaults.pipeline_options_from_workflow`` reads it, the batch routes
+    read it, ``ui/app.py`` writes it and ``export/methods_export`` documents it.
+    These two single-job callers alone used to read the body field only, so a
+    job that set the documented key was accepted, written to the snapshot, and
+    then run without PLIP -- with nothing in ``manifest.warnings``, Run Caveats
+    or the methods paragraph to say so, because ``plip_requested`` was false and
+    there was therefore no refusal to disclose. An explicit body field still
+    wins, including an explicit ``false``.
+    """
+    if explicit is not None:
+        return bool(explicit)
+    return bool(workflow.get("run_enable_plip", False))
+
+
 def _run_options_from_payload(payload: DockJobRequestModel) -> PipelineRunOptions:
-    workflow = {**merge_run_defaults(load_config()).get("workflow", {}), **(payload.workflow or {})}
+    workflow = _merged_workflow(payload.workflow)
+    requested = _plip_request(payload.enable_plip, workflow)
     enable_plip = effective_enable_plip(
-        payload.enable_plip,
+        requested,
         bool(workflow.get("post_dock_enforce_hbond", False)),
         workflow.get("required_hbond_residues"),
     )
@@ -646,7 +682,7 @@ def _run_options_from_payload(payload: DockJobRequestModel) -> PipelineRunOption
         enable_plip=enable_plip,
         # The request itself, not the gate's answer: run_pipeline cannot
         # disclose a refused PLIP request it cannot see (see PipelineRunOptions).
-        plip_requested=bool(payload.enable_plip),
+        plip_requested=requested,
         enable_flexible=payload.enable_flexible,
         force_reprotonation=payload.force_reprotonation,
         report_all=not payload.report_current_only,
@@ -655,15 +691,20 @@ def _run_options_from_payload(payload: DockJobRequestModel) -> PipelineRunOption
 
 
 def _run_options_from_request_dict(request: dict[str, Any]) -> PipelineRunOptions:
-    workflow = request.get("workflow") or {}
+    # Merged, not ``request["workflow"]`` alone: job recovery rebuilds the
+    # config through ``_build_runtime_config``, which merges. Resolving the
+    # options from the unmerged workflow meant a recovered job could run with
+    # different PLIP and H-bond settings from the submission it is recovering.
+    workflow = _merged_workflow(request.get("workflow"))
+    requested = _plip_request(request.get("enable_plip"), workflow)
     enable_plip = effective_enable_plip(
-        bool(request.get("enable_plip", False)),
+        requested,
         bool(workflow.get("post_dock_enforce_hbond", False)),
         workflow.get("required_hbond_residues"),
     )
     return PipelineRunOptions(
         enable_plip=enable_plip,
-        plip_requested=bool(request.get("enable_plip", False)),
+        plip_requested=requested,
         enable_flexible=bool(request.get("enable_flexible", True)),
         force_reprotonation=bool(request.get("force_reprotonation", False)),
         report_all=not bool(request.get("report_current_only", True)),

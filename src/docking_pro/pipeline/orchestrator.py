@@ -10,6 +10,7 @@ import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from collections.abc import Sequence
 from typing import Any, Callable
 
 import pandas as pd
@@ -27,7 +28,7 @@ from docking_pro.paths import get_active_station, is_safe_path_component, rel, s
 from docking_pro.chemistry.protonation import (
     base_ligand_id_from_protonation,
     collapse_protonation_screening_results,
-    expand_ligands_with_protonation,
+    expand_ligands_with_protonation_detailed,
 )
 from docking_pro.chemistry.enantiomer_tools import (
     collapse_stereoisomer_screening_results,
@@ -40,7 +41,7 @@ from docking_pro.chemistry.ensemble_tools import (
     ensemble_aggregation_caption,
     normalize_ensemble_aggregation,
 )
-from docking_pro.compliance.audit_events import record_audit_event
+from docking_pro.compliance.audit_events import record_audit_event_best_effort
 from docking_pro.integrations.eln.dispatch import maybe_push_eln_hits
 from docking_pro.integrations.webhooks import maybe_notify_run_webhook
 from docking_pro.compliance.audit_trail import write_audit_trail
@@ -178,6 +179,8 @@ def _build_ligand_prep_summary(
     tautomer_base_map: dict[str, str],
     embed_records: dict[str, dict[str, Any]],
     pdbqt_dir: Path,
+    protonation_requested: bool,
+    protonation_skipped: Sequence[str],
 ) -> dict[str, Any]:
     """Assemble the manifest's ``ligand_prep`` block.
 
@@ -227,8 +230,26 @@ def _build_ligand_prep_summary(
                 record.pdbqt_tool = "unknown"
         entries.append(record.as_dict())
 
+    # What protonation actually did, as opposed to ``policy.protonation``, which
+    # is what the config asked for. ``engine`` is None whenever nothing was
+    # protonated, so the manifest never names dimorphite-dl for a run it did not
+    # touch. ``skipped`` carries the names so a reviewer can see which compounds
+    # were docked as their input species.
+    skipped_names = sorted({str(name) for name in protonation_skipped})
+    n_inputs = len(parent_smiles)
+    applied = protonation_requested and len(skipped_names) < n_inputs
+    protonation_record = {
+        "requested": bool(protonation_requested),
+        "applied": bool(applied),
+        "engine": "dimorphite-dl" if applied else None,
+        "n_inputs": n_inputs,
+        "n_skipped": len(skipped_names),
+        "skipped": skipped_names,
+    }
+
     return {
         "policy": policy.as_dict(),
+        "protonation": protonation_record,
         "n_library_compounds": len(parent_smiles),
         "n_docked_structures": len(entries),
         "ligands": entries,
@@ -511,19 +532,31 @@ def _upsert_run_status(
     # matching the existing per-run write_audit_trail() gate below.
     if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
         event_type = "run_started" if status == "in_progress" else f"run_{status}"
-        try:
-            record_audit_event(
-                event_type,
-                resolve_run_user(),
-                {
-                    "run_id": run_id,
-                    "station_id": station_id,
-                    "project_name": project_name,
-                    "status": status,
-                },
-            )
-        except Exception as exc:
-            logger.warning("Could not record audit event for run %s (%s): %s", run_id, status, exc)
+        # may_raise only for a run that is NOT already failing. This function is
+        # called from `except BaseException as exc:` for status="failed" and
+        # "cancelled", and raising from there would replace the run's own failure
+        # with the audit error and skip _write_pipeline_outcome() -- measured,
+        # both branches: with the audit write succeeding the caller gets
+        # ValueError("vina segfaulted...") and outcome {'status': 'failed',
+        # 'error': ...}; with it raising under strict the caller gets the audit
+        # error, the original survives only as __context__, and the outcome dict
+        # is EMPTY, so the run reports no status at all. Strict mode exists so a
+        # lost audit record cannot pass as a recorded one; it must not cost the
+        # failure record it was protecting. A run start or completion still
+        # propagates, which is where strict has something to protect.
+        record_audit_event_best_effort(
+            event_type,
+            resolve_run_user(),
+            {
+                "run_id": run_id,
+                "station_id": station_id,
+                "project_name": project_name,
+                "status": status,
+            },
+            context=f"for run {run_id} ({status})",
+            logger=logger,
+            may_raise=status not in ("failed", "cancelled"),
+        )
 
     if status != "in_progress":
         try:
@@ -786,8 +819,16 @@ def _run_pipeline_locked(
             only_undefined=ligand_policy.stereo_only_undefined,
         )
 
-    if workflow_cfg.get("physiological_protonation", True):
-        flat_ligands = expand_ligands_with_protonation(
+    # ``protonation_skipped`` is the OUTCOME, and it is kept because nothing else
+    # in the run can reconstruct it: a skipped ligand comes back unchanged, which
+    # is identical to a successful single-state result. ``ligand_policy.protonation``
+    # is the request, and on an install without dimorphite-dl the two disagree for
+    # every ligand while the manifest and the methods paragraph reported the
+    # request as a thing that happened.
+    protonation_requested = bool(workflow_cfg.get("physiological_protonation", True))
+    protonation_skipped: list[str] = []
+    if protonation_requested:
+        flat_ligands, protonation_skipped = expand_ligands_with_protonation_detailed(
             flat_ligands,
             pH=float(workflow_cfg.get("physiological_ph", 7.4)),
             max_states=int(workflow_cfg.get("max_protonation_states", 2)),
@@ -1047,6 +1088,8 @@ def _run_pipeline_locked(
             tautomer_base_map=tautomer_base_map,
             embed_records=ligand_embed_records,
             pdbqt_dir=ligand_pdbqt_dir,
+            protonation_requested=protonation_requested,
+            protonation_skipped=protonation_skipped,
         )
         for name, cache_key in ligand_cache_keys.items():
             pdbqt_path = ligand_pdbqt_dir / f"{name}.pdbqt"

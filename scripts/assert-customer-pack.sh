@@ -4,6 +4,12 @@
 #
 # Usage: ./scripts/assert-customer-pack.sh release/docking-pro-pro-v1.0.1
 #        ./scripts/assert-customer-pack.sh release/<wsl pack> --wsl
+#        ./scripts/assert-customer-pack.sh some-renamed-dir --tier enterprise
+#
+# The tier comes from the pack directory name. A name this script cannot place
+# is a usage error (exit 2), not a pass: every tier-specific check is guarded by
+# the tier, so an unplaceable name would skip that whole half of the gate.
+# --tier checks a deliberately renamed pack.
 #
 # Pack .env must be mode 600 (not world-readable). update-customer.sh chmods
 # 600 after writing; this script fails if the other-read bit is set.
@@ -28,19 +34,27 @@ set -euo pipefail
 PACK=""
 PACK_MODE=""
 IMAGE_TAR_FOR_ROOTFS=""
+TIER_OVERRIDE=""
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
     --wsl) PACK_MODE=wsl ;;
     --docker) PACK_MODE=docker ;;
     --image-tar) shift; IMAGE_TAR_FOR_ROOTFS="${1:-}" ;;
-    -*) echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--image-tar PATH]" >&2; exit 2 ;;
+    --tier) shift; TIER_OVERRIDE="${1:-}" ;;
+    -*) echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--tier academic|pro|enterprise] [--image-tar PATH]" >&2; exit 2 ;;
     *) PACK="$1" ;;
   esac
   shift
 done
 if [[ -z "${PACK}" || ! -d "${PACK}" ]]; then
-  echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--image-tar PATH]" >&2
+  echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--tier academic|pro|enterprise] [--image-tar PATH]" >&2
   exit 2
+fi
+if [[ -n "${TIER_OVERRIDE}" ]]; then
+  case "${TIER_OVERRIDE}" in
+    academic|pro|enterprise) ;;
+    *) echo "Usage: --tier takes academic, pro or enterprise (got '${TIER_OVERRIDE}')" >&2; exit 2 ;;
+  esac
 fi
 
 shopt -s nullglob
@@ -59,17 +73,57 @@ echo "[assert-customer-pack] ${PACK} (${PACK_MODE} pack)"
 # written as `python3 - "${PACK}/..."` and tests/test_release_tooling_pr23.py
 # reads those exact call sites out of this file to run the embedded program on
 # its own fixtures, so bridge the name instead of renaming the calls.
+#
+# The bridge accepts `python` only if it really is Python 3. An unvalidated one
+# trades a Windows failure for a worse failure elsewhere: the probes below use
+# Python 3 syntax (600_000_000), so Python 2 dies with a SyntaxError and exits
+# 1 -- and exit 1 at the image call sites means "this tar is missing Ed25519
+# licensing". That is the same false verdict c62220e removed, reached by a
+# different route. Where `python` is not Python 3, python3 stays unresolved and
+# the 127 arms below say so honestly.
 if ! command -v python3 >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
-  python3() { python "$@"; }
+  if [[ "$(python -c 'import sys; print(sys.version_info[0])' 2>/dev/null)" == "3" ]]; then
+    python3() { python "$@"; }
+  fi
 fi
 
-tier="unknown"
+# The tier comes from the pack directory name, and every tier-specific check
+# below is guarded by it: the Academic no-GPU checks, the three Enterprise .env
+# settings (AUDIT_HMAC_KEY, AUDIT_STRICT=1, API_REDACT_JOBS=1) and the
+# Pro/Enterprise LICENSE_KEY check.
+#
+# "unknown" used to be the default for "the name matched nothing" AND the value
+# for which no tier-specific check applies, so a pack whose directory had been
+# renamed or copied -- "pack/", "docking-pro-pro-v1.0.4 (1)", a dir extracted
+# from a zip, or a future fourth pack kind that release.sh's
+# docking-pro-*-v${VERSION} glob still picks up -- skipped that whole half of
+# the gate and printed PASS. Measured: one fixture Enterprise pack with no
+# DOCKING_PRO_AUDIT_STRICT=1 failed as itself and PASSED renamed, same bytes.
+#
+# This script's own rule, from the no-arguments branch above: "a gate that
+# checks nothing must not pass". An unrecognised name is now a usage error, and
+# --tier says it explicitly for a pack that is deliberately named something
+# else. Both kinds of pack reach this, because the WSL branch is further down.
 base="$(basename "${PACK}")"
-case "${base}" in
-  docking-pro-academic-*) tier=academic ;;
-  docking-pro-enterprise-*) tier=enterprise ;;
-  docking-pro-pro-*) tier=pro ;;
-esac
+if [[ -n "${TIER_OVERRIDE}" ]]; then
+  tier="${TIER_OVERRIDE}"
+else
+  tier=""
+  case "${base}" in
+    docking-pro-academic-*) tier=academic ;;
+    docking-pro-enterprise-*) tier=enterprise ;;
+    docking-pro-pro-*) tier=pro ;;
+  esac
+  if [[ -z "${tier}" ]]; then
+    echo "[assert-customer-pack] FAIL: cannot tell which tier '${base}' is, so the" \
+      "Academic GPU checks, the Enterprise .env checks (AUDIT_HMAC_KEY," \
+      "AUDIT_STRICT, API_REDACT_JOBS) and the Pro/Enterprise LICENSE_KEY check" \
+      "would all be skipped silently. Name the pack" \
+      "docking-pro-{academic,pro,enterprise}-v<version> as update-customer.sh does," \
+      "or pass --tier <academic|pro|enterprise> to check it deliberately." >&2
+    exit 2
+  fi
+fi
 
 # Image-pin upgrade guard (update-from-pack.{bat,sh}, set-env-image, launcher
 # image checks) is required from v1.0.4 on. Packs shipped before it (v1.0.1 -
@@ -244,7 +298,14 @@ pass "start.sh has fail-closed banner"
 # GPU tar is skipped here (heavy); rebuild CPU image after license_manager changes.
 [[ -f "${PACK}/docking-pro-image.tar" ]] \
   || fail "pack missing docking-pro-image.tar (CPU image required for all tiers)"
-python3 - "${PACK}/docking-pro-image.tar" <<'PY' || fail "docking-pro-image.tar missing Ed25519 licensing (rebuild image; Jul 13 HMAC-only tars must not ship)"
+# Exit codes, not merely non-zero: 1 is the probe's verdict that the licensing
+# is absent; anything else means the probe reached no verdict. Until 2026-12-28
+# both read as "missing Ed25519 licensing", so a missing interpreter told the
+# operator to rebuild a sound image. c62220e fixed that for the .env check and
+# left these two call sites mapping every non-zero exit onto a specific factual
+# claim about the tar.
+cpu_licensing_rc=0
+python3 - "${PACK}/docking-pro-image.tar" <<'PY' || cpu_licensing_rc=$?
 import gzip, io, sys, tarfile
 
 path = sys.argv[1]
@@ -275,7 +336,12 @@ with tarfile.open(path, "r") as tf:
             pass
 sys.exit(1)
 PY
-pass "CPU image has Ed25519 licensing"
+case "${cpu_licensing_rc}" in
+  0) pass "CPU image has Ed25519 licensing" ;;
+  1) fail "docking-pro-image.tar missing Ed25519 licensing (rebuild image; Jul 13 HMAC-only tars must not ship)" ;;
+  127) fail "the Ed25519 licensing check could not run: no python3, and no python that is Python 3, on PATH. This is not a verdict on the pack; install Python 3 and run the gate again" ;;
+  *) fail "the Ed25519 licensing check could not run (exit ${cpu_licensing_rc}); this is not a verdict on the pack" ;;
+esac
 
 # Customer compose must not pass signing secrets into containers.
 if [[ -f "${PACK}/docker-compose.customer.yml" ]]; then
@@ -293,7 +359,8 @@ if [[ -f "${PACK}/docking-pro-gpu-image.tar" ]]; then
   if [[ "${base}" == *"v1.0.1"* ]]; then
     pass "GPU image SPA check skipped for v1.0.1 packs (stale build artifacts)"
   else
-  python3 - "${PACK}/docking-pro-gpu-image.tar" <<'PY' || fail "docking-pro-gpu-image.tar missing web/dist React SPA (rebuild Dockerfile.gpu with COPY web/dist)"
+  gpu_spa_rc=0
+  python3 - "${PACK}/docking-pro-gpu-image.tar" <<'PY' || gpu_spa_rc=$?
 import gzip, io, sys, tarfile
 
 # 16#6: this used to fall back to a raw byte search for b"web/dist/index.html"
@@ -325,7 +392,12 @@ with tarfile.open(path, "r") as tf:
             pass
 sys.exit(1)
 PY
-  pass "GPU image has React SPA (web/dist)"
+  case "${gpu_spa_rc}" in
+    0) pass "GPU image has React SPA (web/dist)" ;;
+    1) fail "docking-pro-gpu-image.tar missing web/dist React SPA (rebuild Dockerfile.gpu with COPY web/dist)" ;;
+    127) fail "the GPU SPA check could not run: no python3, and no python that is Python 3, on PATH. This is not a verdict on the pack; install Python 3 and run the gate again" ;;
+    *) fail "the GPU SPA check could not run (exit ${gpu_spa_rc}); this is not a verdict on the pack" ;;
+  esac
   fi
 fi
 

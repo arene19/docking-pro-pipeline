@@ -350,6 +350,28 @@ class RedockingResult:
     detail: str = ""
     checked_at: str = ""
     ligand_chemistry_source: str = ""
+    #: Which receptor-prep toolchain produced the PDBQT this redocking actually
+    #: docked against: ``"meeko"``, ``"adfr"`` or ``"openbabel"``, best fidelity
+    #: first.
+    #:
+    #: The choice is made from ``PATH`` at run time
+    #: (:func:`docking_pro.pipeline.protein_prep.preferred_receptor_prep_tool`,
+    #: then a Meeko -> ADFR -> OpenBabel fallback per receptor), so the same
+    #: structure and the same seed give a different receptor — and a different
+    #: score — on an image that carries a different set of those tools. The
+    #: 2026-12-06 docking-power figures turn on exactly that: five of nineteen
+    #: receptors fell back to OpenBabel because ADFR was absent from the image,
+    #: and the record said nothing about it, so a re-run on today's image could
+    #: not be told apart from a re-run that disagreed.
+    #:
+    #: ``"unknown"`` for a receptor cached by a pipeline that predates the
+    #: sidecar; ``""`` when preparation did not run in this attempt.
+    receptor_prep_tool: str = ""
+    #: Which engine protonated the receptor -- ``"pdbfixer"`` or ``"openbabel"``.
+    #: A second silent fallback: ``add_hydrogens_pdbfixer`` catches ``ImportError``
+    #: and protonates with OpenBabel, warning that missing residues and atoms will
+    #: not be rebuilt. Empty means not recorded, which is not the same as OpenBabel.
+    protonation_engine: str = ""
 
     @property
     def passed(self) -> bool:
@@ -787,7 +809,15 @@ def _validate_target_redocking(
 
     now = datetime.now(timezone.utc).isoformat()
 
+    # Filled in the moment receptor prep returns, and read by ``_error`` rather
+    # than passed at each call site: there are three error returns after prep and
+    # wiring them one by one is how one gets missed, which would report a blank
+    # prep tool for exactly the failures where knowing it matters most.
+    prep_tool_used: dict[str, str] = {"tool": "", "protonation": ""}
+
     def _error(detail: str, **extra: Any) -> RedockingResult:
+        extra.setdefault("receptor_prep_tool", prep_tool_used["tool"])
+        extra.setdefault("protonation_engine", prep_tool_used["protonation"])
         return RedockingResult(target_name=target_name, status="error", detail=detail, checked_at=now, **extra)
 
     docking_mode = str(receptor_info.get("docking_mode", "standard")).lower().strip()
@@ -909,7 +939,7 @@ def _validate_target_redocking(
     strip_disulfides, relax_sterics = receptor_prep_flags(target_name, receptor_info)
 
     try:
-        receptor_pdbqt, protonated_pdb, _raw, _prep_result = _orchestrator._prepare_receptor_conformer(
+        receptor_pdbqt, protonated_pdb, _raw, prep_result = _orchestrator._prepare_receptor_conformer(
             raw_pdb,
             target_name,
             chain_mode,
@@ -930,6 +960,18 @@ def _validate_target_redocking(
             native_ligand_resname=native["resname"],
             native_ligand_chain=native["chain"],
         )
+    # On a cache hit this is the tool that built the cached PDBQT, not the tool
+    # that would run today -- which is the right answer, because the cached file
+    # is what this run docks. ``_prepare_receptor_conformer`` re-prepares when a
+    # better tool has since appeared, so a stale weaker artefact is not reported
+    # as a fresh one.
+    prep_tool_used["tool"] = str(prep_result.tool or "")
+    # The engine that actually protonated this receptor, from the prep record --
+    # ``ReceptorPrepRecord.protonation_engine``, set to "pdbfixer" and overwritten
+    # with "openbabel" when the import fails. Empty when ``preparation`` is, which
+    # happens for prep with no explicit policy and for a cache sidecar that could
+    # not be read; empty therefore means "not recorded", never "OpenBabel".
+    prep_tool_used["protonation"] = str(prep_result.preparation.get("protonation_engine") or "")
 
     docked_dir = validation_dir / "docked_poses"
     # Match production docking: allow rigid fallback when flexible prep fails
@@ -1029,6 +1071,8 @@ def _validate_target_redocking(
         detail=detail,
         checked_at=now,
         ligand_chemistry_source=chemistry_source,
+        receptor_prep_tool=prep_tool_used["tool"],
+        protonation_engine=prep_tool_used["protonation"],
     )
 
 

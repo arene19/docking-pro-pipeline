@@ -69,6 +69,10 @@ def _context_from_manifest(manifest: dict[str, Any], snapshot: dict[str, Any] | 
         # from the request *and* the licensed feature), while the config key
         # ``workflow.tautomer_enum`` is only the request. None means unrecorded.
         **_tautomer_record(manifest),
+        # And again for ligand protonation, which was the last clause in this
+        # paragraph still keyed to a config switch. ``manifest.ligand_prep.protonation``
+        # is the run's own record; None means unrecorded.
+        **_protonation_record(manifest),
         # Same rule again for PLIP, and for the same reason: the snapshot key
         # ``workflow.run_enable_plip`` is the request, and ``effective_enable_plip``
         # returns False on a tier without ``Feature.PLIP`` without writing the
@@ -111,6 +115,37 @@ def _tautomer_record(manifest: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _protonation_record(manifest: dict[str, Any]) -> dict[str, Any]:
+    """What the run recorded about ligand protonation.
+
+    ``None`` for every key when the manifest predates the record, which the
+    clause reports as unrecorded rather than guessing either way.
+
+    ``manifest.ligand_prep.policy.protonation`` is NOT this: it mirrors
+    ``workflow.physiological_protonation``, the request, and it was ``True``
+    with ``protonation_engine: "dimorphite-dl"`` for runs in which
+    ``expand_ligands_with_protonation`` skipped every ligand because
+    dimorphite-dl was not installed. A skipped ligand comes back under its own
+    name with its own input SMILES, so the ligand list cannot be used to
+    reconstruct the outcome either; only the run can record it, and
+    ``ligand_prep.protonation.applied`` is where it now does.
+    """
+    block = ((manifest.get("ligand_prep") or {}).get("protonation")) or {}
+    if "applied" not in block:
+        return {
+            "protonation_applied": None,
+            "protonation_requested_record": None,
+            "protonation_n_skipped": None,
+            "protonation_n_inputs": None,
+        }
+    return {
+        "protonation_applied": bool(block.get("applied")),
+        "protonation_requested_record": bool(block.get("requested")),
+        "protonation_n_skipped": block.get("n_skipped"),
+        "protonation_n_inputs": block.get("n_inputs"),
+    }
+
+
 def _context_from_config(config: dict[str, Any]) -> dict[str, Any]:
     """A configuration with no run behind it.
 
@@ -143,6 +178,10 @@ def _context_from_config(config: dict[str, Any]) -> dict[str, Any]:
         "tautomer_note": None,
         "plip_profiled": None,
         "plip_requested": None,
+        "protonation_applied": None,
+        "protonation_requested_record": None,
+        "protonation_n_skipped": None,
+        "protonation_n_inputs": None,
     }
 
 
@@ -335,6 +374,9 @@ def _ligand_prep_clause(
     tautomers_requested: bool | None = None,
     tautomer_note: str | None = None,
     collapse_by_parent: bool | None = None,
+    protonation_applied: bool | None = None,
+    protonation_n_skipped: int | None = None,
+    protonation_n_inputs: int | None = None,
 ) -> str:
     """Describe ligand enumeration / covalent / flex choices actually used.
 
@@ -358,6 +400,19 @@ def _ligand_prep_clause(
     one that had not on an Academic run, where the feature is unlicensed and
     ``orchestrator`` drops the expansion.
 
+    ``protonation_applied`` is the run's record of whether ligand protonation
+    ran (``manifest.ligand_prep.protonation.applied``); ``None`` means the run
+    did not record it. Until this clause read it, the protonation sentence was
+    keyed to ``workflow.physiological_protonation`` -- the request -- and
+    ``chemistry.protonation`` catches every per-ligand failure, warns and hands
+    back the input SMILES. On an install without dimorphite-dl that is every
+    ligand, so this paragraph asserted "ligands were protonated at pH 7.4" for a
+    run that docked the neutral species of every ionisable compound, beside a
+    manifest whose own warnings said protonation had been skipped for each of
+    them. Same class as D1 (the engine label), D7 (the pharmacophore filter),
+    the tautomer clause and the PLIP clause: key off what the run recorded,
+    never off what it was asked for, and say plainly what did not happen.
+
     ``collapse_by_parent`` is not a run fact at all: collapsing enumerants to
     parent compound IDs is a property of the table the caller is exporting
     beside this paragraph, so it is passed in explicitly and claimed only when
@@ -365,9 +420,37 @@ def _ligand_prep_clause(
     table -- makes no claim either way.
     """
     bits: list[str] = []
-    if workflow.get("physiological_protonation"):
-        ph = workflow.get("physiological_ph", 7.4)
-        bits.append(f"ligands were protonated at pH {ph}")
+    protonation_requested = bool(workflow.get("physiological_protonation"))
+    ph = workflow.get("physiological_ph", 7.4)
+    if protonation_applied is True:
+        if protonation_n_skipped:
+            # Partial: some compounds were docked as supplied. Naming the count
+            # is the point -- "ligands were protonated" over a run that skipped
+            # a third of them is the same false claim in smaller print.
+            total = (
+                f" of {protonation_n_inputs}"
+                if isinstance(protonation_n_inputs, int) and protonation_n_inputs
+                else ""
+            )
+            bits.append(
+                f"ligands were protonated at pH {ph}, except for "
+                f"{protonation_n_skipped}{total} compound(s) for which protonation "
+                "did not run and which were docked as supplied"
+            )
+        else:
+            bits.append(f"ligands were protonated at pH {ph}")
+    elif protonation_applied is False:
+        if protonation_requested:
+            bits.append(
+                f"protonation at pH {ph} was requested but did not run, so every "
+                "compound was docked as supplied rather than as its "
+                "physiologically dominant species"
+            )
+    elif protonation_requested:
+        bits.append(
+            f"protonation at pH {ph} was configured; whether it ran was not "
+            "recorded for this run"
+        )
     requested = bool(tautomers_requested) or bool(workflow.get("tautomer_enum"))
     if tautomers_enumerated is True:
         bits.append("tautomers were enumerated within configured limits")
@@ -463,6 +546,27 @@ def _configured_engine_text(dock_params: dict[str, Any]) -> str:
     )
 
 
+def _configured_search_sentence(dock_params: dict[str, Any]) -> str:
+    """The search settings as *settings*, for a context with no run.
+
+    Shared with :func:`docking_pro.export.medchem_pack.build_medchem_methods_block`
+    so the two paragraphs cannot drift into describing the same configuration in
+    two different voices.
+    """
+    search_bits: list[str] = []
+    if "exhaustiveness" in dock_params:
+        search_bits.append(f"exhaustiveness {dock_params['exhaustiveness']}")
+    if "num_modes" in dock_params:
+        search_bits.append(f"up to {dock_params['num_modes']} poses retained per ligand")
+    if "energy_range" in dock_params:
+        search_bits.append(f"a {dock_params['energy_range']} kcal/mol energy window")
+    if "min_rmsd" in dock_params:
+        search_bits.append(f"a minimum inter-pose RMSD of {dock_params['min_rmsd']} Å")
+    if not search_bits:
+        return ""
+    return "Configured search settings: " + ", ".join(search_bits) + "."
+
+
 def _configured_settings_sentences(
     ctx: dict[str, Any], *, collapse_by_parent: bool | None
 ) -> list[str]:
@@ -475,17 +579,9 @@ def _configured_settings_sentences(
     if engine_text:
         sentences.append(engine_text)
 
-    search_bits: list[str] = []
-    if "exhaustiveness" in dock_params:
-        search_bits.append(f"exhaustiveness {dock_params['exhaustiveness']}")
-    if "num_modes" in dock_params:
-        search_bits.append(f"up to {dock_params['num_modes']} poses retained per ligand")
-    if "energy_range" in dock_params:
-        search_bits.append(f"a {dock_params['energy_range']} kcal/mol energy window")
-    if "min_rmsd" in dock_params:
-        search_bits.append(f"a minimum inter-pose RMSD of {dock_params['min_rmsd']} Å")
-    if search_bits:
-        sentences.append("Configured search settings: " + ", ".join(search_bits) + ".")
+    search_sentence = _configured_search_sentence(dock_params)
+    if search_sentence:
+        sentences.append(search_sentence)
 
     if "random_seed" in dock_params or "num_conformers" in dock_params:
         conformer = "Configured 3D conformer generation: RDKit ETKDGv3"
@@ -568,6 +664,9 @@ def _run_sentences(ctx: dict[str, Any], *, collapse_by_parent: bool | None) -> l
         tautomers_requested=ctx.get("tautomers_requested"),
         tautomer_note=ctx.get("tautomer_note"),
         collapse_by_parent=collapse_by_parent,
+        protonation_applied=ctx.get("protonation_applied"),
+        protonation_n_skipped=ctx.get("protonation_n_skipped"),
+        protonation_n_inputs=ctx.get("protonation_n_inputs"),
     )
     if ligand_text:
         sentences.append(ligand_text)

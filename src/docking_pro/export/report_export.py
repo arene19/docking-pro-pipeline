@@ -221,24 +221,24 @@ PLIP_NONE_DETECTED = "none detected"
 #: ``PLIP_Status`` when no interaction-profile row covers this export row. Three
 #: outcomes, never collapsed into one, and each keyed to what the run recorded.
 #:
-#: ``not measured`` and not ``not run``: once #156 makes ``plip_profiled`` record
-#: the OUTCOME rather than the gate's answer, a False also covers a run that
-#: enabled profiling, attempted it, and produced nothing -- which is every
-#: install without the PLIP package. "not run" would tell that Pro user they
-#: forgot to switch it on, when they switched it on and it degraded silently.
-#: A cell must not assert what nobody established; that is F4's own mistake.
-#: What False always guarantees is that nothing was measured, so say that, and
-#: leave WHICH cause to the run warnings. Enumerated rather than counted: a tally
-#: in a comment rots, and this comment is the contract between two PRs. #156's
-#: author caught an earlier draft saying "which-of-the-two"; checking the
-#: orchestrator showed their own three was only their own function's branches;
-#: and they then found the list was the wrong SHAPE, not just short -- it had
-#: flattened two independent axes into one row each. A False is a point on both
-#: of the axes below. They are not #156's doing -- axis A is ``main``'s behaviour
-#: today (``run_defaults.effective_enable_plip:116-119``); what #156 changes is
-#: that a False finally reflects the OUTCOME rather than the gate's answer, which
-#: is what makes axis B reachable at all. Checked against ``origin/main`` and
-#: ``origin/claude/plip-profiled-records-the-outcome``, not assumed:
+#: ``not measured`` and not ``not run``: #156 (merged as ``bfa6ce7``) makes
+#: ``plip_profiled`` record the OUTCOME rather than the gate's answer, so a
+#: False also covers a run that enabled profiling, attempted it, and produced
+#: nothing -- which is every install without the PLIP package. "not run" would
+#: tell that Pro user they forgot to switch it on, when they switched it on and
+#: it degraded silently. A cell must not assert what nobody established; that is
+#: F4's own mistake. What False always guarantees is that nothing was measured,
+#: so say that, and leave WHICH cause to the run warnings. Enumerated rather
+#: than counted: a tally in a comment rots. #156's author caught an earlier
+#: draft saying "which-of-the-two"; checking the orchestrator showed their own
+#: three was only their own function's branches; and they then found the list
+#: was the wrong SHAPE, not just short -- it had flattened two independent axes
+#: into one row each. A False is a point on both of the axes below. Axis A is
+#: NOT #156's doing: it is the tier gate inside ``effective_enable_plip``
+#: (``run_defaults.py:104-119``), which long predates it. What #156 changed is
+#: that a False finally reflects the OUTCOME rather than the gate's answer,
+#: which is what makes axis B reachable at all. Re-read against ``main`` after
+#: #156 merged, rather than carried forward from when it was a branch:
 #:
 #: A. how ``enable_plip`` came to be what it is (``orchestrator.py:715-740``):
 #:    - never asked, stayed off -- ``run_enable_plip: False``, the shipped
@@ -252,7 +252,7 @@ PLIP_NONE_DETECTED = "none detected"
 #:    - never asked, but an H-bond filter AUTO-ENABLED it (``:722``,
 #:      ``if enable_plip and not plip_requested``; the mechanism is
 #:      ``effective_enable_plip`` forcing ``want = True`` at
-#:      ``run_defaults.py:116``, then gating on ``Feature.PLIP``). Logged only,
+#:      ``run_defaults.py:117``, then gating on ``Feature.PLIP``). Logged only,
 #:      not added to the manifest -- so when such a run then produces nothing,
 #:      the disclosure that reaches the artefact comes from axis B, and reaches a
 #:      user who never ticked PLIP at all. They set a pharmacophore filter, and
@@ -294,10 +294,24 @@ def _plip_absent_status(row: Any, cache: dict[str, bool | None]) -> str:
     which is a gap worth chasing; *not recorded* means the run predates the flag
     and the export cannot tell -- stated rather than guessed.
 
-    Once #156 lands, ``manifest.workflow.plip_requested`` separates the first
-    two, and this can gain a fourth answer. It deliberately does not yet: that
-    key is not on ``main``, and a status keyed to a field that may not exist is
-    the request-versus-record error wearing a different hat.
+    ``manifest.workflow.plip_requested`` would split the first of those into
+    "nobody asked" and "asked and got nothing", and this could gain a fourth
+    answer. It deliberately does not -- but NOT for the reason an earlier draft
+    of this docstring gave. That draft said the key "is not on ``main``", which
+    was simply false: ``542264f`` put ``plip_requested`` in the manifest before
+    this branch was cut, and nobody re-checked the claim before writing it down
+    as the justification. Recorded here rather than quietly deleted, because a
+    wrong reason attached to a right decision is how the next person inherits
+    the wrongness.
+
+    The reasons that do hold: this change was asked to key the cell off what the
+    run RECORDED rather than what it was ASKED for, and ``plip_requested`` is
+    the request; and the cause a fourth answer would name already reaches the
+    artefact through ``plip_tier_downgrade_warning`` and
+    ``plip_unavailable_warning``, so the cell would be restating a disclosure
+    rather than adding one. A sixth status word also changes a user-facing
+    vocabulary that ``limitations.py`` and ``SCIENTIFIC_LIMITATIONS.md`` now
+    pin, so it wants its own PR and its own review.
     """
     run_id = _row_run_id(row)
     if not run_id:

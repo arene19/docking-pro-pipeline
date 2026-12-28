@@ -136,11 +136,30 @@ def _seed_station_artifacts(station_id: str, tmp_path: Path) -> Path:
     return station_root / "config.yaml"
 
 
-def _run_with_kwargs(config_path: Path, station_root: Path, kwargs: dict):
+#: What a PLIP call returns when it profiled something. ``run_plip_analysis``
+#: is ``dict | None``; ``None`` is what an install without the PLIP package
+#: gets, which is every install that is not the Docker image. Same constant and
+#: same reason as ``tests/test_orchestrator_run_records.py``.
+PLIP_RESULT = {"Ligand": "lig_a", "Interaction_Score": 3.0}
+
+
+def _run_with_kwargs(
+    config_path: Path,
+    station_root: Path,
+    kwargs: dict,
+    *,
+    plip_result: object = PLIP_RESULT,
+):
     """Run with docking stubbed; return the ``run_plip_analysis`` mock.
 
     ``kwargs`` is spread exactly the way ``api.server._execute_job`` and
     ``batch.queue_runner.run_batch_queue`` spread ``run_options.as_kwargs()``.
+
+    ``plip_result`` is what ``run_plip_analysis`` returns, and it is stated
+    rather than left to ``MagicMock``'s default. An unconfigured patch returns
+    a truthy mock, so ``plip_profiled`` would read ``True`` here however the
+    producer behaved -- which is the defect this file would otherwise assert
+    its way past.
     """
     screening_df = pd.DataFrame(
         [
@@ -160,7 +179,10 @@ def _run_with_kwargs(config_path: Path, station_root: Path, kwargs: dict):
             "docking_pro.pipeline.orchestrator.resolve_docking_box",
             return_value={"center": [11.0, 10.0, 10.0], "size": [20.0, 20.0, 20.0]},
         ),
-        patch("docking_pro.pipeline.orchestrator.run_plip_analysis"),
+        patch(
+            "docking_pro.pipeline.orchestrator.run_plip_analysis",
+            return_value=plip_result,
+        ),
         patch("docking_pro.pipeline.orchestrator.compute_admet_profile", return_value=pd.DataFrame()),
         patch("docking_pro.pipeline.orchestrator.plot_binding_affinities"),
         patch("docking_pro.pipeline.orchestrator.generate_interaction_heatmap"),
@@ -310,6 +332,11 @@ def test_pro_plip_request_still_profiles_and_says_nothing(pro_station, caller: s
 
     assert plip.called
     _run_id, manifest = _latest_run(station_root)
+    # Not just that PLIP was invoked: that it produced a profile and the
+    # manifest says so. ``plip.called`` is the gate's answer one frame on;
+    # ``plip_profiled`` is the outcome, and it is the field the methods
+    # paragraph makes its claim from.
+    assert manifest["workflow"]["plip_profiled"] is True
     assert not _plip_downgrade_lines(manifest.get("warnings") or [])
 
 

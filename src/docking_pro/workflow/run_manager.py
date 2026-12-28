@@ -108,7 +108,117 @@ def snapshot_environment_versions() -> dict[str, str]:
     obabel_cli = _tool_version_from_cli("obabel")
     if obabel_cli:
         versions["obabel"] = obabel_cli
+    versions.update(_receptor_prep_tier_snapshot())
+    versions.update(_protonation_library_snapshot())
     return versions
+
+
+_PREP_TIER_BINARIES = (
+    ("meeko_mk_prepare_receptor", "mk_prepare_receptor.py"),
+    ("adfr_prepare_receptor", "prepare_receptor"),
+    ("openbabel_obabel", "obabel"),
+)
+
+#: What a tier's entry says when the binary does not resolve. A definite
+#: negative, not an omitted key: a reader cannot tell "absent" from "the probe
+#: did not look" when the key simply is not there.
+PREP_TIER_MISSING = "not found on PATH"
+
+
+#: Protonation runs PDBFixer when it can and silently falls back to OpenBabel when
+#: it cannot, so a missing library is a *degraded run*, not a failed one.
+_PROTONATION_LIBRARIES = ("pdbfixer", "openmm")
+
+#: What a library's entry says when it cannot be imported at all.
+PROTONATION_LIBRARY_MISSING = "not importable"
+
+#: What it says when the library is there but its version cannot be determined --
+#: a conda install with no distribution metadata, typically. Importable is the
+#: fact that changes behaviour; the version is provenance on top of it.
+PROTONATION_LIBRARY_UNKNOWN_VERSION = "present, version unknown"
+
+
+def _protonation_library_snapshot() -> dict[str, str]:
+    """Record whether PDBFixer and OpenMM are importable, and at what version.
+
+    These are the *other* silent fallback. ``add_hydrogens_pdbfixer`` catches
+    ``ImportError`` and protonates with OpenBabel instead, warning that "missing
+    residues/atoms will not be rebuilt, which can affect binding-site accuracy" --
+    so a run without them is a different pipeline, not a broken one, in the same
+    way an image without ADFR was. Neither library appeared in this snapshot, and
+    the per-receptor ``record.protonation_engine`` that says which one actually ran
+    reaches no published artefact, so a reader of two disagreeing figures had no
+    way to tell a PDBFixer run from an OpenBabel-protonated one.
+
+    These two are also the tools whose output the 2026-12-06 Meeko failures were
+    raised on: the valence exceptions came from RDKit reading a *protonated*
+    receptor, so the protonation toolchain is upstream of them.
+
+    Deliberately resolved without importing either module. ``find_spec`` answers
+    the question that changes behaviour -- can the import succeed -- and
+    ``importlib.metadata`` reads the version off the installed distribution, so a
+    provenance probe never loads OpenMM's platform plugins as a side effect. That
+    would be safe here (``_deterministic_openmm`` sets the thread count through
+    ``Platform.setPropertyDefaultValue`` precisely because it must work after the
+    plugin has loaded) but a snapshot function should not be the thing that
+    decides when a numerical library initialises.
+    """
+    import importlib.metadata
+    import importlib.util
+
+    snapshot: dict[str, str] = {}
+    for name in _PROTONATION_LIBRARIES:
+        try:
+            found = importlib.util.find_spec(name) is not None
+        except Exception:  # noqa: BLE001 - a broken parent package is "not usable"
+            found = False
+        if not found:
+            snapshot[name] = PROTONATION_LIBRARY_MISSING
+            continue
+        try:
+            snapshot[name] = importlib.metadata.version(name)
+        except Exception:  # noqa: BLE001 - installed without metadata (conda)
+            snapshot[name] = PROTONATION_LIBRARY_UNKNOWN_VERSION
+    return snapshot
+
+
+def _receptor_prep_tier_snapshot() -> dict[str, str]:
+    """Record which receptor-prep tiers resolve, as presence and not as versions.
+
+    The Meeko -> ADFR -> OpenBabel fallback is resolved from PATH per receptor,
+    so which tier prepared a receptor is a property of the *image*. Until now no
+    run artefact this product has ever written could say whether the middle tier
+    was even installed. ``docs/VALIDATION.md`` is where that fact lives for the
+    2026-12-06 docking-power figures -- ADFR was absent, ``prepare_receptor``
+    exited 127 on every attempt, and five of nineteen receptors fell through the
+    empty middle tier to the lowest-fidelity OpenBabel typing -- and prose beside
+    a published number is not a record. Two runs whose figures disagree should be
+    able to show that difference from their own artefacts.
+
+    Presence rather than a version string on purpose: ADFR's ``prepare_receptor``
+    takes no ``--version``, so a version probe would hand back its usage banner
+    and report a version for a binary it never successfully ran. A resolved path
+    can only come from a tool that is there, and :data:`PREP_TIER_MISSING` can
+    only come from one that is not.
+
+    Resolved through :func:`resolve_tool_path`, the same resolver the pipeline
+    dispatches on, so this cannot report a tool from a different installation
+    than the one that would do the work.
+    """
+    snapshot: dict[str, str] = {}
+    for label, binary in _PREP_TIER_BINARIES:
+        try:
+            resolved = resolve_tool_path(binary)
+        except Exception:  # noqa: BLE001 - provenance must never break a run
+            continue
+        snapshot[label] = str(resolved) if resolved else PREP_TIER_MISSING
+    try:
+        from docking_pro.pipeline.protein_prep import preferred_receptor_prep_tool
+
+        snapshot["receptor_prep_preference"] = preferred_receptor_prep_tool()
+    except Exception:  # noqa: BLE001 - as above
+        pass
+    return snapshot
 
 
 _MAX_RUN_ID_ATTEMPTS = 20
@@ -578,24 +688,21 @@ def _finalize_run_terminal(
 
     audit_event = "run_cancelled" if status == "cancelled" else "run_failed"
     if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
-        from docking_pro.compliance.audit_events import record_audit_event
+        from docking_pro.compliance.audit_events import record_audit_event_best_effort
 
-        try:
-            record_audit_event(
-                audit_event,
-                resolve_run_user(),
-                {
-                    "run_id": manifest.get("run_id", path.name),
-                    "station_id": get_active_station(),
-                    "project_name": manifest.get("project_name"),
-                    "status": status,
-                    "error": error,
-                },
-            )
-        except Exception as exc:
-            logger.warning(
-                "Could not record audit event for %s run %s: %s", status, path.name, exc
-            )
+        record_audit_event_best_effort(
+            audit_event,
+            resolve_run_user(),
+            {
+                "run_id": manifest.get("run_id", path.name),
+                "station_id": get_active_station(),
+                "project_name": manifest.get("project_name"),
+                "status": status,
+                "error": error,
+            },
+            context=f"for {status} run {path.name}",
+            logger=logger,
+        )
 
     try:
         from docking_pro.integrations.webhooks import maybe_notify_run_webhook

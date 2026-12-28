@@ -25,12 +25,22 @@ def _metering_feature_on() -> bool:
 
 
 def metering_enforcement_active() -> bool:
-    """True when Enterprise Identity metering may refuse seats/jobs."""
+    """True when Enterprise Identity metering may refuse seats/jobs.
+
+    An unreadable quota counts as active. It used not to: a configured quota
+    that failed to load came back as ``seats=None, jobs=None,
+    metering_enabled=False``, which is indistinguishable from "nothing is
+    limited", so this returned False and both assert helpers below became
+    no-ops. A path typo therefore disabled licence metering silently.
+    """
     if not _metering_feature_on():
         return False
     entitlements = load_entitlements()
-    return entitlements.metering_enabled or (
-        entitlements.seats is not None or entitlements.jobs_per_month is not None
+    return (
+        entitlements.metering_enabled
+        or entitlements.limits_unknown
+        or entitlements.seats is not None
+        or entitlements.jobs_per_month is not None
     )
 
 
@@ -58,6 +68,12 @@ def count_jobs_this_utc_month() -> int:
     return len(runs)
 
 
+#: Fixed prefix on the run-record warning for a job allowed under an unreadable
+#: quota. Grep run manifests for it to answer "which runs were unmetered?".
+#: Changing it breaks that query, so it is a constant and a test pins the string.
+UNMETERED_RUN_MARKER = "Licence quota unreadable:"
+
+
 def assert_can_add_seat() -> None:
     """Raise PermissionError when adding a billable seat would exceed quota.
 
@@ -66,6 +82,16 @@ def assert_can_add_seat() -> None:
     if not metering_enforcement_active():
         return
     entitlements = load_entitlements()
+    if entitlements.limits_unknown:
+        # Adding a billable seat is precisely the act the quota exists to gate,
+        # it is an administrative action, and the message names the file, so
+        # refusing it is both correct and recoverable in a minute. Granting it
+        # on an unreadable quota is not recoverable: nobody ever finds out.
+        raise PermissionError(
+            "License seat limit cannot be determined: "
+            f"{entitlements.error}. Fix the entitlements configuration (or unset "
+            "it for an unlimited licence) before approving another billable user."
+        )
     limit = entitlements.seats
     if limit is None:
         return
@@ -87,6 +113,45 @@ def assert_can_start_job() -> None:
     if not metering_enforcement_active():
         return
     entitlements = load_entitlements()
+    if entitlements.limits_unknown:
+        # DELIBERATELY not a refusal, unlike assert_can_add_seat above. This runs
+        # on every pipeline start, so raising here would stop a paying lab from
+        # docking anything over a typo or a network mount that blipped -- the
+        # quota protects revenue, and an outage is the wrong price for that. It
+        # is loud instead: load_entitlements() has already logged the reason at
+        # WARNING, metering_summary() reports limits_unknown, and the seat gate
+        # refuses. If the owner wants this to fail closed too, it is one branch.
+        logger.warning(
+            "Monthly job limit cannot be determined (%s); allowing this run. "
+            "Seat approval is refused until the entitlements configuration is fixed.",
+            entitlements.error,
+        )
+        # ... and the allowance is marked in the RUN RECORD, not only in a log.
+        # Without this, a run that proceeded under an unreadable quota is
+        # indistinguishable afterwards from one that proceeded under a satisfied
+        # quota -- which would make this very fallback an instance of the class it
+        # was written to fix. A log line is read by nobody and rotates; the
+        # manifest is what anyone asks later. The marker is a fixed prefix so
+        # "which runs were unmetered?" is one grep over run manifests.
+        #
+        # Imported inside the function on purpose: identity_gov must not import
+        # pipeline at module scope (pipeline imports identity_gov), and this is
+        # the channel orchestrator.py already uses for exactly this reason --
+        # see its comment at the rigid-receptor downgrade: the fact "has to reach
+        # the artefact, not just stderr".
+        try:
+            from docking_pro.pipeline.docking_engine import add_run_warning
+
+            add_run_warning(
+                f"{UNMETERED_RUN_MARKER} this run started without a readable "
+                f"licence entitlement ({entitlements.error}), so it was not "
+                "counted against any monthly job quota."
+            )
+        except Exception as exc:  # pragma: no cover - never block a run on this
+            logger.warning(
+                "Could not mark this run as unmetered in the run record: %s", exc
+            )
+        return
     limit = entitlements.jobs_per_month
     if limit is None:
         return
@@ -134,6 +199,11 @@ def metering_summary() -> dict[str, Any]:
     return {
         "seats_limit": entitlements.seats,
         "jobs_limit": entitlements.jobs_per_month,
+        # A null limit beside ``limits_unknown`` is "could not be read", not
+        # "unlimited". Without this the Admin tab rendered no limit at all for a
+        # 25-seat licence whose entitlements file had a trailing comma.
+        "limits_unknown": entitlements.limits_unknown,
+        "limits_error": entitlements.error,
         "metering_enabled": entitlements.metering_enabled and feature_on,
         "feature_enabled": feature_on,
         "seats_used": seats_used,
