@@ -221,6 +221,22 @@ def test_latest_only_with_no_arguments_publishes_every_measured_block(tmp_path: 
         assert data[key] is not None, f"{key} published as null (= unmeasured) though it is measured"
 
 
+def test_naming_only_the_docking_results_does_not_blank_screening(tmp_path: Path) -> None:
+    """The documented docking-only publish. On main it left ``screening_power``
+    ``null`` (= unmeasured) because no argument named it."""
+    results = DOCS / "validation" / "2026-12-06" / "default_results.json"
+    data = _rebuild(tmp_path, "--from-docking-power", str(results))
+    assert data["docking_power"] is not None and data["screening_power"] is not None
+
+
+def test_a_relative_path_to_a_committed_results_file_is_accepted(tmp_path: Path) -> None:
+    """On main ``--from-docking-power docs/validation/...`` raised ``ValueError``
+    (``relative_to`` on a path that was never made absolute); the tests only ever
+    passed absolute paths, so it was never seen. The subprocess runs from the repo root."""
+    data = _rebuild(tmp_path, "--from-docking-power", "docs/validation/2026-12-06/default_results.json")
+    assert data["docking_power"]["results_dir"] == "docs/validation/2026-12-06/"
+
+
 def test_a_rebuild_does_not_restamp_when_the_screening_was_measured(tmp_path: Path) -> None:
     assert _rebuild(tmp_path, "--date", "2031-01-01")["screening_power"]["measured_on"] == "2026-12-26"
 
