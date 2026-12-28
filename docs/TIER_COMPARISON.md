@@ -95,7 +95,7 @@ Vinardo and consensus scoring need no GPU: both run in the standard CPU edition.
 | Pro | `pro` | Vendor-signed key |
 | Enterprise | `enterprise` | Vendor-signed key |
 
-All customer installs set `DOCKING_PRO_USE_PREBUILT=true` and `DOCKING_PRO_IMAGE=docking-pro:1.0.4`. **The same image ships for every tier** — only `.env` differs. Pro and Enterprise production deployments require a valid license key; Academic runs without one.
+All customer installs set `DOCKING_PRO_USE_PREBUILT=true` and `DOCKING_PRO_IMAGE=docking-pro:<VERSION>` (set by the launchers from the pack's `VERSION` file). **The same image ships for every tier** — only `.env` differs. Pro and Enterprise production deployments require a valid license key; Academic runs without one.
 
 Templates: `.env.customer.academic`, `.env.customer.pro`, `.env.customer.enterprise` in the repo root.
 
