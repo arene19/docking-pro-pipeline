@@ -166,6 +166,12 @@ def _iq_tier_license() -> IqCheck:
         and order.index(requested) > order.index(effective)
     )
 
+    # Every branch below says "requests <tier> ... runs as <tier>", in those words.
+    # The phrasing is load-bearing: it is what an auditor reads and what
+    # test_iqoq_tier_is_the_licensed_one.py asserts on. The fail branches first
+    # said "requests tier='x'" while skip and pass said "requests 'x'", which the
+    # tests caught on their first run -- a record whose wording changes with its
+    # verdict cannot be searched for the verdicts.
     title = "Tier / license present (customer deploy)"
     if not is_production_deploy():
         return _check(
@@ -173,7 +179,7 @@ def _iq_tier_license() -> IqCheck:
             "iq_tier_license",
             title,
             "skip",
-            f"Not a customer/production deploy; DOCKING_PRO_TIER requests {requested!r} "
+            f"Not a customer/production deploy; requests {requested!r} "
             f"and this install runs as {effective!r} (license presence not required)",
         )
     if requested != ProductTier.ACADEMIC.value and not license_key:
@@ -182,7 +188,7 @@ def _iq_tier_license() -> IqCheck:
             "iq_tier_license",
             title,
             "fail",
-            f"Customer deploy requests tier={requested!r} but DOCKING_PRO_LICENSE_KEY is "
+            f"Customer deploy requests {requested!r} but DOCKING_PRO_LICENSE_KEY is "
             f"unset, so this install runs as {effective!r}",
         )
     if claims_more:
@@ -192,13 +198,13 @@ def _iq_tier_license() -> IqCheck:
             "iq_tier_license",
             title,
             "fail",
-            f"Customer deploy requests tier={requested!r} but this install runs as "
+            f"Customer deploy requests {requested!r} but this install runs as "
             f"{effective!r}: licence state {status['state']!r}, reason "
             f"{status['reason_code']!r}, {which}. The record cannot certify a tier the "
             "licence does not grant.",
         )
     detail = (
-        f"Customer deploy; DOCKING_PRO_TIER requests {requested!r}, this install runs as "
+        f"Customer deploy; requests {requested!r}, this install runs as "
         f"{effective!r}; licensed tier={licensed!r}; "
         f"license_key={'set' if license_key else 'unset (academic ok)'}"
     )

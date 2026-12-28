@@ -150,8 +150,43 @@ def test_a_biotech_pack_with_no_key_fails_where_the_membership_test_let_it_pass(
     assert "DOCKING_PRO_LICENSE_KEY is unset" in result.detail
 
 
-def test_outside_a_customer_deploy_the_check_skips_and_still_names_both(monkeypatch) -> None:
+def test_outside_a_customer_deploy_a_requested_tier_is_real_and_is_reported(
+    monkeypatch,
+) -> None:
+    """In a dev tree the requested tier is genuinely granted, and the record says so.
+
+    ``conftest`` arms a development licence issuer for the whole suite, and
+    ``_installed_license_key()`` consults it whenever ``is_production_deploy()`` is
+    false. So outside a customer deploy ``DOCKING_PRO_TIER=enterprise`` really does
+    resolve to Enterprise -- by minting a real key that the production verifier
+    checks, not by trusting the variable.
+
+    This test first asserted ``runs as 'academic'`` and failed on its first run.
+    The expectation was wrong, not the check: the install does run as Enterprise
+    there. Kept as the positive case, because "the two tiers agree" is the thing
+    worth pinning, and the next test covers a dev tree with no issuer.
+    """
     install_test_keypair(monkeypatch)
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+
+    result = _iq_tier_license()
+    assert result.status == "skip", result.detail
+    assert "requests 'enterprise'" in result.detail
+    assert "runs as 'enterprise'" in result.detail
+    assert "license presence not required" in result.detail
+
+
+def test_a_dev_tree_with_no_issuer_reports_academic_and_still_skips(monkeypatch) -> None:
+    """With the issuer disarmed, a requested tier grants nothing and the skip says so.
+
+    This is the control for the test above: without it, "runs as 'enterprise'"
+    there could be the check echoing the variable rather than reporting a real
+    grant, and the two readings are indistinguishable from one case alone.
+    """
+    import docking_pro.licensing.license_manager as lm
+
+    install_test_keypair(monkeypatch)
+    monkeypatch.setattr(lm, "_DEV_LICENSE_ISSUER", None)
     monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
 
     result = _iq_tier_license()
