@@ -88,7 +88,14 @@ guard makes the wrong answer a different outcome from the right one.
   what runs instead?* — and found the `ImportError` branch silently protonates with OpenBabel and
   does not rebuild missing residues, so a host run is a different pipeline. **The data was already
   in the first chat's output.** When a probe reports a tool missing, say what runs in its place
-  before calling the result a reporting gap.
+  before calling the result a reporting gap. The chat it happened to put it better than the rule
+  does: *"incomplete, or recording something I did not expect?" — the two look identical in the
+  output and are opposite in meaning.* **The mirror of this is a probe built from GUESSED key or
+  field names**, which returns empty for the wrong reason: on the same day the master grepped a
+  manifest builder for eight invented key names, got nothing, and almost published "the product
+  records no path" — the field is called `artifact_dir`. Empty is indistinguishable from a real
+  absence, so run the control that proves the probe can find something before reporting that it
+  found nothing.
 - **Agreement between two readings of the same wrong artefact is not corroboration.** Ask what
   *source* each confirmation rests on, not how many there are. Two implementations over one source
   are one measurement, and the shared source belongs in the claim.
