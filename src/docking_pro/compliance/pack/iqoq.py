@@ -113,32 +113,99 @@ def _iq_version() -> IqCheck:
 
 
 def _iq_tier_license() -> IqCheck:
-    from docking_pro.licensing.license_manager import is_production_deploy
-    from docking_pro.licensing.tier_manager import get_tier_manager
+    """Certify the tier this install RUNS AS, naming the one it asks for beside it.
 
-    tier = os.environ.get("DOCKING_PRO_TIER", "").strip() or get_tier_manager().tier.value
+    Before this, the check read
+    ``os.environ.get("DOCKING_PRO_TIER", "").strip() or get_tier_manager().tier.value``
+    — the environment variable first, the resolved tier only as a fallback when
+    the variable was empty. Since ``TierManager.resolve_tier()`` takes the tier
+    from a verified signature alone, a customer deploy with
+    ``DOCKING_PRO_TIER=enterprise`` and a key that is invalid, edited or in the
+    retired HMAC format certified ``pass`` with ``tier='enterprise'`` while the
+    install ran as Academic. Every shipped pack writes that variable into its
+    ``.env``, so the variable almost always won.
+
+    **This is pre-existing, not a regression introduced with the signature
+    rule.** Before it the variable did grant a paid tier wherever
+    ``is_production_deploy()`` was false, so reading it here was defensible.
+    What changed is that the variable stopped granting anything, in every
+    environment, and this check was not revisited with it. "The tier comes from
+    a verified signature alone" is the sentence that would have told the next
+    reader there was still something here to find.
+
+    An IQ record is shown to an auditor, and one certifying ``tier='enterprise'``
+    on a box running Academic is a false record. So the check reports **both**
+    tiers and fails when the install claims MORE than it runs as. Reading the
+    resolved tier alone was rejected deliberately: it would make the record agree
+    with whatever the deploy claims, which is the same defect in different
+    clothes. Claiming LESS is not a false record and passes — a lab with a
+    verified Pro key and no ``DOCKING_PRO_TIER`` set is a paying customer, and
+    the detail states the tier it actually runs as.
+    """
+    from docking_pro.licensing.license_manager import is_production_deploy, license_status
+    from docking_pro.licensing.tier_manager import ProductTier
+
+    status = license_status()
+    # ``requested_tier`` is already normalised through the paid-tier aliases, so
+    # ``biotech`` and ``premium`` arrive here as ``pro`` and cannot slip past a
+    # membership test the way ``tier.lower() in {"pro", "enterprise"}`` let them.
+    requested = str(status["requested_tier"])
+    effective = str(status["effective_tier"])
+    licensed = status["licensed_tier"]
     license_key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "").strip()
+
+    # Rank derived from ProductTier's declaration order, which is where that
+    # order already lives. A tier added there ranks itself; a parallel dict here
+    # would raise KeyError on it instead. If either name is somehow not a member
+    # this reads False, so an unknown value cannot manufacture a failure against
+    # a paying lab.
+    order = [member.value for member in ProductTier]
+    claims_more = (
+        requested in order
+        and effective in order
+        and order.index(requested) > order.index(effective)
+    )
+
+    title = "Tier / license present (customer deploy)"
     if not is_production_deploy():
         return _check(
             IqCheck,
             "iq_tier_license",
-            "Tier / license present (customer deploy)",
+            title,
             "skip",
-            f"Not a customer/production deploy; tier={tier!r} (license presence not required)",
+            f"Not a customer/production deploy; DOCKING_PRO_TIER requests {requested!r} "
+            f"and this install runs as {effective!r} (license presence not required)",
         )
-    if tier.lower() in {"pro", "enterprise"} and not license_key:
+    if requested != ProductTier.ACADEMIC.value and not license_key:
         return _check(
             IqCheck,
             "iq_tier_license",
-            "Tier / license present (customer deploy)",
+            title,
             "fail",
-            f"Customer deploy with tier={tier!r} but DOCKING_PRO_LICENSE_KEY is unset",
+            f"Customer deploy requests tier={requested!r} but DOCKING_PRO_LICENSE_KEY is "
+            f"unset, so this install runs as {effective!r}",
         )
-    detail = f"Customer deploy; tier={tier!r}; license_key={'set' if license_key else 'unset (academic ok)'}"
+    if claims_more:
+        which = f"licensed tier {licensed!r}" if licensed is not None else "no key verifies"
+        return _check(
+            IqCheck,
+            "iq_tier_license",
+            title,
+            "fail",
+            f"Customer deploy requests tier={requested!r} but this install runs as "
+            f"{effective!r}: licence state {status['state']!r}, reason "
+            f"{status['reason_code']!r}, {which}. The record cannot certify a tier the "
+            "licence does not grant.",
+        )
+    detail = (
+        f"Customer deploy; DOCKING_PRO_TIER requests {requested!r}, this install runs as "
+        f"{effective!r}; licensed tier={licensed!r}; "
+        f"license_key={'set' if license_key else 'unset (academic ok)'}"
+    )
     return _check(
         IqCheck,
         "iq_tier_license",
-        "Tier / license present (customer deploy)",
+        title,
         "pass",
         detail,
     )
