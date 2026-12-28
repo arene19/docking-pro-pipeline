@@ -89,8 +89,40 @@ def _module_constants(tree: ast.Module, path: Path) -> dict[str, str]:
     return constants
 
 
+def _columns_touching_cnn(path: Path) -> dict[str, str]:
+    """Every dict key in *path* whose value mentions ``best_cnn_affinity``, classified.
+
+    ``"fed"``   -- the column's value IS the CNN affinity, so its name states the
+                  unit of what the customer reads in that cell.
+    ``"gated"`` -- the CNN affinity appears inside a nested record passed to a
+                  helper, so the column is *decided with* it but does not hold
+                  it. ``Heuristic_Binder_Band`` is the one such column:
+                  ``_binder_band`` is handed a record containing the CNN
+                  affinity only so ``_row_is_on_the_vina_band_scale`` can decide
+                  whether the row's ``score`` is on the kcal/mol scale at all;
+                  the bands themselves threshold ``score`` at ``<= -8.0`` and
+                  ``<= -6.0``, correctly more-negative-is-better for an energy.
+                  Its name is not a unit claim and the rename does not touch it.
+
+    The distinction exists because the exact-set assertion below found that third
+    column, which this change's author did not know was there. That is the
+    assertion doing its job, and the finding is about the probe's reach and not
+    about the product: nothing is misnamed in the gated case.
+    """
+    classified: dict[str, str] = {}
+    for key, value_node, name in _cnn_valued_keys(path):
+        nested = any(isinstance(sub, ast.Dict) for sub in ast.walk(value_node))
+        classified[name] = "gated" if nested else "fed"
+    return classified
+
+
 def _columns_fed_from_cnn(path: Path) -> set[str]:
-    """Every dict key in *path* whose value reads ``best_cnn_affinity``.
+    """The columns whose value IS the CNN affinity -- see ``_columns_touching_cnn``."""
+    return {name for name, kind in _columns_touching_cnn(path).items() if kind == "fed"}
+
+
+def _cnn_valued_keys(path: Path):
+    """Every dict key in *path* whose value mentions ``best_cnn_affinity``.
 
     Resolved through the AST rather than by reading lines, so a key written as
     ``CNN_AFFINITY_COLUMN`` counts exactly as one written as a string literal,
@@ -100,7 +132,6 @@ def _columns_fed_from_cnn(path: Path) -> set[str]:
     source = path.read_text(encoding="utf-8")
     tree = ast.parse(source)
     constants = _module_constants(tree, path)
-    found: set[str] = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Dict):
             continue
@@ -111,9 +142,9 @@ def _columns_fed_from_cnn(path: Path) -> set[str]:
             if CNN_SOURCE not in segment:
                 continue
             if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                found.add(key.value)
+                yield key, value, key.value
             elif isinstance(key, ast.Name) and key.id in constants:
-                found.add(constants[key.id])
+                yield key, value, constants[key.id]
             else:  # pragma: no cover - a key shape this probe cannot name
                 raise AssertionError(
                     f"{path.name}: a column fed from {CNN_SOURCE} has a key this test "
@@ -122,7 +153,6 @@ def _columns_fed_from_cnn(path: Path) -> set[str]:
                     f"skipping it -- a skipped key leaves the exact-set assertion "
                     f"passing while it names one column fewer than the module has."
                 )
-    return found
 
 
 def _set_members(source: str, name: str) -> set[str]:
@@ -226,6 +256,27 @@ def test_the_probe_still_refuses_a_key_it_cannot_name(tmp_path) -> None:
         _columns_fed_from_cnn(missing)
 
 
+def test_the_probe_tells_a_cnn_valued_column_from_a_cnn_gated_one(tmp_path) -> None:
+    """The split the real module needs, planted in both directions.
+
+    Without this control the classifier could call everything "fed" (and the
+    gated column would read as a misnamed value) or everything "gated" (and a
+    genuinely misnamed value column would stop being checked at all).
+    """
+    planted = tmp_path / "split.py"
+    planted.write_text(
+        "d = {\n"
+        '    "Holds_It": row.get("best_cnn_affinity"),\n'
+        '    "Decided_With_It": band(score, record={"CNN": row.get("best_cnn_affinity")}),\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    assert _columns_touching_cnn(planted) == {
+        "Holds_It": "fed",
+        "Decided_With_It": "gated",
+    }
+
+
 def test_the_probe_is_silent_on_a_module_with_no_cnn_column(tmp_path) -> None:
     """And it can return empty, so the real assertion is not green by construction."""
     planted = tmp_path / "clean.py"
@@ -253,10 +304,26 @@ def test_no_exported_column_names_a_cnn_affinity_as_an_energy() -> None:
 
 
 def test_the_two_columns_are_named_for_the_pk_they_hold() -> None:
-    """The exact set, so a third CNN-fed column cannot appear unnoticed."""
+    """Both sets exact: what holds a CNN affinity, and what merely reads one.
+
+    The narrow set is the unit claim -- a column whose cell contains the CNN
+    affinity. The broad set exists because asserting it is how the third column
+    was found: ``Heuristic_Binder_Band`` passes the CNN affinity to
+    ``_binder_band`` inside a nested record, purely so the helper can tell
+    whether the row's score is on the kcal/mol scale. Membership would have said
+    "the instrument can see something"; the exact set said "there is a column
+    here you had not accounted for", which is the whole reason for the rule.
+    Asserting both means a new CNN-valued column must be named for a pK, and a
+    new CNN-gated one cannot be added silently either.
+    """
     assert _columns_fed_from_cnn(REPORT_EXPORT) == {
         "CNN_Affinity_pK",
         "GNINA_Ranking_Score_pK",
+    }
+    assert _columns_touching_cnn(REPORT_EXPORT) == {
+        "CNN_Affinity_pK": "fed",
+        "GNINA_Ranking_Score_pK": "fed",
+        "Heuristic_Binder_Band": "gated",
     }
 
 
