@@ -3,19 +3,57 @@
 # BETA-SHIP-002 / BETA-OPS-003).
 #
 # Usage: ./scripts/assert-customer-pack.sh release/docking-pro-pro-v1.0.1
+#        ./scripts/assert-customer-pack.sh release/<wsl pack> --wsl
 #
 # Pack .env must be mode 600 (not world-readable). update-customer.sh chmods
 # 600 after writing; this script fails if the other-read bit is set.
+#
+# Two kinds of pack (docs/INSTALL_ROUTE_B_PLAN.md, step 2):
+#
+#   docker  what we ship today: an image tar, the compose files and the .bat
+#           launchers the customer runs.
+#   wsl     the Docker-free Windows route: an exported rootfs the installer
+#           imports as a WSL distro, and no Docker anywhere. It is checked as
+#           strictly, not less: the rootfs is a whole Linux filesystem, so the
+#           build marker, the launcher, the image ENV that `docker export`
+#           drops, /etc/wsl.conf, the data symlinks, the Debian copyright files
+#           and the secret-file scan are all checked inside it
+#           (scripts/wsl/check_rootfs.py), and it must come from the same image
+#           digest as the Docker route's tar.
+#
+# The mode is detected from the pack (a rootfs makes it a WSL pack) and can be
+# forced with --wsl or --docker.
 set -euo pipefail
 
-PACK="${1:-}"
+PACK=""
+PACK_MODE=""
+IMAGE_TAR_FOR_ROOTFS=""
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    --wsl) PACK_MODE=wsl ;;
+    --docker) PACK_MODE=docker ;;
+    --image-tar) shift; IMAGE_TAR_FOR_ROOTFS="${1:-}" ;;
+    -*) echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--image-tar PATH]" >&2; exit 2 ;;
+    *) PACK="$1" ;;
+  esac
+  shift
+done
 if [[ -z "${PACK}" || ! -d "${PACK}" ]]; then
-  echo "Usage: $0 <release-pack-dir>" >&2
+  echo "Usage: $0 <release-pack-dir> [--wsl|--docker] [--image-tar PATH]" >&2
   exit 2
+fi
+
+shopt -s nullglob
+ROOTFS_FILES=("${PACK}"/arene-rootfs-*.tar.gz "${PACK}"/arene-rootfs-*.tar)
+shopt -u nullglob
+if [[ -z "${PACK_MODE}" ]]; then
+  if [[ "${#ROOTFS_FILES[@]}" -gt 0 ]]; then PACK_MODE=wsl; else PACK_MODE=docker; fi
 fi
 
 fail() { echo "[assert-customer-pack] FAIL: $*" >&2; exit 1; }
 pass() { echo "[assert-customer-pack] OK: $*"; }
+
+echo "[assert-customer-pack] ${PACK} (${PACK_MODE} pack)"
 
 tier="unknown"
 base="$(basename "${PACK}")"
@@ -85,6 +123,11 @@ if [[ "${tier}" == "academic" ]]; then
     || fail "Academic pack must not include docking-pro-gpu-image.tar"
   [[ ! -f "${PACK}/docker-compose.customer.gpu.yml" ]] \
     || fail "Academic pack must not include docker-compose.customer.gpu.yml"
+  shopt -s nullglob
+  gpu_rootfs=("${PACK}"/arene-rootfs-gpu-*)
+  shopt -u nullglob
+  [[ "${#gpu_rootfs[@]}" -eq 0 ]] \
+    || fail "Academic pack must not include a GPU rootfs (${gpu_rootfs[0]##*/})"
   pass "Academic has no GPU artifacts"
 fi
 
@@ -104,6 +147,73 @@ if [[ "${tier}" == "pro" || "${tier}" == "enterprise" ]]; then
       || fail "${tier} .env must include DOCKING_PRO_LICENSE_KEY"
     pass "${tier} LICENSE_KEY present"
   fi
+fi
+
+# --------------------------------------------------------------- WSL pack --
+# Everything below this block is the Docker route's plumbing: compose files,
+# the image tar, open.bat and the pack updaters. A WSL pack has none of them --
+# the installer imports a rootfs and the desktop app starts it -- so it is
+# checked here instead, and just as hard.
+if [[ "${PACK_MODE}" == "wsl" ]]; then
+  [[ "${#ROOTFS_FILES[@]}" -eq 1 ]] \
+    || fail "a WSL pack must hold exactly one arene-rootfs-*.tar[.gz] (found ${#ROOTFS_FILES[@]})"
+  rootfs="${ROOTFS_FILES[0]}"
+  pass "rootfs ${rootfs##*/}"
+
+  pack_version_file=""
+  [[ -f "${PACK}/VERSION" ]] && pack_version_file="$(tr -d ' \r\n' < "${PACK}/VERSION")"
+  if [[ -n "${pack_version_file}" ]]; then
+    [[ "${rootfs##*/}" == "arene-rootfs-${pack_version_file}.tar"* ]] \
+      || fail "${rootfs##*/} is not arene-rootfs-${pack_version_file}.tar.gz; the installer imports the rootfs the pack's VERSION names"
+    pass "rootfs name matches VERSION ${pack_version_file}"
+  fi
+
+  # Same build as the Docker route, or the two ship different binaries and so
+  # different scores. The digest can only be compared against a saved image, so
+  # one has to be reachable: in the pack, or named with --image-tar.
+  image_tar="${IMAGE_TAR_FOR_ROOTFS}"
+  if [[ -z "${image_tar}" && -f "${PACK}/docking-pro-image.tar" ]]; then
+    image_tar="${PACK}/docking-pro-image.tar"
+  fi
+  [[ -n "${image_tar}" ]] \
+    || fail "no image tar to compare the rootfs against: pass --image-tar <docking-pro-image.tar> (release.sh builds both from one image)"
+  [[ -f "${image_tar}" ]] || fail "--image-tar ${image_tar} does not exist"
+
+  checker="$(cd "$(dirname "$0")" && pwd)/wsl/check_rootfs.py"
+  [[ -f "${checker}" ]] || fail "scripts/wsl/check_rootfs.py is missing"
+  # Git Bash on Windows has `python` and no `python3`; the rest of this script
+  # calls python3 directly and three tests read those exact call sites out of
+  # the file, so the fallback lives here rather than everywhere.
+  rootfs_python="python3"
+  command -v python3 >/dev/null 2>&1 || rootfs_python="python"
+  command -v "${rootfs_python}" >/dev/null 2>&1 \
+    || fail "no python3 (or python) on PATH to run check_rootfs.py with"
+  "${rootfs_python}" -I "${checker}" "${rootfs}" --image-tar "${image_tar}" \
+    ${pack_version_file:+--version "${pack_version_file}"} \
+    || fail "the rootfs did not pass scripts/wsl/check_rootfs.py (see above)"
+  pass "rootfs contents, build marker, image ENV, wsl.conf, data symlinks, licences"
+
+  # We distribute the Debian packages themselves on this route, not an image of
+  # them, so the notices file is not optional.
+  [[ -f "${PACK}/THIRD_PARTY_NOTICES.txt" ]] \
+    || fail "WSL pack missing THIRD_PARTY_NOTICES.txt (scripts/generate_third_party_notices.py)"
+  pass "THIRD_PARTY_NOTICES.txt present"
+
+  # The installer itself arrives with plan step 5; check its name when it is
+  # there so a pack cannot ship a differently named exe the docs never mention.
+  shopt -s nullglob
+  installers=("${PACK}"/*.exe)
+  shopt -u nullglob
+  for exe in "${installers[@]}"; do
+    [[ "${exe##*/}" == AreneDocking-Setup*.exe ]] \
+      || fail "unexpected executable in the pack: ${exe##*/}"
+  done
+  [[ "${#installers[@]}" -eq 0 ]] \
+    && echo "[assert-customer-pack] WARN: no AreneDocking-Setup.exe in the pack (plan step 5 builds it)" \
+    || pass "installer named AreneDocking-Setup*.exe"
+
+  echo "[assert-customer-pack] PASS ${PACK}"
+  exit 0
 fi
 
 # Fail-closed launcher banner (must match root start.sh).
