@@ -314,6 +314,18 @@ def test_the_module_compares_the_sentinel_rather_than_quoting_it() -> None:
     quotes the old one, wrapped across lines and interrupted by the comment
     marker, where no text search finds it -- is invisible here by construction.
 
+    That block is ``#:``, Sphinx's attribute-documentation syntax, not an
+    ordinary comment: **it renders as the constant's documentation while
+    remaining a comment in the grammar.** So it reads as a docstring to a human,
+    is invisible to this walk permanently, and *would* be visible to a guard
+    built on documentation extraction rather than parsing. If this check is ever
+    reimplemented over rendered docs, that block is the first thing it will
+    flag, and flagging it would be wrong -- explaining a wording is not copying
+    it. Verified on ``origin/main``: 19 ``#:`` lines above the assignment, the
+    old wording spanning two of them, and ``grep`` over the neighbouring
+    function's docstring finds it nowhere (control: the same extraction does
+    find ``PREP_TIER_MISSING`` there, so the zero is absence, not a dead probe).
+
     **Never point this at the module that defines the constant.** There the
     assignment ``PREP_TIER_MISSING = "..."`` is itself a non-docstring string
     constant, so the definition site fails by necessity. Checked: pointed at
