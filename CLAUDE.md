@@ -277,6 +277,12 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
     reorders a dict's items and leaves every value untouched, so it mutates nothing; the
     pass that follows reads as the assertion being weak when the control was the no-op.
     Mutate the VALUES, and re-run the derivation, before believing a guard is soft.
+  - **Assert the EXACT SET a probe should flag, not membership.** Membership answers "can
+    the instrument see anything"; the exact set answers "does it see only what I think is
+    there", and only the second finds the case you did not know about. A sweep for empty
+    `.py` files was asserted to flag exactly one planted path, raised because it flagged
+    two, and the second was a real 0-byte file nobody had noticed. Recorded as
+    yours-by-observation: it was written carelessly expecting one file, not designed.
 - **A syntax check cannot tell a valid module from NO module — an empty file parses.**
   `py_compile.compile` on a 0-byte `.py` passes, verified. A compile sweep over changed
   files is therefore evidence about syntax only, never about a file surviving the edit that
@@ -302,6 +308,19 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   two chats read opposite answers off one lock file, and the one who was right was right by
   luck — had any stranger's process held that number, the same wrong test would have
   reported HEALTHY.
+- **A check can be SOUND AND NARROWER than the sentence it supports** — the instrument is
+  not broken and is not aimed at the wrong quantity, it is aimed at too small a sample, so
+  every control passes and the conclusion still overreaches. Three in one hour on
+  2026-12-28: a healthcheck verified on `docking-pro:1.0.4-dev` written up as a rule about
+  suite containers, when all three images carry it; a size sweep run with `-- src tests`
+  — 540 of 577 `.py` blobs — reported as a fact about "main", excluding the only 0-byte
+  `.py` in the repository (there is a second 0-byte file, a `.gitkeep`, which the sentence
+  "the one 0-byte file" would also have got wrong — caught by this rule one line after
+  writing it); and the same error a third time inside the rule about instruments.
+  **A pathspec is part of the instrument, and `-- src tests` is the nastiest form because it
+  reads as diligence.** Before reporting, say out loud what the sentence claims and what the
+  command covered; if the command names a path, a tag or an image, the sentence may not
+  omit it.
 - **A pipe replaces the exit status.** `runner.sh | tail` reports tail's; a run that aborted
   with exit 9 was recorded as 0. Use `${PIPESTATUS[0]}` or do not pipe.
 - **`git rev-parse --verify <ref>` before `--is-ancestor`.** A missing ref makes it fail, and
@@ -321,6 +340,15 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
 - **A retraction tells you a claim is wrong, not WHICH claim.** Three rounds of correction
   once went to a premise none of the three had tested — the field was not in the comparison
   at all.
+- **A CORRECT CONCLUSION WITH A FABRICATED MECHANISM is harder to catch than a wrong one,
+  because what it predicts is true.** A chat found a real discrepancy in a peer's empty-file
+  sweep, then explained it with the mechanism nearest to hand — its own `0 < s < 40` filter,
+  which does exclude zero — instead of reading the peer's, which was `< 40` and does not.
+  The finding was right, the diagnosis was invented, and every check of the finding
+  confirmed it. **Having been right is not evidence that you were right for the stated
+  reason.** When you explain someone else's result, read their artefact, not yours; when you
+  accept a diagnosis of your own error, re-derive the mechanism before writing it down,
+  because a cause nobody verified propagates under cover of a conclusion everybody did.
 - **Writing a claim into a document launders it.** The "per X" that made it checkable is the
   first thing lost. Re-derive it, or carry the attribution in with it.
 - **A tool that encodes a rule concentrates that rule's failures into one place instead of
