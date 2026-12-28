@@ -272,10 +272,11 @@ def _run_batch_queue_scoped(
 
     ligand_items = list(ligands.items())
     total = len(ligand_items)
+    # 12#2: "partial" means the chunk ran but no score came back for the ligand,
+    # so it is unfinished work, not a result. Seeding completed_ids from partial
+    # rows made a resume skip exactly the ligands that still had nothing to show.
     completed_ids |= {
-        str(row.get("ligand_id"))
-        for row in all_rows
-        if row.get("status") in ("success", "partial")
+        str(row.get("ligand_id")) for row in all_rows if row.get("status") == "success"
     }
     # 04#6: a resumed checkpoint also carries the previous attempt's failed
     # rows. Those ligands are retried below, so keeping their old rows wrote
@@ -442,21 +443,65 @@ def _run_batch_queue_scoped(
 
         screening_csv = rel("results", "docked_poses", receptor_name, f"{receptor_name}_screening_results.csv")
         scores: dict[str, Any] = {}
+        unreadable: str | None = None
         if screening_csv.exists():
             try:
                 df = pd.read_csv(screening_csv)
                 for ligand_id in chunk_ids:
                     match = df[df["ligand_name"] == ligand_id]
                     if not match.empty:
-                        scores[ligand_id] = match.iloc[-1].get("best_affinity")
+                        value = match.iloc[-1].get("best_affinity")
+                        # A row with a blank affinity is no score either.
+                        if value is not None and not pd.isna(value):
+                            scores[ligand_id] = value
             except Exception as exc:
-                logger.warning("Could not read screening results for batch chunk: %s", exc)
+                unreadable = f"Could not read {screening_csv.name}: {exc}"
+                logger.error("Could not read screening results for batch chunk: %s", exc)
 
+        # 12#2: when the screening CSV could not be read, every ligand in the
+        # chunk used to come back status="partial" with an empty score, go into
+        # completed_ids anyway, and the all-"partial" check at the end cleared
+        # the checkpoint -- so a chunk whose outcome was never read presented as
+        # a finished run and its ligands were never retried. A chunk we cannot
+        # read is not a finished chunk: record it the way the other chunk-level
+        # failures above do, leave its ligands queued, and keep the checkpoint.
+        if unreadable is not None:
+            for ligand_id, smiles in chunk:
+                all_rows.append(
+                    {
+                        "ligand_id": ligand_id,
+                        "smiles": smiles,
+                        "status": "failed",
+                        "error": unreadable,
+                    }
+                )
+                if progress_callback:
+                    done_count += 1
+                    progress_callback(done_count, total, ligand_id, "failed")
+            remaining = {
+                lid: smi
+                for lid, smi in pending_items
+                if lid not in completed_ids and lid not in chunk_ligands
+            }
+            save_batch_checkpoint(
+                _checkpoint_payload(
+                    receptor_name=receptor_name,
+                    total=total,
+                    completed_ids=completed_ids,
+                    remaining_ligands={**dict(chunk), **remaining},
+                    results=all_rows,
+                    status="paused",
+                )
+            )
+            continue
+
+        scoreless: list[str] = []
         for ligand_id, smiles in chunk:
             score = scores.get(ligand_id)
             status = "success"
             if score is None:
                 status = "partial"
+                scoreless.append(ligand_id)
             all_rows.append(
                 {
                     "ligand_id": ligand_id,
@@ -465,10 +510,22 @@ def _run_batch_queue_scoped(
                     "docking_score_kcal_mol": score,
                 }
             )
-            completed_ids.add(ligand_id)
+            # 12#2: a ligand with no score is unfinished work. Marking it
+            # complete dropped it from remaining_ligands, so Resume had nothing
+            # left to retry and the run read as done with the scores missing.
+            if score is not None:
+                completed_ids.add(ligand_id)
             if progress_callback:
                 done_count += 1
                 progress_callback(done_count, total, ligand_id, status)
+        if scoreless:
+            logger.warning(
+                "No docking score for %d of %d ligand(s) in this chunk (%s) — "
+                "they stay queued for resume",
+                len(scoreless),
+                len(chunk),
+                ", ".join(scoreless[:10]),
+            )
 
         remaining = {lid: smi for lid, smi in pending_items if lid not in completed_ids}
         save_batch_checkpoint(
@@ -478,12 +535,23 @@ def _run_batch_queue_scoped(
                 completed_ids=completed_ids,
                 remaining_ligands=remaining,
                 results=all_rows,
+                # Mid-run, remaining_ligands is non-empty simply because later
+                # chunks have not run yet; what the card needs to say is whether
+                # some ligand came back with no score at all.
+                status=(
+                    "partial"
+                    if any(row.get("status") == "partial" for row in all_rows)
+                    else None
+                ),
             )
         )
 
     batch_df = pd.DataFrame(all_rows)
     batch_df.to_csv(batch_results_path, index=False)
-    if all_rows and all(row.get("status") in ("success", "partial") for row in all_rows):
+    # 12#2: "partial" rows carry no score, so a batch holding them has work
+    # that was never accounted for. Clearing the checkpoint there deleted the
+    # only record of which ligands still need docking.
+    if all_rows and all(row.get("status") == "success" for row in all_rows):
         clear_batch_checkpoint()
     return batch_df
 

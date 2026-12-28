@@ -25,6 +25,9 @@ from docking_pro.pipeline.pipeline_utils import resolve_tool_path
 
 logger = get_logger(__name__)
 
+# 12#3: written into a run folder whose archive could not be scoped to the run.
+ARCHIVE_NOTE_NAME = "ARCHIVE_INCOMPLETE.txt"
+
 RUN_ARTIFACTS = (
     "config_snapshot.yaml",
     "manifest.json",
@@ -786,30 +789,48 @@ def _copy_rows_for_run(source: Path, target: Path, run_id: str) -> bool:
     return True
 
 
-def _archive_target_poses(target_src: Path, target_dst: Path, run_id: str) -> list[str]:
-    """Copy one target's poses for this run only (11#13)."""
+def _archive_target_poses(
+    target_src: Path, target_dst: Path, run_id: str, notes: list[str]
+) -> list[str]:
+    """Copy one target's poses for this run only (11#13).
+
+    12#3: when the screening CSV could not say which poses are this run's, the
+    fallback copied *every* pose in ``results/docked_poses/<target>/`` -- the
+    whole station's history -- into this run's folder, and said so only in the
+    log. A run archive is the record a scientist keeps and may submit with a
+    paper, so poses that cannot be shown to belong to this run are left out and
+    named in ``ARCHIVE_INCOMPLETE.txt`` instead. Nothing is lost: the poses stay
+    in ``results/docked_poses/``; only this copy of them is withheld.
+    """
     wanted: set[str] | None = None
+    reason = ""
     screening_csv = target_src / f"{target_src.name}_screening_results.csv"
-    if screening_csv.is_file():
+    if not screening_csv.is_file():
+        reason = f"{screening_csv.name} is not there"
+    else:
         try:
             import pandas as pd
 
             frame = pd.read_csv(screening_csv)
-            if "run_id" in frame.columns and "docked_pdbqt" in frame.columns:
+            missing = [
+                column
+                for column in ("run_id", "docked_pdbqt")
+                if column not in frame.columns
+            ]
+            if missing:
+                reason = f"{screening_csv.name} has no {' or '.join(missing)} column"
+            else:
                 rows = frame[frame["run_id"].astype(str) == str(run_id)]
                 wanted = {
                     Path(str(value)).name
                     for value in rows["docked_pdbqt"].tolist()
                     if str(value).strip() and str(value) != "nan"
                 }
-        except Exception:
-            wanted = None
-    if wanted is None:
-        logger.warning(
-            "No run-scoped screening rows for %s; archiving every pose in it", target_src.name
-        )
+        except Exception as exc:
+            reason = f"{screening_csv.name} could not be read ({exc})"
 
     copied: list[str] = []
+    omitted: list[str] = []
     target_dst.mkdir(parents=True, exist_ok=True)
     for item in sorted(target_src.iterdir()):
         if item.is_dir():
@@ -819,13 +840,40 @@ def _archive_target_poses(target_src: Path, target_dst: Path, run_id: str) -> li
             if item.suffix.lower() == ".csv":
                 if not _copy_rows_for_run(item, destination, run_id):
                     shutil.copy2(item, destination)
-            elif wanted is not None and item.name not in wanted:
+                    notes.append(
+                        f"docked_poses/{target_src.name}/{item.name} was copied whole: its"
+                        " rows could not be narrowed to this run, so it may hold rows"
+                        " from other runs."
+                    )
+                copied.append(str(destination))
+            elif wanted is None:
+                omitted.append(item.name)
+            elif item.name not in wanted:
                 continue
             else:
                 shutil.copy2(item, destination)
-            copied.append(str(destination))
+                copied.append(str(destination))
         except OSError as exc:
             logger.warning("Could not archive %s: %s", item, exc)
+            notes.append(f"docked_poses/{target_src.name}/{item.name} was not archived: {exc}")
+
+    if omitted:
+        logger.error(
+            "Run %s: %d pose file(s) for %s left out of the archive because %s",
+            run_id,
+            len(omitted),
+            target_src.name,
+            reason,
+        )
+        listed = ", ".join(omitted[:20])
+        if len(omitted) > 20:
+            listed += f" and {len(omitted) - 20} more"
+        notes.append(
+            f"docked_poses/{target_src.name}/ holds {len(omitted)} pose file(s) that could"
+            f" not be shown to belong to this run, because {reason}. They were NOT copied"
+            " here rather than be filed as this run's work. They are still in"
+            f" results/docked_poses/{target_src.name}/. Left out: {listed}"
+        )
     return copied
 
 
@@ -841,6 +889,7 @@ def archive_run_outputs(run_dir: Path) -> list[str]:
     """
     run_id = run_dir.name
     copied: list[str] = []
+    notes: list[str] = []
     for name in RUN_ARTIFACTS:
         if name in {"config_snapshot.yaml", "manifest.json"}:
             continue
@@ -889,13 +938,29 @@ def archive_run_outputs(run_dir: Path) -> list[str]:
             shutil.rmtree(poses_dst)
         poses_dst.mkdir(parents=True, exist_ok=True)
         for target_src in sorted(path for path in poses_src.iterdir() if path.is_dir()):
-            copied.extend(_archive_target_poses(target_src, poses_dst / target_src.name, run_id))
+            copied.extend(
+                _archive_target_poses(target_src, poses_dst / target_src.name, run_id, notes)
+            )
         for loose in sorted(path for path in poses_src.iterdir() if path.is_file()):
             try:
                 shutil.copy2(loose, poses_dst / loose.name)
                 copied.append(str(poses_dst / loose.name))
             except OSError as exc:
                 logger.warning("Could not archive %s: %s", loose, exc)
+
+    note_path = run_dir / ARCHIVE_NOTE_NAME
+    if notes:
+        note_path.write_text(
+            f"This archive is NOT a complete record of run {run_id}.\n"
+            "Read this before using it as the record of what was docked.\n\n"
+            + "\n\n".join(f"- {note}" for note in notes)
+            + "\n",
+            encoding="utf-8",
+        )
+        copied.append(str(note_path))
+    elif note_path.exists():
+        # An earlier archive of this run folder left a note that no longer holds.
+        note_path.unlink(missing_ok=True)
 
     return copied
 

@@ -224,6 +224,11 @@ docker load -i docking-pro-image.tar
 
 Pre-built images do **not** mount source code. To upgrade, load a new image tar from your vendor — `./refresh.sh` only applies to developer installs with live source mounts.
 
+**How updates reach you — two steps, on purpose.** *Settings → Check for updates* asks the vendor's signed update notice. When a newer version is out it says so and links the new pack; it checks the notice's signature and refuses one it cannot verify. It does **not** install anything itself: the app runs inside Docker and cannot replace its own image while it is running. You take the update in two steps:
+
+1. Download and unzip the new pack from the link (or the copy your vendor sent).
+2. Run the update script below from your existing install. On a typical machine this takes about a minute, and keeps your projects, runs, results and keys.
+
 **When upgrading:** run the update script from your existing install folder, pointing it at the new pack folder:
 
 - Windows: drag the new pack folder onto **`update-from-pack.bat`** in your install, then double-click **`open.bat`**.
