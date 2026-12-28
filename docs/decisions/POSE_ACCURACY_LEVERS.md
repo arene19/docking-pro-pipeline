@@ -503,6 +503,18 @@ document:
    complex, byte-compared - and if they differ the arms do not run and the
    difference is the result.
 
+   That check, and every arm, **refuses to run without PDBFixer**, and the
+   scripts enforce it rather than relying on the operator. On this host neither
+   PDBFixer nor OpenMM imports, so preparation would take the OpenBabel
+   fallback: a pipeline the product does not ship, where
+   `prep_rebuild_missing_loops` silently does nothing. For the gate that is
+   worse than wrong numbers, because unseeded hydrogen placement and loop
+   rebuilding are exactly what the fallback skips - a host gate could come back
+   byte-identical, prove nothing, and license arms that then differ for the one
+   reason it was built to exclude. **A gate that passes because the thing it
+   tests was not running is the worst failure available here**, so the guard
+   exits 4 and names the reason.
+
 This also narrows a claim made further up. 4TMN and 10GS were Meeko in both
 runs, which is established; "same tool, **same inputs**, different answer" was
 not. Same tool and same policy are verified. Whether the two preparations
@@ -558,9 +570,31 @@ Two consequences, and they point opposite ways:
 
    Two things that are **not** identical, stated because an earlier draft of
    this section said "byte-identical" and that was too strong: `python` moved
-   3.11.16 -> 3.11.18, and `gnina` is recorded in December and absent here. The
-   prep *policy* is identical, checked field by field: 26 of 26 workflow fields
-   equal, and `receptor_prep_overrides` equal.
+   3.11.16 -> 3.11.18, and `gnina` is recorded in December and absent here.
+
+   The prep *policy* is identical, 26 of 26 workflow fields and
+   `receptor_prep_overrides` equal - but that is **26 of 26 requests**, not 26
+   of 26 outcomes. `prep_policy.protonation_engine` is the engine asked for;
+   the engine that ran is `record.protonation_engine`, and it differs whenever
+   PDBFixer is missing, because `add_hydrogens_pdbfixer` catches `ImportError`
+   and protonates with OpenBabel. Neither run's published artefact carries the
+   field.
+
+   For **this** arm the actual engine is nonetheless recoverable, from a
+   different part of the same sidecar: `protein_prep` appends its pH note
+   *after* the command succeeds, specifically "so the manifest cannot claim a
+   protonation that never ran", and the two notes are distinguishable -
+   "hydrogens added by PDBFixer at pH 7.40 (deterministic, seed 20250101)"
+   against "PDBFixer unavailable - hydrogens added by OpenBabel at pH ...".
+   This arm's sidecars carry the PDBFixer note, so PDBFixer ran. For
+   **December** no sidecar survives, so the question cannot be asked at all.
+   That is the same asymmetry again: measured on one side, narrated on the
+   other.
+
+   The PDBFixer note also contains the claim gate zero exists to test -
+   *deterministic, seed 20250101*. It is a claim in the code, not a
+   measurement, and no run has ever prepared the same receptor twice to check
+   it.
 
 #### The one loose end in the above, and the recording gap it exposes
 
