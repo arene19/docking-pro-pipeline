@@ -56,7 +56,8 @@ def test_customer_install_points_at_library_presets_docs() -> None:
 def test_env_templates_note_library_presets() -> None:
     for name in (".env.customer.pro", ".env.customer.enterprise"):
         if not (ROOT / name).is_file():
-            # .env.customer.* are local, gitignored templates: absent on a clean checkout (CI).
+            # Gitignored, so no worktree has it, nor the container leg that mounts
+            # one. Only a run in the main checkout covers this; no routine leg does.
             pytest.skip(f"{name} not present (gitignored local template)")
         text = (ROOT / name).read_text(encoding="utf-8")
         assert "Feature.LIBRARY_PRESETS" in text

@@ -420,14 +420,16 @@ def test_update_from_pack_bat_legacy_resume_offsets() -> None:
     assert "GEQ 8 goto copy_failed" in legacy
 
 
-@pytest.mark.skipif(
-    not (ROOT / "release" / "docking-pro-enterprise-v1.0.3" / "update-from-pack.bat").is_file(),
-    reason="1.0.3 pack not present",
-)
-def test_old_bat_offset_matches_shipped_1_0_3_copy() -> None:
-    old = (ROOT / "release" / "docking-pro-enterprise-v1.0.3" / "update-from-pack.bat").read_bytes()
-    end = old.index(b"\n", old.index(b"robocopy ")) + 1
-    assert end == OLD_BAT_RESUME_OFFSETS[0]
+def test_old_bat_offsets_match_the_file_that_shipped() -> None:
+    """The fixture is the blob at 6ecc16e, unchanged until 435e484 rewrote it.
+
+    This used to read a 1.0.3 pack out of release/, which no machine still has.
+    """
+    fixture = ROOT / "tests" / "fixtures" / "update_from_pack" / "update-from-pack-1.0.3.bat"
+    # A Windows checkout may hold either ending, so derive both from one.
+    lf = fixture.read_bytes().replace(b"\r\n", b"\n")
+    ends = tuple(old.index(b"\n", old.index(b"robocopy ")) + 1 for old in (lf, lf.replace(b"\n", b"\r\n")))
+    assert ends == OLD_BAT_RESUME_OFFSETS
 
 
 def test_customer_bats_are_crlf() -> None:

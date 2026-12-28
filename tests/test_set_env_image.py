@@ -1,8 +1,9 @@
 """scripts/set-env-image.{sh,ps1}: keep DOCKING_PRO_IMAGE in .env in step with VERSION.
 
-Every row of the rule table is run against the POSIX sh script (Linux CI) and,
-when PowerShell is available, against the .ps1 twin with the same cases and
-the same log wording. pwsh on PATH, or Windows PowerShell on a Windows host.
+Every row of the rule table is run against the POSIX sh script and against the
+.ps1 twin, with the same cases and the same log wording. No one machine here
+runs both: the container leg has sh and no PowerShell, a Windows host runs only
+the .ps1 half (pwsh on PATH, or Windows PowerShell).
 """
 
 from __future__ import annotations

@@ -420,19 +420,13 @@ def test_new_projects_inherit_fail_closed_flex() -> None:
 
 
 def test_all_release_tiers_default_fail_closed_flex() -> None:
+    """Whatever packs are on disk, not the 1.0.1/1.0.2 ones this used to name."""
     root = Path(__file__).resolve().parents[1]
-    tier_paths = [
-        root / "release" / "docking-pro-enterprise-v1.0.1" / "config" / "default.yaml",
-        root / "release" / "docking-pro-pro-v1.0.1" / "config" / "default.yaml",
-        root / "release" / "docking-pro-academic-v1.0.1" / "config" / "default.yaml",
-        root / "release" / "docking-pro-enterprise-v1.0.2" / "config" / "default.yaml",
-        root / "release" / "docking-pro-pro-v1.0.2" / "config" / "default.yaml",
-        root / "release" / "docking-pro-academic-v1.0.2" / "config" / "default.yaml",
-    ]
-    missing = [p for p in tier_paths if not p.is_file()]
-    if missing:
-        # release/ packs are local build outputs, never in git (absent in CI).
-        pytest.skip(f"release packs not present: {missing[0]}")
-    for p in tier_paths:
-        text = p.read_text(encoding="utf-8")
-        assert "allow_flexible_rigid_fallback: false" in text, f"Missing in {p}"
+    packs = sorted((root / "release").glob("docking-pro-*-v*"))
+    if not packs:
+        # Gitignored build output, so no worktree has it, nor the container leg
+        # that mounts one. Only a run in the main checkout covers this.
+        pytest.skip("no release/docking-pro-*-v* packs present")
+    for pack in packs:
+        text = (pack / "config" / "default.yaml").read_text(encoding="utf-8")
+        assert "allow_flexible_rigid_fallback: false" in text, f"Missing in {pack.name}"

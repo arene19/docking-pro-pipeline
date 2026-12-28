@@ -385,16 +385,36 @@ def test_posix_shell_never_returns_the_system32_wsl_launcher() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "name",
-    ["test_customer_pack_asserts.py", "test_beta_gate_fixes.py", "test_cloud_job_submitter.py"],
-)
-def test_no_test_module_invokes_a_bare_bash(name: str) -> None:
-    """R-001: these three hung the whole suite on Windows."""
-    text = (ROOT / "tests" / name).read_text(encoding="utf-8")
-    assert '["bash"' not in text and '"bash",' not in text, (
-        f"{name} still invokes a bare \"bash\", which resolves to the WSL launcher "
-        "on Windows and hangs the session"
+# Every module that may hold the literal, and why it is safe there.
+_BARE_BASH_ALLOWED = {
+    "_bash.py": 'the resolver itself: shutil.which("bash", path=entry)',
+    "test_release_tooling_pr23.py": "this guard quotes the literal it forbids",
+    "test_release_gates.py": "every test that reaches it is posix_only",
+    "test_update_from_pack.py": "every test that reaches it is posix_only",
+}
+
+
+def _modules_holding_a_bare_bash() -> set[str]:
+    """Module names in ``tests/`` containing the literal this guard forbids."""
+    held = set()
+    for path in sorted((ROOT / "tests").glob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        if '["bash"' in text or '"bash",' in text:
+            held.add(path.name)
+    return held
+
+
+def test_no_test_module_invokes_a_bare_bash() -> None:
+    """R-001: a bare "bash" is the WSL launcher on Windows, not a shell.
+
+    An exact set over every module. This used to name three files, so
+    ``test_release_tooling.py`` kept a bare ``bash`` in its own skip gate.
+    """
+    held = _modules_holding_a_bare_bash()
+    assert held == set(_BARE_BASH_ALLOWED), (
+        "modules invoking a bare \"bash\" (resolves to the WSL launcher on Windows "
+        f"and hangs the session): {sorted(held - set(_BARE_BASH_ALLOWED))}; "
+        f"allowlist entries that no longer hold it: {sorted(set(_BARE_BASH_ALLOWED) - held)}"
     )
 
 
