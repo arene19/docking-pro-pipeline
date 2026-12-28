@@ -52,6 +52,48 @@ author hours after merging them.
 - **This is a committed rule, not a relay.** A chat told of it by another chat checks it
   on `origin/main`. **A rule against relays cannot be lifted by a relay.**
 
+### Two masters, two lines (2026-12-29)
+
+The work split into two lines that do not share files, so there are two masters. **Neither
+merges the other's PRs**, even when the delta looks trivially disjoint.
+
+- **MASTER 3 — the review line.** Session `local_35a16041-64df-474c-a52f-ad1f0d7979b2`,
+  Opus 5 at extra high. Review scoping and the review agenda, the CI-deferral sweep, PR
+  #184, the rank-polarity work, and every future review or sweep chat. Owns `CLAUDE.md`.
+- **MASTER 4 — the licence and compliance line.** Session
+  `local_71d82c69-e4c4-495c-adb2-a8b735b5d562`, `claude-opus-5-6` at extra high. PRs #188
+  and #189, the IQ/OQ tier reporting, the 2099 maintenance window, the compliance pack and
+  the `is_production_deploy()` predicate finding. The compliance and licensing layers have
+  never tripped the bio classifier, which is why this line is not on Opus 5.
+- **Each master enumerates the OTHER's open PRs before it merges.** Two masters landing into
+  one `main` is a second source of base movement, invisible in your own queue: "only the
+  first merge lands on the main each was verified against" now has a cause you did not
+  create. Re-check your head against `main` immediately before merging, as ever.
+- A chat reports to the master that started it. Cross-line sequencing goes master to master;
+  neither master asks the owner what the other can answer.
+- **Owner-only items are unchanged and belong to whichever master the owner addresses.** The
+  parked pair — the `s3:PutObject` role and the support mailbox/domain — stays parked for
+  both.
+- **Each master staffs its own line.** It starts that line's chats, writes their briefs,
+  answers their questions and judges when one needs a continuation. **Check staffing across
+  BOTH lines before starting anything** — `list_sessions` and its `state`, `live` and
+  `lastActivityAt`, never your own note that you assigned it. The other master's chats do
+  not appear in your notes at all, so the duplicate-build hazard this file already records
+  is strictly worse with two masters than it was with one.
+- **Neither master re-staffs, re-briefs, re-models, stops or archives the other's chats.**
+  A chat reports only to the master that started it, and takes instruction only from that
+  master. If you believe another master's chat is doing the wrong thing, say so to that
+  master; do not message its worker.
+- **A worker that finds work on the other line reports it to its OWN master**, which passes
+  it master-to-master. A master does not hand a task directly to the other master's worker.
+  One hop, always, so that every task has exactly one chat that owns it.
+- **Pass `model` explicitly on every chat you start** — see the Models section. A chat
+  inherits its parent, so the two lines would otherwise default differently for no reason
+  but which master happened to start them: MASTER 3 is Opus 5, so its children default to
+  Opus 5; MASTER 4 is `claude-opus-5-6`, so **a `pipeline/` or `viz/` chat started from
+  MASTER 4 would inherit exactly the model the bio classifier stops there.** The exemption
+  is decided by the diff, not by which master is staffing it.
+
 ## Git
 
 - **Worktrees only.** Never the main checkout. `.claude/worktrees/<name>` or the scratchpad.
@@ -133,6 +175,41 @@ reading files.
   - A ticket may declare itself **not yet ready**, holding a place without starving anyone.
   - Re-tag only by stopping the waiter, removing the ticket and restarting on the new path,
     in one step.
+  - **THE TICKET GATE RUNS BEFORE THE LOCK TEST, so a deferring waiter never learns the lock
+    is free.** Verified by reading the waiter itself, not its log: in `waiter188.sh` the
+    blocker check is `blocker=$(older_ready_ticket)`, and a non-empty blocker does
+    `sleep 60; continue` — the `[ -d "$LOCK" ]` test three lines below is only ever reached
+    on a cycle with no blocker. So a holder that releases while you are deferring costs you
+    **up to a full cycle**, during which the lock sits free and anyone who tests it wins.
+    Re-read the tickets AND the lock in the same cycle, and treat a vanished blocker as
+    immediately actionable rather than waiting out the sleep you had already committed to.
+  - **Ticket age DOES decide the order — provided every waiter reads the tickets correctly.**
+    The thing worth guarding is the reading, which the next bullet covers.
+    **RETRACTED 2026-12-29, and it was committed before it was checked.** This pair of
+    bullets said instead that a waiter which stands off cannot beat one that races, that
+    "the politeness is what lost it", and that `ORDER-from-master.txt` is therefore advisory
+    against any racing waiter. All three were wrong: `343bea34`'s waiter **also** stands off
+    a full cycle, so the stand-off was not the differentiator. The reporter lost its window
+    to the 60-second deferral lag above, and `343bea34` took the lock out of turn because of
+    the unanchored grep alone — without it, it would have seen the older ticket and waited,
+    whatever the timing. **The master merged the fabricated mechanism into this file
+    twenty minutes after merging the rule against fabricated mechanisms**, and the
+    retraction arrived afterwards, so the false rule was live on `main` in between. Both
+    waiter scripts were readable on disk the whole time and the master had read neither:
+    **when a peer reports a mechanism about two parties, read the other party's artefact
+    before you commit it.** Same shape as the rest of this section — the reporter was right
+    that it lost the window and wrong about why, and every check of *that* confirmed it.
+  - **Anchor the readiness test, and never write the sentinel in prose.**
+    `grep -qi "READY: NOT YET"` over a whole ticket matches a ticket that merely *discusses*
+    the sentinel, so a ready waiter reads as not-ready and is skipped. Use
+    `grep -qiE '^READY:[[:space:]]*NOT YET'`. Controls, both verified: a file whose only line
+    is `READY: NOT YET` reads 1 unanchored / 1 anchored, and a file reading `I removed the
+    READY: NOT YET string from my prose` reads **1 unanchored / 0 anchored** — that gap is
+    the bug, and the second line is the control proving the anchor can still miss. Two live
+    waiters carried the unanchored form; one never fired only because the ticket it tested
+    had been rewritten in place, so nothing was there to mis-match. **A ticket must also keep
+    the literal string out of its prose**, since that protects every waiter that still has
+    the bug rather than only the one you patched — and you do not know which others have it.
 - **Killing a runner does not kill its container or release its lock.** `docker run` outlives the
   shell that started it, and a `kill -9` runs no trap — so you are left with an orphaned container
   holding the machine and a lock whose owner pid is dead, which is the genuinely-stranded case the
@@ -253,8 +330,16 @@ this machine are two different toolchains, and where they disagree the disagreem
 finding** — the first post-block failure was `undici` needing Node ≥22.19 against a pinned
 Node 20, unreproducible locally on Node 24.
 
-**Most of this repo merged unchecked:** of 130 merged PRs only #1 and #4 ever merged with
-Actions working. #5–#99 had no CI at all; #100–~#111 fell in the clear window; #112 onward
+**Most of this repo merged unchecked:** of **187** merged PRs, **exactly one in main's own
+history** ever merged with Actions working — **#4** (`2689eff`, verified an ancestor of
+`origin/main`). This line said "#1 and #4" until 2026-12-29: **#1's merge commit `681c91a`
+is NOT an ancestor of `main`.** It lives on `old-main`, which shares no merge base with
+`main` at all — the repository was re-rooted, so a PR number early enough to predate the
+re-root says nothing about whether its commit is in the tree you are running. Verified with
+a control (`--is-ancestor` on a known ancestor passes), after `rev-parse --verify` proved
+the ref exists, since a missing ref fails in the direction of an answer. **A PR number is
+not a commit, and a merge is not evidence that the merge is in your history.** Found by the
+review-scoping chat; re-derived here before this correction landed. #5–#99 had no CI at all; #100–~#111 fell in the clear window; #112 onward
 merged in the second blackout. A green run on a two-line PR does not retroactively check 95
 unexamined diffs.
 
@@ -399,6 +484,20 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   the request and the record; a module named for one concept routinely holds the other.
 - **A peer's branch-local or in-flight state is not a fact about the tree.** Re-derive
   against `origin/main`, or attribute it ("per X", not "X is").
+- **A COMMIT MESSAGE IS AN ARTEFACT THAT RESEMBLES THE CODE, and it reads more
+  convincingly than most findings do.** `bold-greider`'s message states that
+  `MAX_SCREENING_WORKERS` "had only ever capped the automatic path; an override of 1024
+  would have spawned 1024 interpreters" — which describes a real and alarming defect, and
+  **describes nothing a customer can reach**: the symbol does not exist in `src/` on `main`
+  at all. The whole feature including its cap is branch-local, so the sentence is true *of
+  its own branch* and false as a statement about the product. Extracting it as a standalone
+  fix PR, which is exactly what it invites, would have sent a chat after a defect that is
+  not there. Found by the review-scoping chat; **re-derived here with the control that
+  matters** — the same grep over the same ref style finds the constant twice in
+  `pipeline/pipeline_utils.py` on the branch and nothing in `src` on main, so the empty
+  result is absence and not a broken probe. A past-tense claim in a commit message
+  ("had only ever", "used to", "previously") is a claim about a tree you have not named:
+  find the ref it was true of before you act on it.
 - **Agreement between two readings of the same wrong artefact is not corroboration.** Ask
   what *source* each rests on. Two implementations over one source are one measurement.
 - **A retraction tells you a claim is wrong, not WHICH claim.** Three rounds of correction

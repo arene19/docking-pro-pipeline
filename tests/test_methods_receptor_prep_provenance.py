@@ -244,10 +244,12 @@ def test_an_unrecognised_tool_is_not_placed_in_the_worst_first_list(monkeypatch,
     is how the defect showed: ``order.get(tool, 3)`` put it past Meeko, the best
     position in the list, while the sentence said nothing.
 
-    That default was also the hazard `local_c2683702` named -- this codebase has
-    two ``*_TOOL_RANK`` tables over these names with opposite polarity, so a
-    copied ``.get(tool, 3)`` means "worst" in one and "best" in the other. The
-    clause's own table now takes no default at all.
+    That default was also the hazard `local_c2683702` named -- this codebase
+    then held two ``*_TOOL_RANK`` tables over these names with opposite
+    polarity, so a copied ``.get(tool, 3)`` meant "worst" in one and "best" in
+    the other. Those two were collapsed into one best-first scale in
+    ``protein_prep`` on 2026-12-29; this clause's own table still takes no
+    default at all, which is what this test pins.
     """
     text = _paragraph(
         monkeypatch, tmp_path, "PrepUnrankedList", "run_unranked_list",
