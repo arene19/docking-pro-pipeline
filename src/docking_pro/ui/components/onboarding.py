@@ -106,7 +106,7 @@ def render_demo_onboarding_wizard(on_demo_loaded: Callable[[], None] | None = No
     col_demo, col_empty = st.columns(2)
     with col_demo:
         st.markdown("**Load demo project**")
-        st.caption("VKORC1 + warfarin/aspirin with sample results so Tab 4 is never empty.")
+        st.caption("VKORC1 with warfarin and aspirin, set up and ready to dock. Run it to see results.")
         if st.button("Load demo project", type="primary", use_container_width=True, key="onboard_demo_btn"):
             if station_id:
                 from docking_pro.licensing.rbac import Permission

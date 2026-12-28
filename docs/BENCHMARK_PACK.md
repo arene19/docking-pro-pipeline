@@ -88,7 +88,7 @@ attach_redock(report, "CDK2")  # no-op if sidecar has no entry for CDK2
 The pack computes enrichment for **a customer's own** actives/decoys. Separately,
 Arene Docking's enrichment on a fixed public benchmark has been measured and
 published: see
-[VALIDATION.md — Results, screening power](VALIDATION.md#results--screening-power),
+[VALIDATION.md — Results, screening power](VALIDATION.md#results--screening-power-2026-12-26),
 with the machine-readable form in
 [`docs/validation/latest.json`](validation/latest.json) (`screening_power`).
 Cite that JSON from a sales or benchmark pack rather than parsing Markdown, and

@@ -204,7 +204,7 @@ def create_demo_station(*, include_sample_results: bool = True, name: str | None
     station_name = name or _free_demo_station_name()
     station_id = create_station(
         station_name,
-        "Example project: VKORC1 with warfarin and aspirin, plus sample results.",
+        "Example project: VKORC1 with warfarin and aspirin, ready to dock.",
     )
     load_demo_project(station_id, include_sample_results=include_sample_results)
     logger.info("Created demo station %s rather than overwriting an existing one", station_id)

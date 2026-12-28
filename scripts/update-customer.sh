@@ -528,7 +528,7 @@ EOF
 
   if [[ -f scripts/assert-customer-pack.sh ]]; then
     info "Asserting ${release_dir} ..."
-    bash scripts/assert-customer-pack.sh "${release_dir}"
+    ARENE_PACK_BROWSER_ONLY="${BROWSER_ONLY}" bash scripts/assert-customer-pack.sh "${release_dir}"
   fi
 
   # Vendor-side gate (BETA-SEC-001): no dev/vendor .env, backups, signing key or
