@@ -175,18 +175,30 @@ reading files.
   - A ticket may declare itself **not yet ready**, holding a place without starving anyone.
   - Re-tag only by stopping the waiter, removing the ticket and restarting on the new path,
     in one step.
-  - **STAND OFF ONLY FOR AN OLDER TICKET. A waiter that is polite to nobody just loses.**
-    The stand-off cycle — waiting once after first seeing the lock free, so a holder that
-    releases and re-takes is not cut in front of — is exactly where a bare `mkdir` lands.
-    On 2026-12-28 `343bea34` took the lock at 22:24:55Z ahead of `d02d6d80`'s OLDER ready
-    ticket: that waiter had deferred for 27 straight cycles, saw free at 22:24:32Z, stood
-    off, and found it taken at 22:25:33Z. **The politeness is what lost it**, and the
-    ordering in `ORDER-from-master.txt` is advisory against any waiter that races. So:
-    defer while an older ready ticket under 3 hours exists; **once you are the oldest ready
-    ticket, acquire the moment you see it free** — no stand-off, because there is no one
-    left to be early on. This is the "longest job starves" hazard above reached from the
-    other side, and a queue where the compliant waiter finishes last teaches every chat to
-    stop complying.
+  - **THE TICKET GATE RUNS BEFORE THE LOCK TEST, so a deferring waiter never learns the lock
+    is free.** Verified by reading the waiter itself, not its log: in `waiter188.sh` the
+    blocker check is `blocker=$(older_ready_ticket)`, and a non-empty blocker does
+    `sleep 60; continue` — the `[ -d "$LOCK" ]` test three lines below is only ever reached
+    on a cycle with no blocker. So a holder that releases while you are deferring costs you
+    **up to a full cycle**, during which the lock sits free and anyone who tests it wins.
+    Re-read the tickets AND the lock in the same cycle, and treat a vanished blocker as
+    immediately actionable rather than waiting out the sleep you had already committed to.
+  - **Ticket age DOES decide the order — provided every waiter reads the tickets correctly.**
+    The thing worth guarding is the reading, which the next bullet covers.
+    **RETRACTED 2026-12-29, and it was committed before it was checked.** This pair of
+    bullets said instead that a waiter which stands off cannot beat one that races, that
+    "the politeness is what lost it", and that `ORDER-from-master.txt` is therefore advisory
+    against any racing waiter. All three were wrong: `343bea34`'s waiter **also** stands off
+    a full cycle, so the stand-off was not the differentiator. The reporter lost its window
+    to the 60-second deferral lag above, and `343bea34` took the lock out of turn because of
+    the unanchored grep alone — without it, it would have seen the older ticket and waited,
+    whatever the timing. **The master merged the fabricated mechanism into this file
+    twenty minutes after merging the rule against fabricated mechanisms**, and the
+    retraction arrived afterwards, so the false rule was live on `main` in between. Both
+    waiter scripts were readable on disk the whole time and the master had read neither:
+    **when a peer reports a mechanism about two parties, read the other party's artefact
+    before you commit it.** Same shape as the rest of this section — the reporter was right
+    that it lost the window and wrong about why, and every check of *that* confirmed it.
   - **Anchor the readiness test, and never write the sentinel in prose.**
     `grep -qi "READY: NOT YET"` over a whole ticket matches a ticket that merely *discusses*
     the sentinel, so a ready waiter reads as not-ready and is skipped. Use
@@ -472,6 +484,20 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   the request and the record; a module named for one concept routinely holds the other.
 - **A peer's branch-local or in-flight state is not a fact about the tree.** Re-derive
   against `origin/main`, or attribute it ("per X", not "X is").
+- **A COMMIT MESSAGE IS AN ARTEFACT THAT RESEMBLES THE CODE, and it reads more
+  convincingly than most findings do.** `bold-greider`'s message states that
+  `MAX_SCREENING_WORKERS` "had only ever capped the automatic path; an override of 1024
+  would have spawned 1024 interpreters" — which describes a real and alarming defect, and
+  **describes nothing a customer can reach**: the symbol does not exist in `src/` on `main`
+  at all. The whole feature including its cap is branch-local, so the sentence is true *of
+  its own branch* and false as a statement about the product. Extracting it as a standalone
+  fix PR, which is exactly what it invites, would have sent a chat after a defect that is
+  not there. Found by the review-scoping chat; **re-derived here with the control that
+  matters** — the same grep over the same ref style finds the constant twice in
+  `pipeline/pipeline_utils.py` on the branch and nothing in `src` on main, so the empty
+  result is absence and not a broken probe. A past-tense claim in a commit message
+  ("had only ever", "used to", "previously") is a claim about a tree you have not named:
+  find the ref it was true of before you act on it.
 - **Agreement between two readings of the same wrong artefact is not corroboration.** Ask
   what *source* each rests on. Two implementations over one source are one measurement.
 - **A retraction tells you a claim is wrong, not WHICH claim.** Three rounds of correction
