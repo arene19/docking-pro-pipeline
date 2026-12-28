@@ -11,7 +11,7 @@
 | Setup tab | `SetupPage.tsx` | Proteins, grid, pockets, redock, checklist — full chemist UI |
 | Run tab | `RunPage.tsx` | Docking params + submit |
 | Results | `ResultsPage.tsx` | Hits, pose gallery, publication figures, Benchmark |
-| Demo loader | `workspace/demo_loader.py` | Seeds VKORC1-style demo + sample results |
+| Demo loader | `workspace/demo_loader.py` | Seeds the VKORC1 demo config (no sample results since 2026-12-28: the pack described the wrong molecules) |
 | Library presets | Pro+ | Curated mini-libraries |
 | Benchmark pack | Results → Benchmark | Enrichment report (separate sales story) |
 

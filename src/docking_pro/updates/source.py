@@ -28,8 +28,10 @@ it, and a stale redirect would quietly override them.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
+import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -75,6 +77,32 @@ def https_url(value: Any) -> str | None:
     if len(text) > MAX_URL_LENGTH:
         return None
     return text if re.match(r"^https://[^\s/?#]+[^\s]*$", text, re.IGNORECASE) else None
+
+
+def manifest_fetch_url(value: Any) -> str | None:
+    """An address this install may ask for its manifest, or None.
+
+    ``https://`` always. ``http://`` only for this computer (``localhost``,
+    ``127.0.0.0/8``, ``::1``), which is how a test or an on-box mirror serves
+    it. The signature protects what a manifest says, but not whether it is the
+    current one: over plain http anybody on the path could keep answering with
+    an older signed manifest, or with nothing, and the install could not tell.
+    """
+    text = str(value or "").strip()
+    if not text or len(text) > MAX_URL_LENGTH or re.search(r"\s", text):
+        return None
+    if https_url(text):
+        return text
+    parts = urllib.parse.urlsplit(text)
+    if parts.scheme.lower() != "http" or not parts.hostname:
+        return None
+    host = parts.hostname.lower()
+    if host == "localhost":
+        return text
+    try:
+        return text if ipaddress.ip_address(host).is_loopback else None
+    except ValueError:
+        return None
 
 
 def read_store() -> dict[str, Any]:

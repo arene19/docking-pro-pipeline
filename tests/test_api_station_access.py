@@ -90,7 +90,7 @@ def _mock_job_validation(request):
 
 def _job_payload(station_id: str | None) -> dict:
     payload = {
-        "ligands": {"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+        "ligands": {"aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"},
         "receptor_name": "VKORC1",
         "receptor_info": {"pdb_id": "6WV3", "chain": "A", "active": True},
     }

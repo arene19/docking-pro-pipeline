@@ -8,7 +8,7 @@ from arene.job import JobStatus
 
 from .conftest import BASE_URL
 
-LIGANDS = {"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"}
+LIGANDS = {"aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"}
 RECEPTOR_INFO = {"pdb_id": "6WV3", "chain": "A", "active": True}
 
 

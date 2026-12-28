@@ -87,7 +87,7 @@ class Client:
     Example:
         >>> with arene.Client("http://localhost:8000", api_key=os.environ.get("DOCKING_PRO_API_KEY")) as client:
         ...     job = client.dock(
-        ...         ligands={"aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"},
+        ...         ligands={"aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"},
         ...         receptor_name="VKORC1",
         ...         receptor_info={"pdb_id": "6WV3", "chain": "A", "active": True},
         ...     )

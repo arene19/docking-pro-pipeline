@@ -135,12 +135,21 @@ def _is_customer_build() -> bool:
     Reads the build-time marker baked in by scripts/publish-image.sh from a
     fixed location (see :func:`_build_mode_marker_paths`). Returns False, and
     never raises, for local/dev environments where no marker exists.
+
+    ``ValueError`` is caught beside ``OSError`` because it is reachable: the
+    marker is read as UTF-8, and ``read_text`` raises ``UnicodeDecodeError`` --
+    a ``ValueError``, not an ``OSError`` -- on bytes that are not valid UTF-8.
+    This function is called from ``resolve_tier``, so every request and every
+    run went through it, and the docstring above promised it never raises.
+    A marker this function cannot read is reported by
+    :func:`build_marker_unreadable`, which is what makes it fail closed; here
+    it only means "could not confirm customer".
     """
     for marker in _build_mode_marker_paths():
         try:
             if marker.is_file() and marker.read_text(encoding="utf-8").strip().lower() == "customer":
                 return True
-        except OSError:
+        except (OSError, ValueError):
             continue
     return False
 
@@ -207,15 +216,51 @@ def build_marker_tamper_evidence() -> tuple[str, ...]:
     )
 
 
+def build_marker_unreadable() -> tuple[str, ...]:
+    """Build-marker paths that exist but cannot be read or decoded.
+
+    The companion to :func:`build_marker_tamper_evidence`, for the same reason
+    and by the same rule. A marker shadowed by a bind-mount proves nothing about
+    the build, and neither does one that is present but unreadable -- a
+    permission or I/O error, or bytes that are not valid UTF-8. In both cases
+    the marker is there and refuses to answer, and a trust check that cannot
+    answer must not answer "allowed".
+
+    Only a marker that **exists** counts. An absent marker is the ordinary
+    development case: no marker is baked into a dev tree, and a bind-mounted
+    source tree leaves the marker paths inside it absent rather than shadowed.
+    Treating absence as untrustworthy would put every dev tree and the whole
+    container suite into production mode, and would break the mis-mount guard
+    in ``tests/conftest.py``, which depends on a dev tree reading as dev.
+    """
+    unreadable: list[str] = []
+    for marker in _build_mode_marker_paths():
+        try:
+            if not marker.is_file():
+                continue
+        except OSError:
+            # Cannot even stat it. Nothing is being claimed about the build.
+            continue
+        try:
+            marker.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            unreadable.append(marker.as_posix())
+    return tuple(unreadable)
+
+
 def is_production_deploy() -> bool:
     """True when running a customer/prebuilt deployment (not local dev bind-mount).
 
     Checks the tamper-resistant build-time image marker (authoritative for any
     image built via scripts/publish-image.sh), evidence that the marker has been
-    shadowed, and the legacy runtime env vars (kept for dev/CI/switch-tier.sh,
-    which never bake the marker).
+    shadowed or is unreadable, and the legacy runtime env vars (kept for
+    dev/CI/switch-tier.sh, which never bake the marker).
     """
     if _is_customer_build():
+        return True
+    if build_marker_unreadable():
+        # The marker is present and will not say what it is, so its content
+        # proves nothing -- exactly as for a shadowed one below. Fail closed.
         return True
     if build_marker_tamper_evidence():
         # The marker was shadowed, so its content proves nothing. Fail closed:
