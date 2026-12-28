@@ -116,7 +116,7 @@ def test_a_verified_pro_key_with_no_tier_variable_is_not_a_failure(monkeypatch) 
 
     result = _iq_tier_license()
     assert result.status == "pass", result.detail
-    assert "requests 'academic'" in result.detail
+    assert "DOCKING_PRO_TIER is not set" in result.detail
     assert "runs as 'pro'" in result.detail
     assert "licensed tier='pro'" in result.detail
 
@@ -131,6 +131,8 @@ def test_a_biotech_alias_matches_the_pro_key_it_resolves_to(monkeypatch) -> None
     result = _iq_tier_license()
     assert result.status == "pass", result.detail
     assert "requests 'pro'" in result.detail
+    # The operator typed biotech; the record says so as well as what it resolved to.
+    assert "DOCKING_PRO_TIER='biotech'" in result.detail
 
 
 def test_a_biotech_pack_with_no_key_fails_where_the_membership_test_let_it_pass(
@@ -209,3 +211,90 @@ def test_the_check_is_reached_from_run_iq_checks(monkeypatch) -> None:
     results = {item.id: item for item in run_iq_checks()}
     assert "iq_tier_license" in results
     assert results["iq_tier_license"].status == "fail", results["iq_tier_license"].detail
+
+
+def test_a_forced_downgrade_is_not_reported_as_an_ungranted_tier(monkeypatch) -> None:
+    """A deliberate downgrade is a local setting, not a licensing failure.
+
+    With a valid Enterprise key and ``DOCKING_PRO_FORCE_DOWNGRADE=1`` the install
+    runs as Academic, so the record must not certify Enterprise -- the fail is
+    right. What was wrong was the reason: it read "The record cannot certify a tier
+    the licence does not grant" on the same line as "licensed tier 'enterprise'",
+    which contradicts itself. The licence grants Enterprise; the install is simply
+    not running it. An auditor reading the old line cannot tell which half to
+    believe, and the half that is false is the one that assigns blame.
+
+    Goes red on the first commit of this branch, which produced the contradiction.
+    """
+    install_test_keypair(monkeypatch)
+    monkeypatch.setenv("DOCKING_PRO_DEPLOY", "customer")
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", generate_license_key(ProductTier.ENTERPRISE))
+    monkeypatch.setenv("DOCKING_PRO_FORCE_DOWNGRADE", "1")
+
+    result = _iq_tier_license()
+    assert result.status == "fail", result.detail
+    assert "DOCKING_PRO_FORCE_DOWNGRADE is set" in result.detail
+    assert "grants 'enterprise'" in result.detail
+    assert "not running" in result.detail
+    # The sentence that was false here, and is still right for an ungranted tier.
+    assert "licence does not grant" not in result.detail
+
+
+def test_an_ungranted_tier_still_says_the_licence_does_not_grant_it(monkeypatch) -> None:
+    """Control for the test above: that sentence must survive where it is true."""
+    install_test_keypair(monkeypatch)
+    monkeypatch.setenv("DOCKING_PRO_DEPLOY", "customer")
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", generate_license_key(ProductTier.PRO))
+
+    result = _iq_tier_license()
+    assert result.status == "fail", result.detail
+    assert "grants 'pro', not 'enterprise'" in result.detail
+    assert "licence does not grant" in result.detail
+    assert "FORCE_DOWNGRADE" not in result.detail
+
+
+def test_an_unset_tier_variable_is_reported_as_unset(monkeypatch) -> None:
+    """"requests 'academic'" was the product's conclusion, not anybody's request.
+
+    ``_requested_tier()`` defaults to academic, so an unset variable and a
+    deliberate Academic pack were indistinguishable in the record.
+    """
+    install_test_keypair(monkeypatch)
+    monkeypatch.setenv("DOCKING_PRO_DEPLOY", "customer")
+
+    result = _iq_tier_license()
+    assert result.status == "pass", result.detail
+    assert "DOCKING_PRO_TIER is not set" in result.detail
+
+
+def test_a_misspelt_tier_is_quoted_rather_than_silently_academic(monkeypatch) -> None:
+    """A typo is the case that most needs saying, and it read as a plain Academic pack.
+
+    ``_requested_tier()`` maps anything unrecognised onto academic, so
+    ``DOCKING_PRO_TIER=entreprise`` certified ``requests 'academic'`` and passed.
+    Nothing in the record showed that an operator had asked for something the
+    product did not understand.
+    """
+    install_test_keypair(monkeypatch)
+    monkeypatch.setenv("DOCKING_PRO_DEPLOY", "customer")
+    monkeypatch.setenv("DOCKING_PRO_TIER", "entreprise")
+
+    result = _iq_tier_license()
+    assert "'entreprise'" in result.detail
+    assert "not a tier this product recognises" in result.detail
+    assert "treated as 'academic'" in result.detail
+
+
+def test_a_deliberate_academic_pack_is_not_flagged_as_a_typo(monkeypatch) -> None:
+    """Control: the unrecognised-value branch must not fire on a real Academic pack."""
+    install_test_keypair(monkeypatch)
+    monkeypatch.setenv("DOCKING_PRO_DEPLOY", "customer")
+    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
+
+    result = _iq_tier_license()
+    assert result.status == "pass", result.detail
+    assert "requests 'academic'" in result.detail
+    assert "not a tier this product recognises" not in result.detail
+    assert "is not set" not in result.detail

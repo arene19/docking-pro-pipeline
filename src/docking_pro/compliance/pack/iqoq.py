@@ -166,6 +166,28 @@ def _iq_tier_license() -> IqCheck:
         and order.index(requested) > order.index(effective)
     )
 
+    # What the deploy ASKED FOR, in the operator's own words. ``requested`` is
+    # already normalised, and ``_requested_tier()`` maps both "unset" and
+    # "unrecognised" onto "academic" -- so reporting it alone told an operator who
+    # had typed DOCKING_PRO_TIER=entreprise that their pack "requests 'academic'",
+    # which is what the product concluded and not what anyone wrote. A typo and a
+    # deliberate Academic pack read identically, and the typo is the one that needs
+    # saying. Derived from behaviour rather than from a copy of the alias table:
+    # an unrecognised value is exactly one that normalises to academic while not
+    # being academic.
+    raw_tier = os.environ.get("DOCKING_PRO_TIER", "").strip()
+    if not raw_tier:
+        asked = "DOCKING_PRO_TIER is not set, so requests 'academic'"
+    elif requested == ProductTier.ACADEMIC.value and raw_tier.lower() != requested:
+        asked = (
+            f"DOCKING_PRO_TIER={raw_tier!r} is not a tier this product recognises "
+            f"and was treated as 'academic'"
+        )
+    elif raw_tier.lower() != requested:
+        asked = f"requests {requested!r} (DOCKING_PRO_TIER={raw_tier!r})"
+    else:
+        asked = f"requests {requested!r}"
+
     # Every branch below says "requests <tier> ... runs as <tier>", in those words.
     # The phrasing is load-bearing: it is what an auditor reads and what
     # test_iqoq_tier_is_the_licensed_one.py asserts on. The fail branches first
@@ -179,7 +201,7 @@ def _iq_tier_license() -> IqCheck:
             "iq_tier_license",
             title,
             "skip",
-            f"Not a customer/production deploy; requests {requested!r} "
+            f"Not a customer/production deploy; {asked} "
             f"and this install runs as {effective!r} (license presence not required)",
         )
     if requested != ProductTier.ACADEMIC.value and not license_key:
@@ -188,23 +210,44 @@ def _iq_tier_license() -> IqCheck:
             "iq_tier_license",
             title,
             "fail",
-            f"Customer deploy requests {requested!r} but DOCKING_PRO_LICENSE_KEY is "
+            f"Customer deploy {asked} but DOCKING_PRO_LICENSE_KEY is "
             f"unset, so this install runs as {effective!r}",
         )
     if claims_more:
-        which = f"licensed tier {licensed!r}" if licensed is not None else "no key verifies"
+        # Two different things make an install run lower than it asks for, and the
+        # record must not describe one as the other. A deliberate downgrade of a
+        # licence that DOES grant the tier is a local setting, not a licensing
+        # failure -- saying "the licence does not grant it" on the same line as
+        # "licensed tier 'enterprise'" contradicts itself, and an auditor reading
+        # that cannot tell which half to believe.
+        if status["state"] == "downgraded" and licensed is not None:
+            why = (
+                f"a valid {licensed!r} licence is installed, but "
+                f"DOCKING_PRO_FORCE_DOWNGRADE is set, so this install runs as "
+                f"{effective!r}. The licence grants {licensed!r}; this record cannot "
+                f"certify a tier the install is not running."
+            )
+        elif licensed is not None:
+            why = (
+                f"the installed licence grants {licensed!r}, not {requested!r}: "
+                f"licence state {status['state']!r}, reason {status['reason_code']!r}. "
+                "The record cannot certify a tier the licence does not grant."
+            )
+        else:
+            why = (
+                f"no key verifies: licence state {status['state']!r}, reason "
+                f"{status['reason_code']!r}. The record cannot certify a tier the "
+                "licence does not grant."
+            )
         return _check(
             IqCheck,
             "iq_tier_license",
             title,
             "fail",
-            f"Customer deploy requests {requested!r} but this install runs as "
-            f"{effective!r}: licence state {status['state']!r}, reason "
-            f"{status['reason_code']!r}, {which}. The record cannot certify a tier the "
-            "licence does not grant.",
+            f"Customer deploy {asked} but this install runs as {effective!r} -- {why}",
         )
     detail = (
-        f"Customer deploy; requests {requested!r}, this install runs as "
+        f"Customer deploy; {asked}, this install runs as "
         f"{effective!r}; licensed tier={licensed!r}; "
         f"license_key={'set' if license_key else 'unset (academic ok)'}"
     )
