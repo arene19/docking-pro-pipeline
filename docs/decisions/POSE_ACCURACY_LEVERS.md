@@ -299,4 +299,190 @@ python scripts/run_pose_levers.py report   --out docs/validation/<date>/levers.j
 ```
 
 <!-- RESULTS:BEGIN -->
+
+## 4. Results: the `baseline` arm
+
+The first measured arm. 36 tuning complexes, shipped defaults, run 2026-12-28
+12:54:47-13:47:03 UTC in `docking-pro:1.0.4-dev` with the tree mounted at
+`/app`. **Alone on the machine**: the suite lock was held throughout and
+`docker ps` showed only this arm's container and `docking-pro-api`, which was
+also up during the published 2026-12-06 run, so the comparison below is
+like-for-like. Commands:
+
+```
+sh workspaces/arms.sh baseline            # dock -> rescore -> validity
+python scripts/run_pose_levers.py report --workspace workspaces/_pose_levers
+```
+
+### 4.1 What the arm measured, and what it did not
+
+| | Top-1 (Vina) | Oracle ceiling | Consensus | Validity-filtered |
+|---|---|---|---|---|
+| Success (RMSD < 2.0 A) | **82.9 % (29/35)** | **94.3 % (33/35)** | not measured | not measured |
+| 95 % CI (Clopper-Pearson) | 66.4-93.4 % | 80.8-99.3 % | - | - |
+| Median RMSD | 1.08 A | 0.78 A | - | - |
+| Best / worst | 0.07 / 5.57 A | 0.07 / 5.00 A | - | - |
+
+Denominator 35, not 36: **1Q8U** docked but its RMSD could not be computed
+("RMSD could not be computed for the redocked pose"), so it is excluded and
+named rather than scored as a failure.
+
+**The consensus and validity-filtered columns say "not measured", and that
+matters more than any number in the table.** The arm reported 82.9 % for them
+too - identical to plain Vina, which reads as "these levers do nothing". They
+did not run. `_find_receptor_pdbqt` searched `rel("proteins")`, which holds
+downloaded PDB input, while the pipeline writes prepared receptors to
+`rel("pdbqt_receptors")`. It returned `None` for all 36 complexes; `None` is
+also the honest answer when preparation failed, so nothing looked wrong.
+`rescore_arm` skips a run with no receptor, so the Vinardo leg scored **zero**
+poses while the CLI printed "rescored 36 complexes"; and PoseBusters was handed
+no receptor, so all 36 complexes were checked with `receptor_clash` disabled -
+the one check that needs it. Fixed in `6a3c7b4`, which also makes a dead
+rescore exit non-zero and say so. **Re-running those two passes needs no
+re-docking** - the poses are on disk - so it costs seconds for the rescore and
+about 20 minutes for validity, not another window.
+
+### 4.2 The finding: the search already finds the pose, the ranking buries it
+
+Top-1 82.9 % against an oracle ceiling of 94.3 % is a gap of **four complexes**
+on this subset: 1H23, 1SLN, 2D1O and 3JVS each have a sub-2.0 A pose among the
+nine Vina returned, and in each case the top-ranked pose is wrong. Where those
+good poses sit is the part worth acting on:
+
+| Complex | Top-1 RMSD | Best pose | At mode |
+|---|---|---|---|
+| 1H23 | 3.91 A | 1.10 A | **9** |
+| 2D1O | 2.48 A | 1.00 A | **9** |
+| 3JVS | 2.25 A | 1.68 A | **9** |
+| 1SLN | 2.02 A | 1.35 A | 7 |
+
+Three of the four sit at **mode 9 - the last pose Vina reports**, and none is
+in the top three. Only 1OS0 (best 2.58 A) and 3AG9 (best 5.00 A) are genuine
+search failures where no acceptable pose was generated at all.
+
+So on this subset the headroom is in **selection, not generation**: re-ranking
+could in principle recover four of the six misses, while a better search can
+only reach two. That is the strongest available argument for measuring
+consensus rescoring and validity filtering properly - and precisely the pair
+this arm failed to measure. It also sets the order of the remaining work:
+selection levers before exhaustiveness.
+
+A caution against over-reading it: the oracle ceiling is not an achievable
+accuracy. It is what a perfect selector would reach on poses already generated,
+so it bounds the selection levers from above and says nothing about whether any
+real scoring function can tell those poses apart.
+
+### 4.3 The finding that constrains every lever number: run-to-run variance
+
+The 19 published complexes are all in the tuning subset, so this arm re-ran
+them under settings identical to the 2026-12-06 run - same `docking_params`,
+same seed 42, verified by comparing the stored settings blocks field by field.
+They did not reproduce.
+
+| | 2026-12-06 | this arm |
+|---|---|---|
+| Pass (of the same 19) | 15 | **17** |
+| Identical RMSD to 0.05 A | - | 11 of 19 |
+| Differ by more than 1 A | - | 3 of 19 |
+
+4TMN moved 3.481 -> 0.702 A (a miss became a pass), 10GS 2.929 -> 1.884 (ditto),
+and 1H23 went the other way, 2.570 -> 3.910. Median absolute difference across
+the 19 is 0.023 A, so most complexes are stable and a few are not.
+
+**The pass count on the published 19 therefore moves by two complexes between
+runs of the same code on the same inputs - about ten percentage points at
+n=19.** Any lever whose effect is smaller than that cannot be distinguished
+from noise on this subset, however carefully it is measured. The leading
+suspect is `n_cpu: null`, the shipped default: Vina partitions its search
+across threads, so the thread count participates in the random stream and a
+fixed seed does not pin the result across machines or loads. That is a
+hypothesis with a cheap test - the same handful of complexes twice at
+`n_cpu=1` and twice at the default - and it should be the first thing the next
+window runs, because until the noise floor is known, no lever number on this
+set means anything. It is also a product question in its own right: a published
+accuracy figure that a customer cannot reproduce on their own machine is a
+support problem, not just a statistical one.
+
+### 4.4 Cost
+
+| Phase | Total | Per complex |
+|---|---|---|
+| Docking (36) | 1870.6 s | median **23.8 s**, mean 52.0 s |
+| Vinardo rescore | 0 s | did not run (4.1) |
+| PoseBusters validity | 1199.7 s | mean **33.3 s** |
+| Whole arm | 3136 s (52 min) | |
+
+Two things stand out. **The validity pass costs more than the docking it
+validates** - and that figure is a floor, measured with `receptor_clash`
+switched off by the bug above. Within it, one ligand's conformer generation
+fails inside PoseBusters' `energy_ratio` module at about 60 s per pose; eleven
+consecutive failures accounted for seventeen of the twenty minutes.
+`pose_validity.py:41` says the `internal_energy` column is deliberately
+excluded from the checks we read, but PoseBusters' `mol` config computes it
+regardless, so the shipped checker spends about a minute per pose on a number
+it then discards. Restricting the config is a product fix, not a harness one,
+and it is on the user-facing path.
+
+And the long tail is steep: 3AG9, at 67 heavy atoms, took **628 s** by itself -
+a third of the docking phase for one complex, against a 23.8 s median. A
+per-compound time quoted to a lab has to be a distribution, not a mean.
+
+### 4.5 Per-complex detail
+
+Every complex, the mode each policy picked, and the oracle gap. The consensus
+and `valid_consensus` columns are the unmeasured ones from 4.1 and are kept
+only so the table is not silently reshaped when they are measured; today they
+are copies of the top-1 column by construction, not findings.
+
+| PDB | Ligand | Heavy | Metal | Poses | vina_top RMSD (mode) | consensus RMSD (mode) | valid_consensus RMSD (mode) | oracle RMSD (mode) | oracle gap | s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `10GS` | VWW | 33 |  | 9 | 1.88 (1) | 1.88 (1) | 1.88 (1) | 0.97 (9) | 0.91 | 54 |
+| `1BCU` | PRL | 16 |  | 9 | 0.07 (1) | 0.07 (1) | 0.07 (1) | 0.07 (1) | 0.00 | 12 |
+| `1E66` | HUX | 21 |  | 1 | 0.23 (1) | 0.23 (1) | 0.23 (1) | 0.23 (1) | 0.00 | 22 |
+| `1F8B` | DAN | 20 |  | 9 | 1.08 (1) | 1.08 (1) | 1.08 (1) | 0.49 (9) | 0.60 | 21 |
+| `1F8C` | 4AM | 20 |  | 9 | 1.95 (1) | 1.95 (1) | 1.95 (1) | 1.54 (8) | 0.40 | 24 |
+| `1F8D` | 9AM | 20 |  | 9 | 1.07 (1) | 1.07 (1) | 1.07 (1) | 0.56 (4) | 0.52 | 24 |
+| `1GPK` | HUP | 18 |  | 8 | 0.19 (1) | 0.19 (1) | 0.19 (1) | 0.19 (1) | 0.00 | 14 |
+| `1H23` | E12 | 36 |  | 9 | 3.91 (1) | 3.91 (1) | 3.91 (1) | 1.10 (9) | 2.81 | 64 |
+| `1HFS` | L04 | 52 | yes | 9 | 1.21 (1) | 1.21 (1) | 1.21 (1) | 0.78 (4) | 0.43 | 127 |
+| `1HNN` | SAH | 26 |  | 8 | 1.13 (1) | 1.13 (1) | 1.13 (1) | 1.13 (1) | 0.00 | 36 |
+| `1LOL` | XMP | 24 |  | 9 | 1.20 (1) | 1.20 (1) | 1.20 (1) | 1.00 (4) | 0.20 | 22 |
+| `1LOQ` | U5P | 21 |  | 9 | 1.56 (1) | 1.56 (1) | 1.56 (1) | 1.37 (8) | 0.19 | 18 |
+| `1LOR` | BMP | 22 |  | 9 | 0.52 (1) | 0.52 (1) | 0.52 (1) | 0.52 (1) | 0.00 | 18 |
+| `1NVQ` | UCN | 36 |  | 3 | 0.13 (1) | 0.13 (1) | 0.13 (1) | 0.13 (1) | 0.00 | 16 |
+| `1O3F` | 696 | 25 |  | 9 | 0.59 (1) | 0.59 (1) | 0.59 (1) | 0.33 (2) | 0.26 | 16 |
+| `1OS0` | 0PQ | 35 | yes | 9 | 2.86 (1) | 2.86 (1) | 2.86 (1) | 2.58 (3) | 0.29 | 54 |
+| `1OYT` | FSN | 30 |  | 9 | 1.20 (1) | 1.20 (1) | 1.20 (1) | 1.20 (1) | 0.00 | 20 |
+| `1PS3` | KIF | 16 | yes | 9 | 1.06 (1) | 1.06 (1) | 1.06 (1) | 0.86 (5) | 0.20 | 30 |
+| `1Q8T` | Y27 | 18 |  | 9 | 1.08 (1) | 1.08 (1) | 1.08 (1) | 0.75 (6) | 0.33 | 15 |
+| `1Q8U` | H52 | 22 |  | 9 | — (error) | — (error) | — (error) | — (error) | — | 26 |
+| `1SLN` | 8MI | 35 | yes | 9 | 2.02 (1) | 2.02 (1) | 2.02 (1) | 1.35 (7) | 0.67 | 54 |
+| `1YC1` | 4BC | 27 |  | 9 | 0.34 (1) | 0.34 (1) | 0.34 (1) | 0.34 (1) | 0.00 | 20 |
+| `2BRB` | PFQ | 25 |  | 8 | 0.98 (1) | 0.98 (1) | 0.98 (1) | 0.38 (2) | 0.60 | 20 |
+| `2D1O` | FA4 | 33 | yes | 9 | 2.48 (1) | 2.48 (1) | 2.48 (1) | 1.00 (9) | 1.48 | 81 |
+| `2G70` | SAM | 27 |  | 9 | 0.93 (1) | 0.93 (1) | 0.93 (1) | 0.93 (1) | 0.00 | 35 |
+| `2GSS` | EAA | 19 |  | 9 | 1.84 (1) | 1.84 (1) | 1.84 (1) | 0.68 (5) | 1.16 | 19 |
+| `2OBF` | SAH | 26 |  | 6 | 1.33 (1) | 1.33 (1) | 1.33 (1) | 1.33 (1) | 0.00 | 39 |
+| `2XDL` | 2DL | 16 |  | 9 | 0.62 (1) | 0.62 (1) | 0.62 (1) | 0.56 (4) | 0.06 | 16 |
+| `2YKI` | YKI | 34 |  | 2 | 0.48 (1) | 0.48 (1) | 0.48 (1) | 0.48 (1) | 0.00 | 22 |
+| `3AG9` | A02 | 67 |  | 9 | 5.57 (1) | 5.57 (1) | 5.57 (1) | 5.00 (5) | 0.57 | 628 |
+| `3D4Z` | GIM | 14 | yes | 9 | 1.05 (1) | 1.05 (1) | 1.05 (1) | 0.94 (6) | 0.10 | 29 |
+| `3EJR` | HN4 | 25 | yes | 9 | 1.67 (1) | 1.67 (1) | 1.67 (1) | 0.86 (9) | 0.81 | 30 |
+| `3FCQ` | M3S | 14 | yes | 9 | 0.52 (1) | 0.52 (1) | 0.52 (1) | 0.27 (4) | 0.24 | 14 |
+| `3JVS` | AGY | 30 |  | 9 | 2.25 (1) | 2.25 (1) | 2.25 (1) | 1.68 (9) | 0.58 | 27 |
+| `3UTU` | 1TS | 47 |  | 8 | 0.68 (1) | 0.68 (1) | 0.68 (1) | 0.68 (1) | 0.00 | 131 |
+| `4TMN` | 0PK | 36 | yes | 9 | 0.70 (1) | 0.70 (1) | 0.70 (1) | 0.70 (1) | 0.00 | 72 |
+
+
+### 4.6 What this arm does not say
+
+* Nothing here is a held-out number. The held-out 58 remain **UNMEASURED**.
+* No lever has been adopted and no shipped default is changed by this branch.
+* Consensus rescoring and validity filtering are **unmeasured**, not
+  ineffective (4.1).
+* The published 78.9 % figure is untouched. This arm is a different subset
+  (36 complexes, 29 protein systems) and is not comparable to it; the 17/19
+  in 4.3 is a reproduction check on the published complexes, not a new
+  published figure.
+
 <!-- RESULTS:END -->
