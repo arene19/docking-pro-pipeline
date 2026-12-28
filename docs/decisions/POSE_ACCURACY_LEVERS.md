@@ -573,23 +573,30 @@ Two consequences, and they point opposite ways:
    3.11.16 -> 3.11.18, and `gnina` is recorded in December and absent here.
 
    The prep *policy* is identical, 26 of 26 workflow fields and
-   `receptor_prep_overrides` equal - but that is **26 of 26 requests**, not 26
-   of 26 outcomes. `prep_policy.protonation_engine` is the engine asked for;
-   the engine that ran is `record.protonation_engine`, and it differs whenever
-   PDBFixer is missing, because `add_hydrogens_pdbfixer` catches `ImportError`
-   and protonates with OpenBabel. Neither run's published artefact carries the
-   field.
+   `receptor_prep_overrides` equal. Those 26 are **workflow configuration** -
+   `physiological_protonation`, `max_protonation_states` and the like - so they
+   record what was asked for, which is all a config block can record. That is a
+   limit of the comparison, not a defect in it.
 
-   For **this** arm the actual engine is nonetheless recoverable, from a
-   different part of the same sidecar: `protein_prep` appends its pH note
-   *after* the command succeeds, specifically "so the manifest cannot claim a
-   protonation that never ran", and the two notes are distinguishable -
-   "hydrogens added by PDBFixer at pH 7.40 (deterministic, seed 20250101)"
-   against "PDBFixer unavailable - hydrogens added by OpenBabel at pH ...".
-   This arm's sidecars carry the PDBFixer note, so PDBFixer ran. For
-   **December** no sidecar survives, so the question cannot be asked at all.
-   That is the same asymmetry again: measured on one side, narrated on the
-   other.
+   An earlier draft of this paragraph went further and said
+   `protonation_engine` is the engine *asked for*, with the engine that ran
+   reaching no published artefact. **That is withdrawn: it is the engine that
+   ran.** Checked in `prep_policy.py` on `origin/main` rather than taken:
+   `ReceptorPrepPolicy`, the frozen request, contains **no**
+   `protonation_engine`; `ReceptorPrepRecord` carries it, under the docstring
+   "What receptor preparation actually did to one structure", and
+   `protein_prep` overwrites it with `openbabel` on `ImportError`. The field
+   never appears among the 26 either. So this arm's sidecars reporting
+   `"protonation_engine": "pdbfixer"` **is** the outcome, directly recorded.
+
+   The pH note corroborates it independently, and was the route here first:
+   `protein_prep` appends the note only *after* the command succeeds -
+   "so the manifest cannot claim a protonation that never ran" - and the two
+   notes are distinguishable, "hydrogens added by PDBFixer at pH 7.40
+   (deterministic, seed 20250101)" against "PDBFixer unavailable - hydrogens
+   added by OpenBabel at pH ...". Two independent records agreeing that
+   PDBFixer ran. For **December** no sidecar survives, so neither question can
+   be asked: measured on one side, narrated on the other.
 
    The PDBFixer note also contains the claim gate zero exists to test -
    *deterministic, seed 20250101*. It is a claim in the code, not a
