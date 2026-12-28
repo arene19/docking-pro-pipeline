@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import re
 import statistics
 import tempfile
@@ -618,8 +617,9 @@ def _arm_payload(
             "success_rmsd_angstrom": SUCCESS_RMSD_ANGSTROM,
         },
         "environment": snapshot_environment_versions(),
-        # Beside it, not inside it: the product's snapshot is a published
-        # contract and this is an arm's own provenance.  See prep_path_versions.
+        # Beside the snapshot and agreeing with it: the arm's provenance keeps
+        # its own key and its own names, and takes its values from the product's
+        # snapshot, so the two can never state one fact two ways.
         "prep_path_versions": prep_path_versions(),
         "run_location": run_location(),
         # The thread count Vina actually got.  DEFAULT_DOCKING_PARAMS ships
@@ -958,33 +958,59 @@ def run_location() -> dict[str, str]:
     }
 
 
+#: What a prep-toolchain entry says when the product's snapshot did not report
+#: the fact at all -- a snapshot predating these fields, or one that dropped a
+#: key. Never an empty string and never "absent": the arm would then assert a
+#: tool's absence on the strength of a key it never managed to read.
+PREP_FACT_UNREPORTED = "not reported by the environment snapshot"
+
+
 def prep_path_versions() -> dict[str, str]:
-    """The receptor-prep toolchain, which the product's own snapshot omits.
+    """The receptor-prep toolchain, read from the product's own snapshot.
 
-    ``snapshot_environment_versions`` records python, platform, rdkit, meeko,
-    vina, gnina and obabel - every tool in the *docking* path and two of the
-    tools in the *preparation* path.  It does not record PDBFixer, OpenMM, or
-    the ADFR ``prepare_receptor`` binary, and those are exactly the three that
-    decide what Meeko is handed and whether the middle tier exists at all.
+    A *view* over :func:`snapshot_environment_versions`, not a second
+    derivation of the same three facts. It was a second derivation until
+    2026-12-28, and an arm payload then carried PDBFixer twice: this function
+    said ``"absent"`` where the snapshot said ``"not importable"``, and it
+    called the ADFR binary ``prepare_receptor`` where the snapshot calls it
+    ``adfr_prepare_receptor``. One fact, two vocabularies, two names, inside a
+    single JSON file -- a reader diffing two arm files could not tell which
+    entry was authoritative, and that is worse than either placement of the
+    fact was.
 
-    That gap has already cost an answer.  ``VALIDATION.md:443-460`` records
+    The keys stay as this arm has always written them, so arm files already on
+    disk stay readable; only the source of the values moves.
+
+    Reading the snapshot also repairs a defect this function had on its own. It
+    resolved ADFR with a bare PATH search, while the pipeline dispatches on
+    :func:`resolve_tool_path` and therefore on the PATH
+    :func:`clean_subprocess_env` builds -- and ``_cleaned_path``'s POSIX branch
+    never reads its ``inherited`` argument, so inside a container those are
+    different sets rather than one extending the other. A binary installed
+    outside the prep PATH was reported here as a usable absolute path while the
+    pipeline could not reach it, which would have recorded the middle tier as
+    present on a run that never had it. The direction matters: the failure is a
+    false *positive* on tier availability, not a false absence.
+
+    That gap has already cost an answer. ``VALIDATION.md:443-460`` records
     Meeko failing on five receptors in the 2026-12-06 run with RDKit valence
     exceptions "after PDBFixer prep"; on 2026-12-28 one of those five (1BCU)
     succeeded under Meeko with an identical prep policy (26 of 26 workflow
-    fields equal) and an identical RDKit.  Whether PDBFixer changed between the
+    fields equal) and an identical RDKit. Whether PDBFixer changed between the
     two runs is not knowable from either run's records, because neither run
-    recorded it.  An arm that measures receptor preparation and does not record
+    recorded it. An arm that measures receptor preparation and does not record
     the preparers cannot answer its own question later.
     """
-    out: dict[str, str] = {}
-    for mod, key in (("pdbfixer", "pdbfixer"), ("openmm", "openmm")):
-        try:
-            out[key] = str(getattr(__import__(mod), "__version__", "unknown"))
-        except Exception:
-            out[key] = "absent"
-    exe = shutil.which("prepare_receptor")
-    out["prepare_receptor"] = exe or "absent"
-    return out
+    from docking_pro.workflow.run_manager import snapshot_environment_versions
+
+    env = snapshot_environment_versions()
+    return {
+        "pdbfixer": str(env.get("pdbfixer") or PREP_FACT_UNREPORTED),
+        "openmm": str(env.get("openmm") or PREP_FACT_UNREPORTED),
+        "prepare_receptor": str(
+            env.get("adfr_prepare_receptor") or PREP_FACT_UNREPORTED
+        ),
+    }
 
 
 def visible_cpu_count() -> int | None:

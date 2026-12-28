@@ -1207,10 +1207,21 @@ def test_the_prep_toolchain_is_recorded_even_when_absent() -> None:
     run's missing ADFR became invisible rather than recorded.
     """
     from docking_pro.validation.pose_levers import prep_path_versions
+    from docking_pro.workflow.run_manager import snapshot_environment_versions
 
     got = prep_path_versions()
     assert set(got) == {"pdbfixer", "openmm", "prepare_receptor"}
     assert all(isinstance(v, str) and v for v in got.values())
+
+    # And every value is the product's own, not a second reading of the same
+    # tool. Pinning the key set alone let this function drift into saying
+    # "absent" where the snapshot said "not importable" -- one fact, two
+    # vocabularies, both in an arm file. The mapping is explicit because the
+    # arm keeps its own name for the ADFR binary.
+    env = snapshot_environment_versions()
+    assert got["pdbfixer"] == env["pdbfixer"]
+    assert got["openmm"] == env["openmm"]
+    assert got["prepare_receptor"] == env["adfr_prepare_receptor"]
 
 
 def test_the_arm_payload_records_the_prep_toolchain(tmp_path: Path) -> None:
@@ -1225,12 +1236,18 @@ def test_the_arm_payload_records_the_prep_toolchain(tmp_path: Path) -> None:
         box_offset_angstrom=0.0, box_offset_axis="x", force_cubic_size=None,
         dock_overrides=None, prep_overrides=None, workflow=None, complete=True,
     )
-    assert set(payload["prep_path_versions"]) == {
-        "pdbfixer", "openmm", "prepare_receptor"
-    }
-    # Beside the product's snapshot, never merged into it: that one is a
-    # published contract and this is the arm's own provenance.
-    assert "pdbfixer" not in payload["environment"]
+    prep = payload["prep_path_versions"]
+    env = payload["environment"]
+    assert set(prep) == {"pdbfixer", "openmm", "prepare_receptor"}
+    # Beside the product's snapshot AND agreeing with it, within one payload.
+    # Both keys stay: the arm's provenance keeps its own name. What goes is the
+    # assertion that used to stand here -- "pdbfixer" not in environment --
+    # which pinned another module's key set from this file and would have been
+    # satisfied by the arm and the product disagreeing, which is the state this
+    # now forbids.
+    assert prep["pdbfixer"] == env["pdbfixer"]
+    assert prep["openmm"] == env["openmm"]
+    assert prep["prepare_receptor"] == env["adfr_prepare_receptor"]
 
 
 def test_run_location_identifies_the_place_without_naming_it() -> None:
