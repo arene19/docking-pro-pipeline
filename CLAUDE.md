@@ -126,11 +126,15 @@ reading files.
 - **`(unhealthy)` on a suite container is a probe that CANNOT PASS, never a signal about the
   leg.** The image carries `CMD-SHELL python -c "...urlopen('http://127.0.0.1:8000/health')"`,
   so a container running `python -m pytest` serves nothing and fails the probe by
-  construction — ConnectionRefused, with a FailingStreak that climbs all run. Every leg
-  anyone has ever run from this image reported it. `docking-pro-api` sitting beside it at
-  `healthy` is what makes it look diagnostic. **Read the probe, not the status:**
-  `docker inspect --format '{{json .Config.Healthcheck}}' docking-pro:1.0.4-dev` — the tell
-  is the port. This is the Guards section's probe rule inverted: one that cannot fail prints
+  construction — ConnectionRefused, with a FailingStreak that climbs all run. **Every image
+  this project builds carries the identical probe** — `docking-pro:1.0.4-dev`,
+  `docking-pro:1.0.4` and `docking-pro-gpu:1.0.4`, verified byte-identical — so this is not
+  a fact about the dev image and a GPU or non-dev leg is not exempt. `docking-pro-api`
+  sitting beside it at `healthy` is what makes it look diagnostic. **Read the probe, not the
+  status**, over every image rather than the one you happen to be running, which also
+  survives a version bump:
+  `for i in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^docking-pro'); do docker inspect --format "$i {{json .Config.Healthcheck}}" "$i"; done`
+  — the tell is the port. This is the Guards section's probe rule inverted: one that cannot fail prints
   a false green, and this one cannot pass, so it prints a false alarm.
 - **Never edit a script a shell is still running.** Bash reads lazily by byte offset and
   will resume at a stale one, executing garbage with plausible output. Kill, edit, restart.
