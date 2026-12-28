@@ -268,6 +268,22 @@ unexamined diffs.
   `effort: xhigh` explicitly on every session — it is not inherited, and a worker started
   from a lower-effort session may not get it. Check it applied; say so if refused. Every
   handover prompt restates this.
+- **Everything else runs on the newest model, and you must pass `model` EXPLICITLY.**
+  A session inherits its parent's model, so a master on Opus 5 silently puts every chat it
+  starts on Opus 5 — read-only sweeps and `tests/`-only work the classifier never touches
+  included. The rule above is a narrow exemption for `pipeline/` and `viz/`, **not a
+  default.** Pass `model: claude-opus-5-6` on every `start_session` whose diff stays out of
+  those two directories; confirm it with `list_sessions` rather than with your own brief, and
+  correct it with `set_session_model`, which takes effect from the target's NEXT turn — a
+  chat caught mid-turn finishes on the wrong model, so check before it starts work, not
+  after. Decide by the DIFF, not the subject: a chat reviewing pipeline behaviour but editing
+  only `tests/` is not exempt, and a one-line edit to `viz/` is.
+  On 2026-12-28 the master started four chats, set `effort: xhigh` on each and `model` on
+  none; three were `tests/`- and `docs/`-only and ran on Opus 5 purely because the master
+  did. **Inheritance is the mechanism, and naming an exemption is not naming the default:
+  a rule that states only one direction leaves the other to whatever the parent happened to
+  be.** The effort rule above says `effort` is NOT inherited; this one says `model` is. Both
+  halves have to be passed, and they fail in opposite directions.
 
 ## Guards: how to not be wrong
 
