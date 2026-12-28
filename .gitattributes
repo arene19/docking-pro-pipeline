@@ -7,3 +7,11 @@
 # reading it mid-run at bytes 1052/1083 (tests/test_update_from_pack.py).
 open.bat text eol=crlf
 update-from-pack.bat text eol=crlf
+# YAML and everything under config/ stay LF in every checkout, Windows
+# included (core.autocrlf=true would otherwise write CRLF). update-from-pack
+# compares a lab's config/ files with the new pack's byte for byte, so a pack
+# built from a CRLF checkout reported an unedited config/default.yaml as
+# changed (docs/validation/2026-12-28/install_update_e2e.md, finding 4).
+*.yaml text eol=lf
+*.yml text eol=lf
+config/** text=auto eol=lf

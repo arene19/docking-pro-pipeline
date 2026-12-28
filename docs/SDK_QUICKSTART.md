@@ -39,7 +39,6 @@ result = client.validate(
     ligands={"aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"},
     receptor_name="VKORC1_Human",
     receptor_info={"pdb_id": "6WV3", "chain": "A", "active": True, "native_ligand_resname": "SWF"},
-    station_id="Protein_A",
 )
 if not result.ok:
     print(result.errors)
@@ -59,7 +58,6 @@ job = client.dock(
     receptor_name="VKORC1_Human",
     receptor_info={"pdb_id": "6WV3", "chain": "A", "active": True, "native_ligand_resname": "SWF"},
     enable_plip=False,
-    station_id="Protein_A",
 )
 job.wait(poll_interval=2.0, timeout=3600)
 print(job.status)  # JobStatus.COMPLETED / .COMPLETED_WITH_ERRORS / .FAILED

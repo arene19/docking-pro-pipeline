@@ -60,7 +60,9 @@ ENV P2RANK_HOME=/opt/p2rank \
 COPY scripts/install_gnina.sh /tmp/install_gnina.sh
 RUN chmod +x /tmp/install_gnina.sh && GNINA_VARIANT=cuda12.8 /tmp/install_gnina.sh && rm /tmp/install_gnina.sh
 
-COPY requirements-docker.txt requirements.txt pyproject.toml README.md VERSION ./
+# Only what the dependency install reads; VERSION and pyproject.toml are copied
+# below, so a version bump does not reinstall every Python dependency.
+COPY requirements-docker.txt requirements.txt ./
 
 RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel && \
     python -m pip install --no-cache-dir --ignore-installed blinker && \

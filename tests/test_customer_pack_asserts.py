@@ -210,6 +210,45 @@ def test_assert_passes_minimal_good_pack(tmp_path: Path) -> None:
     assert "PASS" in result.stdout
 
 
+def _with_silent_launcher(pack: Path, *, exe: bool) -> Path:
+    (pack / "launch-silent.vbs").write_text(
+        (REPO_ROOT / "launch-silent.vbs").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    if exe:
+        (pack / "bin").mkdir(exist_ok=True)
+        (pack / "bin" / "Arene Docking.exe").write_bytes(b"MZ")
+    return pack
+
+
+def test_assert_fails_a_pack_whose_desktop_shortcut_has_no_exe(tmp_path: Path) -> None:
+    """The shortcut open.bat creates runs launch-silent.vbs, which needs bin/Arene Docking.exe."""
+    pack = _with_silent_launcher(_make_pack(tmp_path), exe=False)
+    result = _run_assert(pack)
+    assert result.returncode == 1
+    assert "Arene Docking.exe" in result.stderr
+
+
+def test_assert_passes_a_pack_with_the_windows_exe(tmp_path: Path) -> None:
+    pack = _with_silent_launcher(_make_pack(tmp_path), exe=True)
+    result = _run_assert(pack)
+    assert result.returncode == 0, result.stderr
+    assert "bin/Arene Docking.exe present" in result.stdout
+
+
+def test_a_browser_only_pack_is_let_through_with_a_warning(tmp_path: Path) -> None:
+    pack = _with_silent_launcher(_make_pack(tmp_path), exe=False)
+    result = subprocess.run(
+        [require_posix_bash(), str(ASSERT_SCRIPT), str(pack)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+        env={**os.environ, "ARENE_PACK_BROWSER_ONLY": "1"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "browser-only pack" in result.stdout
+
+
 def test_assert_fails_without_fail_closed_banner(tmp_path: Path) -> None:
     pack = _make_pack(tmp_path, with_banner=False)
     result = _run_assert(pack)

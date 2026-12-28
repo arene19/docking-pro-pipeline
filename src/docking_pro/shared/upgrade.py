@@ -34,7 +34,13 @@ TIER_COMPARISON_ROWS: list[tuple[str, str, str, str, Feature | None]] = [
     ("REST API", "—", "✓", "✓", Feature.REST_API),
     ("Benchmark / enrichment pack", "Teaser", "✓", "✓", Feature.BENCHMARK_PACK),
     # Anchored after BENCHMARK_PACK, matching the Feature enum's own ordering.
-    ("Vinardo scoring + consensus rank (CPU)", "Teaser", "✓", "✓", Feature.CONSENSUS_SCORING),
+    # NOT a teaser: the three "Teaser" rows around it have real Academic panels
+    # (benchmark_panel.py, library_presets_panel.py, medchem). Consensus has
+    # none - orchestrator.py calls require_pro for both Vinardo and consensus,
+    # which raises, and the pre-run validator refuses the config before that.
+    # docs/TIER_COMPARISON.md has always said "-" for this row; the table said
+    # "Teaser" and so offered Academic a feature the gate refuses outright.
+    ("Vinardo scoring + consensus rank (CPU)", "—", "✓", "✓", Feature.CONSENSUS_SCORING),
     ("Medchem / investor pack", "Teaser", "✓", "✓", Feature.MEDCHEM_PACK),
     ("Library screening presets", "Teaser", "✓", "✓", Feature.LIBRARY_PRESETS),
     ("Compound registry (cross-run compound view, triage decisions)", "—", "✓", "✓", Feature.COMPOUND_REGISTRY),

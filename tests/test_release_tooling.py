@@ -289,6 +289,50 @@ def test_a_manifest_with_no_payloads_is_refused(tmp_path):
     with pytest.raises(SystemExit) as exit_info:
         _build(tmp_path, "1.0.6", "--base-url", "https://e.test/v")
     assert "not a release" in str(exit_info.value)
+    assert "--download-url" in str(exit_info.value), "the refusal names the way out"
+
+
+def test_an_announce_only_manifest_links_the_pack_and_carries_no_payloads(tmp_path, capsys):
+    """A Docker-pack release: installs are told the version and where the pack is."""
+    manifest = _build(tmp_path, "1.0.6", "--download-url", "https://example.test/docking-pro-pro-v1.0.6.zip")
+    assert manifest["payloads"] == {}
+    assert manifest["download_url"] == "https://example.test/docking-pro-pro-v1.0.6.zip"
+    assert manifest["latest_version"] == "1.0.6"
+    assert "announce-only" in capsys.readouterr().err
+
+
+def test_the_download_link_is_inside_the_signed_body(tmp_path, keypair):
+    priv, pub = keypair
+    manifest = _build(tmp_path, "1.0.6", "--download-url", "https://example.test/pack.zip")
+    signed = signing.sign_manifest(manifest, priv)
+    signed["download_url"] = "https://attacker.test/pack.zip"
+    ok, _ = signing.verify_manifest(signed, pub)
+    assert not ok
+
+
+@pytest.mark.parametrize("url", ["http://example.test/pack.zip", "ftp://example.test/pack.zip", "javascript:alert(1)"])
+def test_a_download_link_that_is_not_https_is_refused(tmp_path, url):
+    with pytest.raises(SystemExit) as exit_info:
+        _build(tmp_path, "1.0.6", "--download-url", url)
+    assert "https://" in str(exit_info.value)
+
+
+def test_a_payload_still_needs_a_base_url(tmp_path):
+    payload = tmp_path / "p.areneupdate"
+    payload.write_bytes(b"x")
+    with pytest.raises(SystemExit):
+        _build(tmp_path, "1.0.6", "--payload", f"full:{payload}")
+
+
+def test_a_payload_manifest_can_also_carry_the_link(tmp_path):
+    payload = tmp_path / "arene-docking-1.0.6-full.areneupdate"
+    payload.write_bytes(b"full")
+    manifest = _build(
+        tmp_path, "1.0.6", "--base-url", "https://e.test/v", "--payload", f"full:{payload}",
+        "--download-url", "https://example.test/pack.zip",
+    )
+    assert set(manifest["payloads"]) == {"full"}
+    assert manifest["download_url"] == "https://example.test/pack.zip"
 
 
 def test_a_release_with_no_full_payload_warns(tmp_path, capsys):
@@ -374,7 +418,7 @@ def test_release_sh_is_valid_bash():
 def test_release_sh_explains_itself():
     result = _release_sh("--help")
     assert result.returncode == 0
-    for flag in ("--channel", "--dry-run", "--promote", "--pull"):
+    for flag in ("--channel", "--dry-run", "--promote", "--pull", "--download-url"):
         assert flag in result.stdout
 
 

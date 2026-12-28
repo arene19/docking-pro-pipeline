@@ -47,10 +47,12 @@ from docking_pro.compliance.audit_trail import write_audit_trail
 from docking_pro.db.workspace_db import upsert_run_record
 from docking_pro.identity import authenticated_user_from_env, resolve_run_user
 from docking_pro.pipeline.analysis import (
+    admet_cache_keys,
     calculate_docking_rmsd,
     compute_admet_profile,
     generate_interaction_heatmap,
     generate_summary_report,
+    mixed_descriptor_basis_warning,
     plot_binding_affinities,
     run_plip_analysis,
 )
@@ -949,15 +951,27 @@ def _run_pipeline_locked(
             if admet_csv.exists():
                 try:
                     admet_old = pd.read_csv(admet_csv)
-                    cached_smiles = dict(zip(admet_old["Name"].astype(str), admet_old["SMILES"].astype(str)))
+                    # Keyed on the DOCKED species, not on ``SMILES``: that column
+                    # now holds the parent the descriptors were computed on, which
+                    # never equals the protonated form being docked, so keying on
+                    # it would recompute every ligand on every run. A row with no
+                    # ``Docked_SMILES`` predates the parent basis and is left out
+                    # on purpose, so re-docking that ligand refreshes it.
+                    cached_smiles = admet_cache_keys(admet_old)
                 except Exception:
                     admet_old = None
         elif admet_csv.is_file():
-            try:
-                admet_csv.unlink(missing_ok=True)
-                logger.info("Removed stale ADMET profile — requires Pro tier (ADMET dashboard)")
-            except OSError as exc:
-                logger.warning("Could not remove stale ADMET profile %s: %s", admet_csv, exc)
+            # Withheld, not deleted. This run writes no ADMET rows and nothing
+            # reads the file while the feature is off (export, REST and UI all
+            # gate on ADMET_DASHBOARD), so the lab keeps the profile it paid to
+            # produce and gets it back when the licence is renewed. Deleting it
+            # here destroyed a licensed customer's own results on the first run
+            # after a lapse.
+            logger.info(
+                "ADMET profile %s stays on disk but is withheld — requires Pro tier "
+                "(ADMET dashboard); this run adds no ADMET rows",
+                admet_csv,
+            )
 
         ligand_cache_keys: dict[str, str] = {}
         ligand_embed_records: dict[str, dict[str, Any]] = {}
@@ -1073,6 +1087,11 @@ def _run_pipeline_locked(
                 compute_admet_profile(
                     to_compute,
                     max_sa_score=float(workflow_cfg.get("pre_dock_max_sa", 6.0)),
+                    # Every descriptor and rule-based filter here is published on
+                    # the drawn molecule, so compute them on what the user
+                    # supplied rather than on the pH-7.4 species ``to_compute``
+                    # holds. Same source as ``_build_ligand_prep_summary`` above.
+                    parent_smiles=smiles_before_expansion,
                 )
                 if to_compute
                 else pd.DataFrame()
@@ -1086,6 +1105,15 @@ def _run_pipeline_locked(
             else:
                 admet_df = admet_new
             admet_df.to_csv(admet_csv, index=False)
+            # The file is cumulative, so it can now hold rows from both bases at
+            # once -- and it looks internally consistent while it does. Rows are
+            # labelled individually; this is the file-level caveat, which
+            # ``build_run_caveats`` carries into the PDF, CSV, Excel and the
+            # methods text. ``add_run_warning`` de-duplicates.
+            mixed_basis = mixed_descriptor_basis_warning(admet_df)
+            if mixed_basis:
+                logger.warning(mixed_basis)
+                add_run_warning(mixed_basis)
         elif to_compute:
             logger.info(
                 "Skipping ADMET profile for %s ligand(s) — requires Pro tier (ADMET dashboard)",
@@ -1653,6 +1681,22 @@ def _run_pipeline_locked(
                 "post_dock_hbond_enforced": bool(
                     post_dock_enforce_hbond and required_hbond_residues
                 ),
+                # Whether PLIP actually ran, AFTER the tier gate. The methods
+                # paragraph's PLIP clause was the last one keyed to the config
+                # snapshot -- the request -- so an Academic run whose own
+                # manifest warns that no interaction profile was generated still
+                # read "Interaction profiling used PLIP." Same reason as the key
+                # above: ``effective_enable_plip`` records the refusal nowhere
+                # the snapshot can see, and a run that predates this key is
+                # reported as unrecorded rather than as either outcome.
+                "plip_profiled": bool(enable_plip),
+                # The request, before the gate, recorded for the same reason
+                # ``ligand_prep.policy.tautomers_requested`` is: a caller that
+                # asked through ``run_pipeline(enable_plip=True)`` or the API
+                # leaves nothing in ``config_snapshot.yaml``, so without this the
+                # clause could not tell "the tier refused it" from "nobody asked"
+                # and went silent on exactly the run that needed telling.
+                "plip_requested": bool(plip_requested),
                 "flex_rigid_fallback_warnings": [
                     w for w in (run_warnings or []) if "rigid receptor" in w.lower()
                 ],

@@ -456,12 +456,63 @@ def kcal_score(record: Mapping[str, Any]) -> float | None:
     return _number(record.get(SCORE_COLUMN))
 
 
+#: What this column says about the descriptor molecule when the row does not
+#: record one — an ``admet_profile.csv`` written before ``Descriptor_Basis``
+#: existed. Silence would read as "the obvious molecule", and for two years it
+#: was not: every descriptor described the pH-7.4 species.
+_UNRECORDED_DESCRIPTOR_MOLECULE = (
+    "the molecule MW/LogP were computed on is not recorded for this row"
+)
+
+
+def _descriptor_molecule_note(record: Mapping[str, Any]) -> str:
+    """How this row's MW/LogP name the molecule they describe.
+
+    ``Descriptor_Basis`` is written per row by ``compute_admet_profile``. The
+    constants are imported here rather than matched as literals so the two
+    cannot drift apart; the import is deferred because
+    ``docking_pro.export.__init__`` imports ``report_export``, which imports
+    ``pipeline.analysis`` (same pattern as ``_pose_checks`` below).
+    """
+    from docking_pro.pipeline.analysis import (
+        DESCRIPTOR_BASIS_PARENT,
+        DESCRIPTOR_BASIS_PREPARED,
+    )
+
+    # Not ``str(... or "")``: the orchestrator concatenates a cached
+    # ``admet_profile.csv`` with freshly computed rows, so a row from before
+    # this key existed carries pandas NaN here, and ``str(nan)`` is the truthy
+    # string "nan" -- which would have printed "MW/LogP describe nan".
+    raw = record.get("Descriptor_Basis")
+    basis = "" if _number(raw) is not None or raw is None else str(raw).strip()
+    if basis.lower() in {"", "nan", "none", "<na>", "nat"}:
+        basis = ""
+    if basis == DESCRIPTOR_BASIS_PARENT:
+        return (
+            "MW/LogP describe the parent compound as supplied, not the pH-7.4 "
+            "species that was docked"
+        )
+    if basis == DESCRIPTOR_BASIS_PREPARED:
+        return (
+            "MW/LogP describe the prepared species as docked, because no parent "
+            "SMILES was recorded for this run"
+        )
+    if basis:
+        return f"MW/LogP describe {basis}"
+    return _UNRECORDED_DESCRIPTOR_MOLECULE
+
+
 def _efficiency_basis(record: Mapping[str, Any]) -> str:
     """Text naming the score — and the descriptors — this row's metrics used.
 
     Carried per row rather than once in a header, because a row outlives its
     export: a chemist filters the CSV down to fifty compounds and pastes them
     into someone else's spreadsheet, and the basis has to travel with them.
+
+    "The descriptors" was a promise this column did not keep: it named the
+    score's engine and said nothing about which molecule MW and LogP came from,
+    while the pipeline computed both on the protonated form. It names the
+    molecule now, on every row that carries either descriptor.
     """
     engine = _engine(record)
     if not row_has_kcal_score(record):
@@ -499,6 +550,11 @@ def _efficiency_basis(record: Mapping[str, Any]) -> str:
         names = " or ".join(column for column, _ in unavailable)
         blanks = "/".join(blanked for _, blanked in unavailable)
         basis += f" · no {names} on this row, so {blanks} is blank"
+    # Only where a descriptor is actually on the row: a row with neither MW nor
+    # LogP has already said so above, and naming a molecule for numbers that are
+    # not there would be noise.
+    if _number(record.get("MW")) is not None or _number(record.get("LogP")) is not None:
+        basis += f" · {_descriptor_molecule_note(record)}"
     return basis
 
 
@@ -762,7 +818,11 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
             "Score_Derived_LipE = -(docking score) - LogP. Score-derived lipophilic "
             "efficiency, not an assay-derived LipE/LLE: the potency term is a docking "
             "score rather than a measured pIC50, and LogP is RDKit's computed Crippen "
-            "cLogP, not a measured logD. Blank when the export carries no LogP — the "
+            "cLogP, not a measured logD. The cLogP is computed on the parent compound "
+            "as supplied, not on the pH-7.4 species that was docked; Efficiency_Basis "
+            "names the molecule on every row, because ranking on a cLogP taken from "
+            "the ionised form raises the LipE of every ionisable compound and leaves "
+            "neutral ones alone. Blank when the export carries no LogP — the "
             "Academic tier does not export the ADMET profile — and Efficiency_Basis "
             "says so on the row."
         ),
@@ -782,7 +842,9 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
             "/ 1.3642 (dG = -1.3642 x pKd at 298.15 K). Conventional BEI uses a MEASURED "
             "pIC50/pKd; this column substitutes the docking score for it and therefore "
             "inherits every limitation of that score. It is not a measured BEI and cannot "
-            "be compared with published BEI values. Blank when the export carries no MW — "
+            "be compared with published BEI values. The MW is the parent compound's as "
+            "supplied, not the docked species' — Efficiency_Basis names the molecule on "
+            "every row. Blank when the export carries no MW — "
             "the Academic tier does not export the ADMET profile — and "
             "Efficiency_Basis says so on the row."
         ),
@@ -799,7 +861,9 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
         sort="none",
         caption=(
             "Efficiency_Basis names the score the efficiency columns on this row were "
-            "computed from, and the descriptors they were missing. Vina, Vinardo and GNINA "
+            "computed from, the descriptors they were missing, and the molecule MW and "
+            "LogP describe — the parent compound as supplied, the prepared species as "
+            "docked, or unrecorded. Vina, Vinardo and GNINA "
             "scores sit on different scales, so efficiency values from different engines "
             "are not comparable. Blank efficiency cells mean either that the row is ranked "
             "on a score that is not in kcal/mol (GNINA CNN affinity) or that the export "

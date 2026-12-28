@@ -164,11 +164,23 @@ def test_expiring_soon_warns(monkeypatch, tmp_path):
     assert soon in st["message"]
 
 
-def test_dev_build_without_key_is_quiet(monkeypatch):
+def test_dev_build_without_key_is_disclosed_not_silent(monkeypatch):
+    """Revised 2026-12-28: this asserted ``severity == "ok"`` (see F1).
+
+    Only two kinds of install reach a paid tier with no license key: a
+    development tree, and one that defeated build-mode detection — a customer
+    pack can shadow the build marker from its own compose file, and that bypass
+    reported "ok" exactly like a dev box. Since no in-image signal can tell the
+    two apart (``license_manager``'s module docstring says why), the honest
+    behaviour is to disclose the state in both rather than stay quiet in both.
+    A licensed deployment has a key and never sees this.
+    """
     monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
     st = license_status()
     assert st["customer_build"] is False
-    assert st["severity"] == "ok" and st["effective_tier"] == "pro"
+    assert st["effective_tier"] == "pro"
+    assert st["state"] == "unlicensed" and st["severity"] == "warning"
+    assert "development/unlicensed build" in str(st["message"])
 
 
 # ── logging ──────────────────────────────────────────────────────────────────

@@ -153,6 +153,14 @@ Dev installs with `./start.sh` (bind-mounted `src/`) already include these fixes
 
 ## For customers (upgrade)
 
+The app finds updates for you but does not install them. **Settings → Check
+for updates** reads the vendor's signed notice (a notice it cannot verify is
+refused) and, when a newer version exists, shows it with a link to the new
+pack. Installing is two deliberate steps: download and unzip the new pack,
+then run `update-from-pack` from your existing install as below. A Docker
+install cannot swap its own image from inside the running app, and a
+one-click button that half-worked would be worse than two steps that do.
+
 Snapshot first (`cp .env .env.pre-upgrade.$(date +%Y%m%d)`), then run the
 update from your **existing** install folder, pointing it at the new pack:
 

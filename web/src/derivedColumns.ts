@@ -86,7 +86,7 @@ export const DERIVED_COLUMNS: DerivedColumnMeta[] = [
     units: "log units (score-derived)",
     sort: "higher_is_better",
     caption:
-      "Score_Derived_LipE = -(docking score) - LogP. Score-derived lipophilic efficiency, not an assay-derived LipE/LLE: the potency term is a docking score rather than a measured pIC50, and LogP is RDKit's computed Crippen cLogP, not a measured logD. Blank when the export carries no LogP \u2014 the Academic tier does not export the ADMET profile \u2014 and Efficiency_Basis says so on the row.",
+      "Score_Derived_LipE = -(docking score) - LogP. Score-derived lipophilic efficiency, not an assay-derived LipE/LLE: the potency term is a docking score rather than a measured pIC50, and LogP is RDKit's computed Crippen cLogP, not a measured logD. The cLogP is computed on the parent compound as supplied, not on the pH-7.4 species that was docked; Efficiency_Basis names the molecule on every row, because ranking on a cLogP taken from the ionised form raises the LipE of every ionisable compound and leaves neutral ones alone. Blank when the export carries no LogP \u2014 the Academic tier does not export the ADMET profile \u2014 and Efficiency_Basis says so on the row.",
     numeric: true,
   },
   {
@@ -96,7 +96,7 @@ export const DERIVED_COLUMNS: DerivedColumnMeta[] = [
     units: "per kDa (score-derived)",
     sort: "higher_is_better",
     caption:
-      "Score_Derived_BEI = 1000 x pKd_proxy / MW, where pKd_proxy = -(docking score) / 1.3642 (dG = -1.3642 x pKd at 298.15 K). Conventional BEI uses a MEASURED pIC50/pKd; this column substitutes the docking score for it and therefore inherits every limitation of that score. It is not a measured BEI and cannot be compared with published BEI values. Blank when the export carries no MW \u2014 the Academic tier does not export the ADMET profile \u2014 and Efficiency_Basis says so on the row.",
+      "Score_Derived_BEI = 1000 x pKd_proxy / MW, where pKd_proxy = -(docking score) / 1.3642 (dG = -1.3642 x pKd at 298.15 K). Conventional BEI uses a MEASURED pIC50/pKd; this column substitutes the docking score for it and therefore inherits every limitation of that score. It is not a measured BEI and cannot be compared with published BEI values. The MW is the parent compound's as supplied, not the docked species' \u2014 Efficiency_Basis names the molecule on every row. Blank when the export carries no MW \u2014 the Academic tier does not export the ADMET profile \u2014 and Efficiency_Basis says so on the row.",
     numeric: true,
   },
   {
@@ -106,7 +106,7 @@ export const DERIVED_COLUMNS: DerivedColumnMeta[] = [
     units: "",
     sort: "none",
     caption:
-      "Efficiency_Basis names the score the efficiency columns on this row were computed from, and the descriptors they were missing. Vina, Vinardo and GNINA scores sit on different scales, so efficiency values from different engines are not comparable. Blank efficiency cells mean either that the row is ranked on a score that is not in kcal/mol (GNINA CNN affinity) or that the export carries no MW/LogP for it; this column says which.",
+      "Efficiency_Basis names the score the efficiency columns on this row were computed from, the descriptors they were missing, and the molecule MW and LogP describe \u2014 the parent compound as supplied, the prepared species as docked, or unrecorded. Vina, Vinardo and GNINA scores sit on different scales, so efficiency values from different engines are not comparable. Blank efficiency cells mean either that the row is ranked on a score that is not in kcal/mol (GNINA CNN affinity) or that the export carries no MW/LogP for it; this column says which.",
     numeric: false,
   },
   {
