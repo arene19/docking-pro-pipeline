@@ -95,6 +95,18 @@ chat, and nobody but the master is watching for it.
   idle. An archived session cannot receive messages: that is the point of archiving it,
   and it is also the trap if it is archived while traffic is still addressed to it.
 
+- **Detach every chat that must outlive you, before archiving anything.** A chat
+  started by another chat nests under it, and archiving the parent archives any
+  nested chat that is idle with no open PR of its own. So a new master started by
+  the outgoing master is, by default, destroyed with it. Detach it to top level
+  (`detach_session`) the moment it is started — not at archive time — and detach
+  with it every chat still working, holding an open PR, or holding findings nobody
+  has written down elsewhere. Detaching only stops the nesting: conversation,
+  folder, branch and settings are untouched, and it cannot be undone from the chat
+  that did it. **The owner should never have to ask for this.** On 2026-12-28 the
+  owner spotted it, not the outgoing master, which had already announced a handover
+  to a chat nested under itself.
+
 ## CI
 
 > **CI IS OFF UNTIL 2027-01-01. Do not try it.** The owner has no Actions
