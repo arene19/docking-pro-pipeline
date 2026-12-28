@@ -249,12 +249,20 @@ def test_the_snapshot_distinguishes_absent_from_present(
 def test_the_module_compares_the_sentinel_rather_than_quoting_it() -> None:
     """A source-level guard against re-coupling to the sentinel's wording.
 
-    ``PREP_TIER_MISSING`` is being reworded in another branch. A literal copy of
-    either wording would make this comparison silently dead -- a branch that can
-    only take one path, which is the failure mode this suite keeps finding.
+    ``PREP_TIER_MISSING`` was reworded by #183 while this branch was open --
+    "not found on PATH" became "not on the prep PATH", because the first was
+    accurate about ``clean_subprocess_env``'s PATH and read as "not installed"
+    to everyone but its author. The clause survived that rename untouched,
+    which is the property being guarded here.
 
     Asserting the absence of a literal would pass on a module that never
     compared anything at all, so the presence of the comparison is asserted too.
+
+    Only the imported value is checked. An earlier version of this test also
+    asserted the absence of a second, hardcoded wording -- taken on relay as
+    "the incoming one". It happened to be right, and it was still a literal of
+    a string this test had not read from anywhere: exactly the coupling the
+    test exists to prevent, one level up.
     """
     from pathlib import Path
 
@@ -263,9 +271,9 @@ def test_the_module_compares_the_sentinel_rather_than_quoting_it() -> None:
     source = Path(module.__file__).read_text(encoding="utf-8")
     assert "== PREP_TIER_MISSING" in source, "the clause must compare the imported constant"
     assert PREP_TIER_MISSING not in source, (
-        f"the sentinel's current wording {PREP_TIER_MISSING!r} is written out in the module"
+        f"the sentinel's wording {PREP_TIER_MISSING!r} is written out in the module, so a "
+        "reword would leave the comparison dead"
     )
-    assert "not on the prep PATH" not in source, "the sentinel's incoming wording is written out too"
 
 
 def test_a_config_without_a_run_makes_no_prep_claim(monkeypatch, tmp_path) -> None:
