@@ -7,7 +7,7 @@ import json
 import yaml
 
 from docking_pro.export.limitations import LIMITATIONS_BULLETS
-from docking_pro.export.methods_export import NO_RUN_PREFIX, build_methods_paragraph
+from docking_pro.export.methods_export import build_methods_paragraph
 
 
 def test_methods_paragraph_mentions_gnina_when_configured(monkeypatch) -> None:
@@ -372,10 +372,21 @@ def test_no_run_context_claims_nothing_in_the_past_tense(monkeypatch) -> None:
         assert claim not in methods, claim
 
 
+#: Pinned here as a literal, not imported, so this module still collects against
+#: a tree without the constant -- which is how the before/after run is shown.
+NO_RUN_FIRST_SENTENCE = (
+    "No run manifest was found, so nothing below describes a run that happened: no "
+    "compounds have been docked, no ligands or receptors have been prepared, and no "
+    "interactions have been profiled."
+)
+
+
 def test_no_run_context_says_so_in_its_first_sentence(monkeypatch) -> None:
     methods = _no_run_methods(monkeypatch)
-    assert methods.startswith(NO_RUN_PREFIX)
-    assert "no compounds have been docked" in methods
+    assert methods.startswith(NO_RUN_FIRST_SENTENCE)
+    from docking_pro.export.methods_export import NO_RUN_PREFIX
+
+    assert NO_RUN_PREFIX.startswith(NO_RUN_FIRST_SENTENCE)
 
 
 def test_no_run_context_still_reports_the_configured_settings(monkeypatch) -> None:
