@@ -71,6 +71,18 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "informational purposes only and never blocks a run.",
     "Redocking validation (self-docking RMSD to the native co-crystal ligand) is an "
     "optional, per-target sanity check, not run automatically for every target.",
+    "Physicochemical descriptors and rule-based filters (MW, LogP, HBD, HBA, TPSA, QED, "
+    "SA_Score, PAINS_Alert, Lipinski_Pass, Egan_Pass and the three heuristics) are "
+    "computed on the parent compound as supplied, because that is the molecule the "
+    "published rules are defined on and the one a reviewer recomputing the row will use. "
+    "Ligands are protonated at pH 7.4 before docking by default "
+    "(workflow.physiological_protonation), so the species that was docked is usually not "
+    "the one the descriptors describe; it is recorded per row in the run's "
+    "results/admet_profile.csv (Docked_SMILES), and Efficiency_Basis names the descriptor "
+    "molecule on every exported row. Descriptors taken from the pH-7.4 species instead "
+    "would bias the score-derived LipE ranking towards ionisable compounds: ionisation of "
+    "either sign lowers Crippen cLogP, so their LipE rises while neutral compounds are "
+    "unchanged.",
     "Tautomer, stereoisomer, and protonation enumeration inflate docked variants; "
     "the campaign screening CSV collapses to the best-scoring parent ligand after the run "
     "(enumerants remain in run-scoped *_pre_collapse_screening.csv). "
@@ -160,7 +172,8 @@ SCORE_DISCLAIMER = (
 
 ADMET_HEURISTIC_CAPTION = (
     "Early triage only — not experimental ADMET or DMPK predictions. "
-    "Lipinski, QED, SA, and PAINS are rule-based filters. "
+    "Lipinski, QED, SA, and PAINS are rule-based filters, computed on the parent "
+    "compound as supplied, not on the pH-7.4 species that was docked. "
     "hERG, CYP, and logS are simple heuristics (not validated QSAR). "
     "Flagged compounds need experimental follow-up. "
     "See docs/SCIENTIFIC_LIMITATIONS.md."
