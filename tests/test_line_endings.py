@@ -5,6 +5,8 @@ any that differ. A pack built from a Windows checkout (core.autocrlf=true)
 carried CRLF YAML, so an unedited config/default.yaml was reported as changed
 (docs/validation/2026-12-28/install_update_e2e.md, finding 4). .gitattributes
 pins these to LF in every checkout; this test keeps the pin from being lost.
+(It checks the rule, not the working tree: a checkout made before the rule
+arrived keeps its CRLF copies until those files are checked out again.)
 """
 
 from __future__ import annotations
@@ -30,7 +32,3 @@ def test_yaml_and_config_are_pinned_to_lf() -> None:
         assert pattern in rules, f".gitattributes does not pin {pattern}"
         assert "eol=lf" in rules[pattern], f"{pattern} is not eol=lf"
 
-
-def test_the_shipped_config_is_lf_in_this_checkout() -> None:
-    for path in [*(ROOT / "config").rglob("*.yaml"), ROOT / "docker-compose.customer.yml"]:
-        assert b"\r\n" not in path.read_bytes(), f"{path.relative_to(ROOT)} has CRLF line endings"
