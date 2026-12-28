@@ -747,3 +747,82 @@ def summarize_arm(payload: dict[str, Any], policies: Sequence[str] = POLICIES) -
         },
         "policies": results,
     }
+
+
+# ---------------------------------------------------------------------------
+# Rendering
+# ---------------------------------------------------------------------------
+
+#: What each arm changed, in the words a reader needs, keyed by arm name.
+ARM_LABELS: dict[str, str] = {
+    "baseline": "shipped defaults (6.0 A padding, exhaustiveness 16, 9 modes, 20 conformers)",
+    "pad4": "box padding 4.0 A",
+    "pad10": "box padding 10.0 A",
+    "offset4": "box centre displaced 4 A off the co-crystal ligand",
+    "offset8": "box centre displaced 8 A off the co-crystal ligand",
+    "cubic25": "forced 25 A cubic box on the ligand centre",
+    "keepions": "receptor prep keeps ions",
+    "exh8": "exhaustiveness 8",
+    "exh32": "exhaustiveness 32",
+    "conf5": "5 input conformers",
+    "conf50": "50 input conformers",
+    "modes20": "num_modes 20",
+    "erange6": "energy_range 6.0 kcal/mol",
+    "modes20e6": "num_modes 20, energy_range 6.0 kcal/mol",
+}
+
+
+def render_lever_table(summaries: Sequence[dict[str, Any]], baseline_arm: str = "baseline") -> str:
+    """A Markdown table of arms x selection policies, with cost beside benefit.
+
+    Every cell is ``pass/evaluated`` as well as a percentage, because a
+    percentage over a denominator this small is not a number a reader should
+    be asked to take at face value.  The baseline row's success rate carries
+    its 95 % interval; every other row's delta is quoted against it, in
+    complexes, so a one-complex difference reads as a one-complex difference
+    and not as "+2.8 %".
+    """
+    by_arm = {s["arm"]: s for s in summaries}
+    base = by_arm.get(baseline_arm)
+    lines: list[str] = []
+    lines.append("| Arm | What changed | Top-1 (Vina) | Consensus | Validity-filtered | "
+                 "Oracle ceiling | Median RMSD | Dock s/complex |")
+    lines.append("|---|---|---|---|---|---|---|---|")
+    for summary in summaries:
+        policies = summary["policies"]
+
+        def cell(policy: str) -> str:
+            scored = policies.get(policy) or {}
+            rate = scored.get("success_rate_pct")
+            if rate is None:
+                return "—"
+            text = f"{rate:.1f} % ({scored['n_pass']}/{scored['n_evaluated']})"
+            if summary["arm"] == baseline_arm and scored.get("success_rate_ci95_pct"):
+                low, high = scored["success_rate_ci95_pct"]
+                text += f"<br>95 % CI {low:.0f}–{high:.0f}"
+            elif base is not None and policy in base["policies"]:
+                reference = base["policies"][policy].get("n_pass")
+                if reference is not None and scored.get("n_pass") is not None:
+                    delta = scored["n_pass"] - reference
+                    if delta:
+                        text += f"<br>{delta:+d} complexes"
+                    else:
+                        text += "<br>no change"
+            return text
+
+        cost = summary["cost"].get("dock_seconds_median_per_complex")
+        lines.append(
+            "| `{arm}` | {label} | {top} | {cons} | {valid} | {oracle} | {median} | {cost} |".format(
+                arm=summary["arm"],
+                label=ARM_LABELS.get(summary["arm"], summary["arm"]),
+                top=cell("vina_top"),
+                cons=cell("consensus"),
+                valid=cell("valid_vina_top"),
+                oracle=cell("oracle"),
+                median=(f"{policies['vina_top']['median_rmsd_angstrom']:.2f} A"
+                        if policies.get("vina_top", {}).get("median_rmsd_angstrom") is not None
+                        else "—"),
+                cost=f"{cost:.0f}" if cost is not None else "—",
+            )
+        )
+    return "\n".join(lines) + "\n"

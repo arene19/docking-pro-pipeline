@@ -367,3 +367,63 @@ def test_wilson_interval_narrows_as_n_grows() -> None:
 
 def test_wilson_interval_of_an_empty_set_is_degenerate() -> None:
     assert wilson_interval(0, 0) == (0.0, 0.0)
+
+
+# ---------------------------------------------------------------------------
+# Rendering
+# ---------------------------------------------------------------------------
+
+
+def _summary(arm: str, passes: dict[str, int], evaluated: int = 10) -> dict:
+    return {
+        "arm": arm,
+        "set": "casf2013_pose_v1",
+        "subset": "tuning",
+        "settings": {},
+        "cost": {"dock_seconds_median_per_complex": 30.0},
+        "policies": {
+            policy: {
+                "policy": policy,
+                "n_pass": n,
+                "n_evaluated": evaluated,
+                "success_rate_pct": round(100.0 * n / evaluated, 1),
+                "median_rmsd_angstrom": 1.1,
+                "success_rate_ci95_pct": list(wilson_interval(n, evaluated)),
+            }
+            for policy, n in passes.items()
+        },
+    }
+
+
+def test_render_lever_table_quotes_deltas_in_complexes_not_percentages() -> None:
+    from docking_pro.validation.pose_levers import render_lever_table
+
+    summaries = [
+        _summary("baseline", {"vina_top": 7, "consensus": 7, "valid_vina_top": 7, "oracle": 9}),
+        _summary("pad10", {"vina_top": 5, "consensus": 6, "valid_vina_top": 5, "oracle": 8}),
+    ]
+    table = render_lever_table(summaries)
+    assert "95 % CI" in table          # the baseline carries its interval
+    assert "-2 complexes" in table     # and others a delta in complexes
+    assert "7/10" in table and "5/10" in table
+
+
+def test_render_lever_table_says_no_change_rather_than_plus_zero() -> None:
+    from docking_pro.validation.pose_levers import render_lever_table
+
+    summaries = [
+        _summary("baseline", {"vina_top": 7, "consensus": 7, "valid_vina_top": 7, "oracle": 9}),
+        _summary("keepions", {"vina_top": 7, "consensus": 7, "valid_vina_top": 7, "oracle": 9}),
+    ]
+    table = render_lever_table(summaries)
+    assert "no change" in table
+    assert "+0 complexes" not in table
+
+
+def test_every_arm_in_arms_table_has_a_label() -> None:
+    """A table row that cannot say what it changed is not a result."""
+    from docking_pro.validation.pose_levers import ARM_LABELS
+
+    assert "baseline" in ARM_LABELS
+    for label in ARM_LABELS.values():
+        assert label and not label.startswith("arm")

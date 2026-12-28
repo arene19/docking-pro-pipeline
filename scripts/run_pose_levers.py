@@ -62,6 +62,8 @@ def cmd_dock(args: argparse.Namespace) -> int:
             dock_overrides[name] = value
     if args.engine:
         dock_overrides["scoring_engine"] = args.engine
+    if args.dock_overrides:
+        dock_overrides.update(json.loads(args.dock_overrides))
     prep_overrides = json.loads(args.prep_overrides) if args.prep_overrides else {}
     workflow = json.loads(args.workflow) if args.workflow else {}
 
@@ -155,6 +157,8 @@ def main() -> int:
     dock.add_argument("--num-conformers", type=int, default=None)
     dock.add_argument("--n-cpu", type=int, default=None)
     dock.add_argument("--engine", default=None)
+    dock.add_argument("--dock-overrides", default=None,
+                      help="JSON merged into the docking params, e.g. '{\"energy_range\": 6.0}'")
     dock.add_argument("--prep-overrides", default=None, help="JSON merged into receptor_info")
     dock.add_argument("--workflow", default=None, help="JSON merged into the workflow")
     dock.add_argument("--limit", type=int, default=None)
