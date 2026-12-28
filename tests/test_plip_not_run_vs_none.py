@@ -38,7 +38,7 @@ import pytest
 from docking_pro.export.report_export import (
     PLIP_NONE_DETECTED,
     PLIP_STATUS_NO_PROFILE,
-    PLIP_STATUS_NOT_RUN,
+    PLIP_STATUS_NOT_MEASURED,
     PLIP_STATUS_UNRECORDED,
     diversity_csv_comment_lines,
     plip_cell_is_empty,
@@ -123,21 +123,25 @@ def test_an_unprofiled_row_asserts_nothing(monkeypatch, tmp_path, tier) -> None:
     row = _only_row()
     for column in INTERACTION_CELLS:
         assert row[column] == "", f"{column} asserts {row[column]!r} on an unprofiled row"
-    assert row["PLIP_Status"] == PLIP_STATUS_NOT_RUN
+    assert row["PLIP_Status"] == PLIP_STATUS_NOT_MEASURED
 
 
 def test_the_status_is_read_from_the_record_not_the_request(monkeypatch, tmp_path) -> None:
-    """A run that ASKED for PLIP and did not get it still reads "not run".
+    """A run that ASKED for PLIP and did not get it still reads "not measured".
 
     ``run_enable_plip`` is written into ``config_snapshot.yaml`` before any tier
     gate, so it is a request. ``effective_enable_plip`` can refuse it and records
     the refusal only in ``manifest.workflow.plip_profiled``. Keying off the
     request is the defect class #142 and #147 fixed elsewhere.
+
+    This is also the case that decided the wording: post-#156 a ``plip_profiled``
+    of False covers both "nobody asked" and "asked, attempted, produced nothing",
+    so the status says ``not measured`` rather than ``not run``.
     """
     station = _station(monkeypatch, tmp_path, "academic")
     _record_run(station, plip_profiled=False, run_enable_plip=True)
     row = _only_row()
-    assert row["PLIP_Status"] == PLIP_STATUS_NOT_RUN
+    assert row["PLIP_Status"] == PLIP_STATUS_NOT_MEASURED
     for column in INTERACTION_CELLS:
         assert row[column] == ""
 
@@ -299,6 +303,25 @@ def test_the_pdf_does_not_read_a_measured_absence_as_a_contact() -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_no_status_claims_more_than_the_record_supports() -> None:
+    """No status may assert that profiling was not PART of the run.
+
+    ``manifest.workflow.plip_profiled`` being False does not distinguish "nobody
+    asked" from "asked, attempted, produced nothing" -- the second is every
+    install without the PLIP package (#156). A status reading "not run" would
+    tell that user to go and set a switch they had already set, which is F4's own
+    mistake in a new place: a cell asserting what nobody established.
+    """
+    statuses = {
+        PLIP_NONE_DETECTED,
+        PLIP_STATUS_NOT_MEASURED,
+        PLIP_STATUS_NO_PROFILE,
+        PLIP_STATUS_UNRECORDED,
+    }
+    assert "not run" not in statuses
+    assert PLIP_STATUS_NOT_MEASURED == "not measured"
+
+
 def test_both_halves_carry_the_status_vocabulary() -> None:
     """``limitations.py`` told a Pro reader the PLIP caveat was about Academic.
 
@@ -310,16 +333,22 @@ def test_both_halves_carry_the_status_vocabulary() -> None:
 
     bullets = " ".join(" ".join(b.split()) for b in LIMITATIONS_BULLETS)
     doc = " ".join((ROOT / "docs" / "SCIENTIFIC_LIMITATIONS.md").read_text(encoding="utf-8").split())
+    words = (
+        PLIP_NONE_DETECTED,
+        PLIP_STATUS_NOT_MEASURED,
+        PLIP_STATUS_NO_PROFILE,
+        PLIP_STATUS_UNRECORDED,
+    )
+    # Quoted, not as a bare substring. A bare `"not run" in blob` passed while
+    # the bullets said "not measured", because "Academic does not run PLIP
+    # analysis" contains it -- a test green for a reason unrelated to its claim.
+    for word, quoted in ((w, f"'{w}'") for w in words):
+        assert quoted in bullets, f"{word!r} is not explained in the shipped bullets"
+    for word, quoted in ((w, f"`{w}`") for w in words):
+        assert quoted in doc, f"{word!r} is not explained in SCIENTIFIC_LIMITATIONS.md"
     for blob in (bullets, doc):
-        for word in (
-            PLIP_NONE_DETECTED,
-            PLIP_STATUS_NOT_RUN,
-            PLIP_STATUS_NO_PROFILE,
-            PLIP_STATUS_UNRECORDED,
-        ):
-            assert word in blob, f"{word!r} is not explained in one of the two halves"
         assert "run_enable_plip" in blob, "neither half says PLIP is off by default"
-    assert "is not a finding" in bullets.lower() or "not a finding" in bullets.lower()
+    assert "not a finding" in bullets.lower()
 
 
 # ---------------------------------------------------------------------------

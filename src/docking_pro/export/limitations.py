@@ -73,10 +73,12 @@ LIMITATIONS_BULLETS: tuple[str, ...] = (
     "An empty Key_Interactions_PLIP or H_Bond_Residues cell is NOT a finding of no contacts. "
     "PLIP_Status on the same row says which it is: 'ok' means profiling ran and the cell "
     "reports what it found, with 'none detected' where it found nothing; 'failed' means it ran "
-    "and errored, so nothing was measured; 'not run' means profiling was not part of this run; "
-    "'no profile' means it ran but produced no row for this pose; 'not recorded' means the run "
-    "predates the flag that would say. Only 'none detected' is a measured absence. The status "
-    "is read from what the run RECORDED, never from what its config asked for.",
+    "and errored, so nothing was measured; 'not measured' means no interaction profile exists "
+    "for this run at all -- either none was asked for, or profiling was enabled and produced "
+    "none, which the run warnings name; 'no profile' means profiling produced profiles but "
+    "none for this pose; 'not recorded' means the run predates the flag that would say. Only "
+    "'none detected' is a measured absence. The status is read from what the run RECORDED, "
+    "never from what its config asked for.",
     "Receptor structural quality (resolution, R-free, experimental method) is shown for "
     "informational purposes only and never blocks a run.",
     "Redocking validation (self-docking RMSD to the native co-crystal ligand) is an "

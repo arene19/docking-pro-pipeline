@@ -204,7 +204,18 @@ PLIP_NONE_DETECTED = "none detected"
 
 #: ``PLIP_Status`` when no interaction-profile row covers this export row. Three
 #: outcomes, never collapsed into one, and each keyed to what the run recorded.
-PLIP_STATUS_NOT_RUN = "not run"
+#:
+#: ``not measured`` and not ``not run``: once #156 makes ``plip_profiled`` record
+#: the OUTCOME rather than the gate's answer, a False also covers a run that
+#: enabled profiling, attempted it, and produced nothing -- which is every
+#: install without the PLIP package. "not run" would tell that Pro user they
+#: forgot to switch it on, when they switched it on and it degraded silently.
+#: A cell must not assert what nobody established; that is F4's own mistake.
+#: What False always guarantees is that nothing was measured, so say that, and
+#: leave which-of-the-two to the run warnings, which name it (#156's
+#: ``plip_unavailable_warning``: "because nothing was measured, not because
+#: nothing was found").
+PLIP_STATUS_NOT_MEASURED = "not measured"
 PLIP_STATUS_NO_PROFILE = "no profile"
 PLIP_STATUS_UNRECORDED = "not recorded"
 
@@ -219,11 +230,18 @@ def _plip_absent_status(row: Any, cache: dict[str, bool | None]) -> str:
     record of what happened.
 
     The three answers are kept apart because they are three different facts, and
-    a reader can act on each: *not run* means nobody profiled this run (the
-    shipped default on every tier is ``run_enable_plip: False``, so this is what
-    most rows say); *no profile* means profiling ran and this pose has no row,
+    a reader can act on each: *not measured* means no interaction profile exists
+    for this run at all -- either nobody asked for one (the shipped default on
+    every tier is ``run_enable_plip: False``, so this is what most rows say) or
+    profiling was enabled and produced none, which the run warnings name; *no
+    profile* means profiling ran and produced profiles but not for this pose,
     which is a gap worth chasing; *not recorded* means the run predates the flag
     and the export cannot tell -- stated rather than guessed.
+
+    Once #156 lands, ``manifest.workflow.plip_requested`` separates the first
+    two, and this can gain a fourth answer. It deliberately does not yet: that
+    key is not on ``main``, and a status keyed to a field that may not exist is
+    the request-versus-record error wearing a different hat.
     """
     run_id = _row_run_id(row)
     if not run_id:
@@ -232,7 +250,7 @@ def _plip_absent_status(row: Any, cache: dict[str, bool | None]) -> str:
         cache[run_id] = build_run_caveats(run_id).get("plip_profiled")
     profiled = cache[run_id]
     if profiled is False:
-        return PLIP_STATUS_NOT_RUN
+        return PLIP_STATUS_NOT_MEASURED
     if profiled is True:
         return PLIP_STATUS_NO_PROFILE
     return PLIP_STATUS_UNRECORDED
