@@ -427,3 +427,85 @@ def test_every_arm_in_arms_table_has_a_label() -> None:
     assert "baseline" in ARM_LABELS
     for label in ARM_LABELS.values():
         assert label and not label.startswith("arm")
+
+
+# ---------------------------------------------------------------------------
+# The set builder's own determinism
+# ---------------------------------------------------------------------------
+
+
+def test_primary_description_picks_the_longest_chain_not_the_first() -> None:
+    """RCSB does not order polymer_entities, so "first" made rebuilds disagree."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "build_pose_benchmark_set",
+        Path(__file__).resolve().parents[1] / "scripts" / "build_pose_benchmark_set.py",
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    entry = {
+        "polymer_entities": [
+            {"rcsb_polymer_entity": {"pdbx_description": "Peptide ASVSA"},
+             "entity_poly": {"rcsb_sample_sequence_length": 5}},
+            {"rcsb_polymer_entity": {"pdbx_description": "Serine/threonine-protein kinase Chk1"},
+             "entity_poly": {"rcsb_sample_sequence_length": 289}},
+        ]
+    }
+    assert module.primary_description(entry) == "Serine/threonine-protein kinase Chk1"
+    reversed_entry = {"polymer_entities": list(reversed(entry["polymer_entities"]))}
+    assert module.primary_description(reversed_entry) == module.primary_description(entry)
+
+
+def test_every_complex_carries_a_protein_label(pose_set: dict) -> None:
+    for complex_record in pose_set["complexes"]:
+        assert complex_record["protein"], complex_record["pdb_id"]
+
+
+def _builder_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "build_pose_benchmark_set",
+        Path(__file__).resolve().parents[1] / "scripts" / "build_pose_benchmark_set.py",
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_builder_refuses_to_redraw_a_frozen_split(tmp_path: Path, split: dict) -> None:
+    """A re-run must not be able to move a complex between the halves."""
+    module = _builder_module()
+    path = tmp_path / "casf2013_pose_v1_split.json"
+    path.write_text(json.dumps(split, indent=2), encoding="utf-8")
+
+    redrawn = dict(split)
+    redrawn["tuning"] = split["tuning"] + [split["held_out"][0]]
+    redrawn["held_out"] = split["held_out"][1:]
+    redrawn["frozen_at"] = "2099-01-01T00:00:00+00:00"
+
+    with pytest.raises(module.FrozenSplitError, match="REFUSING to overwrite"):
+        module.apply_freeze_guard(path, redrawn)
+
+
+def test_builder_keeps_the_original_freeze_date_on_an_unchanged_rebuild(
+    tmp_path: Path, split: dict
+) -> None:
+    module = _builder_module()
+    path = tmp_path / "casf2013_pose_v1_split.json"
+    path.write_text(json.dumps(split, indent=2), encoding="utf-8")
+
+    rebuilt = dict(split)
+    rebuilt["frozen_at"] = "2099-01-01T00:00:00+00:00"
+    guarded = module.apply_freeze_guard(path, rebuilt)
+    assert guarded["frozen_at"] == split["frozen_at"]
+
+
+def test_builder_writes_a_split_where_none_exists(tmp_path: Path, split: dict) -> None:
+    module = _builder_module()
+    path = tmp_path / "absent.json"
+    assert module.apply_freeze_guard(path, split) == split

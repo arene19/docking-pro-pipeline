@@ -104,6 +104,10 @@ POLYMER_RESNAMES = frozenset(
        DA DC DG DT DU A C G U T I""".split()
 )
 
+class FrozenSplitError(RuntimeError):
+    """Raised when a rebuild would move complexes between the frozen halves."""
+
+
 EXCLUSION_REASONS = {
     "not_xray": f"experimental method is not {REQUIRED_METHOD}",
     "resolution": f"resolution worse than {MAX_RESOLUTION_ANGSTROM} A",
@@ -154,6 +158,7 @@ query($ids:[String!]!){
         reference_sequence_identifiers { database_accession database_name }
       }
       rcsb_polymer_entity { pdbx_description }
+      entity_poly { rcsb_sample_sequence_length }
       rcsb_entity_source_organism { ncbi_scientific_name }
     }
   }
@@ -289,11 +294,25 @@ def uniprot_accessions(entry: dict[str, Any]) -> set[str]:
 
 
 def primary_description(entry: dict[str, Any]) -> str:
+    """The longest polymer chain's description, deterministically.
+
+    RCSB does not guarantee an order for ``polymer_entities``, so taking the
+    first one made a rebuild of this set disagree with itself on the label -
+    1NVQ read "Serine/threonine-protein kinase Chk1" one run and "Peptide
+    ASVSA" the next.  Longest sequence first also picks the protein rather
+    than a short co-crystallised peptide, which is what the label is for; the
+    description itself breaks a tie so the result never depends on order.
+    """
+    candidates: list[tuple[int, str]] = []
     for polymer in entry.get("polymer_entities") or []:
         description = (polymer.get("rcsb_polymer_entity") or {}).get("pdbx_description")
-        if description:
-            return str(description)
-    return ""
+        if not description:
+            continue
+        length = ((polymer.get("entity_poly") or {}).get("rcsb_sample_sequence_length")) or 0
+        candidates.append((int(length), str(description)))
+    if not candidates:
+        return ""
+    return max(candidates, key=lambda item: (item[0], item[1]))[1]
 
 
 def resolution_of(entry: dict[str, Any]) -> float | None:
@@ -360,6 +379,38 @@ def group_by_protein_system(
 # --------------------------------------------------------------------------
 # Build
 # --------------------------------------------------------------------------
+
+
+def apply_freeze_guard(split_path: Path, split_payload: dict[str, Any]) -> dict[str, Any]:
+    """Keep a frozen split frozen, and refuse to redraw one.
+
+    Redrawing a split after results exist is the single failure this whole
+    exercise is arranged to prevent, so it must not be something a re-run of
+    this builder can do quietly.  If a split is already on disk its membership
+    must come out identical; when it does, the original freeze date is kept
+    rather than re-stamped, and when it does not, this raises.
+    """
+    if not split_path.is_file():
+        return split_payload
+    existing = json.loads(split_path.read_text(encoding="utf-8"))
+    same = (
+        existing.get("tuning") == split_payload["tuning"]
+        and existing.get("held_out") == split_payload["held_out"]
+    )
+    if not same:
+        raise FrozenSplitError(
+            f"REFUSING to overwrite {split_path}: it is a frozen split and the membership "
+            "this run computed differs from it.\n"
+            f"  on disk : {len(existing.get('tuning') or [])} tuning / "
+            f"{len(existing.get('held_out') or [])} held out\n"
+            f"  computed: {len(split_payload['tuning'])} tuning / "
+            f"{len(split_payload['held_out'])} held out\n"
+            "If the split genuinely has to change, delete the file deliberately and say in "
+            "the commit message why the old one was abandoned."
+        )
+    out = dict(split_payload)
+    out["frozen_at"] = existing.get("frozen_at", split_payload["frozen_at"])
+    return out
 
 
 def build(out_dir: Path, cache_dir: Path) -> dict[str, Any]:
@@ -597,6 +648,15 @@ def build(out_dir: Path, cache_dir: Path) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     set_path = out_dir / "casf2013_pose_v1.json"
     split_path = out_dir / "casf2013_pose_v1_split.json"
+
+    # A frozen split stays frozen.  If one is already on disk, its membership
+    # must still come out identical; if it does, the original freeze date is
+    # kept rather than re-stamped, and if it does not, this refuses to write.
+    # Redrawing a split after results exist is the one failure this whole
+    # exercise is arranged to prevent, so it must not be something a re-run of
+    # the builder can do quietly.
+    split_payload = apply_freeze_guard(split_path, split_payload)
+
     set_path.write_text(json.dumps(set_payload, indent=2) + "\n", encoding="utf-8")
     split_path.write_text(json.dumps(split_payload, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {set_path}", file=sys.stderr)

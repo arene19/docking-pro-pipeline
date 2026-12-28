@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "casf2013_pose_v1",
-  "built_at": "2026-12-28T09:55:33+00:00",
+  "built_at": "2026-12-28T10:24:43+00:00",
   "build_command": "python scripts/build_pose_benchmark_set.py",
   "description": "94 protein-ligand complexes for measuring pose-prediction accuracy (docking power), drawn from the 195-entry PDBbind v2013 core set (the CASF-2013 docking-power set) and reduced to one complex per protein system for the held-out half. Structures are fetched from RCSB at run time; only identifiers are listed here. Supersedes nothing: casf2013_core_subset20 stays as it is, and its 19 evaluated complexes are all in this set's tuning subset.",
   "source": "PDB ids: PDBbind v2013 core set / CASF-2013, read from the public gmmsb-lncc/dockthor_coreset mirror's directory listing. Structures and metadata: RCSB PDB.",
@@ -448,7 +448,7 @@
       "metal_residues": [],
       "ligand_copies_in_entry": 1,
       "ligand_has_altloc": false,
-      "protein": "thrombin light chain",
+      "protein": "thrombin heavy chain",
       "protein_system": "P00734+P01050+P28506",
       "in_published_19": true,
       "notes": ""
@@ -478,7 +478,7 @@
       "metal_residues": [],
       "ligand_copies_in_entry": 1,
       "ligand_has_altloc": false,
-      "protein": "cAMP-dependent protein kinase inhibitor, alpha form",
+      "protein": "cAMP-dependent protein kinase, alpha-catalytic subunit",
       "protein_system": "P00517+P61925+P63249",
       "in_published_19": true,
       "notes": ""
@@ -492,7 +492,7 @@
       "metal_residues": [],
       "ligand_copies_in_entry": 2,
       "ligand_has_altloc": false,
-      "protein": "cAMP-dependent protein kinase inhibitor, alpha form",
+      "protein": "cAMP-dependent protein kinase, alpha-catalytic subunit",
       "protein_system": "P00517+P61925+P63249",
       "in_published_19": false,
       "notes": "2 copies of the ligand in the entry"
@@ -880,7 +880,7 @@
       "metal_residues": [],
       "ligand_copies_in_entry": 1,
       "ligand_has_altloc": false,
-      "protein": "FACTOR X LIGHT CHAIN",
+      "protein": "ACTIVATED FACTOR XA HEAVY CHAIN",
       "protein_system": "P00742",
       "in_published_19": false,
       "notes": ""
@@ -1386,7 +1386,7 @@
       "metal_residues": [],
       "ligand_copies_in_entry": 1,
       "ligand_has_altloc": false,
-      "protein": "PGC-1a peptide",
+      "protein": "Peroxisome proliferator-activated receptor gamma",
       "protein_system": "P37231+Q9UBK2",
       "in_published_19": false,
       "notes": ""
@@ -1414,7 +1414,7 @@
       "metal_residues": [],
       "ligand_copies_in_entry": 1,
       "ligand_has_altloc": false,
-      "protein": "Hirudin variant-1",
+      "protein": "Thrombin heavy chain",
       "protein_system": "P00734+P01050+P28506",
       "in_published_19": false,
       "notes": ""
