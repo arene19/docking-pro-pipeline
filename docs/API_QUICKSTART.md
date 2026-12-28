@@ -21,8 +21,10 @@ Ensure `.env` includes:
 ```bash
 DOCKING_PRO_TIER=pro
 DOCKING_PRO_USE_PREBUILT=true   # customer installs
-DOCKING_PRO_IMAGE=docking-pro:1.0.0
+DOCKING_PRO_IMAGE=docking-pro:<VERSION>   # the pack's VERSION file; the launchers set this
 ```
+
+You do not type the image tag. `open.bat`, `start.sh` and `start-desktop.sh` set `DOCKING_PRO_IMAGE` to `docking-pro:<VERSION>` from the install's `VERSION` file on every start of a customer install (`scripts/set-env-image.sh`, or `.ps1` on Windows), adding the line if it is missing, and `update-from-pack` does the same on upgrade. Only set it by hand to pin a rolled-back install, together with `DOCKING_PRO_IMAGE_PIN=1`.
 
 Optional API key (only required when `DOCKING_PRO_API_KEY` is set in `.env`):
 
