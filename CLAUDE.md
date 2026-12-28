@@ -14,6 +14,11 @@ one. One chat decides for all of them.
   nearly full after that day's merges. It owns the work
   queue, sequencing, which chats exist, who uses the machine when (one heavy run at a
   time), and every merge. It starts new chats wherever work needs one.
+  **Before starting one, check whether the work is already staffed.** On 2026-12-28 the master
+  unblocked a chat for the licence hardening and the outgoing master, at the owner's request,
+  created a second chat for the same work minutes later. Both wrote the same design on separate
+  branches and both negotiated the same boundaries with the same two chats. Neither did anything
+  wrong. Starting a chat needs the check that merging a PR needs: look first.
 - **Every other Docking Pro chat reports to the master, not to the owner.** Finished,
   blocked, found a defect, needs a decision, wants the machine: `SendMessage` the master.
   Never put a question to the owner that the master can answer.
@@ -181,6 +186,13 @@ assuming it applied.
 - From Git Bash, `docker exec -e VAR=/path` is mangled unless **both**
   `MSYS_NO_PATHCONV=1` and `MSYS2_ARG_CONV_EXCL='*'` are set.
 - Serialize suite runs. Never two at once; give each leg a private `TMPDIR`/`TEMP`/`TMP`.
+- **A fixture that models one of two real layouts tests the fixture, not the code.** On
+  2026-12-28, 23 green tests missed a release gate that would have refused every honest Windows
+  pack built on this machine, because the fixture modelled only the layout that passed.
+- **A probe built from tools the image does not have prints success for a thing that never
+  happened.** A stop step reported stopping an API that was still running, because the image had
+  no `procps` and the probe's check could not fail. Verify the probe can fail before trusting
+  that it passed.
 - **Sharing the machine.** One heavy run at a time across every chat, held by a lock
   directory outside the repo: `C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock`.
   Take it with `mkdir`, which fails when another chat holds it — retry every 60 s.
@@ -229,6 +241,43 @@ assuming it applied.
   `owner` file; if there is none and `docker ps` is quiet, ask the master chat before
   concluding anything.
 
+- **A ticket carries a duration, and its holder corrects that line in place once it knows
+  better.** On 2026-12-28 a 45-minute estimate on a job that took 13 sent the master chasing a
+  phantom failure, because a window that closes early looks exactly like a run that died.
+- **The owner file carries the holder's PID.** A hard-killed run leaves a lock with no owner
+  process to check, and a lock nobody can test is indistinguishable from a live one.
+- **`TaskStop` does not run a bash `EXIT` trap.** Confirmed empirically on 2026-12-28, not
+  reasoned: a stopped waiter stranded `1798462722-2fa7120a`, which its owner removed by hand. So
+  a trap is not a guarantee, and the guard flag matters twice over — set it only on your own
+  successful `mkdir`, so a dying run can neither strand the lock nor release someone else's.
+- **Tag a ticket with your APP SESSION ID** — `get_session self`, first 8 hex — never a
+  scratchpad id, a transcript id or a worktree suffix. All three were in use on 2026-12-28:
+  `a4fa2386` was route B's transcript id and resolved to no session the app listed, archived
+  included; `2fa7120a` was a scratchpad id; `4aa992` was a worktree suffix in a lock owner file.
+  A ticket nobody can resolve to a chat cannot be chased, yielded to, or cleaned up.
+- **Re-tag only by stopping the old waiter, removing the old ticket and starting the new waiter
+  on the new path, in one step.** On 2026-12-28 the master wrote a fresh timestamp into a file
+  still named with the old epoch, and so made it sort half an hour early in the queue's only
+  ordering key. If a waiter of yours is live and you cannot restart it, append the mapping to the
+  ticket's contents and leave the name alone.
+- **Wait on a ticket's epoch prefix, never on its filename.** Three waiters carried this defect on
+  2026-12-28, all from identity living in a name: the master's own read route B's re-tag as route
+  B leaving the queue, and became eligible to take the lock ahead of it.
+- **Gate the acquire on the queue.** A waiter that loops `mkdir` on the lock and never reads the
+  queue honours nothing. One chat found exactly that in its own waiter on 2026-12-28 — it would
+  have run first, minutes after declining a place in writing to stay behind — and reported it
+  against its own interest. Its words: *the queue was advisory, the lock was the mechanism, and
+  nothing joined them.* Until it was fixed, every courtesy in that directory was unenforced.
+- **A ticket may declare itself not yet ready** — "not ready before 15:30 UTC, do not defer to
+  this yet" — so a long job can hold its place without starving anyone while it is still writing
+  code. Adopted from the chat that invented it on 2026-12-28.
+- **During another chat's run, anything that starts a container or a VM waits. Reading files and
+  `/proc` does not.** A two-second `docker run` to check an image is still a container.
+- **The host side of a `docker cp` or a `-v` mount must convert itself with `cygpath -w`.**
+  `MSYS_NO_PATHCONV=1` and `MSYS2_ARG_CONV_EXCL='*'` are required for `docker exec -e`, and they
+  then suppress conversion for *every* argument, the host path included. Two chats lost machine
+  windows to this on 2026-12-28, the master among them, an hour after being warned.
+
 ## How to report
 
 - **VERIFY, DO NOT RELAY.** Before saying a PR merged, a suite passed, or a row
@@ -245,6 +294,40 @@ assuming it applied.
   and implementation path are Claude's to decide.
 - Do not re-ask for a say-so already given; under the owner's own rule, re-asking
   is the error.
+- **Trusting your own prior claim is the error that produced most of this project's.** The
+  outgoing master's own account on 2026-12-28: nearly every error it made that day came from
+  trusting its own earlier statements the way it would never trust a worker's. Re-read the file,
+  re-run the command, re-check the branch. A claim of yours from an hour ago is a claim.
+- **A fix is checked for what it makes REACHABLE, not only for what it changes.** On 2026-12-28 a
+  fix made `is_production_deploy()` return True where it had returned False — which was its whole
+  purpose — and thereby made every caller of the True branch newly reachable. One of them was the
+  code that explains why it returned True, and it would have raised instead, replacing the
+  explanation with a traceback in exactly the situation it exists to explain. Caught by the chat
+  that wrote the fix, in the same change.
+- **Report a finding with its negative result.** A finding that stops at "it reproduces" costs a
+  fix chat a day establishing whether it matters. On 2026-12-28 a review chat reproduced two
+  defects at function level and then disproved their reachability from the product's own code,
+  and said so — including where that was inconvenient for the finding. **Whoever fixes such a
+  thing must not claim it closed a live defect.**
+- **A passing conformance suite proves nothing about whether a claim is true.** The 297
+  conformance tests over the sweep-A files pass with all nine of its findings present, because
+  nothing asserts that the sentence beside a column is true. A green CI run would have been
+  silent on every one of them. This is why the review sweeps are not replaceable by CI.
+- **Every published success rate carries an exact Clopper-Pearson 95% interval with the estimator
+  named.** `VALIDATION.md:473` printed "roughly 56-93 %" for 15/19 — Wilson's lower bound with
+  Clopper-Pearson's upper, narrower than exact at both ends and belonging to neither method.
+  Exact is 54.4-93.9 %. A lab may put that number in a paper.
+- **A demonstrated finding's reproduction belongs beside its note, not in a scratchpad.** Session
+  scratchpads are cleared on reboot. Two sweeps rescued their own probes on 2026-12-28; one had
+  468 lines of citations that would all have dangled.
+- **The PR verification tooling is in the USER-level projects folder**, at
+  `C:/Users/Admin/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/tools/`, and
+  **never in the repo's `.claude`**, which holds only `launch.json`, `settings*.json`, `hooks/`
+  and `worktrees/`. Three chats have searched the repo and concluded the tooling was lost
+  (2026-12-21, 2026-12-26, 2026-12-28) — the third was the master, with a memory note about the
+  first two in its context. Those scripts are also host-era: the newest baseline there is
+  2026-12-23, and a PR is now verified by a container leg with the tree mounted at `/app`.
+  Never compare a container leg to a baseline in `work/`.
 - A rule against relays cannot be lifted by a relay.
 
 ## The git guard
