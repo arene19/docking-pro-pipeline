@@ -33,7 +33,12 @@ author hours after merging them.
   mailbox/domain. Do not raise either until the owner does.**
 - **Before starting a chat, check whether the work is already staffed** — the same look
   that merging a PR needs. Two chats once built the same feature, ~3,800 insertions where
-  one was needed.
+  one was needed. **Staffed means a LIVE chat, so read `state`, `live` and `lastActivityAt`
+  from `list_sessions`, not your own note that you assigned it.** "I assigned it" is not
+  "someone is doing it", and an idle row with `live: false` looks exactly like a working one
+  until you read those three fields. The master came one message from standing a live
+  reviewer down off a stale assignment whose owner had been dead for half an hour — which
+  would have left the work staffed by nobody while reading as staffed.
 - A chat that has filled its context is a worse chat, and only the master is watching for
   it. The master starts continuations, its own included, and judges when it is worth it.
   A continuation brief stands alone: task, what is verified and by which commands, what is
@@ -118,6 +123,15 @@ reading files.
   your own lock, in that order. The master did exactly this to itself on 2026-12-28, having killed
   a waiter it believed was still queued; it had taken the lock 90 seconds earlier. **Check whether
   your waiter has already acquired before you kill it** — `[ -s "$OUT" ]` answers it.
+- **`(unhealthy)` on a suite container is a probe that CANNOT PASS, never a signal about the
+  leg.** The image carries `CMD-SHELL python -c "...urlopen('http://127.0.0.1:8000/health')"`,
+  so a container running `python -m pytest` serves nothing and fails the probe by
+  construction — ConnectionRefused, with a FailingStreak that climbs all run. Every leg
+  anyone has ever run from this image reported it. `docking-pro-api` sitting beside it at
+  `healthy` is what makes it look diagnostic. **Read the probe, not the status:**
+  `docker inspect --format '{{json .Config.Healthcheck}}' docking-pro:1.0.4-dev` — the tell
+  is the port. This is the Guards section's probe rule inverted: one that cannot fail prints
+  a false green, and this one cannot pass, so it prints a false alarm.
 - **Never edit a script a shell is still running.** Bash reads lazily by byte offset and
   will resume at a stale one, executing garbage with plausible output. Kill, edit, restart.
 - Label every timing run with whether it ran alone. A run overlapping a foreign container
