@@ -30,8 +30,17 @@ def _production_deploy_cause() -> str:
         try:
             if marker.is_file() and marker.read_text(encoding="utf-8").strip().lower() == "customer":
                 return f"build marker {marker}"
-        except OSError:
+        except (OSError, ValueError):
+            # Same catch as ``_is_customer_build``: the marker is read as UTF-8
+            # and ``read_text`` raises ``UnicodeDecodeError`` -- a ``ValueError``
+            # -- on bytes that are not. This helper only runs once the guard has
+            # already fired, and an unreadable marker is now one of the things
+            # that fires it, so catching only ``OSError`` here would replace the
+            # guard's explanation with a traceback in exactly the new case.
             continue
+    unreadable = license_manager.build_marker_unreadable()
+    if unreadable:
+        return f"unreadable build marker {', '.join(unreadable)}"
     for var in ("DOCKING_PRO_DEPLOY", "DOCKING_PRO_USE_PREBUILT"):
         if os.environ.get(var, "").strip():
             return f"{var}={os.environ[var].strip()}"
