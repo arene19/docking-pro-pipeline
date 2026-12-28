@@ -201,6 +201,41 @@ def test_an_unrecognised_tool_is_reported_with_no_fidelity_claim(monkeypatch, tm
     assert "lower fidelity" not in text
 
 
+def test_the_rank_and_the_display_names_cannot_drift_apart() -> None:
+    """The two maps must stay one declaration, not two that happen to agree.
+
+    They were two hand-written dicts over the same three keys. The ordered list
+    filters on the display-name map and then subscripts the rank map, so a tier
+    added to the names map alone passes the filter and raises ``KeyError`` --
+    inside an export a user triggers. Reproduced before the fix: injecting
+    ``gnina_prep`` into ``_PREP_TOOL_NAMES`` raised ``KeyError('gnina_prep')``
+    from the clause. ``_WORST_FIRST`` appeared in no test at all at the time.
+
+    Both are now derived from ``_PREP_TOOLS``, so this asserts the derivation is
+    still in place rather than that two editors stayed in step. Adding a fourth
+    prep tier is exactly the change this project keeps finding reasons for.
+    """
+    from docking_pro.export.methods_export import (
+        _PREP_TOOL_NAMES,
+        _PREP_TOOLS,
+        _WORST_FIRST,
+    )
+
+    assert _WORST_FIRST.keys() == _PREP_TOOL_NAMES.keys(), (
+        "the rank map and the display-name map have drifted apart; the ordered "
+        "list filters on one and subscripts the other, so this is a KeyError in "
+        "a user-triggered export"
+    )
+    assert _PREP_TOOL_NAMES.keys() == {key for key, _ in _PREP_TOOLS}
+
+    # Polarity. Reordering _PREP_TOOLS for cosmetic reasons silently inverts the
+    # ranking, and this codebase already has two *_TOOL_RANK tables of opposite
+    # polarity in scope in one module -- so the direction gets asserted, not assumed.
+    assert _WORST_FIRST["openbabel"] < _WORST_FIRST["adfr"] < _WORST_FIRST["meeko"], (
+        f"worst-first order is inverted or scrambled: {_WORST_FIRST}"
+    )
+
+
 def test_an_unrecognised_tool_is_not_placed_in_the_worst_first_list(monkeypatch, tmp_path) -> None:
     """Position is a fidelity claim, so an unknown tool must not take one.
 

@@ -95,15 +95,39 @@ def _context_from_manifest(manifest: dict[str, Any], snapshot: dict[str, Any] | 
     }
 
 
-#: How each recorded toolchain is named in a methods paragraph. The keys are the
-#: values ``protein_prep.ReceptorPrepResult.tool`` can take; an unrecognised value
-#: is reported verbatim rather than mapped onto one of these, because guessing
-#: which tier a future tool belongs to is exactly the claim this clause exists to
-#: stop the paragraph making.
-_PREP_TOOL_NAMES = {
-    "meeko": "Meeko (mk_prepare_receptor)",
-    "adfr": "ADFR prepare_receptor",
-    "openbabel": "a basic OpenBabel (obabel) conversion",
+#: The recognised toolchains, **best fidelity first**, as (key, display name).
+#: The keys are the values ``protein_prep.ReceptorPrepResult.tool`` can take.
+#:
+#: This order is the fidelity order, and it is the only place either fact lives:
+#: the display-name map and the worst-first rank below are both derived from it.
+#: They were two hand-written dicts that happened to share a key set, so adding a
+#: tier to one and not the other let a tool through the filter and then raised
+#: ``KeyError`` on the rank lookup -- inside an export a user triggers.
+#: Reproduced before fixing: adding ``gnina_prep`` to the names map alone raised
+#: ``KeyError('gnina_prep')`` from :func:`_receptor_prep_clause`.
+#:
+#: Adding a tier means adding one entry here, in its fidelity position.
+#: **Reordering these entries changes the ranking**, which is what the polarity
+#: assertion in ``test_methods_receptor_prep_provenance.py`` exists to catch.
+_PREP_TOOLS: tuple[tuple[str, str], ...] = (
+    ("meeko", "Meeko (mk_prepare_receptor)"),
+    ("adfr", "ADFR prepare_receptor"),
+    ("openbabel", "a basic OpenBabel (obabel) conversion"),
+)
+
+#: Display names. Derived -- never maintain in parallel with the rank below.
+_PREP_TOOL_NAMES: dict[str, str] = dict(_PREP_TOOLS)
+
+#: Worst fidelity first, for the per-target list: the reverse of the declaration
+#: order. No default and no ``unknown`` entry, deliberately. This codebase holds
+#: two other ``*_TOOL_RANK`` tables over these same names with OPPOSITE polarity
+#: -- ``orchestrator._PREP_TOOL_RANK`` (higher = worse, feeding the ``max`` that
+#: produces the value read here) and ``protein_prep._RECEPTOR_PREP_TOOL_RANK``
+#: (higher = better, gating the prep cache), both in scope in ``orchestrator`` at
+#: once -- so a copied ``.get(tool, 3)`` means "worst" in one and "best" in the
+#: other. A tool absent from this map must never reach it.
+_WORST_FIRST: dict[str, int] = {
+    key: index for index, (key, _) in enumerate(reversed(_PREP_TOOLS))
 }
 
 #: Which snapshot key holds the primary tier's availability. Compared against
@@ -210,14 +234,8 @@ def _receptor_prep_clause(tools: dict[str, str | None] | None, env: dict[str, An
         # comparison the unrecognised branch exists to refuse. They get their own
         # clause below, where no neighbour implies a rank.
         #
-        # The rank here is local and spelled out for a reason: this codebase has
-        # two ``*_TOOL_RANK`` tables over these same names with OPPOSITE polarity
-        # (``orchestrator._PREP_TOOL_RANK`` higher-is-worse, feeding the ``max``
-        # that produces the value read here; ``protein_prep._RECEPTOR_PREP_TOOL_RANK``
-        # higher-is-better, gating the prep cache). A copied ``.get(tool, 3)``
-        # carries the wrong meaning between them, so this one takes no default:
-        # a tool that is not in it never reaches it.
-        _WORST_FIRST = {"openbabel": 0, "adfr": 1, "meeko": 2}
+        # This subscript cannot raise: _WORST_FIRST and _PREP_TOOL_NAMES are
+        # derived from one declaration, so the filter's key set IS the rank's.
         known = sorted(
             ((t, tool) for t, tool in tools.items() if tool in _PREP_TOOL_NAMES),
             key=lambda kv: (_WORST_FIRST[kv[1]], kv[0]),
