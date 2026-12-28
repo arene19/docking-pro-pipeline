@@ -268,6 +268,15 @@ against heavy-atom count, with the correlation, so the size effect is visible.
   LipE and BEI values come from assays. The app's columns are labelled
   "Score_Derived" because they are size-normalised *docking scores*. They must
   not be compared with literature efficiency values.
+- **The lipophilicity term is a computed cLogP of the parent compound, not of
+  what was docked.** `Score_Derived_LipE` subtracts RDKit's Crippen cLogP,
+  computed on the SMILES you supplied — not a measured logD, and not the pH-7.4
+  species the pipeline docks by default. `Efficiency_Basis` names the molecule on
+  every row. The basis matters for ranking, not just for one number: ionisation
+  of either sign lowers Crippen cLogP, so taking it from the docked ion would
+  raise the LipE of every ionisable compound in your library and leave the
+  neutral ones alone. Up to and including `09837dc` it was taken from the ion;
+  aspirin's LipE read 7.025 where the parent gives 5.690.
 - **Per-atom normalisation over-corrects toward small molecules.** For the
   strongest binders, measured binding energy rises about 1.5 kcal/mol per atom
   at first, then barely increases beyond about 15 heavy atoms (Kuntz et al.,
