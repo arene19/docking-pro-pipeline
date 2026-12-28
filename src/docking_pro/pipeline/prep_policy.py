@@ -30,12 +30,35 @@ from typing import Any, Literal
 
 HeteroDisposition = Literal["keep", "remove"]
 
+#: What actually turns Pro on, named in every tier refusal these two modules
+#: raise.  The parenthetical that used to end them - ``(DOCKING_PRO_TIER=pro)`` -
+#: named the one lever that cannot work where the customer is standing:
+#: :meth:`TierManager.resolve_tier` ignores that variable once
+#: :func:`is_production_deploy` is true, so a lab that followed the hint would
+#: set it, see nothing change, and open a support ticket.  It also reads as
+#: though the tier were self-declared, which invites an attempt on a gate that
+#: in fact holds - a trust problem even when the gate wins.
+#:
+#: **This names only the grant path, deliberately.**  An earlier draft added
+#: "DOCKING_PRO_TIER is a development override and is ignored in a deployed
+#: installation", which was accurate against ``main`` and stops being accurate
+#: the moment that variable grants nothing anywhere - the direction
+#: ``licence-hardening`` takes it, where the one grant path is a verified
+#: signature and dev installs are issued a real key instead.  A refusal that
+#: describes what some *other* variable does in which environment has to be
+#: re-edited every time that answer changes; one that names the lever that
+#: works stays true across the change.  The key is read from the environment
+#: both before and after, and a real one always wins.
+PRO_ACTIVATION_HINT = "Activate it with a signed licence key in DOCKING_PRO_LICENSE_KEY."
+
 #: The one wording for "tautomer enumeration was asked for but the tier does not
 #: license it". ``dry_run`` raises it as a config error before a run starts, and
 #: :meth:`LigandPrepPolicy.from_config` records it on the policy when a run goes
 #: ahead anyway with enumeration dropped, so the manifest -- and the methods
 #: paragraph built from it -- say the same thing the validator would have said.
-TAUTOMER_ENUM_TIER_MESSAGE = "Tautomer enumeration requires Pro tier (DOCKING_PRO_TIER=pro)."
+TAUTOMER_ENUM_TIER_MESSAGE = (
+    f"Tautomer enumeration requires Pro tier. {PRO_ACTIVATION_HINT}"
+)
 
 #: The same, for stereoisomer enumeration. ``Feature.STEREOISOMER_ENUM`` is a
 #: Pro+ feature exactly like ``Feature.TAUTOMER_ENUM``, but the expansion ran
@@ -44,7 +67,7 @@ TAUTOMER_ENUM_TIER_MESSAGE = "Tautomer enumeration requires Pro tier (DOCKING_PR
 #: stereoisomers got them. The gate now lives in one place --
 #: :meth:`LigandPrepPolicy.from_config` -- and both layers read that record.
 STEREOISOMER_ENUM_TIER_MESSAGE = (
-    "Stereoisomer enumeration requires Pro tier (DOCKING_PRO_TIER=pro)."
+    f"Stereoisomer enumeration requires Pro tier. {PRO_ACTIVATION_HINT}"
 )
 
 #: Per-receptor (or workflow) key that keeps metals and cofactors in one step,
