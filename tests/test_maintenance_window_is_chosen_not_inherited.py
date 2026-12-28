@@ -31,10 +31,31 @@ SCRIPTS = ROOT / "scripts"
 INHERITED_DATE = re.compile(r":-\s*[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
+def _is_comment(line: str) -> bool:
+    return line.lstrip().startswith("#")
+
+
 def test_the_inherited_date_pattern_can_match_something() -> None:
     """Control. A probe that cannot match reports a clean tree for the wrong reason."""
     assert INHERITED_DATE.search('EXPIRY="${2:-2099-12-31}"')
     assert not INHERITED_DATE.search('EXPIRY="${2:-}"')
+
+
+def test_the_comment_filter_hides_mentions_without_hiding_code() -> None:
+    """Control for the filter, which is the part that can silently neuter the guard.
+
+    The guard is about 2099 as a VALUE. It is applied to code lines only, because
+    the fix's own comment in generate-customer-license.sh quotes the old default
+    verbatim -- and on its first run this guard flagged that comment and failed on
+    the branch that closes the defect. Skipping comments is right; skipping too
+    much would make the guard unable to fail, so both halves are pinned here.
+    """
+    code = 'EXPIRY="${2:-2099-12-31}"'
+    mention = '# No default. This used to be "${2:-2099-12-31}", so every key minted'
+    assert INHERITED_DATE.search(code) and not _is_comment(code)
+    assert INHERITED_DATE.search(mention) and _is_comment(mention)
+    assert _is_comment("   # indented comment")
+    assert not _is_comment('  EXPIRY="${2:-2099-12-31}"  # trailing note')
 
 
 def test_no_script_hands_out_a_maintenance_date_as_a_default() -> None:
@@ -43,9 +64,31 @@ def test_no_script_hands_out_a_maintenance_date_as_a_default() -> None:
         f"{path.relative_to(ROOT).as_posix()}:{line.strip()}"
         for path in SCRIPTS.rglob("*.sh")
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
-        if INHERITED_DATE.search(line)
+        if INHERITED_DATE.search(line) and not _is_comment(line)
     )
     assert offenders == [], offenders
+
+
+def test_the_guard_still_fires_on_a_planted_code_line(tmp_path) -> None:
+    """Proof the comment filter did not make the guard unable to fail at all.
+
+    Runs the same expression over a scripts/ directory with one planted default,
+    so a green result above is evidence about the real scripts rather than about a
+    filter that excludes everything.
+    """
+    fake = tmp_path / "scripts"
+    fake.mkdir()
+    (fake / "planted.sh").write_text(
+        '#!/usr/bin/env bash\n# mentions ${2:-2099-12-31} in a comment\nEXPIRY="${2:-2099-12-31}"\n',
+        encoding="utf-8",
+    )
+    offenders = sorted(
+        f"{path.name}:{line.strip()}"
+        for path in fake.rglob("*.sh")
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if INHERITED_DATE.search(line) and not _is_comment(line)
+    )
+    assert offenders == ['planted.sh:EXPIRY="${2:-2099-12-31}"'], offenders
 
 
 def test_every_mint_in_the_release_tooling_passes_an_expiry() -> None:
