@@ -206,8 +206,6 @@ DIRECT_CALLERS_ALLOWED = {
     # deliberately unwrapped: an e-signature whose audit event is lost must
     # fail, in every mode, not only under strict
     "compliance/pack/esign.py": "fail-closed by design for 21 CFR 11 e-signing",
-    # held by other open PRs at the time of writing; one-line follow-up each
-    "pipeline/orchestrator.py": "held by PR #156 — follow-up",
 }
 
 
@@ -242,4 +240,92 @@ def test_the_allowlist_has_not_gone_stale() -> None:
     assert not stale, (
         "DIRECT_CALLERS_ALLOWED exempts modules that no longer call "
         "record_audit_event; drop them:\n  " + "\n  ".join(stale)
+    )
+
+
+# --------------------------------------------------------------------------
+# may_raise: strict must not destroy the record it was protecting
+#
+# pipeline/orchestrator.py's _upsert_run_status is the single choke point for
+# run start / completion / failure, and for the two failure statuses it is
+# called from inside `except BaseException as exc:`. Raising the audit error
+# from there replaces the original exception and skips the statements after it,
+# including _write_pipeline_outcome(). Measured, with both branches exercised:
+#
+#   audit write succeeds            -> caller sees ValueError("vina segfaulted"),
+#                                      outcome {'status': 'failed', 'error': ...}
+#   audit write raises under strict -> caller sees the audit error, the original
+#                                      only as __context__, outcome {} -- the run
+#                                      reports no status at all
+#
+# So the site passes may_raise=False for "failed"/"cancelled" and keeps strict
+# propagation for "in_progress"/"completed", where strict has something to
+# protect rather than something to destroy.
+# --------------------------------------------------------------------------
+
+
+def test_may_raise_false_still_logs_and_says_why(broken_store, monkeypatch, caplog) -> None:
+    from docking_pro.compliance import audit_events
+
+    monkeypatch.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    with caplog.at_level("WARNING"):
+        result = audit_events.record_audit_event_best_effort(
+            "run_failed", "u", {}, context="probe", may_raise=False
+        )
+    assert result is None
+    assert "may_raise=False" in caplog.text, (
+        "a suppressed strict failure must say it was suppressed, or it is "
+        "indistinguishable from strict not being set"
+    )
+
+
+def test_may_raise_defaults_to_raising(broken_store, monkeypatch) -> None:
+    """The default must stay strict-honouring: this parameter is an exception,
+    and an exception that is the default is not an exception."""
+    from docking_pro.compliance import audit_events
+
+    monkeypatch.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    with pytest.raises(RuntimeError):
+        audit_events.record_audit_event_best_effort("run_failed", "u", {}, context="probe")
+
+
+@pytest.mark.parametrize(
+    ("status", "propagates"),
+    [
+        ("in_progress", True),
+        ("completed", True),
+        ("failed", False),
+        ("cancelled", False),
+    ],
+)
+def test_the_orchestrator_choke_point_propagates_except_on_a_failing_run(
+    status: str, propagates: bool
+) -> None:
+    """Structural, by design: driving a real failing pipeline to assert this
+    would need a docking run. What can be checked cheaply and exactly is that
+    the call site computes may_raise from the status, and which statuses it
+    exempts -- the two it is called with from inside an except block."""
+    import inspect
+
+    from docking_pro.pipeline import orchestrator
+
+    src = inspect.getsource(orchestrator._upsert_run_status)
+    assert "may_raise=status not in (" in src, src
+    exempt = src.split("may_raise=status not in (")[1].split(")")[0]
+    assert (f'"{status}"' in exempt) is not propagates, (
+        f"{status!r} propagates={propagates} but the exempt list is {exempt}"
+    )
+
+
+def test_the_orchestrator_no_longer_swallows_in_strict_mode() -> None:
+    """The point of the conversion: no local try/except around the audit call."""
+    import inspect
+
+    from docking_pro.pipeline import orchestrator
+
+    src = inspect.getsource(orchestrator._upsert_run_status)
+    assert "record_audit_event_best_effort(" in src
+    audit_block = src.split("record_audit_event_best_effort(")[1]
+    assert "except Exception" not in audit_block.split("\n\n")[0], (
+        "the call site still wraps the audit write in its own except"
     )

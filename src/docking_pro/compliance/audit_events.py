@@ -134,6 +134,7 @@ def record_audit_event_best_effort(
     user_source: str | None = None,
     context: str = "",
     logger: logging.Logger | None = None,
+    may_raise: bool = True,
 ) -> dict[str, Any] | None:
     """Record an audit event without letting a bookkeeping failure break the
     action being audited -- unless ``DOCKING_PRO_AUDIT_STRICT=1``, in which case
@@ -158,23 +159,56 @@ def record_audit_event_best_effort(
 
     ``context`` is appended to the log line so a swallowed failure can still be
     traced to the action it was recording.
+
+    ``may_raise=False`` keeps the log-and-continue behaviour even under strict,
+    for the one situation where propagating would destroy a record rather than
+    protect one: a call made from inside an ``except`` block that is in the
+    middle of recording the failure it is handling. Raising there replaces the
+    original exception with the audit error and skips the statements after it.
+    Measured on the orchestrator's own terminal-failure handler, with both
+    branches exercised:
+
+        audit write succeeds            -> caller sees ValueError("vina segfaulted"),
+                                           outcome {'status': 'failed', 'error': ...}
+        audit write raises under strict -> caller sees AuditDown, original only as
+                                           __context__, outcome {} -- the run
+                                           reports no status at all
+
+    So this is not a quiet re-opening of the hole this helper closed: it is for
+    a caller that can say why propagation costs more than it buys, and the
+    reason belongs at that call site. Everything else leaves it alone and gets
+    the strict behaviour. The log line says which mode it took, so a suppressed
+    strict failure is still traceable.
     """
     try:
         return record_audit_event(
             event_type, user, detail, user_source=user_source
         )
     except Exception as exc:  # noqa: BLE001 — the swallow is the whole point
-        if is_audit_strict():
+        strict = is_audit_strict()
+        if strict and may_raise:
             raise
         log = logger or _LOGGER
         suffix = f" ({context})" if context else ""
-        log.warning(
-            "Could not record audit event %s for %s%s: %s",
-            event_type,
-            user,
-            suffix,
-            exc,
-        )
+        if strict:
+            log.warning(
+                "Could not record audit event %s for %s%s: %s. "
+                "DOCKING_PRO_AUDIT_STRICT is set, but this call site passes "
+                "may_raise=False because propagating here would destroy the "
+                "record it is in the middle of writing.",
+                event_type,
+                user,
+                suffix,
+                exc,
+            )
+        else:
+            log.warning(
+                "Could not record audit event %s for %s%s: %s",
+                event_type,
+                user,
+                suffix,
+                exc,
+            )
         return None
 
 
