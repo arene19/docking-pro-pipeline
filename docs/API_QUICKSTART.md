@@ -90,7 +90,7 @@ curl -s -X POST http://localhost:8000/jobs/dry-run \
   -H "Content-Type: application/json" \
   -d '{
     "ligands": {
-      "aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"
+      "aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"
     },
     "receptor_name": "VKORC1_Human",
     "receptor_info": {
@@ -113,7 +113,7 @@ curl -s -X POST http://localhost:8000/jobs \
   -H "Content-Type: application/json" \
   -d '{
     "ligands": {
-      "aspirin": "CC(=C)OC(=O)C1=CC=CC=C1C(=O)O"
+      "aspirin": "CC(=O)OC1=CC=CC=C1C(=O)O"
     },
     "receptor_name": "VKORC1_Human",
     "receptor_info": {
