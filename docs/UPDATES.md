@@ -221,12 +221,16 @@ security or data-loss fix is our signed statement; your install records it and c
 verify it. The error catalogue of the release that makes the claim lists the severity of
 each code it fixes, so you can read what was claimed.
 
-If your computer's clock is set earlier than a date this install has already seen, the
-update is refused (**E5005**). A security or data-loss fix is the exception: a clock
-problem never holds one back, and the record notes that the clock was behind. Correct the clock; if it really was reset and is now right,
-an administrator can re-anchor it once:
+If your computer's clock is set earlier than a date this install trusts, the update is
+refused (**E5005**). There are two such dates and the message says which one it was: a
+date this install had already recorded, or the signed date the release you are installing
+was built on — a fresh install has no record of its own, so on a first update it is
+always the second. **Correcting the clock clears both.** Only the first can also be
+re-anchored, which an administrator does once, after the clock is right:
 `python -m docking_pro.updates.maintenance reanchor --reason "why"` inside the app
-container. Every re-anchor is recorded.
+container. Every re-anchor is recorded. A security or data-loss fix is the exception to
+the refusal: a clock problem never holds one back, and the record notes that the clock
+was behind.
 
 ## Rollback
 
