@@ -81,10 +81,14 @@ reading files.
   It emits both PID namespaces, the container prefix, both clock zones, an expected end,
   and a staleness test needing ALL THREE conditions before it says *tell the holder — do
   not remove*. Pass your own pid as arg 5 from a subshell.
-  **To try it first, point `LOCK_DIR` at a scratch directory you own.** It had a default
-  until 2026-12-28, and a self-test that set the wrong variable name therefore wrote to the
-  real lock and destroyed a running holder's owner file. Removing the default is why this
-  line now carries it; an exit 2 here is the guard working, not a broken helper.
+  **To try it, use `DRY_RUN=1`** — it prints what it would write and touches nothing.
+  Three exits, all deliberate: **2** if `LOCK_DIR` is unset, **3** if an `owner` file is
+  already there, and 0 on success. The refusal is not advisory — overwriting an existing
+  owner file, *including replacing your own mid-hold*, needs `FORCE=1`. Read the file
+  before you pass it: the text you destroy may be a live holder's only identification.
+  All three guards exist because on 2026-12-28 the script had a `LOCK_DIR` default, a
+  self-test set the wrong variable name, and it destroyed a running holder's owner file.
+  An exit 2 or 3 here is the guard working, not a broken helper.
 - **Name every container `<job>-<session tag>`.** Without `--name`, Docker invents
   `elated_montalcini`, which ties to no lock and no chat, and the third staleness
   condition becomes decorative.
