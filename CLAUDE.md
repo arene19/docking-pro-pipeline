@@ -99,6 +99,18 @@ reading files.
   condition becomes decorative.
 - **Never clear a lock you did not take.** Tell the master. A lock released and retaken
   looks identical to one long hold, and an overrunning window looks exactly like a dead one.
+- **The three-condition staleness test can be ALL TRUE during a NORMAL COMPLETION, so add a
+  fourth: is the holding SESSION working?** A leg that finishes removes its container and
+  its runner pid exits; if it overran at all, the clock is past the expected end too. For
+  the whole interval between the runner exiting and the holder releasing — one Claude turn,
+  which can be minutes — a healthy finished run is indistinguishable from a dead one by
+  those three conditions. Observed 2026-12-28 21:17Z on the #155 leg: no `leg155-*`
+  container, `Get-Process -Id 22756` empty with the control passing, clock at the expected
+  end — and `list_sessions` showed the holder `isRunning: true`, `state: "working"`, last
+  activity one second earlier. It was writing up its results. `state`, `isRunning` and
+  `lastActivityAt` for the holding session are what separate the two cases, and they are the
+  same three fields that separate a staffed task from a stale assignment. Telling the holder
+  is still the only action either way; this stops you believing it is dead while it types.
 - **Release in a trap on EXIT/INT/TERM, guarded by a flag set only on your own successful
   `mkdir`** — so a dying run neither strands the lock nor releases someone else's.
   **`TaskStop` does not run the trap** (confirmed empirically), so a trap is not a guarantee.
