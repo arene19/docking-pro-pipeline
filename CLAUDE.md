@@ -308,7 +308,19 @@ reading files.
   traceback in `BASELINE_AUDIT.md` in the user-level tools folder, and **120 of the 154
   (78 %) are every API-layer test**, failing on `import fcntl` at
   `src/docking_pro/api/job_store.py:5`. `api/server.py` imports `job_store`, so anything
-  reaching `create_app()` dies at collection. **So a PR touching `server.py`, `job_store.py`,
+  reaching `create_app()` hits it.
+  **ONE ROOT CAUSE, TWO LEG SIGNATURES — and this line got it wrong on 2026-12-29 before
+  MASTER 4 corrected it.** The sentence here first said such a test "dies at collection",
+  which is true for only **2 of category A's 54**: the audit's own row reads *"incl. 2
+  module-level collection ERRORs"*, and the baseline as a whole is **53 failed + 101
+  errors**. Where the import sits at module level it is a collection `ERROR`; where it sits
+  **inside the test body** — as in `test_client_config_exposes_license_notice`, whose
+  `from docking_pro.api.server import create_app` is indented inside the function while the
+  file's module-level imports reach only `docking_pro.licensing` — pytest attributes it to
+  the test and reports **`1 failed`**. MASTER 4 saw the identical `fcntl` chain report as
+  `1 error` on one leg and `1 failed` on another. **So you cannot tell the baseline category
+  from the summary line, and `1 failed, 600 passed` reads exactly like a real assertion
+  failure. Read the traceback.** A reader told to look for "an error" will not find it. **So a PR touching `server.py`, `job_store.py`,
   SCIM, desktop-auth or station-access cannot be turned red by a host run** — it is passed
   blind, and the audit names PRs that were. Verified on current main rather than taken from
   the 2026-12-21 list: `python -c "import fcntl"` raises here (control: `json` imports),
