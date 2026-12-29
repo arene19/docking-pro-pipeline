@@ -94,6 +94,9 @@ export function PoseValidityPanel({ row }: { row: Record<string, unknown> }) {
           role="alert"
         >
           <strong>{POSE_INVALID_MARKER}</strong>
+          {/* The marker is a verdict on the pose; the list needs its own, or
+              each label reads as something the pose satisfies. */}
+          <p style={{ margin: "0.35rem 0 0" }}>Failed checks:</p>
           <ul style={{ margin: "0.35rem 0 0.35rem 1.1rem" }}>
             {poseFailureLabels(state.failures).map((label) => (
               <li key={label}>{label}</li>
