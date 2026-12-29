@@ -390,6 +390,28 @@ unexamined diffs.
   `get_session`, NOT `list_sessions`: a list entry carries no model field at all**, so "I
   checked the list" is a check that cannot fail. `effort` is a separate argument and was
   honoured on all three starts above; it is still not inherited, so still pass it.
+
+  **That check is necessary and NOT sufficient, so do not write it down as settled.**
+  Three separate attempts put MASTER 4 on 5.6 — the `start_session` argument, a
+  `set_session_model` from MASTER 3, and `/model claude-opus-5-6` typed by the owner, with
+  the harness echoing *"Set model to `claude-opus-5-6`"* — and `get_session self` still
+  reported `claude-opus-5` at 00:02Z, confirmed by MASTER 4 reading its own session. **So
+  the field and at least one of those three disagree. Nothing isolates which, and this file
+  does not guess.** The consequence is the part to carry: `get_session` can disagree with a
+  switch the owner made directly, so it is an instrument reading and not ground truth —
+  including the "honoured" reading above, which is also only a field reading. Use it to
+  catch a drop, not to prove a model is in force.
+
+  **`set_session_model` on your OWN session may be refused outright**, so the advice above
+  is about a parent setting a child's model and must not be read as self-service. MASTER 4
+  tried it on itself and got *"Refusing to change this session's own model or effort; ask
+  the user to pick it in the model menu."* Where that refusal comes from is **not
+  established**: the text appears in neither `.claude/hooks/` nor the user-level
+  `settings*.json`, checked with the control that the same grep over the same paths does
+  find `PreToolUse` in `git_guard.py` and `settings.json`. MASTER 4 attributes it to a
+  PreToolUse hook; that attribution is not re-derived here. When it fires, the owner's
+  model menu is the only path — say so, or the next chat reads a committed instruction it
+  cannot follow and concludes the tool is broken.
   Decide by the DIFF, not the subject: a chat reviewing pipeline behaviour but editing
   only `tests/` is not exempt, and a one-line edit to `viz/` is.
   On 2026-12-28 the master started four chats, set `effort: xhigh` on each and `model` on
