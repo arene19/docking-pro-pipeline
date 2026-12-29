@@ -486,3 +486,68 @@ def test_the_wsl_scripts_have_unix_line_endings() -> None:
         assert b"\r\n" not in path.read_bytes(), (
             f"{path.name} has CRLF line endings; it runs inside a Linux distro"
         )
+
+
+# ------------------------------------------------------- status and stop ----
+# What the desktop calls before it starts or terminates a distro. Linux only:
+# they read /proc, which is where serve runs.
+needs_proc = pytest.mark.skipif(not Path("/proc/self/cmdline").exists(), reason="needs /proc")
+
+
+def _control(tmp_path: Path, action: str, grace: str = "10") -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [require_posix_bash(), SERVE.as_posix(), action],
+        capture_output=True, text=True, timeout=60,
+        env={**os.environ, "ARENE_PID_FILE": (tmp_path / "pid").as_posix(), "ARENE_STOP_GRACE": grace},
+    )
+
+
+def _pretend_api(tmp_path: Path, body: str, name: str = "docking_pro.api.server") -> subprocess.Popen:
+    """A process whose command line looks like the API's, and its pid file."""
+    ready = tmp_path / "ready"
+    child = subprocess.Popen(
+        [require_posix_bash(), "-c", f"{body}; : > {ready.as_posix()}; while :; do sleep 0.1; done", name]
+    )
+    for _ in range(100):
+        if ready.exists():
+            break
+        __import__("time").sleep(0.05)
+    (tmp_path / "pid").write_text(f"{child.pid}\n", encoding="utf-8")
+    return child
+
+
+@needs_proc
+def test_status_and_stop_with_nothing_running(tmp_path: Path) -> None:
+    assert _control(tmp_path, "--status").returncode == 3
+    assert _control(tmp_path, "--stop").returncode == 0
+
+
+@needs_proc
+@pytest.mark.parametrize("body,killed", [(":", False), ("trap '' TERM", True)])
+def test_stop_asks_first_and_kills_only_when_ignored(tmp_path: Path, body: str, killed: bool) -> None:
+    import threading
+
+    child = _pretend_api(tmp_path, body)
+    try:
+        assert _control(tmp_path, "--status").returncode == 0
+        # Reap it as it dies, or it stays in /proc as a zombie of this test.
+        threading.Thread(target=child.wait, daemon=True).start()
+        result = _control(tmp_path, "--stop", grace="1")
+        assert result.returncode == 0
+        assert ("killing it" in result.stderr) is killed, result.stderr
+        child.wait(timeout=10)
+        assert _control(tmp_path, "--status").returncode == 3
+    finally:
+        child.kill()
+
+
+@needs_proc
+def test_a_reused_pid_is_neither_reported_nor_killed(tmp_path: Path) -> None:
+    child = _pretend_api(tmp_path, ":", name="somebody-elses-program")
+    try:
+        assert _control(tmp_path, "--status").returncode == 3
+        assert _control(tmp_path, "--stop").returncode == 0
+        assert child.poll() is None, "stopped a process that is not the API"
+    finally:
+        child.kill()
+        child.wait()

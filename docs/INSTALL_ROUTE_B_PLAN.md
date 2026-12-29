@@ -95,9 +95,10 @@ No Docker, no compose, no terminal, no `open.bat`, no per-customer pack.
   `wsl.exe -d AreneDocking-<version> -u root --exec /opt/arene/bin/serve` as a child
   and waits for `/health`, as `open.bat` does today (90 s).
 - Quit dialog: **Stop services** = end the child and `wsl --terminate` the distro;
-  **Leave running** = detach with `setsid -f`; the API then outlived its launcher for
-  4+ minutes *(spike: pass on the dev machine; confirm on a PC where ours is the only
-  distro)*.
+  **Leave running** = the `wsl.exe` child simply outlives the app, and the next launch
+  attaches to it. Holding a `wsl.exe` open is what stops WSL idling the distro out, so
+  `setsid -f`, which the spike used, was not needed *(built; still confirm on a PC where
+  ours is the only distro)*.
 - `serve`:
   - loads `.env` through an **allowlist equal to the `environment:` list in
     `docker-compose.customer.yml`**, so exactly the variables compose passes today
@@ -136,8 +137,18 @@ No Docker, no compose, no terminal, no `open.bat`, no per-customer pack.
 - Port open.bat's safety checks to Rust: refuse if `:8000` belongs to another process;
   terminate an older `AreneDocking-*` distro left running by "Leave running" (we own
   those, so stopping them is safe, unlike unrelated containers).
-- Version check: `/health` reports no version (see the comment in `open.bat`), but the
-  desktop started the distro itself, so its name is the version signal.
+- Version check: `/health` reports no version (see the comment in `open.bat`), so the
+  desktop reads `/app/VERSION` in the distro and shows `E1026` when it is older than
+  `MIN_RUNTIME_VERSION`. The distro's name is not enough: a code-only update raises the
+  version without renaming it.
+- **What step 5's installer must leave behind:** `arene-wsl.json` beside the exe,
+  `{"distro": "AreneDocking-1.0.4", "data_dir": "C:\\...\\data"}`, UTF-8, with a distro
+  already imported and `init-data` already run on that folder. Its presence is what makes
+  an install a WSL install; a damaged one is `E1022`, never a fall back to Docker. The API
+  key is written to `.env` on first launch if there is none.
+- A failed start stops only what it started itself. A runtime that was already running,
+  is slow, or is healthy but unreachable is left alone, so **Try again** can attach to it
+  and an overnight job is never the price of an error card.
 - **Download diagnostics**: add `wsl --status`, `wsl -l -v`, and the `serve` log.
 
 ### GPU edition
@@ -426,7 +437,7 @@ None of these are code, and each can hold up a release for weeks if left to the 
 | 1 | **Spike, go/no-go.** Settled on the developer machine *(spike: pass)*: export and import, the API with no Docker, tool paths, the memory cap, stop/leave-running, SQLite on `/mnt/c`, the **full validation benchmark with identical scores** to Docker, and Defender scanning `ext4.vhdx` unexcluded. Still needs machines this developer does not have: a clean Windows 11 PC (**Leave running** with ours as the only distro, first-run WSL), one locked-down corporate image (policy, AppLocker on `wsl.exe`, a managed EDR product), mirrored networking with a VPN, and an NVIDIA machine for GNINA. Probes are written: `scripts/spike/`. | 1 week |
 | 2 | `wsl` Dockerfile stage, CI export, WSL-pack mode in `assert-customer-pack.sh` *(built: `Dockerfile.wsl` is the stage, built on the customer image; `scripts/wsl/distro-setup.sh` is its body -- the `arene` user, `/etc/wsl.conf`, the launcher, the seed and the data symlinks -- and `scripts/wsl/export-rootfs.sh --apply-setup` builds it, refuses unless its layers begin with the customer image's own, and exports the rootfs with the image ENV `docker export` drops and the customer image's id in it. CI does not yet run the export. The gate is `scripts/wsl/check_rootfs.py` plus `--wsl` mode in `assert-customer-pack.sh`, tested in `tests/test_wsl_pack_gate.py`.)* | 3–4 days |
 | 3 | `serve` script and the env-allowlist parity test against the compose file *(built: `scripts/wsl/serve.sh`, `scripts/wsl/init-data.sh`, and `tests/test_wsl_serve_parity.py`, which runs `serve --print-env` and compares it with both customer compose files -- names, defaults, the memory cap, the run user and the data directories, with one documented difference, the listen address.)* | 2 days |
-| 4 | Desktop `LocalWsl` mode: spawn, health, port and stale-distro checks, quit/stop, diagnostics | 1 week |
+| 4 | Desktop `LocalWsl` mode: spawn, health, port and stale-distro checks, quit/stop, diagnostics *(built: `desktop/src-tauri/src/wsl_runtime.rs`, tested against a scripted PC in `wsl_runtime_tests.rs`. Run on the developer machine with Docker Desktop stopped on 2026-12-29: first launch to the workspace in 17 s, demo docked on Run-tab defaults in 139 s, PDF and CSV exported; port taken `E1009`, stale runtime `E1026`, missing distro `E1022`. Still needs other machines: WSL really off on a clean Windows 11 PC (`E1020` was shown with a stand-in `wsl.exe`), and a policy block on the corporate image (`E1021`, tests only).)* | 1 week |
 | 5 | Installer: WSL check, import, data folder, shortcuts, signing | 1 week |
 | 6 | Upgrade with pre-upgrade backup, rollback, uninstall, migration from Docker | 4–5 days |
 | 7 | Docs: Windows section of `CUSTOMER_INSTALL.md`, one-page IT prerequisites (WSL, AV exclusions), release checklist | 2 days |

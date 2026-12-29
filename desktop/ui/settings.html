@@ -122,7 +122,7 @@
   </head>
   <body>
     <h1>Central server connection</h1>
-    <p class="help">
+    <p class="help" id="help">
       Leave this blank to run Arene Docking with its own local Docker
       containers (the default). Set a URL to connect this install to a
       central lab / enterprise server instead — no local Docker required.
@@ -141,7 +141,8 @@
         Prefer HTTPS <code>…:8000/app</code> for remote thin-client (React default).
         Optional Streamlit rollback uses port <code>8501</code> only when the
         central server runs with <code>DOCKING_PRO_UI=streamlit</code>.
-        Requires http:// or https://. Leave blank to use local Docker.
+        Requires http:// or https://. Leave blank to use
+        <span id="local-name">local Docker</span>.
       </div>
     </div>
 
@@ -157,6 +158,17 @@
     <script>
       (function () {
         const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+
+        // Set by lib.rs: a Docker-free install must not be offered Docker.
+        const wsl = window.__areneRuntime === "wsl";
+        const localName = wsl ? "this PC" : "local Docker";
+        if (wsl) {
+          document.getElementById("help").textContent =
+            "Leave this blank to run Arene Docking on this PC (the default). Set a URL " +
+            "to connect this install to a central lab / enterprise server instead.";
+          document.getElementById("local-name").textContent = localName;
+          document.getElementById("clear-btn").textContent = "Use this PC";
+        }
 
         const input = document.getElementById("server-url");
         const saveBtn = document.getElementById("save-btn");
@@ -208,7 +220,7 @@
             await invoke("set_desktop_server_url", { url });
             const message = url
               ? "Saved. Restart Arene Docking to connect to the new server."
-              : "Saved. Restart Arene Docking to use local Docker again.";
+              : "Saved. Restart Arene Docking to use " + localName + " again.";
             showStatus(
               "success",
               message +
