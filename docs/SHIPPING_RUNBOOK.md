@@ -46,11 +46,23 @@ not an oversight in these scripts.
 
 **What they get:** a download link and one file. Nothing else, no per-customer build.
 
-1. Generate the licence key for their tier and expiry:
+1. Generate the licence key for their tier and maintenance window:
 
    ```bash
-   ./scripts/generate-customer-license.sh --customer "Acme Therapeutics" --tier pro --expires 2028-01-31   # [now]
+   ./scripts/generate-customer-license.sh pro +12m   # [now]
    ```
+
+   **Two positional arguments, no flags.** This step read
+   `--customer "Acme Therapeutics" --tier pro --expires 2028-01-31` until
+   2026-12-29; none of those three flags exists. `--customer` landed in `$1`,
+   failed the `pro|enterprise` case and exited 1 with the usage line, having
+   minted nothing — so the one command this runbook gave for onboarding could
+   never have onboarded anybody.
+
+   **A key carries a tier and a window, and nothing else.**
+   `generate_license_key(tier, expiry)` takes no licensee field, so there is no
+   per-customer key and no name to trace a leaked key back to. Do not infer from
+   the old `--customer` flag that there is one.
 
    The key is signed with the licence key in `vendor.env`. That file is **not** the
    update-signing key; keep the two apart (plan, *Signing*).
@@ -167,6 +179,21 @@ layer for exactly this.
 
 Do not delete the payloads. An install mid-download gets a broken file rather than a
 clean refusal, and you lose the ability to reproduce the bad build.
+
+**Until step 12 lands, the command above does not exist — and the one that does takes
+its argument the other way round.** `release.sh --pull VERSION` works today, and
+`VERSION` is **the release to fall back TO**, not the bad one. The script says so in
+its own refusal: `say which version to fall back to: release.sh --pull VERSION`. So
+pulling 1.0.6 in favour of 1.0.5 is:
+
+```bash
+./scripts/release.sh 1.0.5 --pull   # [now]
+```
+
+Typing the bad version there is accepted and re-offers it. Two further differences from
+the step-12 shape above: `--pull` acts on one channel per run (`--channel`, default
+`stable`), not on both manifests, and it records no reason anywhere — put that in the
+incident note.
 
 ---
 

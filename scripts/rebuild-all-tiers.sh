@@ -15,7 +15,7 @@ for arg in "$@"; do
     --with-gpu) WITH_GPU=1 ;;
     --maintenance-end=*) MAINTENANCE_END="${arg#--maintenance-end=}" ;;
     --help|-h)
-      echo "Usage: $0 [--browser-only] [--no-gpu|--with-gpu] --maintenance-end=YYYY-MM-DD"
+      echo "Usage: $0 [--browser-only] [--no-gpu|--with-gpu] --maintenance-end=YYYY-MM-DD|+12m"
       echo ""
       echo "Builds docking-pro:${VERSION} once, then release/docking-pro-{academic,pro,enterprise}-v${VERSION}/"
       echo "GPU image tar is included by default (--with-gpu) for Pro/Enterprise; pass --no-gpu to skip."

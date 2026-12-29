@@ -24,9 +24,11 @@ for arg in "$@"; do
     --with-gpu) WITH_GPU=1 ;;
     --maintenance-end=*) MAINTENANCE_END="${arg#--maintenance-end=}" ;;
     --help|-h)
-      echo "Usage: $0 [VERSION] [--tier=academic|pro|enterprise] [--all-tiers] [--browser-only] [--skip-image] [--with-gpu] [--maintenance-end=YYYY-MM-DD]"
+      echo "Usage: $0 [VERSION] [--tier=academic|pro|enterprise] [--all-tiers] [--browser-only] [--skip-image] [--with-gpu] [--maintenance-end=YYYY-MM-DD|+12m]"
       echo ""
       echo "  --maintenance-end=DATE  Last date these customers may install a NEW release."
+      echo "                A relative window is resolved for you: +12m (the house"
+      echo "                standard), +2y, +90d."
       echo "                Required whenever a Pro or Enterprise pack is cut. Their tier"
       echo "                never expires -- it comes from the signature -- so this governs"
       echo "                paid updates only. There is deliberately no default."
@@ -59,7 +61,7 @@ if [[ "${ALL_TIERS}" -eq 1 || "${CUSTOMER_TIER}" != "academic" ]]; then
     echo "  release; their tier itself never expires. Every pack cut before this check" >&2
     echo "  carried a window ending 2099-12-31, because the mint inherited a default that" >&2
     echo "  no operator had chosen and no flag could override." >&2
-    echo "  Nothing has been changed. Re-run with, for example, --maintenance-end=2028-01-31" >&2
+    echo "  Nothing has been changed. Re-run with, for example, --maintenance-end=+12m" >&2
     exit 2
   fi
   # A relative window (+12m) is resolved by the shared helper when this script
@@ -80,6 +82,7 @@ if [[ "${ALL_TIERS}" -eq 1 || "${CUSTOMER_TIER}" != "academic" ]]; then
 
   if [[ ! "${MAINTENANCE_END}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
     echo "[update-customer] ERROR: --maintenance-end must be YYYY-MM-DD, got '${MAINTENANCE_END}'" >&2
+    echo "  A relative window such as +12m is accepted too and is resolved for you." >&2
     echo "  Nothing has been changed." >&2
     exit 2
   fi
