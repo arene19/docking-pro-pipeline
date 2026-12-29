@@ -28,6 +28,7 @@ from docking_pro.export.derived_columns import (
 from docking_pro.pipeline.pose_validity import (
     CHECK_LABELS,
     CHECK_NAMES,
+    GRID_BOX_TOLERANCE_ANGSTROM,
     POSE_INVALID_EXPLANATION,
     POSE_INVALID_FIGURE_GLYPH,
     POSE_INVALID_MARKER,
@@ -37,6 +38,7 @@ from docking_pro.pipeline.pose_validity import (
     POSE_VALIDITY_FAILURES_COLUMN,
     PoseValidity,
     annotate_screening_frame,
+    atoms_outside_box,
     check_pose_from_pdbqt,
     decode_checks,
     encode_checks,
@@ -333,6 +335,15 @@ ASPIRIN_HEAVY_ATOMS = 13
 #: overlaps the ligand — see ``build_fixtures.build_flexible_receptor``.
 FLEXIBLE_RECEPTOR = FIXTURES / "flexible_input_rotamer_receptor.pdb"
 
+#: A search box for that pose. The run's own box was not committed with the
+#: artefact, so this is the ligand's centroid (measured off model 1: the
+#: ligand spans 4.9, 3.4 and 4.8 A on x, y and z) with a generous 20 A side —
+#: generous on purpose, so that nothing below depends on a tight box.
+#: ``test_the_moved_side_chains_would_have_broken_the_box_check_too`` guards
+#: the ligand against it, so a changed artefact fails loudly here.
+FLEXIBLE_BOX_CENTER = (-7.9, 24.1, 59.0)
+FLEXIBLE_BOX_SIZE = (20.0, 20.0, 20.0)
+
 
 def _flexible_pose_atom_counts() -> tuple[int, int]:
     """Heavy atoms of model 1, as ``(ligand, inside BEGIN_RES blocks)``.
@@ -424,6 +435,17 @@ def _only_skips(column: str) -> bool:
     )
 
 
+def _ran(result: PoseValidity) -> set[str]:
+    """The checks that actually produced a verdict — not the ones skipped.
+
+    A pass and a skip are different claims, and a verdict that flips to valid
+    while the expensive checks stay unrun is worse than the loud failure it
+    replaced. So the tests below assert the EXACT set that ran, not the
+    top-level verdict and not membership.
+    """
+    return {name for name, value in result.checks.items() if value is not None}
+
+
 def test_a_real_flexible_pose_passes_every_geometry_check() -> None:
     """F11, as a professor meets it: the Run page's defaults on a sound pose."""
     result = check_pose_from_pdbqt(FLEXIBLE_POSE, reference_smiles=ASPIRIN_SMILES)
@@ -436,6 +458,80 @@ def test_a_real_flexible_pose_passes_every_geometry_check() -> None:
     assert result.checks["internal_clash"] is True
     assert result.checks["aromatic_ring_flatness"] is True
     assert _only_skips(_failures_column(result)), _failures_column(result)
+
+
+def test_a_flexible_pose_reaches_every_check_a_rigid_one_does() -> None:
+    """Given the same inputs, the flexible path must run the same checks.
+
+    This is the acceptance criterion, not the verdict. Before the fix the
+    flexible pose stopped at ``pose_parsed`` and ``receptor_clash`` and
+    ``inside_grid_box`` were never evaluated at all — a rigid run reached and
+    passed both. A fix that flipped the verdict to valid while leaving those
+    two unrun would be reporting a pass the product never earned, and it
+    would satisfy a test that only looked at ``result.valid``.
+
+    ``stereochemistry`` is the one check that does not run here, and for a
+    chemical reason rather than a plumbing one: aspirin has no stereocentre,
+    so there is nothing to compare. The test asserts that reason, not just
+    the absence.
+    """
+    result = check_pose_from_pdbqt(
+        FLEXIBLE_POSE,
+        reference_smiles=ASPIRIN_SMILES,
+        receptor_path=FLEXIBLE_RECEPTOR,
+        box_center=FLEXIBLE_BOX_CENTER,
+        box_size=FLEXIBLE_BOX_SIZE,
+    )
+    assert _ran(result) == set(CHECK_NAMES) - {"stereochemistry"}, result.checks
+    # Named individually, because these two are the ones the defect hid.
+    assert result.checks["receptor_clash"] is True, result.notes
+    assert result.checks["inside_grid_box"] is True, result.notes
+    assert result.checks["stereochemistry"] is None
+    assert any("no stereochemistry to compare" in note for note in result.notes)
+    assert result.valid is True, f"{result.failures} / {result.notes}"
+
+    # The control, so "9 of 10 ran" is not merely what this checker always
+    # does: a rigid pose whose ligand HAS a stereocentre runs all ten.
+    rigid = _check("valid_pose.pdbqt")
+    assert _ran(rigid) == set(CHECK_NAMES), rigid.checks
+
+
+def test_the_moved_side_chains_would_have_broken_the_box_check_too() -> None:
+    """Connectivity was the first wrong answer the side-chains caused, not the only one.
+
+    ``inside_grid_box`` is evaluated over the ligand's atoms. The moved
+    side-chains reach about 8 A further than the ligand does, so inside a
+    focused pocket box they sit outside it — and had ``pose_parsed`` not
+    failed first, they would have been reported as the ligand leaving the
+    search box. Measured here both ways so the claim is bounded: it depends
+    on the box, and a generous box hides it.
+
+    This is why the atoms are split rather than the connectivity check
+    relaxed; relaxing it would have left this behind.
+    """
+    mol, reason = pose_mol_from_pdbqt(FLEXIBLE_POSE, ASPIRIN_SMILES)
+    assert mol is not None, reason
+    moved = flexible_residue_atoms(FLEXIBLE_POSE)
+
+    for size, side_chains_outside in ((12.0, True), (20.0, False)):
+        box = (size, size, size)
+        assert atoms_outside_box(mol, FLEXIBLE_BOX_CENTER, box) == [], (
+            f"the ligand itself must be inside a {size} A box, or this says nothing"
+        )
+        half = size / 2 + GRID_BOX_TOLERANCE_ANGSTROM
+        outside = [
+            atom
+            for atom in moved
+            if max(
+                abs(atom.x - FLEXIBLE_BOX_CENTER[0]),
+                abs(atom.y - FLEXIBLE_BOX_CENTER[1]),
+                abs(atom.z - FLEXIBLE_BOX_CENTER[2]),
+            )
+            > half
+        ]
+        assert bool(outside) is side_chains_outside, (
+            f"box {size} A: {len(outside)} moved side-chain atom(s) outside"
+        )
 
 
 def test_the_docked_rotamer_replaces_the_input_one_for_the_clash_check() -> None:
@@ -464,6 +560,8 @@ def test_the_docked_rotamer_replaces_the_input_one_for_the_clash_check() -> None
     assert result.checks["receptor_clash"] is True, result.notes
     assert result.valid is True, f"{result.failures} / {result.notes}"
     assert any("ASN A217" in note and "TYR A276" in note for note in result.notes)
+    # It RAN, rather than being skipped into a green-looking blank.
+    assert "receptor_clash" in _ran(result)
 
     merged, note = merge_flexible_side_chains(
         as_input, flexible_residue_atoms(FLEXIBLE_POSE)
@@ -517,13 +615,19 @@ def test_a_flexible_pose_reaches_the_frame_columns_as_valid(tmp_path: Path) -> N
             }
         ]
     )
-    annotate_screening_frame(frame)
+    annotate_screening_frame(
+        frame, box_center=FLEXIBLE_BOX_CENTER, box_size=FLEXIBLE_BOX_SIZE
+    )
 
-    record = {POSE_VALIDITY_CHECKS_COLUMN: frame[POSE_VALIDITY_CHECKS_COLUMN].iloc[0]}
+    encoded = str(frame[POSE_VALIDITY_CHECKS_COLUMN].iloc[0])
+    record = {POSE_VALIDITY_CHECKS_COLUMN: encoded}
     apply_derived_columns(record)
     assert record[POSE_VALID_COLUMN] is True
     assert _only_skips(str(record[POSE_VALIDITY_FAILURES_COLUMN] or "")), record
-    assert "receptor_clash=pass" in str(record[POSE_VALIDITY_CHECKS_COLUMN])
+    # The two the defect hid reach the column the CSV and the browser read,
+    # as passes rather than as skips.
+    assert decode_checks(encoded)["receptor_clash"] is True, encoded
+    assert decode_checks(encoded)["inside_grid_box"] is True, encoded
 
     assert failures_by_ligand(frame) == {}
     summary = summarize_frame(frame)
