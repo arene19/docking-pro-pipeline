@@ -511,3 +511,54 @@ results/docked_poses/CA_IX/<name>_prot_1_CA_IX_docked.pdbqt
 stations). A fix has to descend per target, and the stem carries a trailing
 `_<target>_docked` as well as a leading `_prot_N`, so stripping only the leading
 suffix leaves a stem that matches nothing a log line contains.
+
+## Retraction: the `J8_*` justification for F2 was wrong
+
+F2's write-up above says *"The live Pro install has ligand artefacts named
+`J8_*`, so short compound names are not hypothetical here."* **That inference is
+wrong and I am retracting it.** The same sentence is in the probe's docstring for
+`test_report_bundle_and_a_two_character_compound_name` and in #284's commit
+message.
+
+The artefacts exist — 40 files, e.g. `WJ_Gnina/gnina_out/J8_R_prot_1.log`,
+`WJ_Vina/cxfigs/J8_S.sdf`. But the names are **`J8_R` and `J8_S`, four
+characters**. The `len(n) >= 3` floor never reached them. I saw the `J8` prefix
+and wrote down a two-character name; nothing on disk has one.
+
+Measured across all four live stations:
+
+| measurement | result |
+|---|---|
+| ligand names under 3 characters | **0** |
+| shortest name, both Coumarin stations | **6** characters |
+| `WJ_Vina/pdbqt_ligands` stem lengths | 16 of length 4, 2 of length 10, none of length 2 |
+
+So **F2 is a real mechanism defect with no live trigger.** The floor is wrong and
+the fix is right, but a two-character name here is *untested*, not *observed*,
+and the distinction is the whole of F2's urgency.
+
+## F1 is closer to live than my severity correction said
+
+That correction was measured on the two Coumarin stations, where
+`pdbqt_ligands/` covers 13 of 13. `WJ_Gnina` is not like them:
+
+```
+WJ_Gnina/ligands        : 0 entries
+WJ_Gnina/pdbqt_ligands  : 0 entries     <- local_names()["ligand"] is EMPTY
+WJ_Gnina/gnina_out      : 73 entries    <- compound-named, never scanned
+```
+
+One of the four live stations **already has an empty ligand discovery set**,
+while 73 compound-named artefacts sit in a directory `local_names()` does not
+read. It does not leak today: that station's `logs/docking_pro.log` is 8 lines
+and names no compound, because nothing has run there since 9 December. But it
+reached that state through ordinary use, not through anyone tidying up, and one
+run that writes `docking_pro.pipeline.*` lines — 572 of them in the station that
+has run — would make it the live case.
+
+Engine output directories are therefore the discovery sources worth adding:
+`gnina_out/` (stems `<name>_prot_N`) and `cxfigs/` (`<name>_R.sdf`). In WJ_Gnina
+they are the only record of the compound names on disk.
+
+Net: F1 and F2 are both latent across all four stations today. F1 has one station
+one run away from active; F2 has no name short enough to trigger it anywhere.
