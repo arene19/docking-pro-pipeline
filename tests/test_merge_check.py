@@ -1,0 +1,236 @@
+"""Tests for the merge check itself, because a gate nobody tested is a rumour.
+
+``scripts/merge-check.sh`` is the one command in front of a merge, and
+``scripts/first_hour_check.py`` is the step that walks the product. A check is
+only evidence once it has been shown able to go BOTH ways: these tests prove
+each can pass and can fail, and that neither reports a partial or skipped run
+as a pass.
+
+The heavy steps are not run here -- they need the shared machine. What is run
+here is the gate's own control surface: the stub mode, the exit codes, and the
+driver's assertions against a scripted API.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+GATE = ROOT / "scripts" / "merge-check.sh"
+DRIVER = ROOT / "scripts" / "first_hour_check.py"
+STEPS = ["rules", "suite", "web", "image", "first-hour"]
+
+bash = shutil.which("bash")
+needs_bash = pytest.mark.skipif(bash is None, reason="no bash on PATH")
+
+
+def run_gate(*args: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [bash, str(GATE), *args],
+        cwd=ROOT, capture_output=True, text=True, timeout=120,
+        env={**dict(__import__("os").environ), **env},
+    )
+
+
+@needs_bash
+def test_the_gate_lists_every_step_it_claims_to_run() -> None:
+    out = run_gate("--list")
+    assert out.returncode == 0, out.stderr
+    listed = [line.split()[0] for line in out.stdout.splitlines() if line.strip()]
+    assert listed == STEPS, f"--list says {listed}"
+
+
+@needs_bash
+def test_a_stub_run_with_every_step_passing_is_still_not_a_pass() -> None:
+    """The stub mode exists to test this file. It must never look like a green run."""
+    out = run_gate(MERGE_CHECK_FAKE="1")
+    assert out.returncode == 3, out.stdout
+    assert "FAKE RUN" in out.stdout
+    assert "Safe to merge" not in out.stdout
+
+
+@needs_bash
+@pytest.mark.parametrize("step", STEPS)
+def test_one_failing_step_fails_the_whole_run_and_is_named(step: str) -> None:
+    """The control: the gate must be able to go red, for each step separately."""
+    out = run_gate(MERGE_CHECK_FAKE="1", MERGE_CHECK_FAKE_FAIL=step)
+    assert out.returncode != 0
+    assert f"FAIL {step}" in out.stdout, out.stdout
+
+
+@needs_bash
+def test_a_partial_run_is_never_reported_as_a_pass() -> None:
+    """--quick and --only are useful mid-work and must not be mistaken for the gate."""
+    for args in (("--quick",), ("--only", "rules")):
+        out = run_gate(*args, MERGE_CHECK_FAKE="1")
+        assert out.returncode != 0, args
+        assert "Safe to merge" not in out.stdout, args
+
+
+@needs_bash
+def test_an_unknown_step_is_a_failure_rather_than_a_silent_skip() -> None:
+    out = run_gate("--only", "no-such-step", MERGE_CHECK_FAKE="0", MERGE_CHECK_LOCK=str(
+        ROOT / ".claude" / "worktrees" / "_merge_check_test_lock_never_created"))
+    assert out.returncode != 0
+    assert "no such step" in (out.stdout + out.stderr)
+
+
+@needs_bash
+def test_the_gate_refuses_to_run_heavy_steps_while_another_chat_holds_the_lock(
+    tmp_path: Path,
+) -> None:
+    """One heavy run at a time. A held lock means NOT RUN, which is not a pass."""
+    lock = tmp_path / "suite.lock"
+    lock.mkdir()
+    (lock / "owner").write_text("somebody else's leg\n", encoding="utf-8")
+    out = run_gate("--only", "suite", MERGE_CHECK_LOCK=str(lock))
+    assert out.returncode == 75, out.stdout + out.stderr
+    assert "NOT RUN" in out.stderr
+    assert (lock / "owner").read_text(encoding="utf-8") == "somebody else's leg\n"
+
+
+# --------------------------------------------------------------------------
+# The first-hour driver, against a scripted API. No container, no machine.
+# --------------------------------------------------------------------------
+
+def load_driver():
+    spec = importlib.util.spec_from_file_location("first_hour_check", DRIVER)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["first_hour_check"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+GOOD_MASTER = {
+    "receptors": {"VKORC1_Human": {"active": True, "pdb_id": "6WV3",
+                                   "native_ligand_resname": "SWF"}},
+    "ligands": {"aspirin": {"smiles": "CC(=O)Oc1ccccc1C(=O)O", "active": True}},
+    "docking_params": {},
+    "workflow": {},
+}
+
+
+def fake_api(*, has_site: bool = True, pose_valid: str = "True", job: str = "completed",
+             rows: list | None = None, export_text: str = "Pose_Valid Pose_Validity_Checks"):
+    """A scripted product. Each knob is one thing a real user could hit."""
+    def call(method: str, path: str, body: object = None, timeout: int = 120):
+        if method == "POST" and path == "/stations":
+            return {"id": "st1"}
+        if path.endswith("/onboarding/resolve"):
+            return {"ok": True, "station_id": "st1", "master": GOOD_MASTER}
+        if path.endswith("/first-run/status"):
+            return {"has_targets": True, "has_binding_site": has_site,
+                    "binding_site_targets": ["VKORC1_Human"] if has_site else []}
+        if path == "/jobs/dry-run":
+            return {"ok": True}
+        if path == "/jobs":
+            return {"job_id": "j1", "status": "queued"}
+        if path.startswith("/jobs/"):
+            return {"status": job}
+        if "/results/screening" in path:
+            return {"rows": rows if rows is not None else
+                    [{"Ligand": "aspirin", "Pose_Valid": pose_valid,
+                      "Pose_Validity_Failures": ""}]}
+        if "/results/export" in path:
+            return {"columns": export_text}
+        raise AssertionError(f"the driver called something unscripted: {method} {path}")
+    return call
+
+
+def drive(monkeypatch, **kwargs) -> int:
+    module = load_driver()
+    monkeypatch.setattr(module, "call", fake_api(**kwargs))
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    return module.main()
+
+
+def drive_expecting_failure(monkeypatch, **kwargs) -> str:
+    module = load_driver()
+    monkeypatch.setattr(module, "call", fake_api(**kwargs))
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    with pytest.raises(module.Fail) as excinfo:
+        module.main()
+    return str(excinfo.value)
+
+
+def test_the_walk_passes_when_the_product_behaves(monkeypatch) -> None:
+    """Without this, every failure below could be the driver being broken."""
+    assert drive(monkeypatch) == 0
+
+
+def test_it_fails_when_the_wizard_cannot_leave_step_two(monkeypatch) -> None:
+    """F10, 2026-12-29: the shipped demo reported no binding site."""
+    assert "F10" in drive_expecting_failure(monkeypatch, has_site=False)
+
+
+def test_it_fails_when_poses_are_called_implausible_on_the_defaults(monkeypatch) -> None:
+    """F11, 2026-12-29: flexible side-chains were read as part of the ligand."""
+    assert "F11" in drive_expecting_failure(monkeypatch, pose_valid="False")
+
+
+def test_a_blank_verdict_is_not_a_pass(monkeypatch) -> None:
+    """Unchecked is not valid: a blank column means nobody measured."""
+    message = drive_expecting_failure(
+        monkeypatch, rows=[{"Ligand": "aspirin", "Pose_Valid": "", "Pose_Validity_Failures": ""}]
+    )
+    assert "Blank is not pass" in message
+
+
+def test_it_fails_when_the_job_does(monkeypatch) -> None:
+    assert "failed" in drive_expecting_failure(monkeypatch, job="failed")
+
+
+def test_it_fails_when_the_results_table_is_empty(monkeypatch) -> None:
+    assert "empty" in drive_expecting_failure(monkeypatch, rows=[])
+
+
+def test_it_fails_when_the_export_loses_the_validity_columns(monkeypatch) -> None:
+    message = drive_expecting_failure(monkeypatch, export_text="Score only")
+    assert "Pose_Valid" in message
+
+
+def test_a_dead_api_is_cannot_run_and_never_a_pass(monkeypatch) -> None:
+    module = load_driver()
+
+    def refuse(*_args, **_kwargs):
+        raise module.CannotRun("connection refused")
+
+    monkeypatch.setattr(module, "call", refuse)
+    with pytest.raises(module.CannotRun):
+        module.main()
+
+
+def test_the_speed_deviations_do_not_touch_correctness_settings() -> None:
+    """The one way this check could lie: quietly turning the failing setting off."""
+    module = load_driver()
+    assert set(module.FAST) <= {"exhaustiveness", "num_modes", "num_conformers", "dock_timeout_s"}
+    source = DRIVER.read_text(encoding="utf-8")
+    assert '"run_enable_flexible": True' in source
+    assert '"enable_flexible": True' in source
+
+
+def test_the_driver_sends_the_defaults_it_claims_to(monkeypatch) -> None:
+    """Read the payload the product would receive, not the sentence above it."""
+    module = load_driver()
+    seen: list[dict] = []
+    inner = fake_api()
+
+    def recording(method: str, path: str, body: object = None, timeout: int = 120):
+        if path in ("/jobs", "/jobs/dry-run") and isinstance(body, dict):
+            seen.append(body)
+        return inner(method, path, body, timeout)
+
+    monkeypatch.setattr(module, "call", recording)
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    assert module.main() == 0
+    assert seen, "no job payload was sent"
+    for payload in seen:
+        assert payload["enable_flexible"] is True, json.dumps(payload)[:300]
+        assert payload["workflow"]["run_enable_flexible"] is True
