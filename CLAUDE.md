@@ -603,6 +603,25 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   two chats read opposite answers off one lock file, and the one who was right was right by
   luck — had any stranger's process held that number, the same wrong test would have
   reported HEALTHY.
+- **`git hash-object` ON A WINDOWS WORKING COPY ANSWERS A QUESTION ABOUT NORMALISED CONTENT,
+  NOT ABOUT THE BYTES ON DISK.** `core.autocrlf` is `true` here, so a CRLF working file and
+  its LF blob hash **identically** — which makes "hash-object returns the committed blob"
+  evidence that the *content* matches and **no evidence at all** that the file on disk does.
+  Demonstrated on `docs/UPGRADE_IMAGE_PIN_PROMPT.md`: blob 14,185 bytes with **0** CR bytes,
+  the backup copy byte-identical to it, and the tracked working copy **14,434** bytes with
+  **249** CRs — all three returning `006db99c`, while `cmp` puts the working copy and the
+  blob apart at char 85. To ask about bytes, ask about bytes: `git cat-file -p <ref>:<path>`
+  into a file and `cmp`, or compare `git cat-file -s` against `wc -c`. *`local_5734b7cf`
+  inferred from matching hashes that the bytes matched — right about the copy, by an
+  instrument that could not have shown it.*
+- **COUNT CR BYTES, NOT CR-BEARING LINES: `tr -cd '\r' | wc -c`.** A `grep -c $'\r'` in a
+  loop degenerated here into a plain line count and reported **249** for a blob containing
+  **zero** CR bytes — and 249 was simultaneously the true CR count of the *other* file in the
+  same comparison, so the wrong number looked like corroboration of the right one. This is
+  the units rule with the instrument working and pointed at a different quantity, and the
+  coincidence is what makes it dangerous rather than obvious. **Any line-ending claim in this
+  repo is a claim about bytes**, and CRLF has already cost it a silent `sed` no-op, several
+  refused patch anchors, and this.
 - **A check can be SOUND AND NARROWER than the sentence it supports** — the instrument is
   not broken and is not aimed at the wrong quantity, it is aimed at too small a sample, so
   every control passes and the conclusion still overreaches. Three in one hour on
