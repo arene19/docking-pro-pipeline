@@ -665,6 +665,23 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   those paths, so "run it" catches none of them.
 - **Read the declaring class's docstring, not the file name.** `prep_policy.py` declares both
   the request and the record; a module named for one concept routinely holds the other.
+- **A CALL-SITE LIST BELONGS TO THE SYMBOL IT WAS BUILT FOR.** Carrying one across to a
+  neighbouring symbol produces a confident, specific, wrong statement about blast radius,
+  and nothing in the list looks wrong. MASTER 4 had an eleven-site list for the predicate
+  `is_production_deploy()` and reported those sites as the callers of
+  `enforce_production_deploy()`, the function its own #207 changed — **two symbols, one ten
+  characters longer.** The real figures, re-derived here with `\b` anchors rather than taken
+  from the report: the predicate appears in **8 files**, `api/admin_routes.py` among them;
+  the function has **3** call sites — `api/server.py`, `pipeline/orchestrator.py`,
+  `ui/app.py` — **and none in `admin_routes.py`**. The caveat that followed, about an
+  exposed API request path, was therefore about a path that does not exist, and it was a
+  caveat on an already-merged PR, so it would have sent the next chat after nothing.
+  `git grep -n '\bthe_exact_symbol\b' origin/main -- 'src/**/*.py'`, for the symbol you
+  actually changed, every time; a list you already have is the thing most likely to be the
+  wrong one. Self-reported by MASTER 4, which also found the site that does matter, inside a
+  held pipeline lock — verified safe here, not relayed: `_run_pipeline_locked` is documented
+  as running under the lock, and in `run_pipeline` the `try:` and `finally: release_lock(…)`
+  sit at the same indent with the locked call nested inside, so a raise cannot strand it.
 - **A peer's branch-local or in-flight state is not a fact about the tree.** Re-derive
   against `origin/main`, or attribute it ("per X", not "X is").
 - **A COMMIT MESSAGE IS AN ARTEFACT THAT RESEMBLES THE CODE, and it reads more
