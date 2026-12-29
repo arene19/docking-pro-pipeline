@@ -642,6 +642,32 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   reads as diligence.** Before reporting, say out loud what the sentence claims and what the
   command covered; if the command names a path, a tag or an image, the sentence may not
   omit it.
+- **A CONTROL DRAWN FROM THE ONLY INPUTS AN INSTRUMENT CAN SEE REPORTS ON THE INSTRUMENT,
+  NOT ON THE CLAIM.** #227 filed four documented commands as naming flags their script does
+  not accept, checked by testing each flag against the invoked script's own text. Both
+  scripts are **pass-through wrappers**, so every flag they forward read as absent:
+  `docking-pro-run.sh` is a twelve-line wrapper ending `exec docker compose ... python -m
+  docking_pro.pipeline.orchestrator "$@"`, and `parse_arguments` there declares `--config`;
+  `run-validation-benchmark.sh` collects what it does not consume into `PASSTHROUGH` and
+  execs one of two runners, **saying so in its own header** — *"everything else is passed to
+  `scripts/run_validation_benchmark.py`"* — and both runners declare `--keep-ions` and
+  `--set`. All four commands work.
+  The instrument was sound, it had a vacuum control and a red control, and **both controls
+  were drawn from the only flags that could not have exposed it**: `--screening` and `--host`
+  are exactly the two that wrapper consumes itself, so they are in its text whatever happens
+  downstream, and `release.sh` — the red control — has no `$@` at all and parses thirty-one
+  flags of its own. So pick the control from an input of the kind the claim is about: here, a
+  flag the wrapper does **not** consume. The check now searches the wrapper plus what it
+  invokes, resolved from its own text (`python -m <module>` against `src/`, and any
+  `scripts/*.py` it names); run both ways over the tree, wrapper-only reports exactly those 4
+  and following the chain reports 0, with an empty newly-violating set, which widening
+  guarantees. **This is the resembling-artefact rule aimed at an interface: a wrapper
+  resembles the command, and `"$@"` is where the resemblance ends.** The cost of not
+  checking was specific — that file states fixing one of the four means deleting its line,
+  so it would have sent the next chat to remove a working `--config` from
+  `CLI_QUICKSTART.md`, the customer-facing CLI page. *Filed by MASTER 4 and delegated to the
+  review line as four findings; verified here and found to be none, which is the delegation
+  working.*
 - **A pipe replaces the exit status.** `runner.sh | tail` reports tail's; a run that aborted
   with exit 9 was recorded as 0. Use `${PIPESTATUS[0]}` or do not pipe.
 - **A COMMAND SUBSTITUTION IN THE SAME LINE ALSO REPLACES `$?`.** `echo "[$(date)] exit: $?"`

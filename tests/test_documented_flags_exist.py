@@ -82,9 +82,15 @@ SKIP_FILES = {
 #: docking_pro.pipeline.orchestrator "$@"``, whose ``parse_arguments`` declares
 #: ``--config``; ``run-validation-benchmark.sh`` collects every argument it does
 #: not itself consume into ``PASSTHROUGH`` and execs one of the two benchmark
-#: runners, and its own header says so three lines above the ``case`` -- both
-#: runners declare ``--keep-ions`` and ``--set``. So all four documented commands
-#: work, and the check below now follows the chain.
+#: runners, and its own header says so -- *"everything else is passed to
+#: scripts/run_validation_benchmark.py"* -- while the ``case`` that does it is
+#: further down. Both runners declare ``--keep-ions`` and ``--set``. So all four
+#: documented commands work, and the check below now follows the chain.
+#:
+#: *That sentence read "three lines above the ``case``" when this correction was
+#: first written, which was wrong: the header sentence and the ``case`` are
+#: twenty-four lines apart. A distance is a line number wearing a disguise, and
+#: this file's own rule is to quote the phrase.*
 #:
 #: Zero is **not** by itself the pass condition here: the controls above are what
 #: make an empty set mean something. See
