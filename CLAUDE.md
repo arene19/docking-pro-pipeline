@@ -804,7 +804,9 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   every control passes and the conclusion still overreaches. Three in one hour on
   2026-12-28: a healthcheck verified on `docking-pro:1.0.4-dev` written up as a rule about
   suite containers, when all three images carry it; a size sweep run with `-- src tests`
-  — 540 of 577 `.py` blobs — reported as a fact about "main", excluding the only 0-byte
+  — 540 of 577 `.py` blobs, true when written on 2026-12-28 and **556 of 597 at
+  `0d5d03b`**, so quote it with its date and do not reuse it as a denominator — reported as a
+  fact about "main", excluding the only 0-byte
   `.py` in the repository (there is a second 0-byte file, a `.gitkeep`, which the sentence
   "the one 0-byte file" would also have got wrong — caught by this rule one line after
   writing it); and the same error a third time inside the rule about instruments.
@@ -1041,13 +1043,26 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   for.** *Found by `local_fa8568ad`, which verified the retraction before acting on it and
   declined to edit the block itself as not its own.*
   **Narrow on SINGLE WORDS, never on the phrase, or the sweep times out and nobody runs it.** A
-  `git show` per Markdown file over this tree exceeds 120 s and was killed twice; a sweep that
-  cannot finish is a guard in name only. **A line wrap breaks at a space, so a single word
+  `git show` per tracked `.md` takes **~42 s** here on an idle machine (7.8 user / 43.4 sys over
+  118 files — process-spawn bound, as Windows will be), and **this line first said it "exceeds
+  120 s and was killed twice", which does not reproduce.** Two sweeps were indeed killed at 120 s,
+  for reasons the sentence got wrong: one ran **five patterns in an inner loop**, so five
+  `git show` per file, and **both used a pathspec of `md|txt|py|sh` and wider, never `.md`** — the
+  pathspec is part of the instrument, in the sentence describing the instrument. **So the claim is
+  "slow enough to be worth pre-filtering", not "cannot finish".** The second does not survive a
+  re-measurement, and a chat that re-measures, sees 42 s and concludes the rule is false may pull
+  the sound pre-filter out as unnecessary — an over-claim arguing against a correct remedy.
+  *Measured at 44.3 s independently by `local_fa8568ad`, which caught this; 42.5 s here. Both runs
+  alone — lock absent, only `docking-pro-api` up — per this file's own rule to label a timing run
+  with whether it ran alone.* **A line wrap breaks at a space, so a single word
   cannot be split** — which makes `git grep -liE 'word1|word2'` a sound pre-filter for a phrase
   it could never match itself. Filter first, flatten only the candidates, then count:
   `for f in $(git grep -liE 'vendor|silence|relative' origin/main -- '*.md' '*.txt' '*.py' | sed 's|^origin/main:||' | sort -u); do git show "origin/main:$f" | tr -d '\r' | tr '\n' ' ' | sed 's/> / /g' | tr -s ' ' | grep -oE '<phrase1>|<phrase2>' | sort | uniq -c | sed "s|^|$f |"; done`
   Pick the filter words from the claim's own vocabulary, and **run the control inside the same
-  loop** — a phrase known present must come back. 169 candidates of 577 blobs, three hits, all
+  loop** — a phrase known present must come back. 169 candidates of the **810** tracked
+  `md`/`txt`/`py`/`sh` files — **not "of 577"**, as this line first said: that numerator was
+  measured over four extensions and the denominator was lifted from this file's own `.py`-only
+  figure two screens up, so the two never denominated each other. Three hits, all
   three read: one the live claim, one the still-true symptom sentence, and one a
   `tests/test_pose_levers.py` docstring about a Vinardo leg, which is the unrelated hit the
   account-for-each-hit rule exists to catch. **A control written as a SEPARATE `grep -q` loop exits 1 when
