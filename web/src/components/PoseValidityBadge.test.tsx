@@ -50,6 +50,20 @@ describe("PoseValidityPanel", () => {
     expect(screen.getByRole("alert").textContent).toContain("no internal steric clash");
   });
 
+  /**
+   * Same hazard as the Results card: the bullets under the marker are the
+   * checks this pose FAILED, worded as what each check verifies. The marker
+   * above them is a verdict on the pose, not on the list, so the list needs
+   * its own verdict word — asserted on the list item itself, since the block
+   * read plausibly either way.
+   */
+  it("prints a failed check as a failure, not as a statement about the pose", () => {
+    render(<PoseValidityPanel row={FAILING} />);
+    const block = screen.getByRole("alert").textContent ?? "";
+    expect(block).toContain("Failed checks:");
+    expect(block.indexOf("Failed checks:")).toBeLessThan(block.indexOf("no internal steric clash"));
+  });
+
   it("names the checks that did not run, so the gap is visible", () => {
     render(
       <PoseValidityPanel
