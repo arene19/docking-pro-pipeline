@@ -234,3 +234,20 @@ def test_the_driver_sends_the_defaults_it_claims_to(monkeypatch) -> None:
     for payload in seen:
         assert payload["enable_flexible"] is True, json.dumps(payload)[:300]
         assert payload["workflow"]["run_enable_flexible"] is True
+
+
+def test_every_host_mount_is_built_from_a_path_the_platform_understands() -> None:
+    """A POSIX host path makes Docker DROP the bind in silence on Windows.
+
+    2026-12-29: `-v "$(pwd)/tests:/app/tests:ro"` from Git Bash produced no
+    mount, no host directory and no error -- docker run exited 0 and pytest
+    reported `file or directory not found: tests/test_license_manager.py`,
+    which reads exactly like an image shipped without its tests. This pins the
+    conversion; it says nothing about whether the mount works, which only a
+    container run can answer.
+    """
+    smoke = (ROOT / "scripts" / "smoke-test-image.sh").read_text(encoding="utf-8")
+    assert '-v "$(pwd)/tests:/app/tests:ro"' not in smoke
+    assert 'cygpath -w "$(pwd)/tests"' in smoke
+    gate = GATE.read_text(encoding="utf-8")
+    assert 'cygpath -w "$REPO"' in gate
