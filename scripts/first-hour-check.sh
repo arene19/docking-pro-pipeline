@@ -34,8 +34,14 @@ for _ in $(seq 1 60); do
 done
 [ "$healthy" = 1 ] || { docker logs "$cid" 2>&1 | tail -n 30 >&2; echo "/health never answered 200" >&2; exit 2; }
 
-docker cp scripts/first_hour_check.py "$cid:/tmp/first_hour_check.py" >/dev/null || exit 2
-docker exec \
+# Git Bash rewrites a container-side /tmp/... path into a Windows path unless
+# conversion is off, which is how the first real run of this script put the
+# driver at "/app/C:/Users/.../first_hour_check.py" and failed to open it.
+# With conversion off the HOST side must be a path Windows understands, so
+# cygpath it; the container side is passed through untouched.
+host_driver="$(cygpath -w scripts/first_hour_check.py 2>/dev/null || echo scripts/first_hour_check.py)"
+MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' docker cp "$host_driver" "$cid:/tmp/first_hour_check.py" >/dev/null || exit 2
+MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' docker exec \
   -e DOCKING_PRO_API_KEY="$KEY" \
   -e FIRST_HOUR_JOB_TIMEOUT_S="${FIRST_HOUR_JOB_TIMEOUT_S:-900}" \
   -e FIRST_HOUR_MAX_LIGANDS="${FIRST_HOUR_MAX_LIGANDS:-2}" \
