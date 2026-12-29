@@ -86,6 +86,30 @@ def call(method: str, path: str, body: object = None, timeout: int = 120,
         return {"_raw": payload[:400].decode("utf-8", "replace")}
 
 
+NAME_KEYS = ("ligand_name", "Ligand", "Compound", "compound", "name")
+
+
+def row_name(row: dict, columns: list) -> str:
+    """The compound's name, or a diagnosis instead of a bare '?'.
+
+    The export's rows did not carry `ligand_name` where the raw table does, so
+    run 5 printed "?: Pose_Valid=True" twice -- a passing verdict nobody could
+    attribute to a compound. A report that cannot name its subject is a report
+    worth distrusting, so when no known key matches this says which keys the
+    row does have.
+    """
+    for key in NAME_KEYS:
+        value = str(row.get(key) or "").strip()
+        if value and value.lower() != "nan":
+            return value
+    for key in columns:
+        if any(word in str(key).lower() for word in ("ligand", "compound", "name")):
+            value = str(row.get(key) or "").strip()
+            if value and value.lower() != "nan":
+                return value
+    return f"(unnamed row; its keys are {sorted(row)[:8]})"
+
+
 def step(n: int, what: str) -> None:
     print(f"\n[{n}] {what}", flush=True)
 
@@ -230,7 +254,7 @@ def main() -> int:
             "the export has no Pose_Valid column, so a lab cannot tell a plausible pose "
             f"from an implausible one. columns={columns}"
         )
-    verdicts = [(str(r.get("ligand_name") or r.get("Ligand") or r.get("Compound") or "?"),
+    verdicts = [(row_name(r, columns),
                  str(r.get("Pose_Valid", "")).strip(),
                  str(r.get("Pose_Validity_Failures", "")).strip()) for r in rows[:MAX_LIGANDS]]
     for name, valid, failures in verdicts:

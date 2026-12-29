@@ -339,3 +339,23 @@ def test_a_detector_that_finds_nothing_does_not_fail_the_walk(monkeypatch) -> No
     monkeypatch.setattr(module, "call", refusing_detector)
     monkeypatch.setattr(module.time, "sleep", lambda _s: None)
     assert module.main() == 0
+
+
+def test_a_verdict_row_that_cannot_be_named_says_so(monkeypatch) -> None:
+    """Run 5 printed "?: Pose_Valid=True" twice: a pass nobody could attribute.
+
+    The export's rows did not carry the raw table's `ligand_name`. A report
+    that cannot name its subject should say which keys it does have, so the
+    next person debugs instead of guessing.
+    """
+    module = load_driver()
+    monkeypatch.setattr(module, "call", fake_api(
+        export_columns=("Score", "Pose_Valid"),
+        export_rows=[{"Score": -7.1, "Pose_Valid": "True"}],
+    ))
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    assert module.main() == 0
+    assert module.row_name({"Score": -7.1}, ["Score"]).startswith("(unnamed row")
+    assert module.row_name({"ligand_name": "aspirin"}, []) == "aspirin"
+    assert module.row_name({"Compound_ID": "aspirin"}, ["Compound_ID"]) == "aspirin"
+    assert module.row_name({"ligand_name": "nan"}, ["ligand_name"]).startswith("(unnamed row")
