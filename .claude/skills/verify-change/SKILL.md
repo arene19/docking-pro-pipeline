@@ -1,9 +1,9 @@
 ---
-name: verify
+name: verify-change
 description: Prove a change to docking-pro-pipeline works before saying so. Use before any merge, before writing "passes", "fixed", "done" or "verified", and when the owner asks "did it pass?" or "what did you run?". Wraps scripts/merge-check.sh and ends in the three-line report the owner reads.
 ---
 
-# verify
+# verify-change
 
 The owner does not read logs. They read three lines: **what ran, what was not checked,
 what is hardest to undo.** This skill produces those lines from commands, never from
