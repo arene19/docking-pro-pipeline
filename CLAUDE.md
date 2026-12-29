@@ -138,7 +138,21 @@ reading files.
   `LOCK_DIR=C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock bash C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh "<job>" "<local_… id>" <minutes> "<container-prefix->"`
   It emits both PID namespaces, the container prefix, both clock zones, an expected end,
   and a staleness test needing ALL THREE conditions before it says *tell the holder — do
-  not remove*. Pass your own pid as arg 5 from a subshell.
+  not remove*. **Pass your own MSYS pid (`$$`) as arg 5 from a
+  subshell, and let the helper translate it.** Its own code is `MSYSPID="${5:-$PPID}"`
+  followed by `WINPID=$(ps -p "$MSYSPID" ... awk 'NR==2{print $4}')`, so **arg 5 is the MSYS
+  pid and the helper does the resolution**. Resolve the Windows pid yourself only for what
+  you PRINT, never for what you PASS: an already-resolved Windows pid matches no MSYS
+  process, the `|| WINPID="UNRESOLVED"` fallback fires, and the file is written
+  `pid: MSYS <windows-pid> / WINDOWS UNRESOLVED` — after which its own
+  `^ test the WINDOWS one: Get-Process -Id` line reads `Get-Process -Id UNRESOLVED`, and one
+  of the three conditions under `STALE only if ALL hold:` becomes a test on a string.
+  **The number in front of the reader was the right one all along, and the file tells them
+  to test a word.** Found by `local_5734b7cf` on its own hold, which repaired its file in
+  place with `FORCE=1` after reading it; re-derived here from the script. The standing advice
+  to resolve the Windows pid and the helper's argument do not compose, and the failure is
+  silent in the direction of a useless owner file — so this is the one place the namespace
+  gets named. (Phrases, not line numbers: this script is itself being repaired.)
   **To try it, use `DRY_RUN=1`** — it prints what it would write and touches nothing.
   Three exits, all deliberate: **2** if `LOCK_DIR` is unset, **3** if an `owner` file is
   already there, and 0 on success. The refusal is not advisory — overwriting an existing
