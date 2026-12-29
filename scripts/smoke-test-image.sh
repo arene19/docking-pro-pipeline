@@ -59,8 +59,16 @@ docker run --rm --network none -e EXPECT_VERSION="${VERSION}" "${IMAGE}" sh -c '
 # is_production_deploy() is True (the usual cause: a tree mounted outside /app).
 # Here production mode is the point, so only this docker run sets it.
 info "${IMAGE}: running the pytest smoke suite inside the image (no source mounts)..."
+# The host side of a -v must be a path the platform's Docker understands. From
+# Git Bash a POSIX "$(pwd)" is mangled and the bind is DROPPED IN SILENCE: no
+# mount, no host directory created, no error, docker run exits 0 and pytest
+# then reports "file or directory not found: tests/test_license_manager.py",
+# which reads exactly like the image lacking its tests. Verified 2026-12-29:
+# /proc/self/mounts has no /app/tests line in that case, and cygpath'd it has
+# 343 files. cygpath is absent on Linux and WSL, where "$(pwd)" is already right.
+host_tests="$(cygpath -w "$(pwd)/tests" 2>/dev/null || echo "$(pwd)/tests")"
 docker run --rm --network none \
-  -v "$(pwd)/tests:/app/tests:ro" \
+  -v "${host_tests}:/app/tests:ro" \
   -e HOME=/tmp -e DOCKING_PRO_ROOT=/tmp/smoke-root -e PYTHONDONTWRITEBYTECODE=1 \
   -e DOCKING_PRO_TESTS_AGAINST_CUSTOMER_IMAGE=1 \
   "${IMAGE}" sh -c 'mkdir -p /tmp/smoke-root && cd /app && exec python -m pytest -q --tb=short -p no:cacheprovider "$@"' \

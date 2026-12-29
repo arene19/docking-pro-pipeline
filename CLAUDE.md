@@ -35,6 +35,9 @@ repeat. After that comes selling to small labs.
   **MASTER 3, 4 and 5 (`local_35a16041`, `local_71d82c69`, `local_4cb83369`), named in older
   records, are relieved.** **An archived session cannot receive messages, so a session id
   here that is not in `list_sessions` is a dead address: check before you write to one.**
+- **`docs/HOW-I-RUN-THIS.md` is the owner's half of this file** — how they ask for work, what
+  to ask when you say you are done, and that the one command decides a merge. Keep the two in
+  step: a rule that changes what the owner should expect changes that file too.
 - **Every other chat reports to the master, not the owner.** Finished, blocked, found a
   defect, needs the machine: `SendMessage` the master. Never put a question to the owner
   that the master can answer.
@@ -53,6 +56,10 @@ repeat. After that comes selling to small labs.
   Two chats once built the same feature, ~3,800 insertions where one was needed. One chat
   owns each task, so never hand a task to a chat somebody else is briefing: route it through
   them, or take it over explicitly.
+- **One chat builds; at most one fresh chat reviews**, and only where the change touches the
+  science, the licence or anything a lab sees. More chats cost more than they find and
+  start writing to each other: on 28–29 December chats sent each other 301,000 words against
+  the owner's 2,700.
 - **Work that changes no code and ends in an answer is a subagent (`Agent`), not a chat**:
   reading a diff, checking a claim, sweeping files or logs. It needs no click from the owner and
   its reading stays out of your context. A chat is for work that ends in a PR or needs the
@@ -271,6 +278,15 @@ reading files.
 
 ## Merging
 
+- **NOTHING MERGES UNTIL `bash scripts/merge-check.sh --session <id>` PRINTS PASS.** One
+  command: tests, web, the customer image and its release gate, then the professor's first
+  hour against the shipped image. 15–25 minutes, takes the suite lock itself, refuses to
+  run while another chat holds it. `--quick` and `--only` are for mid-work and print
+  *PARTIAL RUN*, never a pass; a stub run exits 3. It is tested both ways by
+  `tests/test_merge_check.py` (20 tests, no machine needed), because a gate nobody tested
+  is a rumour. **Merging on a FAIL means saying in the PR body which step failed and why it
+  does not apply** — the thing #172 would have needed, which nothing asked for over 15 hours
+  and 72 merges.
 - **WHO MERGES: A WORKER MAY MERGE ITS OWN VERIFIED PR WHEN IT IS THE ONLY ONE OPEN; THE
   MASTER MERGES WHENEVER TWO OR MORE ARE.** Run `gh pr list --state open` before you merge.
   **One open PR, yours, verified: merge it and report.** Two or more, or any you did not
