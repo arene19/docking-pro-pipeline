@@ -18,8 +18,15 @@ reading code. A conclusion reached by reading is not a result.
 | One step | `bash scripts/merge-check.sh --only "<step>" --session <id>` | Never |
 | What would run | `bash scripts/merge-check.sh --list` | Runs nothing |
 
-Get your id with `get_session` on yourself. Without `--session` the lock and the
-containers are tagged `nosess`, which ties them to no chat.
+Get your id with `get_session` on yourself, and **pass a full `local_…` id**. The tag is
+`${SESSION:6:8}`, so the default `unknown` yields `mc-n-` and an id of 6 characters or
+fewer yields `mc--` — neither ties the lock or the containers to a chat, and `--session`
+re-derives the tag with no fallback. (Measured on #268's head; queued as its defect.)
+
+**`--only` must not be the last argument.** `--only` with nothing after it sets no step,
+so all five run with no *PARTIAL RUN* banner and a clean PASS — in a real run, the
+contended lock held for the full gate by a chat that meant one step. Verified by running
+it.
 
 ## 2. Before you start: the machine is shared
 
@@ -43,13 +50,13 @@ do not edit `scripts/merge-check.sh` while it runs, because bash reads it lazily
 
 | Exit | Meaning |
 |---|---|
-| 0 | PASS: every step ran and passed |
-| 1 | FAIL: the summary names the step |
+| 0 | Every step ran and passed — **or `--list`, which runs nothing.** Read which you asked for. |
+| 1 | FAIL: the summary names the step. **Also a mistyped step name** (`--only sweet`). |
 | 2 | Partial run (`--quick`/`--only`) that was green. **Not a pass.** |
-| 3 | Fake run (`MERGE_CHECK_FAKE=1`). Nothing was tested. |
-| 64 | Bad argument |
+| 3 | Fake run (`MERGE_CHECK_FAKE=1`). Nothing was tested — and it overrides every other code below, so never probe exit codes with it set. |
+| 64 | Bad *flag*. A bad step name is 1, not this. |
 | 70 | The lock owner file was not written |
-| 75 | Machine busy: NOT RUN |
+| 75 | Machine busy: NOT RUN — **only for `suite`, `image` and `first-hour`.** `--only rules` and `--only web` never consult the lock (read from the `needs_machine` guard, not run). |
 
 On a FAIL, read the failing step's own output (the traceback, not the count line) before
 calling it yours or someone else's. Do not compare the container suite to the host
