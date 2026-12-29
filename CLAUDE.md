@@ -154,8 +154,28 @@ reading files.
   silent in the direction of a useless owner file — so this is the one place the namespace
   gets named. (Phrases, not line numbers: this script is itself being repaired.)
   **To try it, use `DRY_RUN=1`** — it prints what it would write and touches nothing.
-  Three exits, all deliberate: **2** if `LOCK_DIR` is unset, **3** if an `owner` file is
-  already there, and 0 on success. The refusal is not advisory — overwriting an existing
+  **Four** exits, all deliberate: **2** if `LOCK_DIR` is unset, **3** if an `owner` file is
+  already there, **4** (new, 2026-12-29) if arg 5 translates to no live process in either
+  namespace, and 0 on success. **On a 4 you still hold the lock** — fix the call and re-run,
+  or release it; do not proceed with no owner file, because a held lock nobody can trace is
+  worse than a wrong pid line. An arg 5 that is an already-resolved *Windows* pid is
+  **recovered with a note on stderr, not refused**: refusing it would convert a mislabelled
+  owner file into a hard refusal to take the lock for every caller that followed the old
+  advice. The forward `ps -p` is empty for both of those conditions and cannot tell them
+  apart, so the script reverse-looks-up `ps | awk '$4==n{print $1}'` — WINPID is column 4,
+  PID is column 1 — which is non-empty only for a live Windows pid. *Hole stated in the
+  script and not closable there: a Windows pid that happens to equal a live MSYS pid
+  resolves forward and writes a confidently wrong WINPID. Pass `$$` and it cannot arise.*
+  A dry run no longer prints `wrote …/owner`: that status went to stdout, where it shared
+  offsets with `/dev/stdout` and **clobbered the job, session and pid lines of the very
+  output a dry run exists to show** whenever stdout was a file, while claiming a write that
+  never happened. Status is on stderr now.
+  **The script is tracked from 2026-12-29:** `scripts/write-lock-owner.sh` is the committed
+  copy, and the live one callers invoke is still
+  `C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh`. Two copies drift, so
+  check instead of trusting — verified able to pass, and able to fail with one line appended
+  to the live file:
+  `diff <(git show origin/main:scripts/write-lock-owner.sh) C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh` The refusal is not advisory — overwriting an existing
   owner file, *including replacing your own mid-hold*, needs `FORCE=1`. Read the file
   before you pass it: the text you destroy may be a live holder's only identification.
   All three guards exist because on 2026-12-28 the script had a `LOCK_DIR` default, a
