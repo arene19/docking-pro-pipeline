@@ -1,0 +1,189 @@
+MODEL        1
+REMARK VINA RESULT:    -4.472      0.000      0.000
+REMARK INTER + INTRA:          -8.095
+REMARK INTER:                  -5.387
+REMARK INTRA:                  -2.708
+REMARK UNBOUND:                -2.708
+REMARK SMILES CC(=O)Oc1ccccc1C(=O)O
+REMARK SMILES IDX 5 1 6 2 7 3 8 4 9 5 10 6 4 7 2 8 3 9 1 10 11 11 12 12 13 13
+REMARK H PARENT 13 14
+ROOT
+ATOM      1  C   UNL     1      11.605  23.640   9.507  1.00  0.00     0.145 A 
+ATOM      2  C   UNL     1      12.567  24.408   8.841  1.00  0.00     0.048 A 
+ATOM      3  C   UNL     1      12.337  25.764   8.624  1.00  0.00     0.004 A 
+ATOM      4  C   UNL     1      11.147  26.348   9.060  1.00  0.00     0.001 A 
+ATOM      5  C   UNL     1      10.179  25.573   9.708  1.00  0.00     0.019 A 
+ATOM      6  C   UNL     1      10.395  24.205   9.934  1.00  0.00     0.102 A 
+ENDROOT
+BRANCH   1   7
+ATOM      7  O   UNL     1      11.886  22.280   9.667  1.00  0.00    -0.426 OA
+BRANCH   7   8
+ATOM      8  C   UNL     1      12.875  22.046  10.616  1.00  0.00     0.308 C 
+ATOM      9  O   UNL     1      12.878  22.429  11.778  1.00  0.00    -0.252 OA
+ATOM     10  C   UNL     1      13.980  21.256   9.980  1.00  0.00     0.139 C 
+ENDBRANCH   7   8
+ENDBRANCH   1   7
+BRANCH   6  11
+ATOM     11  C   UNL     1       9.359  23.369  10.597  1.00  0.00     0.339 C 
+ATOM     12  O   UNL     1       8.178  23.300  10.312  1.00  0.00    -0.246 OA
+BRANCH  11  13
+ATOM     13  O   UNL     1       9.857  22.642  11.616  1.00  0.00    -0.478 OA
+ATOM     14  H   UNL     1      10.172  21.821  11.184  1.00  0.00     0.297 HD
+ENDBRANCH  11  13
+ENDBRANCH   6  11
+TORSDOF 4
+BEGIN_RES ASP A 29
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5
+ROOT
+ATOM      1  CA  ASP A  29       9.512  31.798   5.651  1.00  0.00     0.176 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASP A  29       8.029  31.534   5.402  1.00  0.00     0.087 C 
+BRANCH   2   3
+ATOM      3  CG  ASP A  29       7.662  31.581   3.938  1.00  0.00     0.044 C 
+ATOM      4 OD1  ASP A  29       8.452  31.109   3.088  1.00  0.00    -0.548 OA
+ATOM      5 OD2  ASP A  29       6.572  32.125   3.634  1.00  0.00    -0.549 OA
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASP A 29
+BEGIN_RES ASP A 30
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5
+ROOT
+ATOM      6  CA  ASP A  30       9.718  32.168   9.444  1.00  0.00     0.176 C 
+ENDROOT
+BRANCH   6   7
+ATOM      7  CB  ASP A  30       8.549  31.585  10.214  1.00  0.00     0.087 C 
+BRANCH   7   8
+ATOM      8  CG  ASP A  30       7.689  32.643  10.789  1.00  0.00     0.044 C 
+ATOM      9 OD1  ASP A  30       8.248  33.614  11.330  1.00  0.00    -0.548 OA
+ATOM     10 OD2  ASP A  30       6.461  32.577  10.641  1.00  0.00    -0.549 OA
+ENDBRANCH   7   8
+ENDBRANCH   6   7
+END_RES ASP A 30
+ENDMDL
+MODEL        2
+REMARK VINA RESULT:    -4.460      3.197      4.747
+REMARK INTER + INTRA:          -8.080
+REMARK INTER:                  -5.381
+REMARK INTRA:                  -2.699
+REMARK UNBOUND:                -2.708
+REMARK SMILES CC(=O)Oc1ccccc1C(=O)O
+REMARK SMILES IDX 5 1 6 2 7 3 8 4 9 5 10 6 4 7 2 8 3 9 1 10 11 11 12 12 13 13
+REMARK H PARENT 13 14
+ROOT
+ATOM      1  C   UNL     1      10.111  26.329   8.067  1.00  0.00     0.145 A 
+ATOM      2  C   UNL     1      10.866  26.321   9.244  1.00  0.00     0.048 A 
+ATOM      3  C   UNL     1      12.196  25.909   9.207  1.00  0.00     0.004 A 
+ATOM      4  C   UNL     1      12.765  25.495   8.002  1.00  0.00     0.001 A 
+ATOM      5  C   UNL     1      12.001  25.485   6.831  1.00  0.00     0.019 A 
+ATOM      6  C   UNL     1      10.659  25.897   6.850  1.00  0.00     0.102 A 
+ENDROOT
+BRANCH   1   7
+ATOM      7  O   UNL     1       8.776  26.726   8.179  1.00  0.00    -0.426 OA
+BRANCH   7   8
+ATOM      8  C   UNL     1       8.632  28.107   8.241  1.00  0.00     0.308 C 
+ATOM      9  O   UNL     1       8.871  28.908   7.346  1.00  0.00    -0.252 OA
+ATOM     10  C   UNL     1       8.153  28.484   9.611  1.00  0.00     0.139 C 
+ENDBRANCH   7   8
+ENDBRANCH   1   7
+BRANCH   6  11
+ATOM     11  C   UNL     1       9.833  25.862   5.615  1.00  0.00     0.339 C 
+ATOM     12  O   UNL     1       9.363  24.880   5.072  1.00  0.00    -0.246 OA
+BRANCH  11  13
+ATOM     13  O   UNL     1       9.629  27.089   5.095  1.00  0.00    -0.478 OA
+ATOM     14  H   UNL     1      10.484  27.547   5.237  1.00  0.00     0.297 HD
+ENDBRANCH  11  13
+ENDBRANCH   6  11
+TORSDOF 4
+BEGIN_RES ASP A 29
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5
+ROOT
+ATOM      1  CA  ASP A  29       9.512  31.798   5.651  1.00  0.00     0.176 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASP A  29       8.029  31.534   5.402  1.00  0.00     0.087 C 
+BRANCH   2   3
+ATOM      3  CG  ASP A  29       7.660  31.592   3.938  1.00  0.00     0.044 C 
+ATOM      4 OD1  ASP A  29       8.444  31.115   3.085  1.00  0.00    -0.548 OA
+ATOM      5 OD2  ASP A  29       6.575  32.150   3.640  1.00  0.00    -0.549 OA
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASP A 29
+BEGIN_RES ASP A 30
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5
+ROOT
+ATOM      6  CA  ASP A  30       9.718  32.168   9.444  1.00  0.00     0.176 C 
+ENDROOT
+BRANCH   6   7
+ATOM      7  CB  ASP A  30       8.549  31.585  10.214  1.00  0.00     0.087 C 
+BRANCH   7   8
+ATOM      8  CG  ASP A  30       7.666  32.642  10.754  1.00  0.00     0.044 C 
+ATOM      9 OD1  ASP A  30       8.202  33.665  11.218  1.00  0.00    -0.548 OA
+ATOM     10 OD2  ASP A  30       6.437  32.522  10.650  1.00  0.00    -0.549 OA
+ENDBRANCH   7   8
+ENDBRANCH   6   7
+END_RES ASP A 30
+ENDMDL
+MODEL        3
+REMARK VINA RESULT:    -4.357      1.738      2.362
+REMARK INTER + INTRA:          -7.957
+REMARK INTER:                  -5.371
+REMARK INTRA:                  -2.587
+REMARK UNBOUND:                -2.708
+REMARK SMILES CC(=O)Oc1ccccc1C(=O)O
+REMARK SMILES IDX 5 1 6 2 7 3 8 4 9 5 10 6 4 7 2 8 3 9 1 10 11 11 12 12 13 13
+REMARK H PARENT 13 14
+ROOT
+ATOM      1  C   UNL     1      11.430  22.497  11.347  1.00  0.00     0.145 A 
+ATOM      2  C   UNL     1      11.499  23.689  10.619  1.00  0.00     0.048 A 
+ATOM      3  C   UNL     1      10.333  24.252  10.105  1.00  0.00     0.004 A 
+ATOM      4  C   UNL     1       9.106  23.619  10.307  1.00  0.00     0.001 A 
+ATOM      5  C   UNL     1       9.043  22.417  11.019  1.00  0.00     0.019 A 
+ATOM      6  C   UNL     1      10.208  21.837  11.544  1.00  0.00     0.102 A 
+ENDROOT
+BRANCH   1   7
+ATOM      7  O   UNL     1      12.639  21.972  11.811  1.00  0.00    -0.426 OA
+BRANCH   7   8
+ATOM      8  C   UNL     1      13.340  21.291  10.821  1.00  0.00     0.308 C 
+ATOM      9  O   UNL     1      12.910  20.398  10.104  1.00  0.00    -0.252 OA
+ATOM     10  C   UNL     1      14.747  21.810  10.779  1.00  0.00     0.139 C 
+ENDBRANCH   7   8
+ENDBRANCH   1   7
+BRANCH   6  11
+ATOM     11  C   UNL     1      10.153  20.545  12.277  1.00  0.00     0.339 C 
+ATOM     12  O   UNL     1       9.701  19.490  11.873  1.00  0.00    -0.246 OA
+BRANCH  11  13
+ATOM     13  O   UNL     1      10.673  20.632  13.517  1.00  0.00    -0.478 OA
+ATOM     14  H   UNL     1      11.512  20.130  13.453  1.00  0.00     0.297 HD
+ENDBRANCH  11  13
+ENDBRANCH   6  11
+TORSDOF 4
+BEGIN_RES ASP A 29
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5
+ROOT
+ATOM      1  CA  ASP A  29       9.512  31.798   5.651  1.00  0.00     0.176 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  CB  ASP A  29       8.029  31.534   5.402  1.00  0.00     0.087 C 
+BRANCH   2   3
+ATOM      3  CG  ASP A  29       7.655  31.621   3.941  1.00  0.00     0.044 C 
+ATOM      4 OD1  ASP A  29       8.422  31.136   3.078  1.00  0.00    -0.548 OA
+ATOM      5 OD2  ASP A  29       6.582  32.209   3.656  1.00  0.00    -0.549 OA
+ENDBRANCH   2   3
+ENDBRANCH   1   2
+END_RES ASP A 29
+BEGIN_RES ASP A 30
+REMARK INDEX MAP 3 1 15 2 18 3 19 4 20 5
+ROOT
+ATOM      6  CA  ASP A  30       9.718  32.168   9.444  1.00  0.00     0.176 C 
+ENDROOT
+BRANCH   6   7
+ATOM      7  CB  ASP A  30       8.549  31.585  10.214  1.00  0.00     0.087 C 
+BRANCH   7   8
+ATOM      8  CG  ASP A  30       7.699  32.643  10.805  1.00  0.00     0.044 C 
+ATOM      9 OD1  ASP A  30       8.265  33.573  11.406  1.00  0.00    -0.548 OA
+ATOM     10 OD2  ASP A  30       6.475  32.620  10.611  1.00  0.00    -0.549 OA
+ENDBRANCH   7   8
+ENDBRANCH   6   7
+END_RES ASP A 30
+ENDMDL
