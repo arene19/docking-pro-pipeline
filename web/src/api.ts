@@ -2296,6 +2296,13 @@ export type FirstRunStatus = {
   has_binding_site: boolean;
   /** Active targets a run could place a box on. Optional: an older API omits it. */
   binding_site_targets?: string[];
+  /**
+   * Active targets whose structure file is on this machine. A configured target
+   * is not a downloaded one — `has_targets` reads the config, and a fresh demo
+   * station holds no PDB. Optional: an older API omits it, and the screen must
+   * then promise nothing either way.
+   */
+  structure_targets?: string[];
   has_ligands: boolean;
   ligand_count: number;
   has_results: boolean;
