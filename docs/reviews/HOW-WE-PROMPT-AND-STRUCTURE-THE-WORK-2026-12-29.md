@@ -18,16 +18,17 @@ you and the work.**
    to do" kept beating "get the professor through the first hour".
 2. **The master role costs more than it returns.** The six master chats took 30 % of usage. About
    half of that went on turns that merged no code, started no chat and answered no question of yours.
-3. **It also delayed the one thing that mattered.** You said "Yes, A5 first" at 09:36 on 29 December.
-   A5 was the professor's first hour. It started at 11:05, after you had said it again. It then found
-   two defects that block the beta.
+3. **It also delayed the one thing that mattered, twice.** On 27 December you asked whether anyone had
+   really tested the whole app. That test was put off for 38 hours. On 29 December you said "Yes, A5
+   first" at 09:36, and it started at 11:05, after you had said it again. It then found two defects that
+   block the beta.
 
 ## What to change this week, in order
 
 | # | Change | Why | Effect |
 |---|---|---|---|
 | 1 | **Put the goal at the top of `CLAUDE.md`**: three lines, including what not to work on | Chats cannot aim at what they were not told | Fewer wrong tasks. The largest effect, and the hardest to measure |
-| 2 | **Build the one-command merge gate** the first review asked for | Changes 3 and 4 are unsafe without it | Replaces most of what the master checks by hand |
+| 2 | **Build the one-command merge gate** the first review asked for | Change 3 is unsafe without it | Replaces most of what the master checks by hand |
 | 3 | **Then retire the master.** One chat builds and merges its own work after the gate passes. At most one other chat reviews | See section 3 | Up to 30 % of usage, and hours of waiting |
 | 4 | **Start every chat on the newest model**, and let the app switch if it is flagged | It already switches by itself. Masters are written into the rulebook as Opus 5 | Up to $480 of the $1,620 |
 | 5 | **Use a subagent for anything that only reads** | A session starts about twice as heavy, and a master often may not start one | Perhaps $1 to $5 instead of $12 to $26 for a read-only review |
@@ -45,35 +46,44 @@ Swapping the arrangement in the middle of those would cost more than it saves.
 ## 1. How you prompt
 
 **What you actually send.** Leaving out prompts another chat wrote for you to paste, and text the app
-fills in, I count 617 messages from you since 5 December. The median is **6 words**. All of them
-together come to 6,756 words.
+fills in, I count 691 messages from you since 5 December. The median is **6 words**. All of them
+together come to about 7,900 words.
 
-| Kind of message | Share of 677, including pasted and app text |
+| Kind of message | Share of 751, including pasted and app text |
 |---|---|
-| Approvals, short orders and clicked buttons | 36 % |
-| Goals, questions and real instructions | 27 % |
+| Approvals, short orders and clicked buttons | 34 % |
+| Goals, questions and real instructions | 31 % |
 | "Make a new chat", "hand over", "write me a prompt" | 10 % |
 | "What is left?", "how long?" | 9 % |
 | "Continue", mostly after a limit or a crash | 5 % |
-| The rest: pasted prompts, app text, off-project | 13 % |
+| The rest: pasted prompts, app text, off-project | 12 % |
 
-Since 27 December you wrote about 2,100 words. The chats sent each other about **301,000**. You are
+Since 27 December you wrote about 2,700 words. The chats sent each other about **301,000**. You are
 not the source of the volume.
 
-### One that worked
+### Two that worked
 
 > "Read docs/reviews/00-summary.md and do PR 5 on a new chat"
 
 You sent this form for PRs 2, 4, 5 and 7 of the fix plan on 14 December. The chats that built PRs 5 to
 9 cost **$5 to $11** each and opened their pull requests the same day. All five are merged. It worked
 because a file already held the specification, each task was small, and each chat did one thing. The
-chat you typed it into also wrote the new chat a brief of 760 to 900 words, so eight words from you were
-enough. The later fix batches, on 28
-December, cost $24 to $70 each. That is not like for like: they were larger, and the December 14 pull
-requests then waited up to eight days and needed a separate chat to merge them.
+chat you typed it into added a brief of 760 to 900 words, so a dozen words from you were enough. The
+fix batches of 28 December cost $24 to $70 each. That is not like for like: they were larger, and some
+of the 14 December pull requests waited eight days and needed a separate chat to merge them.
 
-A second good one was "give some ideas and some photos/concepts and well go from there", then "Go with
-A". You asked to see choices before anything was built.
+> "really? we tested every part of the app to see if it works,if the science is good,they work
+> together,they dont crash,stuff like that?" (27 December, 20:58)
+
+**This is the best message in the record.** A chat had just told you that what stood between you and
+selling was a domain, a certificate and some accounts. You doubted it, and you were right. Within a minute
+a chat was running to use the app as a lab would. Then the structure took over. The first master told it
+to wait for the machine, then deferred it, and it was archived. A narrower install test ran the next
+morning, without the app's screens. The rest reached the review agenda in fifth place. The walk you had
+asked for began 38 hours later and found the blockers.
+
+So trust that instinct, and do not let the question go. Asking "has that test run yet?" the next day would
+probably have found the blockers a day sooner.
 
 ### One that cost you
 
@@ -85,14 +95,14 @@ wrote a review agenda, now 1,081 lines, that put the professor's first hour fift
 items ran next, for $43. The first hour started 13 hours after your message. It cost $33 and
 found both beta blockers in under an hour.
 
-It was one of a family. Four times between 27 December 20:52 and 28 December 09:46 you said you had
+It was one of a family. Five times between 27 December 20:52 and 28 December 09:46 you said you had
 usage to spare and asked what else could be done. 28 December became the most expensive day of the
 project, at $1,212 of $3,774. Some of that was well spent: the first review rates two of those sweeps
 as good value. But spare usage is not a reason to start work, because each result still has to be
 checked, and there is one machine to check it on.
 
-The master shares the blame. A good one would have answered: "The beta walk has not been done. I
-suggest only that."
+The master shares the blame. A good one would have answered: "Nobody has walked
+through the app's screens yet, and you asked for that yesterday. I suggest only that."
 
 **The better version:**
 
@@ -108,11 +118,11 @@ you.** You do not need technical detail. When you do have spare usage, add "do n
 
 | You said | How often | What would stop it |
 |---|---|---|
-| Hand over, or make a new chat | 54 messages on 16 days | One task per chat, with the task in a file |
-| Use this model, not that one | 16 on 7 days | Change 4 |
-| "You decide", "whichever is best" | 15 on 8 days | Keep saying it. Add the goal, so there is something to decide by |
-| Explain it simply | 11 on 8 days | Nothing written so far has worked. See below |
-| Stop asking me for permission | on 6 days, 14 to 27 December | Solved. It became a committed rule on 27 December |
+| Hand over, or make a new chat | 60 messages on 16 days | One task per chat, with the task in a file |
+| Use this model, not that one | 21 on 9 days | Change 4 |
+| "You decide", "whichever is best" | 17 on 9 days | Keep saying it. Add the goal, so there is something to decide by |
+| Explain it simply | 13 on 9 days | Nothing written so far has worked. See below |
+| Stop asking me for permission | on 7 days, 14 to 28 December | Mostly solved by a committed rule on 27 December. The last time, the app's own safety check had blocked a merge and a new chat, and no rule can change that |
 
 **An instruction given in a chat dies with that chat.** "Stop asking" had to be repeated for two
 weeks, until it was written into the file every chat loads. Say it once, then say "put that in
@@ -122,7 +132,8 @@ CLAUDE.md".
 that ask for restraint are not. Your own reply limit of "under 6 lines" has loaded into every chat
 since 26 December. Closing replies to you have a median of **236 words with that rule loaded (124
 replies) and 230 without it (535)**. The rulebook line telling chats not to narrate every message did
-no better: 386 words with it, 328 without. For this, try the app's output style setting instead of
+no better: 386 words with it, 328 without. You noticed: "these replies are so long you keep forgeting
+the short reply rule" (28 December, 21:37). For this, try the app's output style setting instead of
 another sentence. I have not tested that.
 
 ## 2. Briefs and handovers
@@ -187,19 +198,19 @@ number in a brief that a command can give. Put the command in.
 
 | What the master's turn achieved | Turns | Cost | Share |
 |---|---|---|---|
-| Only sent messages to other chats | 126 | $140 | 29 % |
+| Only sent messages to other chats | 116 | $127 | 26 % |
 | Started or proposed a chat | 32 | $88 | 18 % |
 | Merged product code | 29 | $65 | 13 % |
 | Merged documents or rules only | 25 | $47 | 10 % |
 | Merged tests or scripts only | 10 | $46 | 10 % |
-| Wrote its own commit or pull request | 22 | $39 | 8 % |
-| Nothing visible | 55 | $23 | 5 % |
-| Answered you | 35 | $20 | 4 % |
+| Answered you | 49 | $43 | 9 % |
+| Wrote its own commit or pull request | 19 | $33 | 7 % |
+| Nothing visible | 53 | $20 | 4 % |
 | Merged something I could not classify | 9 | $12 | 3 % |
 
 Total: **$481 of $1,620**. I would call merging code, starting chats and answering you load-bearing. That
-is **45 %**. About 52 % is messages, paperwork and nothing. Some messages carried real decisions, so
-treat 45 % as a low estimate.
+is **about half**. Another 47 % is messages, paperwork and nothing. Some messages carried real
+decisions, so half is a low estimate.
 
 **What the masters caught.** This is the best argument for keeping one. I searched their 387 messages to
 other chats for a stopped merge and read the matches. The clear cases: #115 would have broken the
@@ -222,8 +233,9 @@ exist without a master.
   makes this one **a card that waits for your click**. It makes the same card again at 10:08 and 10:23.
 - **09:47 to 11:04** MASTER 6 spends $30. Twelve pull requests merge. Two are real fixes from another
   chat. The other ten change only `CLAUDE.md` and review documents.
-- **10:47** You ask for a summary. It opens "**Nothing is wrong with the product**", then lists that no
-  pack has ever been built and installed here. It does tell you to click the card.
+- **10:47** You ask for a summary. It opens "**Nothing is wrong with the product**". It adds that no pack
+  has ever been built and installed here, which is also wrong: #134 records a clean install from a pack
+  the day before. It does tell you to click the card.
 - **11:04** You say "Start A5". By 11:52 there are two confirmed beta blockers.
 
 Every chat followed its rules. The structure produced the delay.
@@ -353,7 +365,7 @@ well than research does, because the parts depend on each other. That describes 
 workers closely.
 
 **Bluntly:** they would find this setup impressive and would not use it. They would look at more than 250 merged
-pull requests and no outside user, and ask why the professor does not have it yet. They would delete most
+pull requests and nobody outside using the app, and ask why the professor does not have it yet. They would delete most
 of the rulebook, keep the reproduce-then-fix habit, write the gate script in an afternoon, and spend
 the rest of the week being the professor.
 
@@ -362,24 +374,30 @@ tests are shown to fail. Keep that, and point it at the product.
 
 ## Where I differ from the first review
 
-I agree with its main conclusions. Three differences:
+I agree with its main conclusions. Four differences:
 
 - **Literature tools:** a small saving, not the main one (section 5).
 - **Subagents:** it does not mention that the 13 December review, its best source of findings, ran on them.
 - **Rule-following:** it said advice cannot be scored. The two brevity rules can, and they had no visible effect.
+- **"Almost nobody uses the product":** true of the app, but one outside request has been served. On 9
+  December you had a chat dock molecules for someone else. It worked from the command line and drew the
+  charts and figures with scripts of its own. It never opened the app's screens. What that person asked
+  for, comparison charts and interaction figures, is real evidence of what a user wants.
 
 ## How I measured this, and what could be wrong
 
 - **Your messages** are the ones the app itself marks as human. Clicks on suggested buttons count as
   messages. Categories come from word patterns and I read the results, so expect a few errors.
+  The first version of this document missed about 75 messages you typed while a chat was still working.
+  The author of the first review spotted that. The counts here include them.
 - **Costs** count each model call once, at Anthropic's published prices. Deleted transcripts are missing.
 - **Master turns** are sorted by their most valuable visible action. A turn that did two things counts once.
 - **"In a message"** means the rule's key words appeared in something the chat received. That includes
   discussion of the rule as well as instructions to follow it.
 - **Context shares** come from how much each call grew, split by the size of what arrived. Fixed text is
   measured at each chat's first call. Good to a few points, not better.
-- **Merge delay** needs a pull request whose creating and merging commands I could both find: 222 of the 257 merged when I
-  measured.
+- **Merge delay** needs a pull request whose creating and merging commands I could both find:
+  222 of the 257 merged when I measured.
 - **The $46, $43 and $33** are whole-chat costs.
 - **I am not neutral.** The master I am reviewing wrote my brief, and the rulebook is loaded in me. This
   review also adds one more document to a project I am telling to write fewer.
