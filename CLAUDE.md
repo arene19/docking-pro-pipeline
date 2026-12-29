@@ -408,8 +408,12 @@ unexamined diffs.
   the user to pick it in the model menu."* Where that refusal comes from is **not
   established**: the text appears in neither `.claude/hooks/` nor the user-level
   `settings*.json`, checked with the control that the same grep over the same paths does
-  find `PreToolUse` in `git_guard.py` and `settings.json`. MASTER 4 attributes it to a
-  PreToolUse hook; that attribution is not re-derived here. When it fires, the owner's
+  find `PreToolUse` in `git_guard.py` and `settings.json`. The `PreToolUse` label is the harness's own
+  label on its error -- the result reads `PreToolUse:mcp__ccd_session_mgmt__set_session_model
+  hook error: Refusing to change ...` -- and not something read out of a configuration file.
+  MASTER 4 supplied that verbatim and withdrew the hook attribution; it also reproduced the
+  absence control independently, confirming that `settings.json`'s only `PreToolUse` key is
+  the git guard and has nothing to do with model changes. When it fires, the owner's
   model menu is the only path — say so, or the next chat reads a committed instruction it
   cannot follow and concludes the tool is broken.
   Decide by the DIFF, not the subject: a chat reviewing pipeline behaviour but editing
@@ -563,6 +567,23 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   reason.** When you explain someone else's result, read their artefact, not yours; when you
   accept a diagnosis of your own error, re-derive the mechanism before writing it down,
   because a cause nobody verified propagates under cover of a conclusion everybody did.
+- **A TRANSCRIPT GREP IS NOT A SECOND SOURCE: the evidence contaminates the corpus you
+  search, and your own checking adds to it.** MASTER 4 searched for a refusal string to learn
+  whether the refusal was specific to its configuration, found it in two transcripts -- its own
+  and this session's -- and was one sentence from reporting a second session independently
+  hitting it. It is in this transcript because **its own message quoting the evidence was
+  delivered into it.** It caught that itself and reported zero genuine occurrences here.
+  Re-derived from this side, and worse than either of us said: the count was 4 when first
+  grepped and **7 four minutes later, inside one turn**, because the verification output is
+  itself written to the transcript as a tool result -- so the number rises as a function of
+  discussing it, and even the "is this a real tool result" classification matches your own
+  grep's output. **Never answer "did session X hit Y" with a count of Y's text.** Grep the
+  CALL RECORD -- `"name":"<tool>","input":{...}` -- which says what that session actually
+  invoked and on what. Here it settles it in one line: every `set_session_model` call in this
+  transcript targets `local_25b4d5b5` (the A6 chat), never `self` and never this session's own
+  id, so this session was never refused and never could have been. Same family as the bullet
+  above, with the laundering done by delivery rather than by writing: a claim arrives, lands in
+  your record, and is then found there by the next search as though it had been discovered.
 - **Writing a claim into a document launders it.** The "per X" that made it checkable is the
   first thing lost. Re-derive it, or carry the attribution in with it.
 - **A tool that encodes a rule concentrates that rule's failures into one place instead of
