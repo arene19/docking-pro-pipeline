@@ -44,6 +44,40 @@ RESCORING_CLAIM = "AI-augmented rescoring"
 VINA_SENTENCE = "Molecular docking was performed with AutoDock Vina using the Arene Docking pipeline."
 
 
+@pytest.fixture(autouse=True)
+def _no_ambient_customer_licence_key(monkeypatch):
+    """Make the licensed half of this file pass off the test issuer, not the machine.
+
+    ``license_manager`` reads ``DOCKING_PRO_LICENSE_KEY`` straight from the
+    environment and a real key wins over the development issuer, by design --
+    its own words are that a real key "always wins, so a test that installs one
+    is never second-guessed by the issuer". This machine has a non-empty one in
+    the main
+    checkout's ``.env``, gitignored and so invisible from a worktree. Nothing
+    auto-loads it into Python, so it reaches a run only from a shell that
+    exported it or sourced that file -- which makes this a fragility rather
+    than a live defect, and worth one line rather than a redesign.
+
+    What it would cost: the tests below set ``DOCKING_PRO_TIER`` and assert the
+    gate state they mean to exercise, so an ambient key cannot make the
+    comparison lie. It would make the LICENSED half pass for the wrong reason
+    -- off the environment instead of the issuer this file names -- while the
+    downgraded half still holds, ``DOCKING_PRO_FORCE_DOWNGRADE`` being checked
+    before any key is read. A test name is a claim about which state it
+    exercises, and that claim is what an ambient key falsifies.
+
+    It fails loudly rather than quietly: both gate states are asserted in-test,
+    so a resolution that changed would take the assertion down with it. That is
+    the whole distinction between this and a false green, and the reason this
+    file is hardened while nothing else is touched.
+
+    ``DOCKING_PRO_TIER`` needs no such line here: every test that depends on a
+    tier sets it with ``monkeypatch.setenv``, which overwrites whatever the
+    environment held, the parametrised academic case included.
+    """
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY", raising=False)
+
+
 def _station(monkeypatch, tmp_path, name: str):
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
     monkeypatch.setenv("DOCKING_PRO_STATION", name)
