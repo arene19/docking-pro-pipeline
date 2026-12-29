@@ -17,8 +17,10 @@ logger = get_logger(__name__)
 DEFAULT_GRID_PADDING = 6.0
 MAX_SAFE_BOX_EDGE_A = 28.0
 OVERSIZED_BOX_MESSAGE = (
-    "docking box edge exceeds {limit:.0f} Å. Confirm a forced grid "
-    "(forced_grid_confirmed) before running; a protein-sized box is not a binding site."
+    "docking box edge exceeds {limit:.0f} Å — a protein-sized box is not a binding site. "
+    "Use the structure's co-crystal ligand, or pick a smaller site. To dock against this box "
+    "anyway, type its centre and size under Setup → Grid & pockets and tick "
+    "\"Use forced grid for this target\" (API: forced_grid_confirmed)."
 )
 
 
