@@ -429,6 +429,10 @@ fixing outside `CLAUDE.md`. Where the draft had to pick wording, the item says w
 9. **CI coverage reads two ways.** "Exactly one" PR merged with Actions working, and
    "#100–~#111 fell in the clear window". I did not settle this, because reading CI history is
    off limits. The draft keeps both.
+   **SETTLED 2026-12-29, and declining to settle it was right: the committed figure was
+   false.** Eight PRs merged with a fully green run on their exact merged head (#5, #10, #104,
+   #106, #107, #108, #109, #110) and #4 is not one of them. The clear-window half holds.
+   `CLAUDE.md` carries the correction.
 
 10. **One rule has already become a check, and its prose did not notice.** "Mount the tree at
     `/app`" says a wrong mount "silently" runs as a customer deployment. `tests/conftest.py`
