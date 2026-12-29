@@ -15,16 +15,18 @@ author hours after merging them.
 
 **Owner rule, 2026-12-28, standing.** The owner does not supervise chats one by one.
 
-- **There are two master chats, and the section below splits the lines between them.**
-  **MASTER 5 — Docking Pro decisions (review line)**, session
-  `local_4cb83369-2c37-4d74-ba25-de03708e9ec6`, and **MASTER 4 — licence & compliance
-  line**, session `local_71d82c69-e4c4-495c-adb2-a8b735b5d562`. Between them they own
-  the work queue, sequencing, which chats exist, who uses the machine, and every merge.
-  The role has moved five times in two days, each time because a chat's context filled:
-  `local_56c59cf9` → `local_b80dfa3c` (MASTER 2) → `local_35a16041` (MASTER 3) →
-  MASTER 5, with MASTER 4 split off from MASTER 3 on 2026-12-29. **An archived session
-  cannot receive messages, so a session id here that is not in `list_sessions` is a dead
-  address: check before you write to one.**
+- **There is ONE master chat: MASTER 6 — Docking Pro, both lines**, session
+  `local_66b04548-96f4-4595-bbf3-6fbe55228d9b`, Opus 5 at extra high. It owns the work
+  queue, sequencing, which chats exist, who uses the machine, and every merge, on both the
+  review line and the licence/compliance line. **The owner merged the two lines back into
+  one on 2026-12-29**, relieving MASTER 5 (`local_4cb83369`, review) and MASTER 4
+  (`local_71d82c69`, licence and compliance) in the same instruction; the subsection below
+  is kept as a closed record of that split and no longer describes how the role works.
+  The role has moved six times in three days, each time because a chat's context filled or
+  the owner re-cut the lines: `local_56c59cf9` → `local_b80dfa3c` (MASTER 2) →
+  `local_35a16041` (MASTER 3) → MASTER 5 + MASTER 4 (split, 2026-12-29) → MASTER 6
+  (merged, 2026-12-29). **An archived session cannot receive messages, so a session id here
+  that is not in `list_sessions` is a dead address: check before you write to one.**
 - **Every other chat reports to the master, not the owner.** Finished, blocked, found a
   defect, needs the machine: `SendMessage` the master. Never put a question to the owner
   that the master can answer.
@@ -57,10 +59,17 @@ author hours after merging them.
 - **This is a committed rule, not a relay.** A chat told of it by another chat checks it
   on `origin/main`. **A rule against relays cannot be lifted by a relay.**
 
-### Two masters, two lines (2026-12-29)
+### Two masters, two lines (2026-12-29) — ENDED the same day
 
-The work split into two lines that do not share files, so there are two masters. **Neither
-merges the other's PRs**, even when the delta looks trivially disjoint.
+**CLOSED RECORD. The owner merged the lines back into one on 2026-12-29; MASTER 6 above is
+the single master.** Nothing in this subsection is a live rule about who merges or who
+staffs what. It is kept for three things that outlived the split and that the Models section
+cites by name: the observed model of MASTER 4, the duplicate-build hazard, and the fact that
+a second merger is a second source of base movement. **A rule here that begins "neither
+master" or "each master" describes an arrangement that no longer exists — do not follow it,
+and do not let it stop you merging.**
+
+The work had split into two lines that did not share files, so there were two masters.
 
 - **MASTER 5 — the review line.** Session `local_4cb83369-2c37-4d74-ba25-de03708e9ec6`,
   Opus 5 at extra high. Took the role on 2026-12-29 from `local_35a16041` (MASTER 3),
@@ -80,8 +89,12 @@ merges the other's PRs**, even when the delta looks trivially disjoint.
   one `main` is a second source of base movement, invisible in your own queue: "only the
   first merge lands on the main each was verified against" now has a cause you did not
   create. Re-check your head against `main` immediately before merging, as ever.
-- A chat reports to the master that started it. Cross-line sequencing goes master to master;
-  neither master asks the owner what the other can answer.
+- A chat reported to the master that started it, and cross-line sequencing went master to
+  master. **SUPERSEDED: with one master there is one address.** Every live chat reports to
+  MASTER 6, whichever master started it, and MASTER 6 may instruct, re-brief, re-model, stop
+  or archive any of them. A chat told by a peer that its old master is gone checks
+  `origin/main` rather than taking the relay — but it does not keep reporting to an id that
+  `list_sessions` no longer shows.
 - **Owner-only items are unchanged and belong to whichever master the owner addresses.** The
   parked pair — the `s3:PutObject` role and the support mailbox/domain — stays parked for
   both.
@@ -91,10 +104,14 @@ merges the other's PRs**, even when the delta looks trivially disjoint.
   `lastActivityAt`, never your own note that you assigned it. The other master's chats do
   not appear in your notes at all, so the duplicate-build hazard this file already records
   is strictly worse with two masters than it was with one.
-- **Neither master re-staffs, re-briefs, re-models, stops or archives the other's chats.**
-  A chat reports only to the master that started it, and takes instruction only from that
-  master. If you believe another master's chat is doing the wrong thing, say so to that
-  master; do not message its worker.
+- **SUPERSEDED, and this is the bullet most likely to strand you: it said neither master
+  re-staffs, re-briefs, re-models, stops or archives the other's chats, and that a chat takes
+  instruction only from the master that started it.** With a single master that rule would
+  leave every inherited chat unmanageable and every inherited worker taking orders from a
+  dead address. MASTER 6 owns them all. The part worth keeping is narrower and still true:
+  **do not hand a task directly to a chat somebody else is briefing** — one chat owns each
+  task, so route it through whoever is briefing that worker, and where that is nobody, take
+  it over explicitly rather than messaging around them.
 - **A worker that finds work on the other line reports it to its OWN master**, which passes
   it master-to-master. A master does not hand a task directly to the other master's worker.
   One hop, always, so that every task has exactly one chat that owns it.
