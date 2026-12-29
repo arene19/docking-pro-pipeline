@@ -120,8 +120,21 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is not on PATH"
 if [[ -z "${MAINTENANCE_END}" ]]; then
   fail "--maintenance-end=YYYY-MM-DD is required: every paid key this cuts needs an update window"
 fi
-source "$(dirname "$0")/lib/maintenance_window.sh"
-MAINTENANCE_END="$(resolve_maintenance_end "${MAINTENANCE_END}")" || exit 2
+# A relative window (+12m) is resolved by the shared helper when this script
+# sits in a checkout. It is sourced CONDITIONALLY because the script is also
+# copied out on its own -- an unconditional source made a missing sibling kill
+# it with exit 1 before any of its own validation ran. A literal date therefore
+# behaves identically with or without the helper, and a relative one says so
+# rather than being reported as a malformed date.
+if [[ -r "$(dirname "$0")/lib/maintenance_window.sh" ]]; then
+  source "$(dirname "$0")/lib/maintenance_window.sh"
+  MAINTENANCE_END="$(resolve_maintenance_end "${MAINTENANCE_END}")" || exit 2
+elif [[ "${MAINTENANCE_END}" == +* ]]; then
+  echo "[release] ERROR: '${MAINTENANCE_END}' is a relative window, and" >&2
+  echo "  scripts/lib/maintenance_window.sh is not beside this script." >&2
+  echo "  Pass a literal YYYY-MM-DD, or run it from a full checkout." >&2
+  exit 2
+fi
 
 if [[ ! "${MAINTENANCE_END}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
    || [[ "$(date -d "${MAINTENANCE_END}" +%Y-%m-%d 2>/dev/null || true)" != "${MAINTENANCE_END}" ]]; then
