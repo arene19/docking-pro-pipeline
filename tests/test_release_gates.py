@@ -272,6 +272,50 @@ def test_smoke_test_image_runs_tests_without_source_mounts() -> None:
                 assert f"def {func}(" in (ROOT / file_part).read_text(encoding="utf-8"), line
 
 
+def _smoke_nodes() -> list[str]:
+    text = (ROOT / "scripts" / "smoke-test-image.sh").read_text(encoding="utf-8")
+    return [line.strip() for line in text.splitlines() if line.strip().startswith("tests/test_")]
+
+
+def _image_shaped_tree(dest: Path) -> Path:
+    """Only what the Dockerfile's runtime stage copies, plus tests/ as the gate mounts it."""
+    runtime = (ROOT / "Dockerfile").read_text(encoding="utf-8").split(" AS runtime", 1)[1]
+    copied = [
+        src
+        for line in runtime.splitlines()
+        if line.startswith("COPY ") and "--from=" not in line
+        for src in line.split()[1:-1]
+    ]
+    assert "src" in copied and "VERSION" in copied, copied
+    for rel in [*copied, "tests"]:
+        source = ROOT / rel
+        if source.is_dir():
+            shutil.copytree(source, dest / rel, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        elif source.is_file():
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, dest / rel)
+    return dest
+
+
+def test_smoke_list_passes_without_a_checkout(tmp_path: Path) -> None:
+    """The gate runs its list inside the shipped image, which has no launchers,
+    Dockerfiles, scripts/ or .env.example. #172 and #187 added tests that read
+    those to a listed module: the suite stayed green in every checkout, and the
+    gate then refused every image, so no customer pack could be built. Nothing
+    said so until somebody next cut a pack. Run the list where it has to pass."""
+    pytest.importorskip("fcntl", reason="the boot tests import the API, which needs fcntl (Linux/macOS)")
+    app = _image_shaped_tree(tmp_path / "app")
+    assert not (app / "scripts").exists() and not (app / ".env.example").exists()
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("DOCKING_PRO_", "PYTEST_"))}
+    env.update(HOME=str(tmp_path), DOCKING_PRO_ROOT=str(tmp_path / "root"), PYTHONDONTWRITEBYTECODE="1")
+    (tmp_path / "root").mkdir()
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "--tb=line", "-p", "no:cacheprovider", *_smoke_nodes()],
+        cwd=app, env=env, capture_output=True, text=True, timeout=300,
+    )
+    assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-2000:]
+
+
 def test_ci_runs_the_release_gate_on_customer_mode_images() -> None:
     ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     jobs = ci["jobs"]

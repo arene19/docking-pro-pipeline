@@ -54,13 +54,12 @@ ship as **Academic**, **Pro**, or **Enterprise** — each unlocks its licensed f
 | OS | Action |
 |----|--------|
 | **Windows** | Double-click **`open.bat`** (or the single **Arene Docking** shortcut it creates) |
+| **Linux / WSL** | `./start-desktop.sh`, or the `.deb` / `.AppImage` / `docking-pro-desktop` binary in `bin/` (tier is set by your pack’s `.env`) |
+| **Mac** | **Browser mode only** for now (no native `.dmg` yet): `./start.sh`, then open **http://127.0.0.1:8000/app**. Do not use `./start-desktop.sh` on Mac — the shipped desktop binary is Linux/Windows. |
 
 If Windows shows **"Open File - Security Warning"** the first time, right-click
 `bin\Arene Docking.exe` → Properties → check **Unblock**, then double-click
 `open.bat` again.
-
-| **Linux / WSL** | `./start-desktop.sh`, or the `.deb` / `.AppImage` / `docking-pro-desktop` binary in `bin/` (tier is set by your pack’s `.env`) |
-| **Mac** | **Browser mode only** for now (no native `.dmg` yet): `./start.sh`, then open **http://127.0.0.1:8000/app**. Do not use `./start-desktop.sh` on Mac — the shipped desktop binary is Linux/Windows. |
 
 The desktop app (Windows/Linux) starts Docker, waits for the UI at
 `http://127.0.0.1:8000/app`, and opens a native window — you do not need to
@@ -77,13 +76,28 @@ open Chrome manually. On Windows, failures are written to `launch.log`.
 
 Then open **http://localhost:8000/app** if the browser did not open automatically.
 
+**If the app asks for an API key**, open `.env` in the install folder and copy the value
+of `DOCKING_PRO_API_KEY` into the box. The key is filled in for you only when the server
+sees the connection as coming from the machine itself; on Docker Desktop (Windows and Mac)
+a browser on the host arrives over Docker's own network instead, so the login card appears.
+It is your install's key — keep it to yourself, and never paste it into an email.
+
 (Optional Streamlit rollback — either edit `.env` to `DOCKING_PRO_UI=streamlit`, or run
 `DOCKING_PRO_UI=streamlit ./start.sh` which **overrides** `.env` for that launch →
 **http://localhost:8501**. The API container still runs on **:8000** (dual-stack).
 Enterprise SSO: also register the Streamlit redirect URI `:8501/oauth2callback` — see
 `docs/SSO_SETUP.md`.)
 
-Press `Ctrl+C` in the terminal (browser mode) or use the desktop quit dialog to stop services.
+**To stop Arene Docking:** use the desktop app's quit dialog (**Stop services**), or run
+this from the install folder — `./stop-desktop.sh` on Mac/Linux/WSL does the same thing:
+
+```bash
+docker compose -f docker-compose.customer.yml down
+```
+
+The `-f` is needed: your pack ships `docker-compose.customer.yml`, so a plain
+`docker compose down` answers `no configuration file provided: not found`. `Ctrl+C` does
+not stop the services either — the launchers start them in the background and exit.
 
 ---
 
@@ -102,11 +116,11 @@ Do **not** set `DOCKING_PRO_LICENSE_SECRET` or `DOCKING_PRO_LICENSE_PRIVATE_KEY`
 
 Pro unlocks GNINA AI rescoring (GPU edition only), tautomer enumeration, P2Rank pocket detection, stereoisomer tools, run comparison, the REST API, the Benchmark / enrichment pack (ROC-AUC, EF, optional redock summary — see `docs/BENCHMARK_PACK.md`), the Medchem / investor pack (slide-ready PDF+ZIP from Results — see `docs/MEDCHEM_PACK.md`), and Library screening presets (demo mini-libraries — see `docs/LIBRARY_PRESETS.md`). The sidebar shows a **Pro** badge when active.
 
-If Pro features appear locked, confirm `.env` contains a valid `DOCKING_PRO_LICENSE_KEY` and restart Arene Docking (`Ctrl+C`, then `./start.sh` again).
+If Pro features appear locked, confirm `.env` contains a valid `DOCKING_PRO_LICENSE_KEY` and restart Arene Docking (stop it as above, then `./start.sh` or `open.bat` again).
 
 ### REST API and production TLS
 
-Pro/Enterprise stacks start the REST API by default (`docking-pro-api` on port **8000**). Streamlit is optional via `docker compose --profile streamlit`.
+Pro/Enterprise stacks start the REST API by default (`docking-pro-api` on port **8000**). Streamlit is optional via `docker compose -f docker-compose.customer.yml --profile streamlit up -d`.
 
 - **Health:** `GET http://localhost:8000/health` → `{"status":"ok"}` (API container healthcheck uses the same path).
 - **UI:** `http://localhost:8000/app` (React SPA served by the API).
@@ -269,12 +283,12 @@ The script loads the new image first (if that fails, nothing changes; GPU instal
 | Desktop app missing | Vendor ships `bin/Arene Docking.exe` (Windows) or Linux `bin/docking-pro-desktop` / AppImage / `.deb`. If those are missing from your pack, contact support — customers should not rebuild Tauri from source. |
 | Windows security warning on launch | Right-click `bin\Arene Docking.exe` → Properties → check **Unblock**, then double-click `open.bat` again. |
 | Windows launch fails | Confirm the pack is in a local path such as `C:\AreneDocking`, then read `launch.log`. `open.bat` is the supported customer launcher; WSL development shortcuts are not customer launchers. |
-| Quit left Docker running | Expected if you chose **Leave running** — run `docker compose down` manually or relaunch and choose **Stop services** |
+| Quit left Docker running | Expected if you chose **Leave running** — run `docker compose -f docker-compose.customer.yml down` from the install folder, or relaunch and choose **Stop services** |
 | App crash / restart loop; logs show `PermissionError` on `workspaces/.api_jobs.json.lock` | Host `workspaces/` (or `runs`/`results`) is root-owned — common if Docker created the folder before your user did. From the pack folder: `sudo chown -R "$USER:$USER" workspaces runs results` (Linux/WSL), then `./start.sh` or `./start-desktop.sh` again. Launchers now `mkdir` these dirs as your user before compose. |
 | WebView2 missing (old Windows) | Install [WebView2 runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) — usually preinstalled on Windows 10+ |
 | First start is slow | **Pre-built image:** seconds after `docker load`. **Source build (dev only):** first compile ~10–20 min. |
 | WSL: permission denied on docker | Run `./start.sh` (auto-fixes) or `sg docker -c './start.sh'` |
-| UI looks stale after update | Restart desktop or `docker compose restart docking-pro-api`. Do **not** use `./refresh.sh` on pre-built customer images (dev bind-mount only). |
+| UI looks stale after update | Restart desktop or `docker compose -f docker-compose.customer.yml restart docking-pro-api`. Do **not** use `./refresh.sh` on pre-built customer images (dev bind-mount only). |
 | ChimeraX export fails | Install UCSF ChimeraX on your computer (optional — docking works without it) |
 
 ---
