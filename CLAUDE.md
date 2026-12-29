@@ -288,6 +288,23 @@ reading files.
   conftest shadows it.
 - **Baselines differ by location:** container main is clean (0 failed); host runs carry
   ~150 known failing names. Never compare one to the other.
+- **A HOST LEG CANNOT SEE THE API LAYER AT ALL, on either side of a comparison.** The host
+  baseline is not a vague "~150 names": it is **154**, audited name-by-name against its
+  traceback in `BASELINE_AUDIT.md` in the user-level tools folder, and **120 of the 154
+  (78 %) are every API-layer test**, failing on `import fcntl` at
+  `src/docking_pro/api/job_store.py:5`. `api/server.py` imports `job_store`, so anything
+  reaching `create_app()` dies at collection. **So a PR touching `server.py`, `job_store.py`,
+  SCIM, desktop-auth or station-access cannot be turned red by a host run** — it is passed
+  blind, and the audit names PRs that were. Verified on current main rather than taken from
+  the 2026-12-21 list: `python -c "import fcntl"` raises here (control: `json` imports),
+  `job_store.py:5` still imports it, and `server.py` still imports `job_store`.
+  **Place a host failure before calling it a finding** — `grep -n '<test name>'` over that
+  audit, which names all 154 with their cause. The list is a list as of `85cd075`, so a name
+  in it makes the cause a candidate, not a certainty; the mechanism is what does not go
+  stale, and it is one line to re-check. MASTER 4 reported
+  `test_license_status.py::test_client_config_exposes_license_notice` failing on `8e6a866`
+  and identically on its own branch; it is category A of that audit, and "identical on both
+  branches" is exactly what an unrunnable import predicts. **Closed in one grep, not filed.**
 - From Git Bash, `docker exec -e VAR=/path` is mangled unless **both** `MSYS_NO_PATHCONV=1`
   and `MSYS2_ARG_CONV_EXCL='*'` are set. **They then suppress conversion for every
   argument**, so the host side of a `docker cp` or `-v` must convert itself with
@@ -446,6 +463,15 @@ unexamined diffs.
   `get_session`, NOT `list_sessions`: a list entry carries no model field at all**, so "I
   checked the list" is a check that cannot fail. `effort` is a separate argument and was
   honoured on all three starts above; it is still not inherited, so still pass it.
+  **A READING TAKEN RIGHT AFTER A START DOES NOT ESTABLISH WHAT THE SESSION WILL RUN ON**, so
+  do not treat that check as settling the question — only as catching a drop at the start.
+  A6 has now been read three times by two chats: `claude-opus-5-6` at 23:39Z by this line,
+  `claude-opus-5` at 00:25Z by this line, `claude-opus-5` at 00:44Z by MASTER 4. One tool,
+  one session, two answers, and the 5.6 reading is the lone outlier of the three. **The
+  stronger statement is about `get_session`, not about either model**: a field that changes
+  under a session nobody re-modelled cannot be the thing you rely on. Re-read it later too,
+  and when it matters, say which reading at which time rather than "the session is on X".
+  MASTER 4's catch, on a check this line had committed and not followed through.
 
   **That check is necessary and NOT sufficient, so do not write it down as settled.**
   Three separate attempts put MASTER 4 on 5.6 — the `start_session` argument, a
