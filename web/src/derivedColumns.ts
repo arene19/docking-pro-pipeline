@@ -66,7 +66,7 @@ export const DERIVED_COLUMNS: DerivedColumnMeta[] = [
     units: "",
     sort: "none",
     caption:
-      "Pose_Validity_Failures names the checks the top-ranked pose failed, semicolon-separated, and is blank when none failed. Where a check could not be run it is listed as 'not checked: <name>' rather than omitted, so a gap in what was verified is visible on the row itself.",
+      "Pose_Validity_Failures names the checks the top-ranked pose failed, semicolon-separated as 'failed: <name>', and is blank when none failed. Where a check could not be run it is listed as 'not checked: <name>' rather than omitted, so a gap in what was verified is visible on the row itself.",
     numeric: false,
   },
   {

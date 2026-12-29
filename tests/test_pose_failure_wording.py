@@ -99,3 +99,43 @@ def test_the_figure_caption_prints_a_failed_check_as_a_failure() -> None:
     assert caption is not None
     assert f"BadPose* (failed: {_CLASH_LABEL})" in caption
     assert f"BadPose* ({_CLASH_LABEL})" not in caption
+
+
+def test_the_csv_cell_prints_a_failed_check_as_a_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The exported cell says which half of it is a failure and which a gap.
+
+    ``Pose_Validity_Failures`` listed failures bare while prefixing skips with
+    "not checked: ", so inside one column the reader was handed the polarity of
+    one kind of entry and had to supply the other's. The file's header comments
+    do say the column names the checks that failed, but a cell is read twenty
+    rows down in Excel, with those comments scrolled off or dropped by whatever
+    imported the file — so the cell is read here the same way, through
+    ``comment="#"``, which is exactly what strips them.
+    """
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    from docking_pro.paths import clear_paths_cache, get_project_root
+
+    get_project_root.cache_clear()
+    clear_paths_cache()
+
+    from docking_pro.export.derived_columns import add_derived_columns
+    from docking_pro.export.report_export import export_csv_bytes
+
+    frame = _failing_frame()
+    frame["MW"] = 180.2
+    frame["LogP"] = 1.2
+    frame.loc[0, POSE_VALIDITY_CHECKS_COLUMN] = encode_checks(
+        {"pose_parsed": True, "internal_clash": False, "receptor_clash": None}
+    )
+    # export_csv_bytes writes the frame it is handed; the derived columns are
+    # added upstream, so the export path is only exercised by deriving first.
+    csv_text = export_csv_bytes(add_derived_columns(frame)).decode("utf-8")
+    table = pd.read_csv(io.StringIO(csv_text), comment="#")
+
+    cell = str(table.loc[0, "Pose_Validity_Failures"])
+    assert cell == (
+        f"failed: {_CLASH_LABEL}; "
+        f"not checked: {CHECK_LABELS['receptor_clash']}"
+    )
