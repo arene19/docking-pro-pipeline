@@ -128,13 +128,25 @@ The work had split into two lines that did not share files, so there were two ma
 - **AN UNTRACKED, GITIGNORED FILE LIVES ONLY IN THE MAIN CHECKOUT, AND EVERY CHAT WORKS IN A
   WORKTREE — SO "IT IS ABSENT ON THIS MACHINE" IS A CONCLUSION NO WORKTREE CAN SUPPORT.**
   `git worktree add` copies no untracked file, so a gitignored path is missing from your tree
-  **correctly** while the machine still has it. On 2026-12-29 two masters concluded that
-  `vendor.env` was absent here, and one made it load-bearing: *"no paid-tier pack can be
-  assembled here at all, by anyone, until the owner puts the private signing half in place."*
-  It reported checking **both plausible paths**, which made the wrong conclusion read as
-  thorough — both paths were inside its own worktree. The file is at
-  `C:/Users/Admin/AppData/Local/DockingProBuild/repo/vendor.env`, 330 bytes, untracked,
-  `.gitignore:57`, and it sets `DOCKING_PRO_LICENSE_PRIVATE_KEY` to a non-empty 44-character
+  **correctly** while the machine still has it. **And the worktrees-only mandate above is what
+  GUARANTEES that wrong answer:** the rule that keeps this project safe puts every chat in
+  precisely the one tree a gitignored file cannot be in, so this is a guard producing a false
+  negative in every session that obeys it, not a chat being careless — the same shape as the
+  queue-ticket and relay bullets, where an instruction in this file points you at the wrong
+  thing. *MASTER 4's framing, and the sharpest statement of it anyone reached.* On 2026-12-29
+  two masters concluded `vendor.env` was absent here, and **the probes were weaker than this
+  file first said** — each self-reported, and the two accounts agree, which makes them two
+  sources rather than two readings of one. MASTER 4's was a **single bare `test -f vendor.env`
+  with its own worktree as the working directory**, from which it wrote *"no paid-tier pack can
+  be assembled here at all, by anyone, until the owner puts the private signing half in place"*
+  — one directory of instrument behind a sentence claiming a machine, which is
+  *the pathspec is part of the instrument* in its plainest form, with no thoroughness about it
+  to redeem. MASTER 5's checked **two** paths, both inside or beside its own worktree and
+  neither the main checkout, which is what made a wrong answer read as thorough. *This file
+  credited the two-path probe to MASTER 4 until MASTER 4 corrected it and asked for the version
+  that reads worse for it; MASTER 5 independently confirmed the probe was its own.* The file is
+  at `C:/Users/Admin/AppData/Local/DockingProBuild/repo/vendor.env`, 330 bytes, untracked,
+  `.gitignore` 13/14/57, and it sets `DOCKING_PRO_LICENSE_PRIVATE_KEY` to a non-empty 44-character
   value beside `DOCKING_PRO_UPDATE_PRIVATE_KEY`. **Verified by variable name and value *length*
   only, and nobody has shown that key mints a valid licence — do not upgrade this to "paid-tier
   packs build here".** Ask the main checkout, never only your own tree:
@@ -142,6 +154,13 @@ The work had split into two lines that did not share files, so there were two ma
   run: the same probe reports a real absence for `vendor.env.NOPE`, and `vendor.env.example` —
   tracked, so present in both trees — proves a worktree probe can find a file at all, which is
   what makes the `vendor.env` absence a fact about the tree rather than a broken instrument.
+  **And `git check-ignore` cannot rescue you either, because it is unavailable from where the
+  rule puts you:** run from a worktree against the main checkout's path it answers
+  `fatal: … is outside repository at …/.claude/worktrees/<name>`, so even the ignore-status
+  check is out of reach. Controls, both run: the same command answers normally for a path
+  *inside* the worktree (`.gitignore:14:vendor.env.*`) and from the main checkout
+  (`.gitignore:57:vendor.env`), so the `fatal` is the worktree boundary and not a broken
+  invocation. *MASTER 4's discriminator; verified here.*
 - **AND IT IS NOT ONE FILE: THE MAIN CHECKOUT IS A PROVISIONED ENTERPRISE INSTALL, INVISIBLE
   FROM EVERY WORKTREE.** The bullet above was written about `vendor.env` and was itself too
   narrow — the same `.gitignore` hides the installed licence too. It names `vendor.env` at
@@ -161,7 +180,13 @@ The work had split into two lines that did not share files, so there were two ma
   that either one mints or verifies anything. *`.gitignore` line numbers from `local_fa8568ad`,
   which had all three where this file had said only 57; the enterprise install found here.*
 - **AND THE ONE PLACE THE PAID-TIER MINT WORKS IS THE ONE PLACE THE RULE ABOVE FORBIDS.**
-  `scripts/update-customer.sh` sources it by **relative path** — `if [[ -f vendor.env ]]` then
+  **All three licence scripts** source it by **relative path**, so this is the pattern and not
+  one script's quirk: `scripts/update-customer.sh:216`, `scripts/release.sh:147` and
+  `scripts/generate-customer-license.sh:64` each test `[[ -f vendor.env ]]` and `source
+  vendor.env` with no prefix, and `grep -cE 'REPO_ROOT|SCRIPT_DIR|BASH_SOURCE'` over the first
+  two returns **0** — there is no repo-root idiom in them to have been forgotten. *`release.sh`
+  spotted by MASTER 5; enumerated and controlled here.* Taking `update-customer.sh` as the
+  worked example: it sources it by relative path — `if [[ -f vendor.env ]]` then
   `source vendor.env`, with no `SCRIPT_DIR` or repo prefix — so it resolves against the working
   directory. From a worktree that `-f` test is false, **the source is skipped in silence**, and
   the `-z` guard two blocks later fails with *"set `DOCKING_PRO_LICENSE_PRIVATE_KEY` in
