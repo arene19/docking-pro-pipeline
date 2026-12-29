@@ -2294,6 +2294,8 @@ export type FirstRunStatus = {
   suggested_step: number;
   has_targets: boolean;
   has_binding_site: boolean;
+  /** Active targets a run could place a box on. Optional: an older API omits it. */
+  binding_site_targets?: string[];
   has_ligands: boolean;
   ligand_count: number;
   has_results: boolean;

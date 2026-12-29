@@ -28,6 +28,7 @@ import {
 } from "../runConfig";
 import { JOB_NOT_FOUND, useAppState } from "../state";
 import { parseSmilesPaste } from "../ligandPaste";
+import { entryHasBindingSite, siteIsCocrystalOnly } from "../bindingSite";
 import { NoStationText } from "../components/NoStationNotice";
 
 const MAX_LIGANDS = 20;
@@ -84,16 +85,6 @@ function guidedDocking(isProPlus: boolean, gninaAvailable: boolean): DockingForm
 
 function guidedWorkflow(isProPlus: boolean): WorkflowForm {
   return { ...FAST_WORKFLOW, run_enable_plip: isProPlus };
-}
-
-function entryHasBindingSite(entry: Record<string, unknown> | undefined): boolean {
-  if (!entry) return false;
-  const center = entry.force_center;
-  const size = entry.force_size;
-  if (Array.isArray(center) && Array.isArray(size) && center.length >= 3 && size.length >= 3) {
-    return true;
-  }
-  return entry.selected_pocket != null;
 }
 
 function siteSummary(entry: Record<string, unknown> | undefined): string {
@@ -311,7 +302,13 @@ export function FirstRunPage() {
     ? ((master?.receptors || {})[primaryTarget] as Record<string, unknown> | undefined)
     : undefined;
   const ligandCount = activeLigandNames(master || {}).length;
-  const focusedHasSite = entryHasBindingSite(primaryEntry);
+  const serverSiteTargets = status?.binding_site_targets;
+  const focusedHasSite = entryHasBindingSite(primaryEntry, primaryTarget, serverSiteTargets);
+  const focusedSiteIsCocrystal = siteIsCocrystalOnly(
+    primaryEntry,
+    primaryTarget,
+    serverSiteTargets,
+  );
   const appliedPocketId =
     primaryEntry?.selected_pocket == null ? null : Number(primaryEntry.selected_pocket);
   // 13#1: pockets detected for another station or target are never offered
@@ -1347,6 +1344,14 @@ export function FirstRunPage() {
           <p>
             <strong>Site:</strong> {siteSummary(primaryEntry)}
           </p>
+          {focusedSiteIsCocrystal && (
+            <p className="muted">
+              This structure was solved with{" "}
+              <strong>{String(primaryEntry?.native_ligand_resname || "a bound molecule")}</strong>{" "}
+              in it, so the search box is placed where that molecule sits — an observed site, not a
+              prediction. Continue; only look for a pocket if you want to dock somewhere else.
+            </p>
+          )}
           {pockets.length > 0 && (
             <p className="muted">
               Detected {pockets.length} pocket(s)
