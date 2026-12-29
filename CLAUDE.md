@@ -125,6 +125,49 @@ The work had split into two lines that did not share files, so there were two ma
 ## Git
 
 - **Worktrees only.** Never the main checkout. `.claude/worktrees/<name>` or the scratchpad.
+- **AN UNTRACKED, GITIGNORED FILE LIVES ONLY IN THE MAIN CHECKOUT, AND EVERY CHAT WORKS IN A
+  WORKTREE — SO "IT IS ABSENT ON THIS MACHINE" IS A CONCLUSION NO WORKTREE CAN SUPPORT.**
+  `git worktree add` copies no untracked file, so a gitignored path is missing from your tree
+  **correctly** while the machine still has it. On 2026-12-29 two masters concluded that
+  `vendor.env` was absent here, and one made it load-bearing: *"no paid-tier pack can be
+  assembled here at all, by anyone, until the owner puts the private signing half in place."*
+  It reported checking **both plausible paths**, which made the wrong conclusion read as
+  thorough — both paths were inside its own worktree. The file is at
+  `C:/Users/Admin/AppData/Local/DockingProBuild/repo/vendor.env`, 330 bytes, untracked,
+  `.gitignore:57`, and it sets `DOCKING_PRO_LICENSE_PRIVATE_KEY` to a non-empty 44-character
+  value beside `DOCKING_PRO_UPDATE_PRIVATE_KEY`. **Verified by variable name and value *length*
+  only, and nobody has shown that key mints a valid licence — do not upgrade this to "paid-tier
+  packs build here".** Ask the main checkout, never only your own tree:
+  `MAIN="$(git rev-parse --git-common-dir)/.." && ls -la "$MAIN/vendor.env"`. Controls, both
+  run: the same probe reports a real absence for `vendor.env.NOPE`, and `vendor.env.example` —
+  tracked, so present in both trees — proves a worktree probe can find a file at all, which is
+  what makes the `vendor.env` absence a fact about the tree rather than a broken instrument.
+- **AND THE ONE PLACE THE PAID-TIER MINT WORKS IS THE ONE PLACE THE RULE ABOVE FORBIDS.**
+  `scripts/update-customer.sh` sources it by **relative path** — `if [[ -f vendor.env ]]` then
+  `source vendor.env`, with no `SCRIPT_DIR` or repo prefix — so it resolves against the working
+  directory. From a worktree that `-f` test is false, **the source is skipped in silence**, and
+  the `-z` guard two blocks later fails with *"set `DOCKING_PRO_LICENSE_PRIVATE_KEY` in
+  vendor.env to sign <tier> keys"* — an error that names the variable and therefore reads as
+  *your vendor.env is incomplete*, when the truth is *there is no vendor.env in this directory*.
+  **Three records state the cause as a missing key or an owner block. The cause is a `cd`** —
+  different blockers with different fixes, and the second sends the owner a request for
+  something they have already supplied. **And the question those records were raised against
+  did not need the key at all:** #237 closed A3's two-tier render by arming an in-process
+  Ed25519 issuer in `conftest` and taking the tier away again with
+  `DOCKING_PRO_FORCE_DOWNGRADE=1`, both renderings going through the real `TierManager` and the
+  production verifier — so *"no licence key on this machine"* had been blocking a test that
+  never required one. **State the unit, because all three of those records got it wrong in a
+  different place:** what remains unperformed is a pack assembled with a **vendor-signed**
+  paid-tier key, and a run against a key a real customer holds. Neither is the two-tier render,
+  and neither is blocked by the key being absent, because it is not. **Do not solve it by copying a private signing key into a worktree:**
+  `scripts/check_release_secrets.py` exists to keep that value out of packs, and spreading it is
+  the owner's call, not a convenience. The academic path needs no key at all — the tier branch
+  is `if [[ "${tier}" == "academic" ]]`, writing `.env` with no `DOCKING_PRO_LICENSE_KEY`, and
+  the `--maintenance-end` requirement is gated on
+  `[[ "${ALL_TIERS}" -eq 1 || "${CUSTOMER_TIER}" != "academic" ]]` — so **an Academic pack
+  builds from a worktree today, with nothing from the owner.** *Academic path found by MASTER 4
+  and re-derived by MASTER 5; the file's presence, the relative-path sourcing and the silent
+  skip were derived here.*
 - **Never `git stash`.** The stack is shared across every worktree.
 - **Merge commits only:** `gh pr merge --merge`. Never squash, never rebase.
 - **Never force-push. Never `--delete-branch`. Never delete a branch.**
