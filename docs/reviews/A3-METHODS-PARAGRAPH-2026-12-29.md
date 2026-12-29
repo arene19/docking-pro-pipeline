@@ -236,7 +236,7 @@ nothing expired.
 supplied this trigger and states plainly that it did not run it.* Nor did this session: there
 is **no licence key installed on this machine**, so the GNINA-licensed side cannot be
 produced here, and minting a key needs the private signing half in `vendor.env`, which is
-owner-only. **[Corrected 2026-12-29 — see the correction block near the top of this file: the private half IS on this machine, in the main checkout only, and the two-tier render was performed in #237 without any vendor key. This paragraph is kept as the record of what was believed when the finding was filed.]** Both halves of the mechanism are read code plus one substituted seam; **the
+owner-only. **[Corrected 2026-12-29 — BOTH halves of this sentence are false, not just the minting half. The private signing half IS on this machine, in the main checkout only; and so is an installed licence — that `.env` sets `DOCKING_PRO_TIER=enterprise` with a non-empty 148-character `DOCKING_PRO_LICENSE_KEY`. Both files are gitignored, so neither reaches any worktree, which is why four chats read them as absent. The two-tier render was performed in #237 anyway, with no vendor key. Nobody has shown either value mints or verifies anything. See the correction block near the top of this file; this paragraph is kept as the record of what was believed when the finding was filed.]** Both halves of the mechanism are read code plus one substituted seam; **the
 end-to-end two-tier run is still unperformed** and a fix must carry it. MASTER 4 also noted
 the correct falsifier: if the paragraph turned out to read a recorded engine rather than
 calling `is_feature_enabled`, this case would evaporate. It does call it — `_resolve_scoring_engine`

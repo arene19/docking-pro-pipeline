@@ -142,6 +142,24 @@ The work had split into two lines that did not share files, so there were two ma
   run: the same probe reports a real absence for `vendor.env.NOPE`, and `vendor.env.example` —
   tracked, so present in both trees — proves a worktree probe can find a file at all, which is
   what makes the `vendor.env` absence a fact about the tree rather than a broken instrument.
+- **AND IT IS NOT ONE FILE: THE MAIN CHECKOUT IS A PROVISIONED ENTERPRISE INSTALL, INVISIBLE
+  FROM EVERY WORKTREE.** The bullet above was written about `vendor.env` and was itself too
+  narrow — the same `.gitignore` hides the installed licence too. It names `vendor.env` at
+  **13, 14 and 57** (15 is `!vendor.env.example`) and `.env` at **7, 8 and 55** (9 is
+  `!.env.example`), so **both** live only in
+  `C:/Users/Admin/AppData/Local/DockingProBuild/repo/` and neither reaches a worktree. That
+  `.env` sets `DOCKING_PRO_TIER=enterprise` with a **non-empty 148-character**
+  `DOCKING_PRO_LICENSE_KEY` — read as a length, never as a value. **So "there is no licence key
+  installed on this machine" is false as well**, and that sentence has now been written into
+  the record by three chats and then *defended* by a fourth, each of them looking from a
+  worktree and each of them right about the tree they were in. The distinction that defence
+  rested on is sound and worth keeping — an installed customer licence and the vendor signing
+  half are different things — it simply turns out **both are present**. Before writing that this
+  machine lacks a licence, a key, a signing half or a tier, ask the main checkout:
+  `MAIN="$(git rev-parse --git-common-dir)/.." && ls -la "$MAIN/.env" "$MAIN/vendor.env"`.
+  **Still not established, and nobody may upgrade it:** that neither value is a placeholder, and
+  that either one mints or verifies anything. *`.gitignore` line numbers from `local_fa8568ad`,
+  which had all three where this file had said only 57; the enterprise install found here.*
 - **AND THE ONE PLACE THE PAID-TIER MINT WORKS IS THE ONE PLACE THE RULE ABOVE FORBIDS.**
   `scripts/update-customer.sh` sources it by **relative path** — `if [[ -f vendor.env ]]` then
   `source vendor.env`, with no `SCRIPT_DIR` or repo prefix — so it resolves against the working
@@ -406,6 +424,19 @@ reading files.
 
 ## Merging
 
+- **WHO MERGES: A WORKER MAY MERGE ITS OWN VERIFIED PR WHEN IT IS THE ONLY ONE OPEN; THE
+  MASTER MERGES WHENEVER TWO OR MORE ARE.** Two committed rules were in conflict and a worker
+  was right to say so: *Who decides* gives the master **every merge**, while this section's
+  standing authorisation (owner, widened 2026-12-28) tells every chat to *verify, merge,
+  report* without asking. `local_fa8568ad` merged #237 under the second while a master message
+  saying "open it and tell me, I merge" was still queued to it, then argued that **a relay
+  cannot lift a committed rule** and asked for the answer to land here instead. It lands here.
+  The reason the master owns merges is **batching** — the bullet below, that only the first
+  merge lands on the main each PR was verified against — and that reason does not exist when
+  there is exactly one open PR. So run `gh pr list --state open` before you merge. **One open
+  PR, yours, verified: merge it and report.** Two or more, or any you did not open: the
+  master's, who batches by file-disjoint groups. A master that says "I merge" while nothing
+  else is open is adding a round trip and contradicting this file — so do not say it.
 - **Verify a batch merged together, before merging any of them** — only the first merge
   lands on the main each was verified against. Batch by file-disjoint groups.
 - **Check disjointness by building the tree, not by reading**, after `git fetch origin`
@@ -636,6 +667,19 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   - **`ls` the directory before concluding a named file is absent** — `cat` of a guessed
     path is silent for a wrong name and a real absence alike.
   - A **fixed-string grep over wrapped Markdown** cannot match; `tr '\n' ' '` first.
+  - **AND FLATTENING IS NOT ENOUGH ON A WORKING COPY: `core.autocrlf` LEAVES CR BYTES, WHICH
+    `tr '\n' ' '` DOES NOT STRIP.** A phrase crossing a line break then carries a stray `\r`
+    inside it and cannot match, and that miss is indistinguishable from a correct negative —
+    the same failure as the bullet above with the wrapping supplied by **bytes** instead of by
+    layout. Verified on a phrase proved to span a wrap: over the working copy of a
+    `docs/reviews/` file (270 CR bytes, its blob 0) the sweep reads **0** without `tr -d '\r'`
+    and **1** with it, while `git show` output reads **1** either way because it is normalised.
+    **So every sweep in this file is safe as written, because they all go through `git show`** —
+    the hazard belongs to anyone who points the same pipeline at a file on disk, which is the
+    obvious adaptation. Put `tr -d '\r'` first whenever the input is a working copy. *Found by
+    `local_fa8568ad` on its own fix; re-derived here after a first attempt that read 1/1/1
+    because the phrase it chose did not cross a break — the no-signal-in-the-sample guard,
+    drawn twice in one session by the chat writing this line.*
   - **"Absent" is a fact about the run, not a gap in the record.** When a probe reports a
     tool missing, say what runs *in its place* before calling it a reporting gap — a host
     `ImportError` branch silently protonates with OpenBabel and rebuilds no residues, so a
