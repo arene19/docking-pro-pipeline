@@ -567,12 +567,31 @@ docked rigidly is the one that cannot continue.
 
 ## Reproducing any of this
 
-The pack, both legs and the two runs are on this machine under
-`~/a5-2c4e2e0b/` (WSL) and were installed to `C:\AreneDocking\…`, both removed at the end
-of the walk. Everything above is reproducible from `5a71f6c` with
-`./scripts/update-customer.sh 1.0.4 --tier=academic` on a Linux filesystem; the pose
-finding needs only a docked PDBQT from a flexible run and
-`check_pose_from_pdbqt(path, reference_smiles=…)`.
+**F11 reproduces from this repository in one command**, so it does not depend on
+anything left on this machine. `docs/reviews/a5-pose-validity-repro/` holds the unmodified
+flexible-docked pose from `run_20261229_112804` and a script that runs the checker over it
+twice, as docked and with the flexible-residue blocks removed:
+
+```bash
+docker run --rm -v "$PWD:/w:ro" -w /w docking-pro:1.0.4 \
+    python docs/reviews/a5-pose-validity-repro/reproduce.py
+```
+
+```
+aspirin_flexible_docked.pdbqt: 18 BEGIN_RES blocks
+as docked …            valid=False  pose_parsed=False, every other check None
+                       notes=('PoseBusters could not make chemical sense of the pose: all_atoms_connected',)
+ligand atoms only …    valid=True   bond_lengths/bond_angles/internal_clash/aromatic_ring_flatness/
+                                    non_aromatic_ring_puckering/double_bond_flatness all True
+```
+
+(The control's `receptor_clash` and `inside_grid_box` read `None` here because the script
+passes no receptor or box — those two are what the *rigid end-to-end run* showed passing.)
+
+The pack, both legs and the two runs were on this machine under `~/a5-2c4e2e0b/` (WSL) and
+installed to `C:\AreneDocking\…`, all removed at the end of the walk. The rest is
+reproducible from `5a71f6c` with `./scripts/update-customer.sh 1.0.4 --tier=academic` on a
+Linux filesystem.
 
 ---
 
