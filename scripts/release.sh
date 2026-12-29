@@ -43,7 +43,7 @@ usage() {
 Usage:
   release.sh VERSION [--channel stable|beta] [--dry-run] [--skip-verify]
              [--notes-url URL] [--message TEXT] [--download-url URL]
-             [--maintenance-exempt] [--maintenance-end YYYY-MM-DD]
+             [--maintenance-exempt] [--maintenance-end YYYY-MM-DD|+12m]
   release.sh --promote VERSION [--dry-run]
   release.sh --pull [--channel stable|beta] [--dry-run]
 
@@ -118,7 +118,7 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is not on PATH"
 # cutting a paid release with no window waits through the whole verify step to be
 # told something that was knowable before anything started.
 if [[ -z "${MAINTENANCE_END}" ]]; then
-  fail "--maintenance-end=YYYY-MM-DD is required: every paid key this cuts needs an update window"
+  fail "--maintenance-end=YYYY-MM-DD is required (a relative window such as +12m is accepted): every paid key this cuts needs an update window"
 fi
 # A relative window (+12m) is resolved by the shared helper when this script
 # sits in a checkout. It is sourced CONDITIONALLY because the script is also
