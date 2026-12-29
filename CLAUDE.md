@@ -622,6 +622,13 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   coincidence is what makes it dangerous rather than obvious. **Any line-ending claim in this
   repo is a claim about bytes**, and CRLF has already cost it a silent `sed` no-op, several
   refused patch anchors, and this.
+  **Name the coincidence, not just the degeneration: the next wrong number will not be
+  249.** A number appearing twice is not a second reading. This is *agreement is not
+  corroboration* with the agreement supplied by **numeric accident** rather than by a source
+  — and it is the harder form, because a reviewer scanning the work sees the same figure in
+  two places and takes it as confirmation, which is exactly what it is not. The question to
+  ask of a repeated number is which **quantity** each instance measured, not whether they
+  match. *`local_5734b7cf`'s framing, and it ranked this misfire above both of its own.*
 - **A check can be SOUND AND NARROWER than the sentence it supports** — the instrument is
   not broken and is not aimed at the wrong quantity, it is aimed at too small a sample, so
   every control passes and the conclusion still overreaches. Three in one hour on
