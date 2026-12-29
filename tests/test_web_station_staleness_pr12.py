@@ -87,11 +87,27 @@ def test_wizard_config_and_status_are_owned_by_a_station() -> None:
     refresh = src[src.index("async function refresh()") :]
     refresh = refresh[: refresh.index("\n  }\n")]
     # #277 gave refresh() a return type (Promise<FirstRunStatus | null>), so its bare
-    # `return;` statements became `return null;`. The guard itself is unchanged and
-    # still runs before both setters, which is what this test is for; only the
-    # literal moved. A string-literal conformance test pins the spelling as well as
-    # the behaviour, so a return-type change reads here as a missing guard.
-    guard = refresh.index("if (stationRef.current !== sid) return null;")
+    # `return;` statements became `return null;` and #280 chased the literal. Match
+    # the guard's own CONDITION and loosen only its return, so a future refactor of
+    # the return does not read here as a missing guard while a deleted guard still
+    # does. Survives `return;`, `return null;`, `return undefined;` and a braced body.
+    #
+    # DO NOT loosen this to a bare `return(\s+null)?;` -- that regex CANNOT FAIL.
+    # Derived by local_75a2d1cc and reproduced here independently, by deleting the
+    # real guard line from FirstRunPage.tsx and running three forms over the mutant:
+    #
+    #   form             real main   guard deleted
+    #   bare literal     PASS        ERROR (substring not found)
+    #   `return(\s+null)?;`  PASS    PASS        <- false green
+    #   the regex below  PASS        FAIL
+    #
+    # The bare return pattern matches the function's OWN first line,
+    # `if (!stationId) return null;`, which also precedes setStatus, so the ordering
+    # assertion below is satisfied by a line that has nothing to do with staleness
+    # and the real guard can be deleted with the test still green.
+    m = re.search(r"if \(stationRef\.current !== sid\)\s*\{?\s*return[^;]*;", refresh)
+    assert m, "the station-changed guard is gone from refresh()"
+    guard = m.start()
     assert guard < refresh.index("setStatus(st)") and guard < refresh.index("setMaster(cfg.master)")
 
 
