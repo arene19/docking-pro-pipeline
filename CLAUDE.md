@@ -81,16 +81,29 @@ several rules here were broken by their own author hours after merging them.
     `docker compose -f docker-compose.customer.yml config | grep '^name:'` and stop on
     `name: repo` (control: a worktree prints its own folder name). Never print the whole
     config: it contains the licence key.
-- **PAID-TIER PACKS ARE NOT BUILT OR VERIFIED ON THIS MACHINE. STOP RE-DERIVING IT.** Owner
-  decision 2026-12-27, reaffirmed 2026-12-29 and extended to paid-tier pack verification:
-  the Windows box is not the release box. (That decision went uncommitted for a time and
-  four chats re-derived the question: **an owner decision that is not in the tracked tree is
+- **RELEASES ARE NOT CUT ON THE WINDOWS BOX. STOP RE-DERIVING IT** — but do not restate that
+  as "nothing paid-tier has ever been built here", which is false. Owner decision 2026-12-27,
+  reaffirmed 2026-12-29: the Windows box is not the release box. (It went uncommitted for a
+  time and four chats re-derived it: **an owner decision that is not in the tracked tree is
   not one the next chat can read.**)
-  - *"No pack has been assembled here with a vendor-signed paid-tier key"* is **expected and
-    correct**, not a defect, not a gap in coverage, and not something to file; the same goes
-    for a run against a key a real customer holds. The two-tier render is a different thing
-    and is covered: #237 arms an in-process Ed25519 issuer in `conftest` and takes the tier
-    away with `DOCKING_PRO_FORCE_DOWNGRADE=1`, no key needed.
+  - **THIS LINE SAID "PAID-TIER PACKS ARE NOT BUILT OR VERIFIED ON THIS MACHINE" UNTIL
+    2026-12-29, AND `docs/validation/2026-12-28/install_update_e2e.md` (#134) DISPROVES IT.**
+    That record, written the day before, has a **Pro** pack installed from `release/` and
+    docking on it (−6.89 kcal/mol in 21 s); a second **Pro** pack built here by
+    `update-customer.sh 1.0.5 --tier=pro` **on WSL, from a worktree**, with image smoke and
+    `assert-customer-pack` both PASS; and an update manifest **signed with the real vendor
+    key, read from `vendor.env` where it sits, and verified against the public key 1.0.4
+    ships**. None of that violates the owner's decision — **WSL is the Linux side of this box
+    and is exactly where the decision points** — so the decision and the false description had
+    been bundled into one sentence, and the sentence was doing the arguing.
+  - **Still not established, and do not upgrade it:** whether that 1.0.5 pack carried a
+    vendor-signed paid-tier *licence key*. The record's row does not say so, and
+    `assert-customer-pack` is not shown to check one — it passed a pack that the same record
+    notes had no Windows exe and 1.0.4-named Linux bins. *Packs were built and verified here;
+    a minted customer licence key is a narrower claim and this is not evidence for it.*
+  - A run against a key a real customer holds has still not happened. The two-tier render is
+    a different thing and is covered: #237 arms an in-process Ed25519 issuer in `conftest` and
+    takes the tier away with `DOCKING_PRO_FORCE_DOWNGRADE=1`, no key needed.
   - **Do not patch the key lookup: won't-fix here.** `scripts/update-customer.sh:216`,
     `scripts/release.sh:147` and `scripts/generate-customer-license.sh:64` each run
     `cd "$(dirname "$0")/.."` and then `source vendor.env` only if `[[ -f vendor.env ]]`, so
