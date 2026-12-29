@@ -25,6 +25,29 @@ What that near-miss did turn up, and section 4 now carries: ``release.sh --pull`
 exists today and takes **the version to fall back to**, not the bad one. A wrong
 flag name fails loudly; the plausible repair ``release.sh 1.0.6 --pull`` is
 accepted and re-offers the release being pulled.
+
+**Corrected 2026-12-29, one PR after this file was merged: the four violations it
+recorded as known were all false, and this check could not have seen otherwise.**
+It compared each documented flag against the invoked script's own text, and both
+scripts in that list are pass-through wrappers -- so every flag they forward read
+as absent. ``docking-pro-run.sh`` is nine lines ending ``exec docker compose ...
+python -m docking_pro.pipeline.orchestrator "$@"``, and ``--config`` is declared
+in that module's ``parse_arguments``; ``run-validation-benchmark.sh`` collects
+unrecognised arguments into ``PASSTHROUGH``, says so in its own header three
+lines above the ``case`` that does it, and both benchmark runners declare
+``--keep-ions`` and ``--set``. All four documented commands work.
+
+The instrument was sound, its controls fired, and it was aimed one artefact short
+of the interface -- the wrapper resembles the command. **The control was drawn
+from the only flags that could not have exposed it:** ``--screening`` and
+``--host`` are exactly the two that wrapper consumes itself, so they are in its
+text whatever happens downstream, and ``release.sh`` -- the red control -- has no
+``$@`` at all and parses thirty-one flags of its own. A control taken from the
+subset an instrument can see reports on the instrument, not on the claim.
+
+The consequence, had nobody checked: this file states that fixing one of the four
+means deleting its line, so it would have sent the next chat to remove a working
+``--config`` from ``CLI_QUICKSTART.md``, the customer-facing CLI page.
 """
 
 from __future__ import annotations
@@ -49,19 +72,25 @@ SKIP_FILES = {
     "docs/UPGRADE_IMAGE_PIN_PROMPT.md",
 }
 
-# Known, real, and not fixed here: all four are the review line's files, and each
-# needs somebody who knows the intended interface rather than a guess at a name.
-# `docking-pro-run.sh` contains the string "config" zero times, so --config is
-# absent rather than renamed; `run-validation-benchmark.sh` parses --screening
-# and --host, which is the control proving that script's flags can be found at
-# all. Asserted as an EXACT set, so a new violation fails and so does fixing one
-# of these without deleting its line.
-KNOWN = {
-    ("docs/CLI_QUICKSTART.md", "scripts/docking-pro-run.sh", "--config"),
-    ("docs/DUAL_TRACK.md", "scripts/docking-pro-run.sh", "--config"),
-    ("docs/VALIDATION.md", "scripts/run-validation-benchmark.sh", "--keep-ions"),
-    ("docs/VALIDATION.md", "scripts/run-validation-benchmark.sh", "--set"),
-}
+#: Flags a document passes that nothing in the invocation chain accepts.
+#:
+#: **Empty, and the four entries that were here were all false.** They were
+#: ``--config`` (twice, ``docking-pro-run.sh``) and ``--keep-ions`` / ``--set``
+#: (``run-validation-benchmark.sh``), recorded as absent because the string does
+#: not occur in the wrapper. Both wrappers forward their arguments:
+#: ``docking-pro-run.sh`` ends ``exec docker compose ... python -m
+#: docking_pro.pipeline.orchestrator "$@"``, whose ``parse_arguments`` declares
+#: ``--config``; ``run-validation-benchmark.sh`` collects every argument it does
+#: not itself consume into ``PASSTHROUGH`` and execs one of the two benchmark
+#: runners, and its own header says so three lines above the ``case`` -- both
+#: runners declare ``--keep-ions`` and ``--set``. So all four documented commands
+#: work, and the check below now follows the chain.
+#:
+#: Zero is **not** by itself the pass condition here: the controls above are what
+#: make an empty set mean something. See
+#: :func:`test_the_widened_haystack_can_still_report_a_missing_flag` and
+#: :func:`test_the_downstream_resolver_actually_resolves`.
+KNOWN: set[tuple[str, str, str]] = set()
 
 
 def _live_commands() -> list[tuple[str, str, str, str]]:
@@ -79,6 +108,36 @@ def _live_commands() -> list[tuple[str, str, str, str]]:
     return out
 
 
+#: How a wrapper names the program it hands its arguments to. A shell script
+#: that ends ``exec ... "$@"`` accepts, as a user sees it, every flag the program
+#: downstream accepts -- so testing the wrapper's own text answers a question
+#: about the wrapper and not about the documented command.
+PY_MODULE = re.compile(r"python\s+-m\s+([A-Za-z_][A-Za-z0-9_.]*)")
+PY_SCRIPT = re.compile(r"(scripts/[A-Za-z0-9_./-]+\.py)")
+
+
+def _downstream_texts(script_text: str) -> list[str]:
+    """The sources of every program this script invokes, where they are in-tree.
+
+    Deliberately indifferent to whether the arguments are *provably* forwarded:
+    the failure this exists to prevent is a false violation sent after a
+    documented command that works, so where a flag is declared by something the
+    wrapper runs, that is not evidence the document is wrong. The cost is a
+    possible false negative -- a flag declared downstream but not forwarded --
+    which is quieter than deleting a working command from a customer-facing page.
+    """
+    texts: list[str] = []
+    for module in PY_MODULE.findall(script_text):
+        path = REPO / "src" / (module.replace(".", "/") + ".py")
+        if path.is_file():
+            texts.append(path.read_text(encoding="utf-8", errors="ignore"))
+    for rel_path in PY_SCRIPT.findall(script_text):
+        path = REPO / rel_path
+        if path.is_file():
+            texts.append(path.read_text(encoding="utf-8", errors="ignore"))
+    return texts
+
+
 def _flag_violations() -> set[tuple[str, str, str]]:
     found: set[tuple[str, str, str]] = set()
     for doc, script, args, _line in _live_commands():
@@ -86,8 +145,9 @@ def _flag_violations() -> set[tuple[str, str, str]]:
         if not script_path.is_file():
             continue  # covered by the missing-script test instead
         text = script_path.read_text(encoding="utf-8", errors="ignore")
+        haystack = "\n".join([text, *_downstream_texts(text)])
         for flag in FLAG.findall(args):
-            if flag not in text:
+            if flag not in haystack:
                 found.add((doc, script, flag))
     return found
 
@@ -126,6 +186,54 @@ def test_a_step_marked_command_is_not_checked():
     assert "scripts/make-license-file.sh" not in {
         script for _doc, script, _args, _line in _live_commands()
     }, "a [step N] command leaked into the live set; the legend is not being honoured"
+
+
+def test_the_downstream_resolver_actually_resolves():
+    """The widened haystack must be widened by something real.
+
+    Names which downstream file supplies each flag, so a green result below is
+    attributable rather than merely empty. A resolver that returned nothing would
+    fail loudly -- the four violations would come back -- but it would fail with
+    a message about documents, not about this function.
+    """
+    runner = (REPO / "scripts" / "docking-pro-run.sh").read_text(encoding="utf-8")
+    downstream = _downstream_texts(runner)
+    assert downstream, "docking-pro-run.sh resolves to nothing; it execs a python module"
+    assert any("--config" in text for text in downstream), (
+        "--config is not declared in anything docking-pro-run.sh invokes"
+    )
+    assert "--config" not in runner, (
+        "the wrapper now contains --config itself, so this control no longer "
+        "proves the downstream lookup is doing the work"
+    )
+
+    bench = (REPO / "scripts" / "run-validation-benchmark.sh").read_text(encoding="utf-8")
+    bench_downstream = _downstream_texts(bench)
+    assert len(bench_downstream) >= 2, "both benchmark runners should resolve"
+    for flag in ("--keep-ions", "--set"):
+        assert any(flag in text for text in bench_downstream), (
+            f"{flag} is not declared in either benchmark runner"
+        )
+        assert flag not in bench, (
+            f"{flag} is in the wrapper itself, so this control is no longer "
+            "testing the downstream lookup"
+        )
+
+
+def test_the_widened_haystack_can_still_report_a_missing_flag():
+    """Red for a genuinely absent flag **on a pass-through wrapper**.
+
+    The older control uses ``release.sh``, which forwards nothing, so it cannot
+    tell a working downstream lookup from one that swallows everything.
+    """
+    runner = (REPO / "scripts" / "docking-pro-run.sh").read_text(encoding="utf-8")
+    haystack = "\n".join([runner, *_downstream_texts(runner)])
+    assert "--no-such-flag" not in haystack
+    match = INVOKE.search("./scripts/docking-pro-run.sh --config x.yaml --no-such-flag")
+    assert match is not None
+    assert [f for f in FLAG.findall(match.group(2)) if f not in haystack] == [
+        "--no-such-flag"
+    ], "the widened haystack accepts a flag nothing in the chain declares"
 
 
 # --------------------------------------------------------------------- checks
