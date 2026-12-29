@@ -562,3 +562,51 @@ they are the only record of the compound names on disk.
 
 Net: F1 and F2 are both latent across all four stations today. F1 has one station
 one run away from active; F2 has no name short enough to trigger it anywhere.
+
+## Correction: the pose-tree measurement in #285 and #286 was my shallow listing
+
+#285 recorded that `results/docked_poses/` "yields four target names and **zero**
+ligand names (measured, both stations)" and #286 repeated it. **That number came
+from a non-recursive `ls` of my own, not from the directory.** It is the same
+instrument error as counting `app.routes` flat: I measured one level up from the
+data and published the result as a property of the tree.
+
+Re-measured recursively:
+
+| station | pose files (recursive) | names discoverable from the pose tree |
+|---|---|---|
+| `Coumarin_2OMe_VKOR` | 140 | **13 of 13** |
+| `Coumarin_CA_FXI` | 108 | **13 of 13** |
+
+The pose tree is a good discovery source. A fix that descends per target and
+reduces the stem recovers every name in both stations. The real defect in that
+area was the *other* half of the same note — the target segment sits between the
+name and the suffix (`<name>_ref_prot_1_CA_IX_docked` while the log writes
+`<name>_ref_prot_1`), so a single strip leaves a stem that matches nothing.
+
+## Correction: `results/docking_results.csv` does not cover everything
+
+#285 called it "the source that covers everything". It is not. My own probe
+output said `WJ_Gnina: no results csv` and `WJ_Vina: no results csv` on the same
+run, and I wrote the claim anyway, having measured only the two stations that
+have one.
+
+## Discovery coverage, all four live stations, measured
+
+| station | `ligands/` | `pdbqt_ligands/` | pose files | `results.csv` | other |
+|---|---|---|---|---|---|
+| `Coumarin_2OMe_VKOR` | 0 | 26 | 140 | present | — |
+| `Coumarin_CA_FXI` | 0 | 52 | 108 | present | — |
+| **`WJ_Gnina`** | **0** | **0** | **0** | **absent** | `gnina_out/` 73 entries, 19 stems |
+| `WJ_Vina` | 0 | 72 | 38 | absent | `cxfigs/` 30 entries |
+
+`ligands/` is empty in all four — the input folder is empty in the steady state.
+**`WJ_Gnina` has nothing in any source `local_names()` reads, and nothing in the
+pose tree or the results CSV either.** Its nineteen compound names exist on disk
+only in `gnina_out/`. A quarter of the live stations is therefore invisible to
+every discovery source currently proposed, which is the gap to close if F1 is to
+be closed rather than narrowed. `gnina_out/` stems are `<name>_prot_N` with
+`_gnina.sdf` or `.log` extensions and reduce the same way pose stems do.
+
+It still does not leak there: that station's `logs/docking_pro.log` is 8 lines
+and names no compound.
