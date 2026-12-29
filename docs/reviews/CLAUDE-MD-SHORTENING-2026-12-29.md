@@ -1,32 +1,31 @@
-# Shortening `CLAUDE.md`: a proposal
+# Shortening `CLAUDE.md`: what was cut, and why
 
-Read from `origin/main` at `544960e`. `CLAUDE.md` is not edited by this change. Nothing here
-takes effect until the master applies it.
+Written as a plan in #250 and #251. This version lands with the shortened `CLAUDE.md`, so
+"the draft" below means the file as it now is, and "now" means the file as it was.
 
 ## Result
 
-Every figure in this file was taken at **`544960e`**, and re-measured there after a fresh
-`git fetch` immediately before publishing. If `git rev-parse origin/main:CLAUDE.md` no longer
-starts `a8018612`, the file has changed and these counts are stale.
+Every figure was measured against `main` at **`344cc9f`**. `CLAUDE.md` there is the same file as
+at `544960e` (blob `a8018612`), so line ranges quoted at `544960e` still hold.
 
 | | Now | After the cuts | After the one addition |
 |---|---|---|---|
-| Lines | 1,184 | 575 | **581 (−51 %)** |
-| Bytes | 98,544 | 43,664 | **44,090 (−55 %)** |
-| Lines with no backtick | 755 (64 %) | 350 (61 %) | 351 (60 %) |
-| Lines carrying a runnable command | 108 (9.1 %) | 82 (14.3 %) | 84 (14.5 %) |
-| Bytes inside runnable commands | 3,782 (3.8 %) | 3,220 (7.4 %) | 3,302 (7.5 %) |
+| Lines | 1,184 | 579 | **585 (−51 %)** |
+| Bytes | 98,544 | 43,904 | **44,330 (−55 %)** |
+| Lines with no backtick | 755 (64 %) | 352 (61 %) | 353 (60 %) |
+| Lines carrying a runnable command | 108 (9.1 %) | 82 (14.2 %) | 84 (14.4 %) |
+| Bytes inside runnable commands | 3,782 (3.8 %) | 3,220 (7.3 %) | 3,302 (7.4 %) |
 | Rules with at least one runnable command | 44 of 151 (29 %) | 46 of 146 (32 %) | 47 of 147 (32 %) |
 
-The cuts take out 54,880 bytes. The addition puts back 426, for a net change of −54,454.
+The cuts take out 54,640 bytes. The addition puts back 426, for a net change of −54,214.
 
 **These are measured on a complete draft, not extrapolated from samples.** The draft and the
 scripts that produced every figure are in the shared notes folder, under
-`claude-md-shortening/`; the draft is `CLAUDE-MD-DRAFT.md`, sha256 beginning `66870b36`, and it
+`claude-md-shortening/`; the draft is `CLAUDE-MD-DRAFT.md`, sha256 beginning `1a53d246`, and it
 includes the addition. It is outside the repo because the task asked for a plan, not a second
 rulebook.
 
-- 77 of 151 rules (15,881 bytes) are byte-identical in the draft. The other 74 hold 82,366
+- 76 of 151 rules (15,654 bytes) are byte-identical in the draft. The other 75 hold 82,593
   bytes, and every byte of the saving comes from them.
 - 87 of the 103 distinct runnable commands survive verbatim. The 16 that do not are listed
   below with a reason each. None is an instruction to run something that has no replacement.
@@ -69,10 +68,10 @@ Three alternatives, and why not:
 
 | Section | Now: lines / bytes | Proposed: lines / bytes | Bytes |
 |---|---|---|---|
-| Opening | 13 / 751 | 12 / 814 | +63 (pointer to Appendix A) |
+| Opening | 13 / 751 | 13 / 815 | +64 (pointer to Appendix A) |
 | Who decides | 48 / 3,667 | 43 / 3,203 | −13 % |
 | Two masters, two lines | 63 / 4,869 | 0 / 0 | −100 % |
-| Git | 164 / 14,151 | 62 / 4,747 (68 / 5,173 with the addition) | −66 % (−63 %) |
+| Git | 164 / 14,151 | 65 / 4,986 (71 / 5,412 with the addition) | −65 % (−62 %) |
 | Sharing the machine | 158 / 13,334 | 87 / 6,629 | −50 % |
 | Running the suite | 49 / 3,824 | 33 / 2,313 | −40 % |
 | Merging | 88 / 7,198 | 59 / 4,488 | −38 % |
@@ -98,7 +97,8 @@ Every rule not named here is **keep verbatim**. Sizes are current bytes at `5449
 | Rule | Bytes | Treatment |
 |---|---|---|
 | Untracked file lives only in the main checkout; the main checkout is a provisioned install; the paid-tier mint; paid-tier packs are not built here (and its four sub-points) | 11,834 | Merge eight into three rules plus four sub-points. Worked example 1. |
-| "Keep `docs/local-backup-2026-12-25/` out" | 1,365 | Compress to the live rule, plus "the tracked copy stays tracked". |
+| "Keep `docs/local-backup-2026-12-25/` out" | 1,365 | Compress to the rule as enforced: the hook refuses to stage that file, and the tracked copy stays where it is. |
+| "`.claude/hooks/git_guard.py` is a PreToolUse hook" | 227 | Update for #252: both shells, and a suite that tests dispatch. |
 
 **Sharing the machine**
 
@@ -366,7 +366,7 @@ After:
 |---|---|
 | The opening standard ("a guard that is not a command…") | It is the test every future line is judged by. |
 | Parked items: `s3:PutObject` and the support mailbox/domain | Owner's word. Without it a chat raises them again. |
-| "Never `git stash`", "Merge commits only", "Never force-push" | Three short lines, and the hook does **not** cover them everywhere (*Errors found*, 1). |
+| "Never `git stash`", "Merge commits only", "Never force-push" | Three short lines. The hook is a backstop, not the rule. |
 | Lock path, "take the lock first, then `docker ps`", "one process", the EXIT trap, "`TaskStop` does not run the trap" | Protocol steps. Order is the content. |
 | All queue rules except the three compressed above | Each is one or two lines, and each marks a separate way a waiter fails. |
 | The Git Bash path-conversion rule | A mangled path fails far from its cause, and nothing in the output says why. |
@@ -399,11 +399,14 @@ fixing outside `CLAUDE.md`. Where the draft had to pick wording, the item says w
 1. **The git guard does not run for the PowerShell tool.** `.claude/settings.json` matches
    `Bash` only, and the hook returns early for any other tool. Fed `git stash` and
    `git push --force` as `Bash` it exits 2; as `PowerShell`, 0. The file says it blocks these
-   "mechanically". So no Git rule may be cut on the strength of the hook.
+   "mechanically". So no Git rule was cut on the strength of the hook. **Fixed in #252**, which
+   also found that the hook's own tests never exercised the tool check.
 2. **A retracted claim is still enforced.** The hook refuses `git add` or `git commit` of
    `docs/UPGRADE_IMAGE_PIN_PROMPT.md`, "which must stay untracked", and a comment in
    `tests/test_documented_flags_exist.py` says it is "Untracked on purpose". It is tracked.
-   Three old handover files say it too; those are historical and should stay.
+   Three old handover files say it too; those are historical and should stay. **Left as it is:**
+   the owner has not authorised loosening the hook, so the new text states the rule as enforced
+   and notes that the file is tracked.
 3. **`git show origin/main:<path>` fails from Git Bash when the path starts with a dot.**
    `origin/main:.gitignore` is rewritten to `origin\main;.gitignore`. `git show` fails loudly,
    but `git cat-file -e origin/main:.gitignore` just returns 128, which our own rule reads as
@@ -467,12 +470,11 @@ held only by prose is worth more as a check than as shorter prose.
 
 **So these are not simply trims.** Where the draft shortens one, the invariant and its command
 stay. Build the check first, then cut the rule down to a pointer. None of these is built or
-tested here.
+tested here. One that was on this list, the Git prohibitions in PowerShell, landed in #252.
 
 | Invariant held by prose today | What would hold it | In the draft |
 |---|---|---|
 | The lock and queue protocol: 13 rules, and every chat writes its own waiter. Two live waiters had the same bug. | One tracked waiter script beside `write-lock-owner.sh`: ticket, anchored readiness test, epoch order, `mkdir`, trap. **The largest gain here.** | Three shortened, ten verbatim |
-| The Git prohibitions, from any shell | Extend the hook and its matcher to the PowerShell tool | Verbatim |
 | No `docker compose up` or `down` from the main checkout | The same hook, which can already tell the main checkout from a worktree | The addition above |
 | Every container is started with `--name` | The same hook, on `docker run` | Verbatim |
 | `model` and `effort` are passed on every `start_session` | A hook on that tool that refuses the call when either is missing. The file records a hook error from a sibling tool, so hooks may reach it; not tested. | Shortened |
@@ -550,7 +552,7 @@ here so that a search for the old wording lands on its correction.
 | "there is no licence key installed on this machine" | Same. | Same |
 | "there is no repo-root idiom in them to have been forgotten" | All three licence scripts anchor with `cd "$(dirname "$0")/.."`. | "not an unanchored path" |
 | "Three records state the cause as a missing key or an owner block" | The cause is which copy of the script ran. | "which copy of the script ran" |
-| "Never commit `docs/UPGRADE_IMAGE_PIN_PROMPT.md`. It stays untracked" | Tracked since `99c1d9e`. Only the backup directory stays out. | "The tracked copy of that file stays tracked" |
+| "Never commit `docs/UPGRADE_IMAGE_PIN_PROMPT.md`. It stays untracked" | Tracked since `99c1d9e`. Only the backup directory stays out. | "leave the tracked copy in place" |
 | "The standing advice to resolve the Windows pid" | Pass the MSYS pid as argument 5. The helper translates it. | "Never pass an already-resolved Windows pid" |
 | "judged it healthy because `list_sessions` showed `c2683702` still working" | The lock had changed hands. The pid tested belonged to the previous holder. | "READ THE OWNER FILE NOW" |
 | "a waiter which stands off cannot beat one that races" | Ticket age decides. The window was lost to an unanchored grep in the other waiter. | "Standing off does not lose you the window" |
