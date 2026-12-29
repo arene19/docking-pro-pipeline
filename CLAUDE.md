@@ -179,22 +179,46 @@ The work had split into two lines that did not share files, so there were two ma
   **Still not established, and nobody may upgrade it:** that neither value is a placeholder, and
   that either one mints or verifies anything. *`.gitignore` line numbers from `local_fa8568ad`,
   which had all three where this file had said only 57; the enterprise install found here.*
-- **AND THE ONE PLACE THE PAID-TIER MINT WORKS IS THE ONE PLACE THE RULE ABOVE FORBIDS.**
-  **All three licence scripts** source it by **relative path**, so this is the pattern and not
-  one script's quirk: `scripts/update-customer.sh:216`, `scripts/release.sh:147` and
+- **AND THE ONE PLACE THE PAID-TIER MINT WORKS IS THE ONE PLACE THE RULE ABOVE FORBIDS — THOUGH
+  NOT FOR THE REASON THIS LINE GAVE UNTIL 2026-12-29.** All three licence scripts source
+  `vendor.env` by bare relative name, so this is the pattern and not one script's quirk:
+  `scripts/update-customer.sh:216`, `scripts/release.sh:147` and
   `scripts/generate-customer-license.sh:64` each test `[[ -f vendor.env ]]` and `source
-  vendor.env` with no prefix, and `grep -cE 'REPO_ROOT|SCRIPT_DIR|BASH_SOURCE'` over the first
-  two returns **0** — there is no repo-root idiom in them to have been forgotten. *`release.sh`
-  spotted by MASTER 5; enumerated and controlled here.* Taking `update-customer.sh` as the
-  worked example: it sources it by relative path — `if [[ -f vendor.env ]]` then
-  `source vendor.env`, with no `SCRIPT_DIR` or repo prefix — so it resolves against the working
-  directory. From a worktree that `-f` test is false, **the source is skipped in silence**, and
-  the `-z` guard two blocks later fails with *"set `DOCKING_PRO_LICENSE_PRIVATE_KEY` in
-  vendor.env to sign <tier> keys"* — an error that names the variable and therefore reads as
-  *your vendor.env is incomplete*, when the truth is *there is no vendor.env in this directory*.
-  **Three records state the cause as a missing key or an owner block. The cause is a `cd`** —
-  different blockers with different fixes, and the second sends the owner a request for
-  something they have already supplied. **And the question those records were raised against
+  vendor.env` with no prefix. *`release.sh` spotted by MASTER 5.*
+  **THEY ARE NEVERTHELESS ANCHORED, AND THIS LINE SAID THEY WERE NOT.** It read *"`grep -cE
+  'REPO_ROOT|SCRIPT_DIR|BASH_SOURCE'` returns 0 — there is no repo-root idiom in them to have
+  been forgotten"*: a probe **built from guessed token names**, its empty result read as absence
+  — this file's own bullet, fired against a claim committed in this file one PR earlier. All
+  three anchor as their first real statement, spelled differently: `cd "$(dirname "$0")/.."` at
+  `update-customer.sh:8`, `release.sh:17` and `generate-customer-license.sh:5`, and it is the
+  only `cd` in `update-customer.sh`. The control the guessed probe lacked, and which this file
+  prescribes: `grep -cE 'dirname'` returns **3** in each of the three, so the instrument could
+  have found an anchoring idiom and reported none. *Caught by MASTER 4; verified here.*
+  **So the bare name does not resolve against your shell's directory — it resolves against the
+  SCRIPT'S OWN TREE ROOT, deterministically.** Reproduced rather than reasoned, the `cd` and the
+  `[[ -f ]]`/`source` alone in a two-tree layout with the file in one tree only, both copies
+  invoked by absolute path **from a third directory that is neither tree**: the main tree's copy
+  lands in the main tree and sources it, the worktree's copy lands in the worktree and skips it
+  in silence. **The discriminator is WHICH COPY OF THE SCRIPT YOU INVOKE, not where you stand.**
+  Nothing observable from inside a worktree separates the two mechanisms — both predict the
+  identical symptom there — so this is *a correct conclusion with a fabricated mechanism*, with
+  the conclusion still correct.
+  The symptom is unchanged and still the trap: from a worktree the `-f` test is false, the source
+  is skipped, and the `-z` guard two blocks later fails with *"set
+  `DOCKING_PRO_LICENSE_PRIVATE_KEY` in vendor.env to sign <tier> keys"* — an error that names the
+  variable, so it reads as *your vendor.env is incomplete* when the truth is *this script's tree
+  has no vendor.env*. **Three records state the cause as a missing key or an owner block, and
+  this line then said it was a `cd`. It is none of those: it is which copy ran** — different
+  blockers with different fixes, and one of them sends the owner a request for something they
+  have already supplied. **And the cheap-looking patch is a no-op:**
+  `SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"` resolves to the directory the `cd`
+  has already put you in, so "fixing the unanchored path" changes nothing — and tested from the
+  main checkout every version passes. **The anchor is per-tree and the secret is per-machine;
+  that is the defect.** Where a per-machine vendor secret should be looked up so any tree finds
+  it — an absolute path, or a `VENDOR_ENV` variable falling back to the bare name — is an open
+  design decision on the licence line, named here and deliberately not answered, so the no-op
+  gets written by nobody. *MASTER 4's framing throughout.*
+  **And the question those records were raised against
   did not need the key at all:** #237 closed A3's two-tier render by arming an in-process
   Ed25519 issuer in `conftest` and taking the tier away again with
   `DOCKING_PRO_FORCE_DOWNGRADE=1`, both renderings going through the real `TierManager` and the
