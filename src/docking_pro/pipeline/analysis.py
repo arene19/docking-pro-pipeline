@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 from Bio.PDB import PDBIO, PDBParser, Select
 from rdkit import Chem
-from rdkit.Chem import AllChem, Descriptors, QED
+from rdkit.Chem import AllChem, Descriptors, QED, rdMolAlign
 from docking_pro.chemistry.sascorer import calculate_sa_score
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import rel
@@ -1166,23 +1166,47 @@ def calculate_docking_rmsd(
         if native_mol is None or docked_mol is None:
             return None
 
+        # CalcRMS, never GetBestRMS. GetBestRMS *superimposes* the probe onto the
+        # reference before measuring, so it reports conformational similarity with
+        # position discarded: a pose in the wrong pocket, 28 A from the crystal
+        # ligand, comes back as 0.067 A and passes the < 2 A docking-power
+        # criterion. CalcRMS is symmetry-aware but does not move either molecule,
+        # which is what redocking accuracy means. Do not "simplify" this back.
         if ref_smiles:
             try:
                 template = Chem.MolFromSmiles(ref_smiles)
                 if template is not None:
                     template = Chem.RemoveHs(template)
-                    native_assigned = Chem.AssignBondOrdersFromTemplate(template, native_mol)
-                    docked_assigned = Chem.AssignBondOrdersFromTemplate(template, docked_mol)
-                    return float(AllChem.GetBestRMS(docked_assigned, native_assigned))
-            except Exception:
-                pass
+                    native_assigned = AllChem.AssignBondOrdersFromTemplate(template, native_mol)
+                    docked_assigned = AllChem.AssignBondOrdersFromTemplate(template, docked_mol)
+                    return float(rdMolAlign.CalcRMS(docked_assigned, native_assigned))
+            except Exception as exc:
+                # Reported, never swallowed: these three paths have materially
+                # different reliability and used to be indistinguishable in the
+                # one column they all report into.
+                logger.warning(
+                    "RMSD %s: template-assigned path failed (%s); falling back to "
+                    "perceived bond orders",
+                    resname,
+                    exc,
+                )
 
         try:
-            return float(AllChem.GetBestRMS(docked_mol, native_mol))
-        except Exception:
-            pass
+            return float(rdMolAlign.CalcRMS(docked_mol, native_mol))
+        except Exception as exc:
+            logger.warning(
+                "RMSD %s: symmetry-aware path failed (%s); falling back to "
+                "coordinate comparison",
+                resname,
+                exc,
+            )
 
-        return coordinate_fallback_rmsd(docked_mol, native_mol)
+        fallback = coordinate_fallback_rmsd(docked_mol, native_mol)
+        if fallback is None:
+            logger.warning(
+                "RMSD %s: no path could measure this pose; reporting no RMSD", resname
+            )
+        return fallback
 
     except Exception as exc:
         logger.warning("RMSD calculation failed: %s", exc)

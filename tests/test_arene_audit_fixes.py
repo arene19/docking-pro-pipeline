@@ -98,6 +98,49 @@ def test_rmsd_extracts_only_configured_residue_instance(tmp_path: Path) -> None:
     assert calculate_docking_rmsd(docked, native, "LIG", native_chain="B", native_resnum=200) is not None
 
 
+def test_rmsd_measures_position_not_only_conformation(tmp_path: Path) -> None:
+    """A pose in the wrong place must not score as a hit.
+
+    The native ligand here is four atoms; the "docked" pose is the *same four
+    atoms rigidly translated 30 A in x*. Conformation is identical, position is
+    completely wrong, which is exactly the case an aligning RMSD cannot see: a
+    rigid translation superimposes perfectly, so ``GetBestRMS`` reports 0.0 and
+    a wrong-pocket pose passes the < 2 A docking-power criterion. Found by a
+    red control that docked into a deliberately offset box and came back with
+    0.067 A while sitting 28 A from the crystal ligand.
+    """
+    native = MULTI_CHAIN
+    translated = tmp_path / "translated.pdbqt"
+    translated.write_text(
+        "HETATM    1  C1  LIG B 200     130.000 100.000 100.000  1.00  0.00     0.000 C\n"
+        "HETATM    2  C2  LIG B 200     132.000 100.000 100.000  1.00  0.00     0.000 C\n"
+        "HETATM    3  C3  LIG B 200     130.000 102.000 100.000  1.00  0.00     0.000 C\n"
+        "HETATM    4  C4  LIG B 200     130.000 100.000 102.000  1.00  0.00     0.000 C\n",
+        encoding="utf-8",
+    )
+    displaced = calculate_docking_rmsd(
+        translated, native, "LIG", native_chain="B", native_resnum=200
+    )
+    assert displaced is not None
+    assert displaced == pytest.approx(30.0, abs=0.01)
+
+    # Both ways: the same helper on the pose in its true place must read ~0,
+    # so this test cannot pass merely by always returning a large number.
+    in_place = tmp_path / "in_place.pdbqt"
+    in_place.write_text(
+        "HETATM    1  C1  LIG B 200     100.000 100.000 100.000  1.00  0.00     0.000 C\n"
+        "HETATM    2  C2  LIG B 200     102.000 100.000 100.000  1.00  0.00     0.000 C\n"
+        "HETATM    3  C3  LIG B 200     100.000 102.000 100.000  1.00  0.00     0.000 C\n"
+        "HETATM    4  C4  LIG B 200     100.000 100.000 102.000  1.00  0.00     0.000 C\n",
+        encoding="utf-8",
+    )
+    recovered = calculate_docking_rmsd(
+        in_place, native, "LIG", native_chain="B", native_resnum=200
+    )
+    assert recovered is not None
+    assert recovered == pytest.approx(0.0, abs=0.01)
+
+
 def test_pockets_ranked_by_native_ligand_not_detector_score() -> None:
     far = DetectedPocket(1, 99.0, (0.0, 0.0, 0.0), (10.0, 10.0, 10.0), ["A:1"], "fpocket")
     near = DetectedPocket(2, 1.0, (100.0, 100.0, 100.0), (12.0, 12.0, 12.0), ["B:1"], "fpocket")
