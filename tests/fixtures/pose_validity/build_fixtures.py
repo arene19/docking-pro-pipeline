@@ -330,6 +330,124 @@ def build_receptors() -> None:
     (OUT / "zinc_receptor.pdb").write_text("\n".join(zinc) + "\n", encoding="utf-8")
 
 
+#: The flexible-docking pose F11 was found on: unmodified Vina output from a
+#: real Academic install, committed beside the review that demonstrated it.
+#: The fixture below is built from this file rather than from a second pose,
+#: so the receptor and the pose cannot drift apart.
+FLEXIBLE_POSE = (
+    OUT.parents[2] / "docs" / "reviews" / "a5-pose-validity-repro" / "aspirin_flexible_docked.pdbqt"
+)
+
+
+def build_flexible_receptor() -> None:
+    """The receptor that the flexible pose was docked into, as it was INPUT.
+
+    What this fixture is for: once the ligand/side-chain split is right, the
+    clash check is reached for the first time on a flexible pose, and it is
+    handed the receptor file — which holds every side-chain in its *input*
+    rotamer, including the ones Vina then moved.  Flexible docking exists
+    because the ligand wants the space such a side-chain vacates, so testing
+    the ligand against the input rotamer reports a clash with a conformation
+    the protein is not in.  This receptor makes that concrete: the two
+    flexible residues are written with their side-chains swung into the
+    ligand, which is what "the rotamer Vina moved out of the way" means.
+
+    Construction, and why each part of it:
+
+    * the backbone N, C and O of each flexible residue are written at
+      plausible offsets from CA and are NOT displaced -- a backbone does not
+      move in side-chain docking, the ``BEGIN_RES`` block does not carry it,
+      and the merge must therefore keep it rather than drop the whole residue;
+    * CA is written at the pose's own CA, unmoved, because CA is the anchor
+      Vina rotates the side-chain about;
+    * CB and beyond are rigidly translated so that the closest side-chain
+      atom sits ``CLASH_DISTANCE`` from a ligand heavy atom.  A rigid
+      translation keeps the side-chain's own geometry intact, so the only
+      thing wrong with this receptor is where the side-chain points.
+
+    1.30 A is far inside 0.75 x (1.70 + 1.70) = 2.55 A for a carbon-carbon
+    pair, so a clash check that is handed this receptor and does not
+    substitute the docked rotamer must report a clash.  That is the control
+    the test asserts before asserting the fix.
+
+    What this fixture is NOT: a physical protein.  Translating the side-chain
+    while CA stays put stretches the CA-CB bond (7.3 A for the tyrosine), and
+    no rotamer library would produce it.  That is deliberate and harmless —
+    the clash check reads coordinates and elements, never bonds, and the
+    alternative (moving CA too) would drag the backbone onto the ligand and
+    leave a clash that survives the substitution, which would test nothing.
+    """
+    CLASH_DISTANCE = 1.30
+    #: Backbone offsets from CA, in Angstrom. Real N-CA, CA-C and C=O
+    #: distances; direction is arbitrary, because what matters is only that
+    #: these atoms exist, are not in the BEGIN_RES block, and are too far from
+    #: the ligand to clash on their own.
+    BACKBONE = {"N": (-1.46, 0.0, 0.0), "C": (0.0, -1.52, 0.0), "O": (0.0, -2.52, 1.0)}
+
+    text = FLEXIBLE_POSE.read_text(encoding="utf-8")
+    ligand: list[tuple[float, float, float]] = []
+    residues: dict[tuple[str, str, str], list[tuple[str, tuple[float, float, float]]]] = {}
+    in_flexible = False
+    for line in text.splitlines():
+        if line.startswith("ENDMDL"):
+            break  # model 1 only: the residues are the same in every model
+        if line.startswith("BEGIN_RES"):
+            in_flexible = True
+            continue
+        if line.startswith("END_RES"):
+            in_flexible = False
+            continue
+        if not line.startswith(("ATOM", "HETATM")):
+            continue
+        element = line[76:].strip().split()[0].upper() if len(line) > 76 else ""
+        if element in {"H", "HD", "HS"}:
+            continue
+        point = (float(line[30:38]), float(line[38:46]), float(line[46:54]))
+        if in_flexible:
+            key = (line[17:20].strip(), line[21:22].strip(), line[22:26].strip())
+            residues.setdefault(key, []).append((line[12:16].strip(), point))
+        else:
+            ligand.append(point)
+
+    def distance(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+        return sum((p - q) ** 2 for p, q in zip(a, b)) ** 0.5
+
+    lines: list[str] = []
+    serial = 0
+    for (resname, chain, resnum), atoms in residues.items():
+        ca = next(point for name, point in atoms if name == "CA")
+        side_chain = [(name, point) for name, point in atoms if name != "CA"]
+        # Translate the side-chain so its first atom lands CLASH_DISTANCE from
+        # the ligand atom it is already nearest to: the smallest displacement
+        # that makes this residue's input rotamer overlap the ligand.
+        anchor_name, anchor = side_chain[0]
+        target = min(ligand, key=lambda p: distance(anchor, p))
+        span = distance(anchor, target)
+        scale = (span - CLASH_DISTANCE) / span
+        shift = tuple((target[i] - anchor[i]) * scale for i in range(3))
+        placed = [("CA", ca)]
+        placed += [
+            (name, (point[0] + shift[0], point[1] + shift[1], point[2] + shift[2]))
+            for name, point in side_chain
+        ]
+        placed += [
+            (name, (ca[0] + dx, ca[1] + dy, ca[2] + dz))
+            for name, (dx, dy, dz) in BACKBONE.items()
+        ]
+        for name, (x, y, z) in placed:
+            serial += 1
+            element = name[0]
+            padded = f" {name:<3}" if len(name) < 4 else name
+            lines.append(
+                f"ATOM  {serial:>5} {padded}{resname:>4} {chain}{resnum:>4}    "
+                f"{x:>8.3f}{y:>8.3f}{z:>8.3f}  1.00 20.00          {element:>2}"
+            )
+    lines.append("END")
+    (OUT / "flexible_input_rotamer_receptor.pdb").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8"
+    )
+
+
 def build_metal_ligand() -> None:
     """An acetate whose carboxylate oxygen coordinates the zinc at 2.05 A.
 
@@ -416,6 +534,7 @@ def build_crystal_pose(source_pdb: Path) -> None:
 if __name__ == "__main__":
     build_geometry_fixtures()
     build_receptors()
+    build_flexible_receptor()
     build_metal_ligand()
     if len(sys.argv) > 1:
         build_crystal_pose(Path(sys.argv[1]))

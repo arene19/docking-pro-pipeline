@@ -69,7 +69,7 @@ import copy
 import math
 import os
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -392,7 +392,12 @@ def pose_mol_from_pdbqt(
 
     Reuses :func:`docking_pro.pipeline.analysis._pdbqt_model_to_pdb` for the
     PDBQT→PDB conversion — there is exactly one converter in this codebase and
-    this is not a second one.
+    this is not a second one.  It is asked to drop the ``BEGIN_RES`` blocks:
+    with flexible side-chain docking, which is the Run page's default, the
+    pose file also carries the receptor side-chains Vina was allowed to move,
+    and reading those as ligand atoms hands the geometry checker two
+    disconnected fragments — which it correctly rejects, over a sound pose.
+    See :func:`flexible_residue_atoms`, which is where those atoms go.
 
     A PDB file carries no bond orders, and every ligand-geometry check needs
     them: without them an aromatic ring is six single bonds and its flatness
@@ -423,7 +428,12 @@ def pose_mol_from_pdbqt(
         base.mkdir(parents=True, exist_ok=True)
     try:
         pose_pdb = base / f"{pdbqt_path.stem}_model{model_index}.pdb"
-        if not _pdbqt_model_to_pdb(pdbqt_path, pose_pdb, model_index=model_index):
+        if not _pdbqt_model_to_pdb(
+            pdbqt_path,
+            pose_pdb,
+            model_index=model_index,
+            drop_flexible_residues=True,
+        ):
             return None, f"could not extract model {model_index} from {pdbqt_path.name}"
         # sanitize=False: a pose read without bond orders routinely fails
         # valence checks that AssignBondOrdersFromTemplate is about to fix.
@@ -499,10 +509,20 @@ class ReceptorAtom:
     y: float
     z: float
     resname: str = ""
+    chain: str = ""
+    #: Residue sequence number *with* its insertion code, as written.
+    resnum: str = ""
+    #: PDB atom name, e.g. ``CB``. Upper-cased, whitespace stripped.
+    name: str = ""
 
     @property
     def is_metal(self) -> bool:
         return is_metal_element(self.element)
+
+    @property
+    def atom_key(self) -> tuple[str, str, str, str]:
+        """Chain, residue, residue name and atom name — one atom of a protein."""
+        return (self.chain, self.resnum, self.resname, self.name)
 
 
 def load_receptor_atoms(receptor_path: str | Path) -> list[ReceptorAtom]:
@@ -558,12 +578,115 @@ def load_receptor_atoms(receptor_path: str | Path) -> list[ReceptorAtom]:
                         y=y,
                         z=z,
                         resname=line[17:20].strip().upper(),
+                        chain=line[21:22].strip().upper(),
+                        resnum=line[22:27].strip().upper(),
+                        name=line[12:16].strip().upper(),
                     )
                 )
     except OSError as exc:
         logger.warning("Could not read receptor %s for pose validity: %s", path, exc)
         return []
     return atoms
+
+
+def flexible_residue_atoms(
+    pdbqt_path: str | Path, *, model_index: int = 0
+) -> list[ReceptorAtom]:
+    """Receptor side-chains Vina moved, read out of a flexible-docking pose.
+
+    Flexible side-chain docking is on by default on the Run page, and the
+    pose file it produces carries the moved side-chains in
+    ``BEGIN_RES``/``END_RES`` blocks after the ligand.  Those atoms are
+    receptor, so this returns them as :class:`ReceptorAtom` — the same type
+    :func:`load_receptor_atoms` returns, because the clash check is the one
+    place they belong.  Hydrogens are skipped for the same reason as there.
+
+    Returns an empty list for a rigid pose, which is how a caller tells the
+    two apart.
+    """
+    path = Path(pdbqt_path)
+    if not path.is_file():
+        return []
+    from docking_pro.pipeline.analysis import (
+        _extract_pdbqt_atom_type,
+        _pdbqt_type_to_element,
+        iter_pdbqt_model_atoms,
+    )
+
+    atoms: list[ReceptorAtom] = []
+    try:
+        for line, in_flexible in iter_pdbqt_model_atoms(path, model_index):
+            if not in_flexible or len(line) < 54:
+                continue
+            try:
+                x = float(line[30:38])
+                y = float(line[38:46])
+                z = float(line[46:54])
+            except ValueError:
+                continue
+            element = _pdbqt_type_to_element(_extract_pdbqt_atom_type(line))
+            element = element.strip().upper()
+            if not element or element in {"H", "D"}:
+                continue
+            atoms.append(
+                ReceptorAtom(
+                    element=element,
+                    x=x,
+                    y=y,
+                    z=z,
+                    resname=line[17:20].strip().upper(),
+                    chain=line[21:22].strip().upper(),
+                    resnum=line[22:27].strip().upper(),
+                    name=line[12:16].strip().upper(),
+                )
+            )
+    except OSError as exc:
+        logger.warning("Could not read flexible residues from %s: %s", path, exc)
+        return []
+    return atoms
+
+
+def merge_flexible_side_chains(
+    receptor_atoms: Sequence[ReceptorAtom],
+    flexible_atoms: Sequence[ReceptorAtom],
+) -> tuple[list[ReceptorAtom], str | None]:
+    """Put the moved side-chains into the receptor, in place of their originals.
+
+    Why substitute rather than simply add:  the receptor file the clash check
+    is given is the *whole* receptor, with every side-chain in its input
+    rotamer — including the ones Vina was allowed to move.  Adding the docked
+    rotamer and keeping the input one would test the ligand against a protein
+    that has both, and flexible docking exists precisely because the ligand
+    wants the space the side-chain vacated.  That would report a clash with a
+    conformation the protein is no longer in, which is the same false verdict
+    this module was fixed for, wearing a different check's name.
+
+    Matching is on chain, residue number (with insertion code), residue name
+    and atom name, so the backbone of a flexible residue — which does not
+    move, and which the ``BEGIN_RES`` block does not carry past CA — stays in
+    the receptor.  An atom the receptor does not have is simply added.
+
+    Returns the merged atoms and a note for the pose's record, or
+    ``(list(receptor_atoms), None)`` when there is nothing to merge.
+    """
+    if not flexible_atoms:
+        return list(receptor_atoms), None
+    moved = {atom.atom_key for atom in flexible_atoms}
+    kept = [atom for atom in receptor_atoms if atom.atom_key not in moved]
+    replaced = len(receptor_atoms) - len(kept)
+    residues = sorted(
+        {
+            f"{atom.resname} {atom.chain}{atom.resnum}".strip()
+            for atom in flexible_atoms
+        }
+    )
+    note = (
+        f"flexible side-chain docking: {len(flexible_atoms)} moved receptor "
+        f"atom(s) in {len(residues)} residue(s) ({', '.join(residues)}) were "
+        f"read as receptor, not ligand, and replaced {replaced} atom(s) of the "
+        "input rotamer for the clash check"
+    )
+    return kept + list(flexible_atoms), note
 
 
 # ---------------------------------------------------------------------------
@@ -1256,7 +1379,16 @@ def check_pose_from_pdbqt(
     metal_aware: bool = True,
     compute_strain: bool = True,
 ) -> PoseValidity:
-    """Check one pose model of a docked PDBQT file — the pipeline entry point."""
+    """Check one pose model of a docked PDBQT file — the pipeline entry point.
+
+    A flexible side-chain pose is split here: the ligand is checked as the
+    ligand, and the side-chains Vina moved are merged into the receptor for
+    the clash check, replacing their input rotamer (see
+    :func:`merge_flexible_side_chains`).  With no receptor to merge them into
+    there is no clash check to improve, so they are left out rather than
+    standing in for a receptor — two side-chains alone would answer "no clash
+    with the receptor" after looking at almost none of it.
+    """
     mol, reason = pose_mol_from_pdbqt(
         pdbqt_path, reference_smiles, model_index=model_index
     )
@@ -1274,7 +1406,16 @@ def check_pose_from_pdbqt(
         )
     if receptor_atoms is None and receptor_path:
         receptor_atoms = load_receptor_atoms(receptor_path)
-    return check_pose(
+    flex_note: str | None = None
+    if receptor_atoms:
+        # Only when there is something to merge: annotate_screening_frame
+        # loads the receptor once and reuses the list for thousands of rows,
+        # and a rigid run must not pay a copy of tens of thousands of atoms
+        # per row for a feature it is not using.
+        moved = flexible_residue_atoms(pdbqt_path, model_index=model_index)
+        if moved:
+            receptor_atoms, flex_note = merge_flexible_side_chains(receptor_atoms, moved)
+    result = check_pose(
         mol,
         reference_smiles=reference_smiles,
         receptor_atoms=receptor_atoms,
@@ -1283,6 +1424,9 @@ def check_pose_from_pdbqt(
         metal_aware=metal_aware,
         compute_strain=compute_strain,
     )
+    if flex_note:
+        result = replace(result, notes=result.notes + (flex_note,))
+    return result
 
 
 # ---------------------------------------------------------------------------

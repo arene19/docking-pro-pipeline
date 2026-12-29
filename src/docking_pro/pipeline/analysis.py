@@ -12,6 +12,7 @@ import tempfile
 import time
 import warnings
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -421,26 +422,74 @@ def _pdbqt_has_unsupported_elements(pdbqt_path: Path, model_index: int = 0) -> l
     return sorted(unsupported)
 
 
-def _pdbqt_model_to_pdb(pdbqt_path: Path, output_pdb: Path, model_index: int = 0) -> bool:
-    """Write one pose model from a multi-model PDBQT to PDB."""
+#: Vina's flexible side-chain docking writes the receptor side-chains it was
+#: allowed to move into the pose file, each wrapped in these markers. The
+#: atoms between them are RECEPTOR atoms in their docked rotamer; they are not
+#: part of the ligand, and a reader that takes them for ligand atoms is handed
+#: two disconnected fragments.
+PDBQT_FLEX_RES_BEGIN = "BEGIN_RES"
+PDBQT_FLEX_RES_END = "END_RES"
+
+
+def iter_pdbqt_model_atoms(
+    pdbqt_path: Path, model_index: int = 0
+) -> Iterator[tuple[str, bool]]:
+    """Yield ``(line, is_flexible_residue)`` for one model's atom records.
+
+    One state machine for the PDBQT model layout, so that every caller which
+    has to tell the docked ligand from the moved receptor side-chains reads
+    the file the same way. ``is_flexible_residue`` is True for atoms inside a
+    ``BEGIN_RES``/``END_RES`` block.
+
+    A file with no ``MODEL`` records has no model 0 and yields nothing, which
+    is the behaviour every caller here was already built on.
+    """
     current_model = -1
+    in_flexible = False
+    with open(pdbqt_path, encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith("MODEL"):
+                current_model += 1
+                in_flexible = False
+                continue
+            if line.startswith("ENDMDL"):
+                if current_model == model_index:
+                    return
+                in_flexible = False
+                continue
+            if line.startswith(PDBQT_FLEX_RES_BEGIN):
+                in_flexible = True
+                continue
+            if line.startswith(PDBQT_FLEX_RES_END):
+                in_flexible = False
+                continue
+            if current_model == model_index and line.startswith(("ATOM", "HETATM")):
+                yield line, in_flexible
+
+
+def _pdbqt_model_to_pdb(
+    pdbqt_path: Path,
+    output_pdb: Path,
+    model_index: int = 0,
+    *,
+    drop_flexible_residues: bool = False,
+) -> bool:
+    """Write one pose model from a multi-model PDBQT to PDB.
+
+    With ``drop_flexible_residues`` the ``BEGIN_RES``/``END_RES`` blocks are
+    left out, so what is written is the ligand alone. Callers that want the
+    ligand *as a molecule* need that; the default keeps every atom, because
+    the complex PLIP is given is supposed to carry the moved side-chains.
+    """
     lines: list[str] = []
     try:
-        with open(pdbqt_path, encoding="utf-8") as handle:
-            for line in handle:
-                if line.startswith("MODEL"):
-                    current_model += 1
-                    continue
-                if line.startswith("ENDMDL"):
-                    if current_model == model_index:
-                        break
-                    lines = []
-                    continue
-                if current_model == model_index and line.startswith(("ATOM", "HETATM")):
-                    element = _pdbqt_type_to_element(_extract_pdbqt_atom_type(line))
-                    if element.upper() not in _PLIP_SUPPORTED_ELEMENTS:
-                        element = "C"
-                    lines.append(f"{line[:66]:<76}{element:>2}\n")
+        for line, in_flexible in iter_pdbqt_model_atoms(pdbqt_path, model_index):
+            if in_flexible and drop_flexible_residues:
+                continue
+            element = _pdbqt_type_to_element(_extract_pdbqt_atom_type(line))
+            if element.upper() not in _PLIP_SUPPORTED_ELEMENTS:
+                element = "C"
+            lines.append(f"{line[:66]:<76}{element:>2}\n")
         if not lines:
             return False
         output_pdb.parent.mkdir(parents=True, exist_ok=True)
