@@ -5,32 +5,39 @@ takes effect until the master applies it.
 
 ## Result
 
-| | Now | Proposed | Change |
+Every figure in this file was taken at **`544960e`**, and re-measured there after a fresh
+`git fetch` immediately before publishing. If `git rev-parse origin/main:CLAUDE.md` no longer
+starts `a8018612`, the file has changed and these counts are stale.
+
+| | Now | After the cuts | After the one addition |
 |---|---|---|---|
-| Lines | 1,184 | 574 | −610 (−52 %) |
-| Bytes | 98,544 | 43,619 | −54,925 (−56 %) |
-| Lines with no backtick | 755 (64 %) | 350 (61 %) | −405 |
-| Lines carrying a runnable command | 108 (9.1 %) | 82 (14.3 %) | see *Code spans dropped* |
-| Bytes inside runnable commands | 3,782 (3.8 %) | 3,220 (7.4 %) | |
-| Rules with at least one runnable command | 44 of 151 (29 %) | 46 of 146 (32 %) | |
+| Lines | 1,184 | 575 | **581 (−51 %)** |
+| Bytes | 98,544 | 43,664 | **44,090 (−55 %)** |
+| Lines with no backtick | 755 (64 %) | 350 (61 %) | 351 (60 %) |
+| Lines carrying a runnable command | 108 (9.1 %) | 82 (14.3 %) | 84 (14.5 %) |
+| Bytes inside runnable commands | 3,782 (3.8 %) | 3,220 (7.4 %) | 3,302 (7.5 %) |
+| Rules with at least one runnable command | 44 of 151 (29 %) | 46 of 146 (32 %) | 47 of 147 (32 %) |
+
+The cuts take out 54,880 bytes. The addition puts back 426, for a net change of −54,454.
 
 **These are measured on a complete draft, not extrapolated from samples.** The draft and the
 scripts that produced every figure are in the shared notes folder, under
-`claude-md-shortening/`; the draft is `CLAUDE-MD-DRAFT.md`, sha256 beginning `1875e5d8`.
-It is outside the repo because the task asked for a plan, not a second rulebook.
+`claude-md-shortening/`; the draft is `CLAUDE-MD-DRAFT.md`, sha256 beginning `66870b36`, and it
+includes the addition. It is outside the repo because the task asked for a plan, not a second
+rulebook.
 
-- 78 of 151 rules (16,058 bytes) are byte-identical in the draft. The other 73 hold 82,189
+- 77 of 151 rules (15,881 bytes) are byte-identical in the draft. The other 74 hold 82,366
   bytes, and every byte of the saving comes from them.
 - 87 of the 103 distinct runnable commands survive verbatim. The 16 that do not are listed
   below with a reason each. None is an instruction to run something that has no replacement.
-- **The honest limit:** even after this, about two thirds of the rules carry no command. Most
-  are constraints ("never clear a lock you did not take"), which the file's own opening
-  allows. This halves the file; it does not turn it into a checklist. Claude Code's own
+- **The honest limit:** even after this, about two thirds of the rules carry no command. Some
+  should become checks (*Rules that should become checks*, below); the rest are constraints or
+  judgement. This halves the file; it does not turn it into a checklist. Claude Code's own
   documentation suggests under 200 lines per `CLAUDE.md`, and no trim that keeps every
   command verbatim gets there.
 
 "Runnable" here means a code span that begins with a command name and has an argument. The
-brief counted 66 lines by a different rule, so compare my two columns with each other, not
+brief counted 66 lines by a different rule, so compare these columns with each other, not
 with that figure.
 
 ## Two corrections to the brief
@@ -65,9 +72,9 @@ Three alternatives, and why not:
 | Opening | 13 / 751 | 12 / 814 | +63 (pointer to Appendix A) |
 | Who decides | 48 / 3,667 | 43 / 3,203 | −13 % |
 | Two masters, two lines | 63 / 4,869 | 0 / 0 | −100 % |
-| Git | 164 / 14,151 | 62 / 4,747 | −66 % |
+| Git | 164 / 14,151 | 62 / 4,747 (68 / 5,173 with the addition) | −66 % (−63 %) |
 | Sharing the machine | 158 / 13,334 | 87 / 6,629 | −50 % |
-| Running the suite | 49 / 3,824 | 32 / 2,268 | −41 % |
+| Running the suite | 49 / 3,824 | 33 / 2,313 | −40 % |
 | Merging | 88 / 7,198 | 59 / 4,488 | −38 % |
 | CI | 30 / 2,199 | 24 / 1,642 | −25 % |
 | Models | 102 / 7,972 | 34 / 2,434 | −69 % |
@@ -108,6 +115,7 @@ Every rule not named here is **keep verbatim**. Sizes are current bytes at `5449
 
 | Rule | Bytes | Treatment |
 |---|---|---|
+| "Mount the tree at `/app`" | 177 | Correct, not shorten: it says the suite "silently" misbehaves, but `tests/conftest.py` now refuses to start. Adds the mount flags. |
 | "Baselines differ by location" and "A HOST LEG CANNOT SEE THE API LAYER" | 2,694 | Split into three short rules. The first still says "~150" where the second establishes 154. |
 
 **Merging**
@@ -360,8 +368,8 @@ After:
 | Parked items: `s3:PutObject` and the support mailbox/domain | Owner's word. Without it a chat raises them again. |
 | "Never `git stash`", "Merge commits only", "Never force-push" | Three short lines, and the hook does **not** cover them everywhere (*Errors found*, 1). |
 | Lock path, "take the lock first, then `docker ps`", "one process", the EXIT trap, "`TaskStop` does not run the trap" | Protocol steps. Order is the content. |
-| All queue rules except the two compressed above | Each is one or two lines, and each marks a separate way a waiter fails. |
-| "Mount the tree at `/app`"; the Git Bash path-conversion rule | One wrong flag invents failures, and nothing in the output says why. |
+| All queue rules except the three compressed above | Each is one or two lines, and each marks a separate way a waiter fails. |
+| The Git Bash path-conversion rule | A mangled path fails far from its cause, and nothing in the output says why. |
 | The CI block | Live until a run goes green. |
 | "Opus 5 for `pipeline/` and `viz/`" and "always extra high" | Owner rules. |
 | Both controls on every probe | The control is the half that shows the probe could have failed. |
@@ -419,12 +427,82 @@ fixing outside `CLAUDE.md`. Where the draft had to pick wording, the item says w
    "#100–~#111 fell in the clear window". I did not settle this, because reading CI history is
    off limits. The draft keeps both.
 
+10. **One rule has already become a check, and its prose did not notice.** "Mount the tree at
+    `/app`" says a wrong mount "silently" runs as a customer deployment. `tests/conftest.py`
+    has a session-start guard that refuses and names the fix. The draft says so.
+
+## Proposed addition: one rule the file still needs
+
+Cost: **426 bytes, 6 lines**. It goes under "THIS MACHINE HAS BOTH", because it is the same
+`.env` doing the damage.
+
+> - **`docker compose` there acts on the live `docking-pro-api` container**: same project
+>   (`repo`) and same service, resolved as `enterprise` on `docking-pro:1.0.4-dev`. Before
+>   any `up` or `down`, run
+>   `docker compose -f docker-compose.customer.yml config | grep '^name:'` and stop on
+>   `name: repo` (control: a worktree prints its own folder name). Never print the whole
+>   config: it contains the licence key.
+
+Found by the A5 chat. Re-checked here, read-only, from both trees:
+
+| | Main checkout | This worktree |
+|---|---|---|
+| `name:` | `repo` | `suspicious-golick-fa678e` |
+| Tier | `enterprise` | `academic` |
+| Licence key | 148 characters | empty |
+| Image | `docking-pro:1.0.4-dev` | `docking-pro:1.0.4` |
+
+The running `docking-pro-api` container carries compose project `repo` and service
+`docking-pro-api`, which is what makes an `up` or `down` there reach it. I did not run either.
+
+**The command differs from the one suggested.** A bare `docker compose config` prints the
+licence key in full, so running it would copy the key into a chat transcript. The `grep` is
+part of the rule.
+
+## Rules that should become checks
+
+A comment in `scripts/smoke-test-image.sh` says its tests "read nothing from the repo root".
+The master reports that tests added on 12-28 and 12-29 made that false, unnoticed. An invariant
+held only by prose is worth more as a check than as shorter prose.
+
+**So these are not simply trims.** Where the draft shortens one, the invariant and its command
+stay. Build the check first, then cut the rule down to a pointer. None of these is built or
+tested here.
+
+| Invariant held by prose today | What would hold it | In the draft |
+|---|---|---|
+| The lock and queue protocol: 13 rules, and every chat writes its own waiter. Two live waiters had the same bug. | One tracked waiter script beside `write-lock-owner.sh`: ticket, anchored readiness test, epoch order, `mkdir`, trap. **The largest gain here.** | Three shortened, ten verbatim |
+| The Git prohibitions, from any shell | Extend the hook and its matcher to the PowerShell tool | Verbatim |
+| No `docker compose up` or `down` from the main checkout | The same hook, which can already tell the main checkout from a worktree | The addition above |
+| Every container is started with `--name` | The same hook, on `docker run` | Verbatim |
+| `model` and `effort` are passed on every `start_session` | A hook on that tool that refuses the call when either is missing. The file records a hook error from a sibling tool, so hooks may reach it; not tested. | Shortened |
+| The live lock helper matches the tracked one | The helper compares itself on each run and warns | Shortened |
+| No `.py` file is empty except the one known marker | A test asserting the exact set of three small files | Shortened |
+| The PR head has not moved since it was checked | `gh pr merge --merge --match-head-commit <sha>`: an existing flag that refuses a moved head | Verbatim; swap it in |
+| A host run cannot test the API layer | A line in the pytest header when `fcntl` is missing | Shortened |
+
+The rule on published success rates needs nothing: `tests/test_validation_figures_and_caveats.py`
+already checks today's published figures for the exact interval and a named estimator. A rate
+published in a new file would not be covered.
+
+**These cannot be made mechanical, and are worth their prose:**
+
+- "VERIFY, DO NOT RELAY" and "Agreement … is not corroboration"
+- "A CORRECT CONCLUSION WITH A FABRICATED MECHANISM"
+- "A retraction tells you a claim is wrong, not WHICH claim"
+- "FOUR WAYS A CHECK WITH A PASSING CONTROL IS STILL WRONG": whether a sentence claims more
+  than its command covered is a judgement
+- "Two PRs can be coupled through a CLAIM" and "A fix is checked for what it makes REACHABLE"
+- "Report a finding with its negative result"
+- What only the owner can do, and what is parked
+
 ## Scheduled deletions
 
 | What | Trigger |
 |---|---|
 | *Two masters, two lines* | Now, with the Models rewrite |
 | "CI IS OFF UNTIL 2027-01-01" | The first green run. Not the date. |
+| Any rule in *Rules that should become checks* | Its check is merged and has been shown to fail |
 | "Most of this repo merged unchecked" | A full green run on `main` |
 | Paid-tier rules | The owner moves the release box, or a pack is verified with a vendor-signed key |
 | The unproven-model rule | A session is shown, by something other than `get_session`, to run the model it was given |
@@ -510,3 +588,4 @@ here so that a search for the old wording lands on its correction.
 - I did not re-run anything needing a container, the lock, the suite or CI. The probe
   controls, script line numbers, ref checks, call-site counts and helper exits were re-run.
 - Token cost is not measured. Bytes are.
+- None of the checks proposed above has been built.
