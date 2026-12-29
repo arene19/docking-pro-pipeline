@@ -103,3 +103,6 @@ config/install-id
 *.lnk
 .claude/worktrees/
 .claude/hooks/__pycache__/
+
+# A backup; holds a second copy of docs/UPGRADE_IMAGE_PIN_PROMPT.md (see CLAUDE.md > Git).
+docs/local-backup-2026-12-25/
