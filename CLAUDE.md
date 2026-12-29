@@ -668,6 +668,35 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   `CLI_QUICKSTART.md`, the customer-facing CLI page. *Filed by MASTER 4 and delegated to the
   review line as four findings; verified here and found to be none, which is the delegation
   working.*
+- **A FOURTH WAY TO A FALSE GREEN: the instrument is sound, aimed at the right quantity and
+  the right sample, AND THE SAMPLE HAS NO SIGNAL IN IT.** Next to broken, mis-aimed and
+  too-narrow, and it arrives through none of their paths. #225 changed **mode bits**:
+  `old mode 100644 / new mode 100755`. `git diff --name-only` lists 30 paths, of which
+  **28 are blob-identical** — a blob or content comparison on any of those reads "same" and
+  can never report a move, whatever has happened. Picking a changed file at random for a
+  control had a 28-in-30 chance of a dud; that draw is the likely outcome, not bad luck.
+  **The asymmetry runs one way only, so this is not a reason to distrust name-based
+  disjointness:** a name-based check sees a mode-only change and a content-based one cannot,
+  so for disjointness the name-based check is the safe side and nothing is missed. The hazard
+  is strictly in using such a file as a CONTROL. *MASTER 4's generalisation, from its own
+  `comm -12` over `git diff --name-only` both ways; the numbers below are re-derived here and
+  its "29 duds, exactly one fires" is 28/1/1 — see the next bullet for the category that
+  makes the difference.* Before trusting a control, check the sample carries the signal:
+  `for f in $(git diff --name-only A B); do git cat-file -e "A:$f" 2>/dev/null && [ "$(git rev-parse A:$f)" = "$(git rev-parse B:$f)" ] && echo "DUD $f"; done`
+  A file that moved for real once can stop being one: `scripts/release.sh` was a dud at
+  `5a88384` and is a live control after #227, so a cached reading of a control is itself
+  stale evidence.
+- **`git rev-parse <ref>:<path>` ON A PATH THAT IS NOT IN THAT COMMIT PRINTS THE ARGUMENT TO
+  STDOUT AND EXITS 128.** Not empty — `4a4a616:tests/test_scripts_are_executable_where_documented.py`,
+  which a `${a:0:7}` slice renders as `4a4a616`: a string indistinguishable from a blob hash,
+  and equal to the commit you asked about. Captured through `$(... 2>/dev/null)` it silently
+  becomes the answer, and an added file then reads as a *changed* one. That is how the sweep
+  above first reported 28/2 instead of 28/1/1, the third category being the file #225 **added**.
+  `--verify` does not save you here — it answers `fatal: Needed a single revision` for a
+  `<ref>:<path>` — so ask about existence with the tool for it, which prints nothing to
+  stdout: `git cat-file -e <ref>:<path>` (rc 0 present, non-zero absent; control, both run:
+  `scripts/release.sh` returns 0 at the same ref). This is the missing-ref rule one level
+  down, on a path rather than a ref, and it fails in the same direction: **towards an answer.**
 - **A pipe replaces the exit status.** `runner.sh | tail` reports tail's; a run that aborted
   with exit 9 was recorded as 0. Use `${PIPESTATUS[0]}` or do not pipe.
 - **A COMMAND SUBSTITUTION IN THE SAME LINE ALSO REPLACES `$?`.** `echo "[$(date)] exit: $?"`

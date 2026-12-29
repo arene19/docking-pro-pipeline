@@ -147,6 +147,41 @@ staging two licences. That is a substitution of the input, not of the assertion:
 rendered sentences are the module's own output. **A real two-licence reproduction was not
 performed**, and a fix should carry one.
 
+### The trigger, added 2026-12-29 — one environment variable support is documented to set
+
+F2 as first written said only that the sentence *depends on* the licence at export, leaving
+"how would the two differ in practice" open. It does not need a lapsed key.
+`DOCKING_PRO_FORCE_DOWNGRADE` is checked before any key is read and returns Academic
+outright, and `license_manager` describes it in those words: *"Support pins an install to
+Academic to get"* — so support setting it for an unrelated reason is enough.
+
+Verified here, by phrase and not by line number:
+
+- Academic's limits are `scoring_engines=("vina",)`; the tier that carries GNINA lists
+  `("vina", "vinardo", "gnina")`. On this install — no key present — the tier resolves to
+  `academic` and `is_feature_enabled(Feature.GNINA)` returns **False**. *Run.*
+- The force-downgrade branch returns `ProductTier.ACADEMIC` **before** `_installed_license_key()`
+  is consulted, so it removes whatever a key would have granted. *Read, not run — see the
+  limit below.*
+- `compliance/pack/iqoq.py` **already emits a sentence saying the variable is set**. So the
+  compliance layer reads this state at export time and the methods paragraph does not, which
+  is probably where the fix is cheapest. *Read.*
+
+So: a screen runs on a GNINA-bearing tier, support sets the variable, the lab re-exports, and
+the paragraph names AutoDock Vina for a run that was GNINA. No key replaced, no file touched,
+nothing expired.
+
+**The limit, which neither session has closed.** *Per `local_71d82c69` (MASTER 4), which
+supplied this trigger and states plainly that it did not run it.* Nor did this session: there
+is **no licence key installed on this machine**, so the GNINA-licensed side cannot be
+produced here, and minting a key needs the private signing half in `vendor.env`, which is
+owner-only. Both halves of the mechanism are read code plus one substituted seam; **the
+end-to-end two-tier run is still unperformed** and a fix must carry it. MASTER 4 also noted
+the correct falsifier: if the paragraph turned out to read a recorded engine rather than
+calling `is_feature_enabled`, this case would evaporate. It does call it — `_resolve_scoring_engine`
+consults `get_tier_manager().is_feature_enabled(Feature.GNINA)` and the manifest holds no
+engine outcome — so the case stands, on that much.
+
 ---
 
 ## Negative results, and what is NOT claimed
