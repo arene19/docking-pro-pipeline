@@ -86,7 +86,12 @@ def test_wizard_config_and_status_are_owned_by_a_station() -> None:
     assert "useState<MasterConfig | null>" not in src
     refresh = src[src.index("async function refresh()") :]
     refresh = refresh[: refresh.index("\n  }\n")]
-    guard = refresh.index("if (stationRef.current !== sid) return;")
+    # #277 gave refresh() a return type (Promise<FirstRunStatus | null>), so its bare
+    # `return;` statements became `return null;`. The guard itself is unchanged and
+    # still runs before both setters, which is what this test is for; only the
+    # literal moved. A string-literal conformance test pins the spelling as well as
+    # the behaviour, so a return-type change reads here as a missing guard.
+    guard = refresh.index("if (stationRef.current !== sid) return null;")
     assert guard < refresh.index("setStatus(st)") and guard < refresh.index("setMaster(cfg.master)")
 
 
