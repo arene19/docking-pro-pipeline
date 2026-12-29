@@ -7,27 +7,32 @@ each can pass and can fail, and that neither reports a partial or skipped run
 as a pass.
 
 The heavy steps are not run here -- they need the shared machine. What is run
-here is the gate's own control surface: the stub mode, the exit codes, and the
-driver's assertions against a scripted API.
+here is the gate's own control surface: the stub mode, the exit codes, the image
+step and the lock's owner file against a scripted docker, and the driver's
+assertions against a scripted API.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
+from _bash import resolve_posix_bash
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / "scripts" / "merge-check.sh"
 DRIVER = ROOT / "scripts" / "first_hour_check.py"
 STEPS = ["rules", "suite", "web", "image", "first-hour"]
 
-bash = shutil.which("bash")
+bash = resolve_posix_bash()
 needs_bash = pytest.mark.skipif(bash is None, reason="no bash on PATH")
 
 
@@ -94,6 +99,293 @@ def test_the_gate_refuses_to_run_heavy_steps_while_another_chat_holds_the_lock(
     assert out.returncode == 75, out.stdout + out.stderr
     assert "NOT RUN" in out.stderr
     assert (lock / "owner").read_text(encoding="utf-8") == "somebody else's leg\n"
+
+
+@needs_bash
+@pytest.mark.parametrize("args", [
+    ("--only",), ("--only", ""), ("--only", " "), ("--only", "--session", "local_x"),
+    ("--session",), ("--session", "--quick"),
+    ("--minutes",), ("--minutes", "soon"), ("--minutes", "0"),
+])
+def test_an_option_without_its_value_is_refused_before_any_step_runs(
+    args: tuple[str, ...],
+) -> None:
+    """A bare --only used to run all five steps and print PASS."""
+    out = run_gate(*args, MERGE_CHECK_FAKE="1")
+    assert out.returncode == 64, out.stdout + out.stderr
+    assert f"{args[0]} needs a" in out.stderr
+    assert "========" not in out.stdout, "a step ran"
+
+
+# --------------------------------------------------------------------------
+# The image step for real: the gate, the release gate and the lock helper are
+# the shipped files, run from a scratch tree. Only npm, docker and ps are
+# scripted, and the scripted docker is as strict as the real one about what it
+# was given: it knows an image only if that tag was built, and answers the
+# release gate's questions from HOW it was built. So a run_image that drops the
+# customer build arg, tags the wrong image or skips a step goes red here.
+# --------------------------------------------------------------------------
+
+NPM_STUB = r"""#!/usr/bin/env bash
+echo "npm $* (in $(basename "$PWD"))" >> "$STUB_LOG"
+[ -f "$MERGE_CHECK_LOCK/owner" ] && cp "$MERGE_CHECK_LOCK/owner" "$STUB_STATE/owner-seen"
+case ",$STUB_FAIL," in *",npm-$1,"*) exit 1 ;; esac
+if [ "$1 ${2:-}" = "run build" ]; then mkdir -p dist && echo built > dist/index.html; fi
+exit 0
+"""
+
+DOCKER_STUB = r"""#!/usr/bin/env bash
+echo "docker $*" >> "$STUB_LOG"
+verb="$1"; shift
+known() { [ -f "$STUB_STATE/$(echo "$1" | tr ':/' '__')" ]; }
+case "$verb" in
+  build)
+    case ",$STUB_FAIL," in
+      *,build,*) exit 1 ;;
+      *,TERM,*) kill -TERM "$PPID" ;;  # the gate's own shell is what called us
+      *,INT,*) kill -INT "$PPID" ;;
+    esac
+    mode=dev; tag=""; context=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --build-arg) mode="${2#DOCKING_PRO_BUILD_MODE=}"; shift ;;
+        -t) tag="$2"; shift ;;
+        *) context="$1" ;;
+      esac
+      shift
+    done
+    [ -s "$context/web/dist/index.html" ] || { echo "COPY web/dist: not found" >&2; exit 1; }
+    echo "$mode" > "$STUB_STATE/$(echo "$tag" | tr ':/' '__')" ;;
+  image) known "$2" ;;
+  run)
+    name=""; image=""; previous=""
+    for a in "$@"; do
+      [ "$previous" = --name ] && name="$a"
+      known "$a" && image="$a"
+      previous="$a"
+    done
+    [ -n "$image" ] || { echo "Unable to find image" >&2; exit 125; }
+    case "$name" in
+      *-mode) [ "$(cat "$STUB_STATE/$(echo "$image" | tr ':/' '__')")" = customer ] ;;
+      *-pytest) case ",$STUB_FAIL," in *,smoke-pytest,*) exit 1 ;; esac ;;
+      *-boot) echo cid123 ;;
+      *) echo "an unnamed or unexpected container: $name" >&2; exit 1 ;;
+    esac ;;
+  inspect) echo true ;;
+  exec|rm|logs) exit 0 ;;
+  *) echo "the gate called something unscripted: docker $verb" >&2; exit 1 ;;
+esac
+"""
+
+# Git Bash's ps layout, so the lock helper's pid lookup works on Linux too.
+PS_STUB = r"""#!/usr/bin/env bash
+echo "      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND"
+echo "     4242       1    4242      99887  ?         197121 00:00:00 /usr/bin/bash"
+"""
+
+SESSION = "local_abcd1234-0000-0000-0000-000000000000"
+
+
+class ImageRun:
+    def __init__(self, base: Path) -> None:
+        self.tree = base / "tree"
+        self.state = base / "state"
+        self.lock = base / "suite.lock"
+        self.log = self.state / "calls.log"
+        stubs = base / "stubs"
+        for folder in (self.tree / "scripts", self.tree / "web", self.tree / "tests",
+                       self.state, stubs):
+            folder.mkdir(parents=True)
+        for name in ("merge-check.sh", "smoke-test-image.sh", "write-lock-owner.sh"):
+            shutil.copy(ROOT / "scripts" / name, self.tree / "scripts" / name)
+        shutil.copy(ROOT / "VERSION", self.tree / "VERSION")
+        for name, body in (("npm", NPM_STUB), ("docker", DOCKER_STUB), ("ps", PS_STUB)):
+            (stubs / name).write_bytes(body.encode())
+            (stubs / name).chmod(0o755)
+        self.stubs = stubs
+
+    def __call__(self, *args: str, fail: str = "") -> subprocess.CompletedProcess[str]:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("MERGE_CHECK_")}
+        env.update(
+            PATH=f"{self.stubs}{os.pathsep}{env['PATH']}",
+            MERGE_CHECK_LOCK=self.lock.as_posix(),
+            MERGE_CHECK_LOCK_HELPER=(self.tree / "scripts" / "write-lock-owner.sh").as_posix(),
+            STUB_STATE=self.state.as_posix(), STUB_LOG=self.log.as_posix(), STUB_FAIL=fail,
+        )
+        return subprocess.run(
+            [bash, (self.tree / "scripts" / "merge-check.sh").as_posix(),
+             "--session", SESSION, *args],
+            cwd=self.tree, capture_output=True, text=True, timeout=120, env=env,
+        )
+
+    @property
+    def calls(self) -> list[str]:
+        return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+
+
+@pytest.fixture
+def image_run(tmp_path: Path) -> ImageRun:
+    return ImageRun(tmp_path)
+
+
+@needs_bash
+def test_the_image_step_builds_the_customer_image_and_gates_that_image(image_run) -> None:
+    out = image_run("--only", "image")
+    assert "PASS image" in out.stdout, out.stdout + out.stderr
+    assert out.returncode == 2, "one green step is a partial run, not a pass"
+    calls = image_run.calls
+    assert calls[:3] == [
+        "npm ci --silent (in web)",
+        "npm run build (in web)",
+        "docker build --build-arg DOCKING_PRO_BUILD_MODE=customer -t docking-pro:merge-check .",
+    ], calls
+    names = [c.split("--name ")[1].split()[0] for c in calls if c.startswith("docker run")]
+    assert [n.rsplit("-", 1)[1] for n in names] == ["mode", "pytest", "boot"], (
+        f"the release gate did not run all three of its checks: {names}")
+    assert all(n.startswith("mc-abcd1234-smoke-") for n in names), (
+        f"containers the lock's owner file does not describe: {names}")
+
+
+@needs_bash
+@pytest.mark.parametrize("broken, never_reached", [
+    ("npm-ci", "docker build"),
+    ("npm-run", "docker build"),
+    ("build", "docker run"),
+    ("smoke-pytest", "-boot"),
+])
+def test_any_part_of_the_image_step_failing_fails_the_gate(
+    image_run, broken: str, never_reached: str,
+) -> None:
+    """Each command separately: a lost `|| return 1` would hide exactly one of them."""
+    out = image_run("--only", "image", fail=broken)
+    assert "FAIL image" in out.stdout, out.stdout + out.stderr
+    assert out.returncode == 1
+    assert image_run.calls, "nothing ran, so this proves nothing"
+    assert not [c for c in image_run.calls if never_reached in c], image_run.calls
+
+
+@needs_bash
+def test_a_failed_build_is_not_rescued_by_yesterdays_image(image_run) -> None:
+    (image_run.state / "docking-pro_merge-check").write_text("customer\n", encoding="utf-8")
+    out = image_run("--only", "image", fail="build")
+    assert "FAIL image" in out.stdout, out.stdout + out.stderr
+    assert not [c for c in image_run.calls if c.startswith("docker run")], image_run.calls
+
+
+@needs_bash
+@pytest.mark.parametrize("signal_name, code", [("TERM", 143), ("INT", 130)])
+def test_a_signal_stops_the_gate_instead_of_only_dropping_its_lock(
+    image_run, signal_name: str, code: int,
+) -> None:
+    """2026-12-29: TERM freed the lock and the gate ran its remaining steps without it."""
+    out = image_run("--only", "image web", fail=signal_name)
+    assert out.returncode == code, out.stdout + out.stderr
+    assert "lock released" in out.stdout and not image_run.lock.exists()
+    assert image_run.calls[-1].startswith("docker build"), (
+        f"it kept working after giving up the lock: {image_run.calls}")
+
+
+# --------------------------------------------------------------------------
+# The owner file: other chats judge a dead hold by its times, so they must be true.
+# --------------------------------------------------------------------------
+
+TAKEN_LINE = re.compile(
+    r"^taken: \d\d:\d\d:\d\d [+-]\d{4} \(= (\d\d:\d\d:\d\d) UTC\)$", re.M)
+EXPECT_LINE = re.compile(
+    r"^expect ~(\d+) min, about (\d\d:\d\d:\d\d) UTC\. "
+    r"An overrun looks exactly like a death; it is not\.$", re.M)
+
+
+def seconds(clock: str) -> int:
+    hours, minutes, secs = map(int, clock.split(":"))
+    return hours * 3600 + minutes * 60 + secs
+
+
+def claimed(owner: str) -> tuple[str, int, int]:
+    """(taken UTC, minutes, minutes between the two times); both line shapes are pinned."""
+    taken, expect = TAKEN_LINE.search(owner), EXPECT_LINE.search(owner)
+    assert taken and expect, f"a line other chats parse changed shape:\n{owner}"
+    span = (seconds(expect[2]) - seconds(taken[1])) % 86400
+    return taken[1], int(expect[1]), span // 60
+
+
+@needs_bash
+def test_the_owner_file_estimates_the_steps_this_run_will_do(image_run) -> None:
+    def estimate(*args: str) -> int:
+        (image_run.state / "owner-seen").unlink(missing_ok=True)
+        image_run(*args, fail="npm-ci")  # the claim is made before the first step
+        _taken, minutes, span = claimed(
+            (image_run.state / "owner-seen").read_text(encoding="utf-8"))
+        assert span == minutes
+        return minutes
+
+    one_step = estimate("--only", "image")
+    # The slower full gate of 2026-12-29 took 59 minutes against a claim of 30.
+    assert 59 <= estimate("--only", " ".join(STEPS)) <= 90
+    assert one_step < 10
+    assert estimate("--only", "image", "--minutes", "17") == 17
+    assert not image_run.lock.exists(), "the lock outlived the run"
+
+
+def write_owner(lock: Path, stubs: Path, minutes: str, **env: str):
+    return subprocess.run(
+        [bash, (ROOT / "scripts" / "write-lock-owner.sh").as_posix(),
+         "a job", SESSION, minutes, "mc-abcd1234-", "4242"],
+        capture_output=True, text=True, timeout=60,
+        env={**os.environ, "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
+             "LOCK_DIR": lock.as_posix(), **env},
+    )
+
+
+def utc_clock(minutes_ago: int) -> str:
+    return time.strftime("%H:%M:%S", time.gmtime(time.time() - minutes_ago * 60))
+
+
+@needs_bash
+def test_a_first_owner_file_says_now(image_run) -> None:
+    image_run.lock.mkdir()
+    out = write_owner(image_run.lock, image_run.stubs, "20")
+    assert out.returncode == 0, out.stderr
+    taken, minutes, span = claimed((image_run.lock / "owner").read_text(encoding="utf-8"))
+    assert (seconds(utc_clock(0)) - seconds(taken)) % 86400 < 60
+    assert (minutes, span) == (20, 20)
+
+
+@needs_bash
+def test_replacing_an_owner_file_keeps_when_the_lock_was_taken(image_run) -> None:
+    """FORCE=1 stamped the time of writing, so correcting a long hold made it look fresh."""
+    image_run.lock.mkdir()
+    owner = image_run.lock / "owner"
+    before = utc_clock(35)
+    line = f"taken: 14:18:09 +0300 (= {before} UTC)"
+    owner.write_text(f"a job\n{line}\nexpect ~30 min\n", encoding="utf-8")
+
+    refused = write_owner(image_run.lock, image_run.stubs, "60")
+    assert refused.returncode == 3, "replacing an owner file must still take FORCE=1"
+
+    out = write_owner(image_run.lock, image_run.stubs, "60", FORCE="1")
+    assert out.returncode == 0, out.stderr
+    text = owner.read_text(encoding="utf-8")
+    assert line in text.splitlines()
+    assert claimed(text) == (before, 60, 60), "the end must count from the acquisition"
+    assert "overdue" not in out.stderr
+
+    late = write_owner(image_run.lock, image_run.stubs, "20", FORCE="1")
+    assert late.returncode == 0 and "overdue" in late.stderr
+
+
+@needs_bash
+def test_an_unreadable_acquisition_time_is_never_replaced_by_now(image_run) -> None:
+    image_run.lock.mkdir()
+    owner = image_run.lock / "owner"
+    owner.write_text("somebody, since about two\n", encoding="utf-8")
+    then = time.time() - 50 * 60
+    os.utime(owner, (then, then))
+    out = write_owner(image_run.lock, image_run.stubs, "90", FORCE="1")
+    assert out.returncode == 0, out.stderr
+    assert "no readable taken: line" in out.stderr
+    taken, _minutes, _span = claimed(owner.read_text(encoding="utf-8"))
+    assert taken == time.strftime("%H:%M:%S", time.gmtime(then))
 
 
 # --------------------------------------------------------------------------

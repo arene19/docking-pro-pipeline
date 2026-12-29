@@ -18,7 +18,7 @@ in one line, `PASS` or `FAIL`.
 read the output; a chat that merges on a FAIL has broken a standing rule, and the
 PR body has to say which step failed and why it does not apply.
 
-It takes 15 to 25 minutes and uses the whole machine, so one chat runs it at a time.
+It takes about an hour and uses the whole machine, so one chat runs it at a time.
 `--quick` runs only the fast half and is never a pass.
 
 ## How to ask for work
