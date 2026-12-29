@@ -321,10 +321,23 @@ this machine are two different toolchains, and where they disagree the disagreem
 finding** — the first post-block failure was `undici` needing Node ≥22.19 against a pinned
 Node 20, unreproducible locally on Node 24.
 
-**Most of this repo merged unchecked:** **exactly one PR in main's own history** ever merged
-with Actions working — **#4** (`2689eff`). #5–#99 had no CI at all; #100–~#111 fell in the
-clear window; #112 onward merged in the second blackout. A green run on a two-line PR does
-not retroactively check 95 unexamined diffs. **A PR number is not a commit, and a merge is
+**Most of this repo merged unchecked, and BOTH counts this file has carried were wrong.** It
+said **exactly one** PR in main's own history ever merged with Actions working, **#4**
+(`2689eff`); a review chat reported **14** instead. Measured here per PR as the conclusion of
+the runs on the **exact merge-commit SHA**, each confirmed an ancestor of `main`: **eight**
+merged with a fully green run — **#5, #10, #104, #106, #107, #108, #109, #110** — and **#4 is
+not among them**, its run having held runners for 152 s and concluded `failure`. The 14
+over-counts by six; **no mechanism for that is offered here**, only the measurement.
+**SEPARATE THE TWO QUESTIONS, BECAUSE THIS FILE CONFLATED THEM: *did Actions run* is answered
+by `runner_name`, *did it pass* by the conclusion.** #6, #7, #11 and #12 are NO-RUNNER
+failures dying in 15–31 s — the billing tell one paragraph up — so "#5–#99 had no CI at all"
+was wrong in character: those runs existed and were refused runners. #8 (499 s, cancelled)
+and #13 held real runners too. Re-derive with
+`gh api "repos/<owner>/<repo>/actions/runs?head_sha=<sha>"` for conclusions, then
+`.../runs/<id>/jobs` for `runner_name`, and `--is-ancestor` against a known-ancestor control.
+The #100–~#111 clear window and the #112-onward blackout still look right; **a green run on
+a two-line PR still does not retroactively check 95 unexamined diffs**, which is the
+only part of the original claim that survives. **A PR number is not a commit, and a merge is
 not evidence that the merge is in your history:** the repository was re-rooted, and #1's
 merge commit `681c91a` is NOT an ancestor of `main`.
 
