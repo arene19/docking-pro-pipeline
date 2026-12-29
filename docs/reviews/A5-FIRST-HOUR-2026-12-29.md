@@ -309,9 +309,11 @@ on `origin/main` `47e1338`, in `docking-pro:1.0.4-dev`.
    **false** on a station whose dry run passed with a **19.5 × 17.3 × 20.3 Å** box
    from SWF, and whose Site line already read *"Search box from the bound molecule SWF."*
 2. **`forced_grid_confirmed` is reachable, under another name.** The grep was for the
-   server's key; the client's name is `use_forced_grid`, which
-   `setup_ligands_routes.py:674` maps to it, behind the checkbox *"Use forced grid for
-   this target"* in Setup → Grid & pockets and in the Streamlit UI. What is true, and
+   server's key; the client's name is `use_forced_grid`. The grid PATCH route maps one
+   to the other — `if body.use_forced_grid is True or body.forced_grid_confirmed is
+   True:` in `api/setup_ligands_routes.py` — and the control is the checkbox
+   *"Use forced grid for this target"*, in Setup → Grid & pockets and in the
+   Streamlit UI. What is true, and
    worse, is that it rides **only on the typed-box branch**: `applyGrid({fromPocket:
    true})` never sends it, so no path in the product forces an **applied pocket**.
 
