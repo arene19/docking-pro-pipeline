@@ -873,9 +873,23 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   the missed one having wrapped mid-phrase inside the docstring — so the per-line grep gave
   the false clean and the file-level sweep's single hit confirmed it. Count occurrences:
   `git show <ref>:<path> | tr '\n' ' ' | tr -s ' ' | grep -o '<phrase>' | wc -l`, then read
-  each one and say what it is. *Found by MASTER 4, reading the merged copy against the
-  message that described it — the merged copy is the one the next chat gets, and a peer
-  reading it is the only check that caught this.*
+  each one and say what it is. **This is NOT the no-signal bullet above, and the difference
+  decides what you check:** there the sample carried no signal, here the instrument had the
+  signal and **the reporting discarded it** — a `-q` asked a question it cannot answer. So a
+  probe firing is not evidence it answered yours: ask what granularity it reported at, and
+  whether that is the granularity your sentence claims. *MASTER 4's distinction, kept in its
+  terms.*
+  **THE PAIRING IS THE RULE, NOT THE PERSON.** What caught this, and the four false flag
+  findings, and the 29, and the three-docs count — six errors across two sessions in two days
+  — was reading **the merged copy against the message that described it**: two artefacts, each
+  carrying a claim, by different authors. Neither session caught one of its own, and neither
+  is the better reader; the file-and-message pair is what has a discrepancy in it, and a
+  message is the only artefact that routinely disagrees with the tree. So when you correct
+  anything, diff your own description of the fix against the committed text before calling it
+  closed, and where a peer is in the exchange, say what you changed in enough detail that
+  their copy of your claim can fail. *MASTER 4's narrowing of this line's "the author is the
+  worst reader of their own work", which was the wrong generalisation: nothing about
+  authorship did this work.*
 
 - **MANGLED OUTPUT IS A FINDING ABOUT THE TOOL, even when the field you came for is
   legible.** A2's first `DRY_RUN=1` printed `An ovewrite-lock-owner: wrote …` — a status
