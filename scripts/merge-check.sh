@@ -105,7 +105,11 @@ fi
 # ---------------------------------------------------------------- the lock ---
 HELD=0
 release() { if [ "$HELD" = 1 ]; then rm -rf "$LOCK"; HELD=0; echo "[merge-check] lock released"; fi; }
-trap release EXIT INT TERM
+# A handler that returns RESUMES the script: `trap release TERM` gave up the lock and then
+# ran the remaining steps without it, and could still print PASS. So a signal must exit.
+trap release EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 needs_machine=0
 for s in "${STEPS[@]}"; do case "$s" in suite|image|first-hour) needs_machine=1 ;; esac; done

@@ -140,7 +140,11 @@ verb="$1"; shift
 known() { [ -f "$STUB_STATE/$(echo "$1" | tr ':/' '__')" ]; }
 case "$verb" in
   build)
-    case ",$STUB_FAIL," in *,build,*) exit 1 ;; esac
+    case ",$STUB_FAIL," in
+      *,build,*) exit 1 ;;
+      *,TERM,*) kill -TERM "$PPID" ;;  # the gate's own shell is what called us
+      *,INT,*) kill -INT "$PPID" ;;
+    esac
     mode=dev; tag=""; context=""
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -268,6 +272,19 @@ def test_a_failed_build_is_not_rescued_by_yesterdays_image(image_run) -> None:
     assert not [c for c in image_run.calls if c.startswith("docker run")], image_run.calls
 
 
+@needs_bash
+@pytest.mark.parametrize("signal_name, code", [("TERM", 143), ("INT", 130)])
+def test_a_signal_stops_the_gate_instead_of_only_dropping_its_lock(
+    image_run, signal_name: str, code: int,
+) -> None:
+    """2026-12-29: TERM freed the lock and the gate ran its remaining steps without it."""
+    out = image_run("--only", "image web", fail=signal_name)
+    assert out.returncode == code, out.stdout + out.stderr
+    assert "lock released" in out.stdout and not image_run.lock.exists()
+    assert image_run.calls[-1].startswith("docker build"), (
+        f"it kept working after giving up the lock: {image_run.calls}")
+
+
 # --------------------------------------------------------------------------
 # The owner file: other chats judge a dead hold by its times, so they must be true.
 # --------------------------------------------------------------------------
@@ -368,7 +385,7 @@ def test_an_unreadable_acquisition_time_is_never_replaced_by_now(image_run) -> N
     assert out.returncode == 0, out.stderr
     assert "no readable taken: line" in out.stderr
     taken, _minutes, _span = claimed(owner.read_text(encoding="utf-8"))
-    assert abs((seconds(utc_clock(50)) - seconds(taken) + 43200) % 86400 - 43200) <= 2
+    assert taken == time.strftime("%H:%M:%S", time.gmtime(then))
 
 
 # --------------------------------------------------------------------------
