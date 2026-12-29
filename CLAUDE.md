@@ -403,12 +403,34 @@ unexamined diffs.
   starts on Opus 5 — read-only sweeps and `tests/`-only work the classifier never touches
   included. The rule above is a narrow exemption for `pipeline/` and `viz/`, **not a
   default.** **`start_session`'s `model` is UNRELIABLE for a raise: tried twice from an
-  Opus 5 parent with `model: claude-opus-5-6`, it was dropped once and honoured once.**
+  Opus 5 parent with `model: claude-opus-5-6`, it was dropped once, and the second case
+  that read as honoured did not survive being re-checked an hour later.**
   - **Dropped:** MASTER 4, started by MASTER 3 at 22:32Z. `get_session` reported
     `"model": "claude-opus-5"` then, and still reports it at 23:42Z.
-  - **Honoured:** the A6 findings-tracker chat, started by MASTER 5 at 23:39Z —
-    `get_session` reports `"model": "claude-opus-5-6"`. Same-call control: the A2 chat,
-    started a minute later with `model: claude-opus-5`, reports `claude-opus-5`.
+  - **"Honoured" — RETRACTED 2026-12-29 00:25Z, by the chat that committed it.** The A6
+    findings-tracker chat, started by MASTER 5 at 23:39Z, read `claude-opus-5-6` then and
+    reads **`claude-opus-5`** now. Same session, same tool, nothing done to it in between
+    but three `set_session_model` calls, every one of them to `claude-opus-5-6`. Settled
+    from the CALL RECORD rather than from prose, per the transcript rule in Guards:
+    `start_session` was passed `"model":"claude-opus-5-6"`, and every `set_session_model`
+    call in this line's transcript is
+    `{"session_id":"local_25b4d5b5...","model":"claude-opus-5-6"}`. Same-call control, still
+    standing: the A2 chat, started a minute later with `model: claude-opus-5`, reports
+    `claude-opus-5`.
+
+  **So there is now NO surviving case of the argument observably taking effect** — both
+  sessions this project has evidence about read `claude-opus-5`, one of them after 5.6 was
+  passed at the start and set three times afterwards. **Do not read that as "the parameter
+  never works":** that is precisely the claim #206 was committed to correct, in the opposite
+  direction, off exactly one case. The only instrument is a field that has now been seen
+  reporting two different values for one session, which is a fact about the INSTRUMENT
+  before it is a fact about any model. **No mechanism is named here, and the two nearest
+  candidates each fail on half the evidence:** "it applies from the next turn" would account
+  for three ineffective `set_session_model` calls inside one long turn, but not for the
+  start-argument reading changing from 5.6 to 5; "the argument was dropped at the start"
+  would not account for the 23:39Z reading at all. Nothing isolates it, so nothing is
+  claimed. Third correction to this section, and the file's own warning covers this one too:
+  a retraction tells you a claim is wrong, not which claim.
 
   **Nothing has isolated what differs between those two starts, and this file does not
   guess.** The text here until 2026-12-29 said the parameter "CANNOT RAISE a session above
