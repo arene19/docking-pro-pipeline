@@ -466,3 +466,48 @@ pretending to be either a pass or a regression.
 
 Nothing in the product was changed. The markers are how the reproduction lands
 in the repo, not a fix for what it reproduces.
+
+## F1 severity, corrected against the live install (2026-12-29, later)
+
+Measured on the owner's own data under `C:/Users/Admin/AreneDocking/Pro/workspaces`,
+read-only, counts and masked shapes only:
+
+| station | names in `results/docking_results.csv` | `ligands/` | `pdbqt_ligands/` | discoverable |
+|---|---|---|---|---|
+| `Coumarin_2OMe_VKOR` | 13 | **0 files** | 26 files | **13 of 13** |
+| `Coumarin_CA_FXI`    | 13 | **0 files** | 52 files | **13 of 13** |
+
+So the input folder is *already* empty in the steady state — the case F1
+describes is the normal state of a real station, not an edge case. But
+`pdbqt_ligands/` keeps `<name>_prot_1.pdbqt` / `<name>_prot_2.pdbqt` for every
+compound, and discovery finds all 13 from there.
+
+**On this install, today, F1 leaks nothing.** Every compound named in the log is
+discoverable, so every one would be pseudonymised. That is a correction to the
+severity I first gave it: I wrote that it was latent only because no report
+endpoint is configured, which implied the mechanism was already failing. It is
+not. Reaching the leak needs the prepared pdbqt cleaned as well as the input,
+which is a narrower case than I implied.
+
+F1 stays a real defect and the marker stays: the promise is stated as
+mechanical, the mechanism is a directory listing, and a lab is free to empty the
+folder the listing depends on. But it is a latent mechanism defect, not an
+active leak, and the difference matters to anyone deciding what to fix first.
+
+**The source that does cover everything** is `results/docking_results.csv`:
+13 of 13 in both stations, `Ligand` in column 1, targets as the other headers.
+It survives when every artefact is tidied, and it is the on-disk form of the run
+manifest `local_names()`'s docstring declined to read.
+
+**A note for any fix that adds the pose tree**: `results/docked_poses/` holds
+*target* directories, not ligand files —
+
+```
+results/docked_poses/CA_IX/<name>_prot_1_CA_IX_docked.pdbqt
+```
+
+— 27 entries per target, four targets. A non-recursive stem scan of
+`docked_poses/` yields four target names and **zero** ligand names (measured, both
+stations). A fix has to descend per target, and the stem carries a trailing
+`_<target>_docked` as well as a leading `_prot_N`, so stripping only the leading
+suffix leaves a stem that matches nothing a log line contains.
