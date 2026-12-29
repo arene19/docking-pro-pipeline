@@ -133,6 +133,17 @@ def fake_api(*, has_site: bool = True, pose_valid: str = "True", job: str = "com
             if detect == "refused":
                 raise AssertionError("the walk must tolerate a refused detector")
             return {"pockets": [{"id": 1}], "method": "fpocket"}
+        if path in ("/jobs/dry-run", "/jobs") and isinstance(body, dict):
+            # The real API answers 422 unless every ligand value is a SMILES
+            # string; the first scripted version of this fake accepted the
+            # config's own {"active":..., "smiles":...} shape and so could not
+            # catch that. A fake that is more permissive than the product tests
+            # nothing about the product.
+            for name, value in (body.get("ligands") or {}).items():
+                if not isinstance(value, str):
+                    raise AssertionError(
+                        f"ligands[{name!r}] is {type(value).__name__}, not a SMILES string"
+                    )
         if path == "/jobs/dry-run":
             return {"ok": True}
         if path == "/jobs":

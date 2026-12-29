@@ -137,16 +137,29 @@ def main() -> int:
         raise Fail(f"a binding site is reported, but not for {target}: {named}")
 
     step(4, "compounds the demo ships")
-    ligands = master.get("ligands") or {}
-    if isinstance(ligands, dict):
-        chosen = dict(list(ligands.items())[:MAX_LIGANDS])
-    elif isinstance(ligands, list):
-        chosen = ligands[:MAX_LIGANDS]
-    else:
-        chosen = ligands
+    # A job wants `ligands` as name -> SMILES, while the master config holds
+    # either a plain SMILES string or {"active": ..., "smiles": ...} per name.
+    # Passing the config's own shape through earned a 422 from the dry run:
+    # "Input should be a valid string" (2026-12-29). The product's own web
+    # helper, activeLigandNames in web/src/runConfig.ts, makes the same
+    # distinction, which is why this mirrors it rather than inventing one.
+    chosen: dict[str, str] = {}
+    for name, info in (master.get("ligands") or {}).items():
+        if len(chosen) >= MAX_LIGANDS:
+            break
+        if isinstance(info, str):
+            smiles = info.strip()
+        elif isinstance(info, dict):
+            if info.get("active") is False:
+                continue
+            smiles = str(info.get("smiles") or "").strip()
+        else:
+            continue
+        if smiles:
+            chosen[name] = smiles
     if not chosen:
-        raise Fail("the demo project loaded no compounds -- the wizard's step 3 is dead")
-    print(f"    {len(chosen)} compound(s)")
+        raise Fail("the demo project loaded no usable compounds -- the wizard's step 3 is dead")
+    print(f"    {len(chosen)} compound(s): {', '.join(chosen)}")
 
     step(5, "dry run, then dock on the Run tab's defaults (flexible side-chain docking ON)")
     receptor_info = {**receptors[target], "active": True}
