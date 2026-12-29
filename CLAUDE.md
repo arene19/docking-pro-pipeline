@@ -729,6 +729,28 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
     `local_fa8568ad` on its own fix; re-derived here after a first attempt that read 1/1/1
     because the phrase it chose did not cross a break — the no-signal-in-the-sample guard,
     drawn twice in one session by the chat writing this line.*
+  - **A PROBE WITH A LENGTH BOUND OR A REQUIRED TERMINATOR NEEDS A CONTROL THAT IS LONG AND
+    UNTERMINATED — otherwise the control shares the instrument's failure mode and only proves
+    that `grep` can return zero.** `grep -o '169[^.]\{0,120\}\.'` reads **0** over the flattened
+    `CLAUDE.md` at `0d5d03b` while `grep -c '169 candidates of 577 blobs'` reads **1** on the
+    identical text: the committed sentence runs on through commas and a colon, and **the next
+    period is 148 characters away**, past the bound. The empty result was a fact about the
+    window's reach, not about the file — and it was reported to this line as *"not committed"*,
+    which would have left a committed figure standing had the relay been taken.
+    **The control was `1693 candidates`, an invented number — and a string that is ABSENT and a
+    string the window CANNOT REACH both return 0**, so the control could never have exposed it:
+    the #227 shape, a control drawn from inputs that cannot expose the defect. The control that
+    works is a long clause with no early period that you know is present
+    (`169 candidates of 577 blobs, three hits, all three read` reads **1**).
+    **Three triggers, and both of this line's own flattened-context probes carried one**, each
+    isolated here: a **trailing** bound and a required terminator, as above; a **leading** bound —
+    `grep -o '.\{40\}docking-pro-pipeline'` reads **0** where the bare phrase reads **1**, because
+    the phrase sits inside the first 40 characters; and the terminator alone — over
+    `A sentence that never terminates with a full stop`, `[^.]*never[^.]*\.` reads **0** while
+    `never[^.]*` reads **1**. Prefer an unterminated form (`grep -o 'phrase[^.]*'`) or a plain
+    fixed string, and when you must bound the window, bound it generously and control it with
+    something that overruns. *`local_fa8568ad`'s generalisation of its own error, which it asked
+    to have recorded in place of an apology; verified here with all four controls.*
   - **"Absent" is a fact about the run, not a gap in the record.** When a probe reports a
     tool missing, say what runs *in its place* before calling it a reporting gap — a host
     `ImportError` branch silently protonates with OpenBabel and rebuilds no residues, so a
