@@ -68,10 +68,14 @@ merges the other's PRs**, even when the delta looks trivially disjoint.
   (`docs/reviews/AGENDA-2026-12-29.md`, items A1–A11), PR #201, the CI-deferral and
   empty-file sweeps, and every future review or sweep chat. Owns `CLAUDE.md`.
 - **MASTER 4 — the licence and compliance line.** Session
-  `local_71d82c69-e4c4-495c-adb2-a8b735b5d562`, `claude-opus-5-6` at extra high. PRs #188
-  and #189, the IQ/OQ tier reporting, the 2099 maintenance window, the compliance pack and
-  the `is_production_deploy()` predicate finding. The compliance and licensing layers have
-  never tripped the bio classifier, which is why this line is not on Opus 5.
+  `local_71d82c69-e4c4-495c-adb2-a8b735b5d562`, **`claude-opus-5` at extra high — observed,
+  not the `claude-opus-5-6` this line claimed until 2026-12-29.** `get_session` on it at
+  23:42Z reports `"model": "claude-opus-5"`. The intent was 5.6, because the compliance and
+  licensing layers have never tripped the bio classifier; that intent is not in force. Only
+  MASTER 4 may change its own model — neither master re-models the other's chats, so this
+  line records the fact and nothing was done to it. PRs #188 and #189, the IQ/OQ tier
+  reporting, the 2099 maintenance window, the compliance pack and the
+  `is_production_deploy()` predicate finding.
 - **Each master enumerates the OTHER's open PRs before it merges.** Two masters landing into
   one `main` is a second source of base movement, invisible in your own queue: "only the
   first merge lands on the main each was verified against" now has a cause you did not
@@ -134,10 +138,44 @@ reading files.
   `LOCK_DIR=C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock bash C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh "<job>" "<local_… id>" <minutes> "<container-prefix->"`
   It emits both PID namespaces, the container prefix, both clock zones, an expected end,
   and a staleness test needing ALL THREE conditions before it says *tell the holder — do
-  not remove*. Pass your own pid as arg 5 from a subshell.
+  not remove*. **Pass your own MSYS pid (`$$`) as arg 5 from a
+  subshell, and let the helper translate it.** Its own code is `MSYSPID="${5:-$PPID}"`
+  followed by `WINPID=$(ps -p "$MSYSPID" ... awk 'NR==2{print $4}')`, so **arg 5 is the MSYS
+  pid and the helper does the resolution**. Resolve the Windows pid yourself only for what
+  you PRINT, never for what you PASS: an already-resolved Windows pid matches no MSYS
+  process, the `|| WINPID="UNRESOLVED"` fallback fires, and the file is written
+  `pid: MSYS <windows-pid> / WINDOWS UNRESOLVED` — after which its own
+  `^ test the WINDOWS one: Get-Process -Id` line reads `Get-Process -Id UNRESOLVED`, and one
+  of the three conditions under `STALE only if ALL hold:` becomes a test on a string.
+  **The number in front of the reader was the right one all along, and the file tells them
+  to test a word.** Found by `local_5734b7cf` on its own hold, which repaired its file in
+  place with `FORCE=1` after reading it; re-derived here from the script. The standing advice
+  to resolve the Windows pid and the helper's argument do not compose, and the failure is
+  silent in the direction of a useless owner file — so this is the one place the namespace
+  gets named. (Phrases, not line numbers: this script is itself being repaired.)
   **To try it, use `DRY_RUN=1`** — it prints what it would write and touches nothing.
-  Three exits, all deliberate: **2** if `LOCK_DIR` is unset, **3** if an `owner` file is
-  already there, and 0 on success. The refusal is not advisory — overwriting an existing
+  **Four** exits, all deliberate: **2** if `LOCK_DIR` is unset, **3** if an `owner` file is
+  already there, **4** (new, 2026-12-29) if arg 5 translates to no live process in either
+  namespace, and 0 on success. **On a 4 you still hold the lock** — fix the call and re-run,
+  or release it; do not proceed with no owner file, because a held lock nobody can trace is
+  worse than a wrong pid line. An arg 5 that is an already-resolved *Windows* pid is
+  **recovered with a note on stderr, not refused**: refusing it would convert a mislabelled
+  owner file into a hard refusal to take the lock for every caller that followed the old
+  advice. The forward `ps -p` is empty for both of those conditions and cannot tell them
+  apart, so the script reverse-looks-up `ps | awk '$4==n{print $1}'` — WINPID is column 4,
+  PID is column 1 — which is non-empty only for a live Windows pid. *Hole stated in the
+  script and not closable there: a Windows pid that happens to equal a live MSYS pid
+  resolves forward and writes a confidently wrong WINPID. Pass `$$` and it cannot arise.*
+  A dry run no longer prints `wrote …/owner`: that status went to stdout, where it shared
+  offsets with `/dev/stdout` and **clobbered the job, session and pid lines of the very
+  output a dry run exists to show** whenever stdout was a file, while claiming a write that
+  never happened. Status is on stderr now.
+  **The script is tracked from 2026-12-29:** `scripts/write-lock-owner.sh` is the committed
+  copy, and the live one callers invoke is still
+  `C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh`. Two copies drift, so
+  check instead of trusting — verified able to pass, and able to fail with one line appended
+  to the live file:
+  `diff <(git show origin/main:scripts/write-lock-owner.sh) C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh` The refusal is not advisory — overwriting an existing
   owner file, *including replacing your own mid-hold*, needs `FORCE=1`. Read the file
   before you pass it: the text you destroy may be a live holder's only identification.
   All three guards exist because on 2026-12-28 the script had a `LOCK_DIR` default, a
@@ -364,19 +402,77 @@ unexamined diffs.
   A session inherits its parent's model, so a master on Opus 5 silently puts every chat it
   starts on Opus 5 — read-only sweeps and `tests/`-only work the classifier never touches
   included. The rule above is a narrow exemption for `pipeline/` and `viz/`, **not a
-  default.** **`start_session`'s `model` CANNOT RAISE a session above its parent, and is dropped in
-  silence when you try.** It takes the parent's family or cheaper, so from an Opus 5 chat
-  `model: claude-opus-5-6` is ignored with no error and the child inherits Opus 5.
-  Verified 2026-12-29: MASTER 4 was started with that argument and `get_session` reported
-  `"model": "claude-opus-5"`, while `effort: xhigh` on the same call applied — one
-  argument of two taking effect, with nothing to tell them apart. **The only thing that
-  works is `set_session_model` AFTER starting**, which does raise it, from the target's
-  NEXT turn — a chat caught mid-turn finishes on the wrong model, so do it before it
-  starts work. **Confirm with `get_session`, NOT `list_sessions`: a list entry carries no
-  model field at all**, so "I checked the list" is a check that cannot fail. Both halves
-  of this bullet were wrong when first committed — a parameter that silently does nothing
-  and a tool that cannot answer the question — and a worker trying to do what it said is
-  what caught it. Decide by the DIFF, not the subject: a chat reviewing pipeline behaviour but editing
+  default.** **`start_session`'s `model` is UNRELIABLE for a raise: tried twice from an
+  Opus 5 parent with `model: claude-opus-5-6`, it was dropped once, and the second case
+  that read as honoured did not survive being re-checked an hour later.**
+  - **Dropped:** MASTER 4, started by MASTER 3 at 22:32Z. `get_session` reported
+    `"model": "claude-opus-5"` then, and still reports it at 23:42Z.
+  - **"Honoured" — RETRACTED 2026-12-29 00:25Z, by the chat that committed it.** The A6
+    findings-tracker chat, started by MASTER 5 at 23:39Z, read `claude-opus-5-6` then and
+    reads **`claude-opus-5`** now. Same session, same tool, nothing done to it in between
+    but three `set_session_model` calls, every one of them to `claude-opus-5-6`. Settled
+    from the CALL RECORD rather than from prose, per the transcript rule in Guards:
+    `start_session` was passed `"model":"claude-opus-5-6"`, and every `set_session_model`
+    call in this line's transcript is
+    `{"session_id":"local_25b4d5b5...","model":"claude-opus-5-6"}`. Same-call control, still
+    standing: the A2 chat, started a minute later with `model: claude-opus-5`, reports
+    `claude-opus-5`.
+
+  **So there is now NO surviving case of the argument observably taking effect** — both
+  sessions this project has evidence about read `claude-opus-5`, one of them after 5.6 was
+  passed at the start and set three times afterwards. **Do not read that as "the parameter
+  never works":** that is precisely the claim #206 was committed to correct, in the opposite
+  direction, off exactly one case. The only instrument is a field that has now been seen
+  reporting two different values for one session, which is a fact about the INSTRUMENT
+  before it is a fact about any model. **No mechanism is named here, and the two nearest
+  candidates each fail on half the evidence:** "it applies from the next turn" would account
+  for three ineffective `set_session_model` calls inside one long turn, but not for the
+  start-argument reading changing from 5.6 to 5; "the argument was dropped at the start"
+  would not account for the 23:39Z reading at all. Nothing isolates it, so nothing is
+  claimed. Third correction to this section, and the file's own warning covers this one too:
+  a retraction tells you a claim is wrong, not which claim.
+
+  **Nothing has isolated what differs between those two starts, and this file does not
+  guess.** The text here until 2026-12-29 said the parameter "CANNOT RAISE a session above
+  its parent, and is dropped in silence when you try" — false as written, and committed off
+  the single dropped case. Do not replace it with a fresh mechanism: a correct conclusion
+  with a fabricated mechanism is this project's most expensive failure class, and the only
+  claim both observations support is that the argument sometimes takes effect.
+
+  **So check it every time: `get_session <id>` right after the start, and compare `model`
+  to what you passed.** Two seconds, and it fails loudly. `set_session_model` AFTER
+  starting does work, and is the remedy when that check shows a drop — from the target's
+  NEXT turn, so a chat caught mid-turn finishes on the wrong model. **Confirm with
+  `get_session`, NOT `list_sessions`: a list entry carries no model field at all**, so "I
+  checked the list" is a check that cannot fail. `effort` is a separate argument and was
+  honoured on all three starts above; it is still not inherited, so still pass it.
+
+  **That check is necessary and NOT sufficient, so do not write it down as settled.**
+  Three separate attempts put MASTER 4 on 5.6 — the `start_session` argument, a
+  `set_session_model` from MASTER 3, and `/model claude-opus-5-6` typed by the owner, with
+  the harness echoing *"Set model to `claude-opus-5-6`"* — and `get_session self` still
+  reported `claude-opus-5` at 00:02Z, confirmed by MASTER 4 reading its own session. **So
+  the field and at least one of those three disagree. Nothing isolates which, and this file
+  does not guess.** The consequence is the part to carry: `get_session` can disagree with a
+  switch the owner made directly, so it is an instrument reading and not ground truth —
+  including the "honoured" reading above, which is also only a field reading. Use it to
+  catch a drop, not to prove a model is in force.
+
+  **`set_session_model` on your OWN session may be refused outright**, so the advice above
+  is about a parent setting a child's model and must not be read as self-service. MASTER 4
+  tried it on itself and got *"Refusing to change this session's own model or effort; ask
+  the user to pick it in the model menu."* Where that refusal comes from is **not
+  established**: the text appears in neither `.claude/hooks/` nor the user-level
+  `settings*.json`, checked with the control that the same grep over the same paths does
+  find `PreToolUse` in `git_guard.py` and `settings.json`. The `PreToolUse` label is the harness's own
+  label on its error -- the result reads `PreToolUse:mcp__ccd_session_mgmt__set_session_model
+  hook error: Refusing to change ...` -- and not something read out of a configuration file.
+  MASTER 4 supplied that verbatim and withdrew the hook attribution; it also reproduced the
+  absence control independently, confirming that `settings.json`'s only `PreToolUse` key is
+  the git guard and has nothing to do with model changes. When it fires, the owner's
+  model menu is the only path — say so, or the next chat reads a committed instruction it
+  cannot follow and concludes the tool is broken.
+  Decide by the DIFF, not the subject: a chat reviewing pipeline behaviour but editing
   only `tests/` is not exempt, and a one-line edit to `viz/` is.
   On 2026-12-28 the master started four chats, set `effort: xhigh` on each and `model` on
   none; three were `tests/`- and `docs/`-only and ran on Opus 5 purely because the master
@@ -527,8 +623,48 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   reason.** When you explain someone else's result, read their artefact, not yours; when you
   accept a diagnosis of your own error, re-derive the mechanism before writing it down,
   because a cause nobody verified propagates under cover of a conclusion everybody did.
+- **A TRANSCRIPT GREP IS NOT A SECOND SOURCE: the evidence contaminates the corpus you
+  search, and your own checking adds to it.** MASTER 4 searched for a refusal string to learn
+  whether the refusal was specific to its configuration, found it in two transcripts -- its own
+  and this session's -- and was one sentence from reporting a second session independently
+  hitting it. It is in this transcript because **its own message quoting the evidence was
+  delivered into it.** It caught that itself and reported zero genuine occurrences here.
+  Re-derived from this side, and worse than either of us said: the count was 4 when first
+  grepped and **7 four minutes later, inside one turn**, because the verification output is
+  itself written to the transcript as a tool result -- so the number rises as a function of
+  discussing it, and even the "is this a real tool result" classification matches your own
+  grep's output. **Never answer "did session X hit Y" with a count of Y's text.** Grep the
+  CALL RECORD -- `"name":"<tool>","input":{...}` -- which says what that session actually
+  invoked and on what. Here it settles it in one line: every `set_session_model` call in this
+  transcript targets `local_25b4d5b5` (the A6 chat), never `self` and never this session's own
+  id, so this session was never refused and never could have been. Same family as the bullet
+  above, with the laundering done by delivery rather than by writing: a claim arrives, lands in
+  your record, and is then found there by the next search as though it had been discovered.
 - **Writing a claim into a document launders it.** The "per X" that made it checkable is the
   first thing lost. Re-derive it, or carry the attribution in with it.
+- **A CORRECTION THAT REACHES THE MESSAGE AND NOT THE MERGED COPY HAS NOT LANDED**, and the
+  merged copy is the one the next chat reads. A2's hand-up note said the lock helper was
+  "MASTER 4's"; this line corrected the note, and §6 of its **already-merged** record
+  attributed the repair to a different master — the same error, pointing at the same wrong
+  master, in the durable half. (The exact sentence is in #213's diff and is deliberately not
+  quoted here; the last clause of this bullet says why.) A reader following it would have taken a question to
+  the wrong master, which is the duplicate-build hazard this file opens with. **This line
+  accepted the correction and never asked where else the claim was written**; A2 went and
+  looked, and fixed both (#213). So when any claim is corrected, yours or a peer's, grep the
+  tracked tree for it before calling it closed — `git grep -nil '<the wrong phrase>'
+  origin/main`, which is also the check that it is gone: absent from the tree is the pass
+  condition, verified here after #213. **Do not quote the wrong phrase into this file while
+  writing the guard about it** — that is the queue section's "keep the sentinel out of your
+  prose" hazard, and the first draft of this bullet carried the phrase verbatim, so the grep
+  it prescribes would have found it here and read as a failure. Caught before merging.
+- **MANGLED OUTPUT IS A FINDING ABOUT THE TOOL, even when the field you came for is
+  legible.** A2's first `DRY_RUN=1` printed `An ovewrite-lock-owner: wrote …` — a status
+  line landing mid-sentence inside its own content, plus `wrote …/owner` for a write that
+  never happened. **A2 saw it was mangled, said so, and moved on, because the one field it
+  needed was readable.** That mangling was a second defect in the helper, found
+  independently hours later and fixed in #212. Noticing an anomaly and setting it aside
+  because it falls outside your question is how a defect survives a session that was looking
+  straight at it. Recorded by A2 against itself; both artefacts are in #209 and #213.
 - **A tool that encodes a rule concentrates that rule's failures into one place instead of
   spreading them — better only if somebody tests the tool.** The owner-file helper's first
   version wrote a dead pid, in exactly the direction it existed to prevent, and passed both

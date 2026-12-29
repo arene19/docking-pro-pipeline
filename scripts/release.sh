@@ -35,6 +35,7 @@ SKIP_VERIFY=0
 NOTES_URL=""
 DOWNLOAD_URL=""
 MAINTENANCE_EXEMPT=0
+MAINTENANCE_END=""
 MESSAGE=""
 
 usage() {
@@ -42,7 +43,7 @@ usage() {
 Usage:
   release.sh VERSION [--channel stable|beta] [--dry-run] [--skip-verify]
              [--notes-url URL] [--message TEXT] [--download-url URL]
-             [--maintenance-exempt]
+             [--maintenance-exempt] [--maintenance-end YYYY-MM-DD]
   release.sh --promote VERSION [--dry-run]
   release.sh --pull [--channel stable|beta] [--dry-run]
 
@@ -60,6 +61,11 @@ Usage:
                  whose maintenance has lapsed. Refused unless it is a patch
                  over the previous tag and some fix since then is marked
                  security or data-loss in the error catalogue.
+  --maintenance-end
+                 last date the Pro/Enterprise packs cut by this release may
+                 install a NEW version. Required, because update-customer.sh
+                 refuses to mint a paid key without one. Not the tier's expiry:
+                 the tier comes from the signature and never lapses.
 
 Environment:
   DOCKING_PRO_UPDATE_PRIVATE_KEY   signing key, from vendor.env
@@ -79,6 +85,8 @@ while [[ $# -gt 0 ]]; do
     --message) MESSAGE="${2:-}"; shift 2 ;;
     --download-url) DOWNLOAD_URL="${2:-}"; shift 2 ;;
     --maintenance-exempt) MAINTENANCE_EXEMPT=1; shift ;;
+    --maintenance-end) MAINTENANCE_END="${2:-}"; shift 2 ;;
+    --maintenance-end=*) MAINTENANCE_END="${1#*=}"; shift ;;
     -h|--help) usage; exit 0 ;;
     -*) fail "unknown option: $1" ;;
     *) [[ -z "${VERSION}" ]] && VERSION="$1" || fail "unexpected argument: $1"; shift ;;
@@ -104,6 +112,21 @@ step "Preflight"
 command -v gh >/dev/null 2>&1 || fail "gh is not installed; it is how this publishes"
 gh auth status >/dev/null 2>&1 || fail "gh is not logged in (gh auth login)"
 command -v python3 >/dev/null 2>&1 || fail "python3 is not on PATH"
+
+# The window is checked HERE rather than where it is used. update-customer.sh owns
+# the refusal, but it runs after verify-release.sh -- so without this an operator
+# cutting a paid release with no window waits through the whole verify step to be
+# told something that was knowable before anything started.
+if [[ -z "${MAINTENANCE_END}" ]]; then
+  fail "--maintenance-end=YYYY-MM-DD is required: every paid key this cuts needs an update window"
+fi
+if [[ ! "${MAINTENANCE_END}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+   || [[ "$(date -d "${MAINTENANCE_END}" +%Y-%m-%d 2>/dev/null || true)" != "${MAINTENANCE_END}" ]]; then
+  fail "--maintenance-end '${MAINTENANCE_END}' is not a real calendar date (YYYY-MM-DD)"
+fi
+if [[ "${MAINTENANCE_END}" < "$(date -u +%Y-%m-%d)" ]]; then
+  fail "--maintenance-end '${MAINTENANCE_END}' is already past; the pack would be born outside its own window"
+fi
 
 if [[ -f vendor.env ]]; then
   # shellcheck disable=SC1091
@@ -201,7 +224,9 @@ else
 fi
 
 step "Assembling the customer packs"
-./scripts/update-customer.sh "${VERSION}" --all-tiers || fail "update-customer.sh failed"
+./scripts/update-customer.sh "${VERSION}" --all-tiers \
+  ${MAINTENANCE_END:+--maintenance-end="${MAINTENANCE_END}"} \
+  || fail "update-customer.sh failed"
 
 step "Refusing to ship secrets"
 shopt -s nullglob
