@@ -1,0 +1,174 @@
+# A3 — the methods paragraph, reviewed clause by clause
+
+**Base: `origin/main` at `4a4a616`** (the merge of #224), read and run from a detached
+worktree of that commit, never from the reviewing worktree. **No heavy run was taken**: no
+suite lock, no container, no `docker build`, no pytest leg. Everything below is rendered
+text from `build_methods_paragraph`, produced by the two scripts in
+`docs/reviews/a3-methods-probe/`, which are committed beside this note rather than left in a
+scratchpad.
+
+The agenda's instruction for this item was *"Probe the rendered text, do not reason about
+the renderer"*, and that is what was done: every claim here is a string this product printed.
+
+**Two findings, both the class A3 was opened for** — a clause asserting what was *requested*
+rather than what *happened*. Both differ from the five already fixed in this file (D1 the
+engine label, D7 the pharmacophore filter, tautomers, PLIP, ligand protonation) in one
+respect that makes them worse, not better: **the outcome is already recorded in the run, one
+key away from the code that ignores it.**
+
+---
+
+## F1 — The receptor-protonation sentence is keyed to the flag that governs *ligands*
+
+### What it prints
+
+Rendered from a manifest recording `protonation_engine: "pdbfixer"`, with
+`physiological_protonation: true` in the run's config snapshot:
+
+> …1 compound(s) were docked against KRAS_G12C. Search exhaustiveness was set to 8.
+> **Protonation at pH 7.4 was configured; whether it ran was not recorded for this run.
+> Receptor structures were prepared with protonation.** Receptor PDBQT preparation used
+> Meeko (mk_prepare_receptor). …
+
+**Two adjacent sentences, one config key, opposite epistemics.** The ligand half hedges
+correctly — it has no run record, so it says so. The receptor half, from the *same*
+`workflow.physiological_protonation`, asserts a completed preparation in the past tense.
+
+### The mechanism
+
+`_receptor_clause` appends *"Receptor structures were prepared with protonation"* when
+`workflow.get("physiological_protonation")` is truthy, and `workflow` in the run path is the
+**config snapshot** — `_context_from_manifest` takes `(snapshot or {}).get("workflow")` first.
+That is the request, and it is the exact key the rest of this module refuses to trust.
+
+`physiological_protonation` does not gate receptor protonation at all:
+
+- It is read into `LigandPrepPolicy` (`prep_policy.py`, the class declared as
+  `class LigandPrepPolicy`, whose `from_config` sets `protonation=bool(wf.get(...))`), and
+  by the orchestrator's ligand expansion, guarding
+  `expand_ligands_with_protonation_detailed`.
+- `ReceptorPrepPolicy` carries **no protonation field**. The string `protonat` does not occur
+  anywhere in that class's declaration. *Control: the same search over the
+  `LigandPrepPolicy` region of the same file returns hits, so the empty result is absence,
+  not a broken probe.*
+- Receptors are protonated **unconditionally**: `_prepare_receptor_conformer` calls
+  `add_hydrogens_pdbfixer` with no condition on it. Between that function's declaration and
+  the call the only branches are a prep-cache early return, `member_suffix`,
+  `strip_disulfides` and `relax_sterics` — none of them this flag. The cache return is not
+  an exception: it hands back a receptor that was protonated when the cache was filled.
+
+### Both consequences, as rendered
+
+**(a) Silence where it happened.** With `physiological_protonation: false` the sentence is
+omitted — for a run in which every receptor was protonated anyway.
+
+**(b) One sentence for two different preparations.** `add_hydrogens_pdbfixer` catches
+`ImportError` and falls back to OpenBabel, warning *"missing residues/atoms will not be
+rebuilt, which can affect binding-site accuracy"*, and writing
+`record.protonation_engine = "openbabel"` with a note ending *"missing residues and
+side-chain atoms were NOT rebuilt"*. Rendered from a manifest carrying exactly that record,
+**the whole paragraph is character-for-character identical** to the PDBFixer case once the
+run id is removed — not merely the one sentence:
+
+> Receptor structures were prepared with protonation.
+
+No mention of OpenBabel, of PDBFixer, or of unrebuilt residues anywhere in the paragraph —
+checked by substring, each reported separately by the probe. *Control, in the probe: the
+same equality test reports a difference between C1 and C2, so `True` here is identity and
+not a comparison that cannot fail.*
+
+### The record this module declines to read
+
+`_prepare_receptor_conformer` sets `prep_result.preparation = prep_record.as_dict()`;
+`_summarize_receptor_prep` carries it into the manifest as
+`receptor_prep.<target>.preparation`. `methods_export._receptor_prep_record` reads
+`entry.get("tool")` and **nothing else** — the PDBQT typing toolchain, a different axis from
+the protonation engine. So the outcome is in the manifest the paragraph is built from.
+
+### Why this one matters more than its size
+
+`_receptor_prep_clause` already argues, in its own docstring, that *"Atom typing and partial
+charges are not a packaging detail: they are an input to every score in the table beside
+it."* Whether missing loops and side chains were rebuilt is the same kind of input, in the
+same paragraph, for the same reader — and it is the one the paragraph does not say.
+
+**Reproduction:** `python docs/reviews/a3-methods-probe/receptor_protonation.py <root> <src>`
+Controls are built in and both fired: case C1 **shows** the sentence (the probe can find it)
+and case C2 **does not** (it can report absence for a real reason).
+
+---
+
+## F2 — The engine sentence is a function of the licence at EXPORT time, not of the run
+
+### What it prints
+
+The **same manifest** — `inputs.docking_params.scoring_engine: "gnina"`,
+`cnn_scoring: "rescore"` — rendered twice, with nothing changed but the tier answer:
+
+> Molecular docking used GNINA with CNN scoring mode 'rescore' (AI-augmented rescoring of
+> Vina-generated poses).
+
+> Molecular docking was performed with AutoDock Vina using the Arene Docking pipeline.
+
+One run, one manifest, two methods paragraphs. **One of them is false for any given run.**
+
+### The mechanism
+
+`_resolve_scoring_engine` reads `dock_params["scoring_engine"]` — the request — and then
+calls `get_tier_manager().is_feature_enabled(Feature.GNINA)`, resolving the licence **now**,
+at export. The manifest records no engine outcome.
+
+The dangerous direction is the second one: a Pro run on which GNINA genuinely ran, exported
+after the licence lapses, prints *"Molecular docking was performed with AutoDock Vina"* into
+the paragraph this product builds to be pasted into a paper.
+
+This module's own `_receptor_prep_record` docstring states the principle it breaks here:
+*"Reconstructing the tier from what resolves on PATH now would answer a different question
+-- what this machine could do today, not what that run did."* Same error, licence instead of
+PATH.
+
+### The record this module declines to read — and a sibling that already reads it
+
+The engine that produced each pose is recorded per row: `scoring_engine` is a column of
+`docking_engine`'s canonical screening-result schema and is written on every result record.
+**`report_export.py`, in the same package, already prefers it** —
+`engine = str(row.get("scoring_engine") or manifest_engine or "vina").lower().strip()` — and its
+`_resolve_manifest_scoring_engine` fallback applies **no tier gate** at all.
+
+So in one export bundle the **table** can say `gnina` while the **paragraph** says AutoDock
+Vina. They disagree because one reads the run and the other re-derives from the request plus
+today's licence.
+
+**Reproduction:** `python docs/reviews/a3-methods-probe/engine_tier_at_export.py <root> <src>`
+
+**What this probe did and did not do.** The two renderings were produced by substituting
+`methods_export.get_tier_manager` — the single seam the clause reads for the gate — not by
+staging two licences. That is a substitution of the input, not of the assertion: the
+rendered sentences are the module's own output. **A real two-licence reproduction was not
+performed**, and a fix should carry one.
+
+---
+
+## Negative results, and what is NOT claimed
+
+- **No heavy run.** No suite lock was taken, no container started, no pytest leg run. Nothing
+  here is evidence about whether the existing suite passes. Per CLAUDE.md, a passing
+  conformance suite would not bear on either finding anyway: nothing in it asserts that the
+  sentence beside a column is true.
+- **The `manifest.receptor_prep` multi-reader problem was NOT re-derived.** A3's brief files
+  it as known-live per `local_1f050535` and `local_c2683702` — three producers, sixteen
+  readers, the ensemble clause collapsing to the worst member while the per-receptor sidecar
+  disagrees. It is untouched here and remains filed, with its attribution.
+- **The conformer clause is a latent coupling, not a live defect.** `_conformer_clause`
+  hardcodes *"3D ligand conformers used RDKit ETKDGv3"* while `ligand_prep` records an
+  `embedding` field per ligand that the orchestrator reads back. Every writer of that field
+  currently writes `ETKDGv3`, so the sentence is true today. It becomes a false claim the
+  moment a second embedder is added, and it will not fail loudly when that happens.
+- **The grid-box half of `_receptor_clause` is noted, not filed.** *"grid boxes were centered
+  on co-crystal ligands unless manually overridden"* is derived from receptor config
+  metadata, in the past tense — but it is hedged in the sentence itself, and the
+  configuration genuinely determines it.
+- **No fix is included here.** Both findings are reported with the record each should read;
+  neither has been repaired, and whoever repairs them must not report them as defects they
+  closed in the field. F1's fix needs the `preparation` block's shape pinned by a test; F2's
+  needs the per-pose engine column read, and a two-licence reproduction.
