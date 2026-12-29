@@ -28,8 +28,31 @@
 > substituted `get_tier_manager`. On `origin/main` the two differed, printing
 > *"Molecular docking was performed with AutoDock Vina"* and *"Molecular docking used GNINA
 > with CNN scoring mode 'rescore'"* for one manifest; they are now equal. **What is still
-> not done: a run on a customer's own vendor-signed key**, which needs the private half in
-> `vendor.env` and is owner-only.
+> not done: a run on a customer's own vendor-signed key** — but **not for the reason this block
+> first gave**, which said the private half in `vendor.env` was owner-only and parked. MASTER 6
+> corrected that after the merge and it is now verified here: **the signing half is present on
+> this machine.** `vendor.env` sits in the main checkout, untracked and gitignored
+> (`.gitignore` lists it at lines 13 and 57), with `DOCKING_PRO_LICENSE_PRIVATE_KEY` set — the
+> file's existence, the variable **name** and the sourcing path were checked, never the value.
+> **Because it is untracked, `git worktree add` copies it into no worktree**, so a chat looking
+> from its own tree finds nothing *correctly* while the machine still has it; that is how three
+> chats concluded it was absent. The sentence further down this record reading *"minting a key
+> needs the private signing half"* in `vendor.env`, *"which is owner-only"*, was written on the
+> same premise and is left as it stands: its first half — *"no licence key installed on this
+> machine"* — is still true, since an installed customer licence and the vendor signing half are
+> different things, and what is genuinely owner-only is the decision to copy that value out of
+> the main checkout, not the value's existence. `scripts/update-customer.sh`
+> sources it on a bare relative path — `if [[ -f vendor.env ]]` then `source vendor.env`, no
+> repo prefix — so from a worktree the test is false, the source is **skipped in silence**, and
+> the `-z` check downstream prints *"set `DOCKING_PRO_LICENSE_PRIVATE_KEY` in vendor.env to sign
+> `<tier>` keys"*, an error naming the variable that reads as *your vendor.env is incomplete*
+> when the truth is *there is no vendor.env in this directory*. **So the blocker is that the
+> mint is reachable only where that file is — the main checkout, which this project forbids
+> working in.** Minting from a worktree would mean copying or exporting the key, which is not a
+> convenience to take: `scripts/check_release_secrets.py` exists to keep that value out of
+> packs, and spreading it is the owner's call. The run is still not performed; only the reason
+> changes, and the two blockers have different fixes — the wrong one sends the next chat to the
+> owner for something they have already supplied.
 >
 > **Negative results.** No field export was examined, so neither finding is reported as a
 > defect closed in the field: both were reproduced from constructed manifests and, for F2,
