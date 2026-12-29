@@ -118,10 +118,12 @@ GOOD_MASTER = {
 
 
 def fake_api(*, has_site: bool = True, pose_valid: str = "True", job: str = "completed",
-             rows: list | None = None, export_text: str = "Pose_Valid Pose_Validity_Checks",
-             detect: str = "ok"):
+             rows: list | None = None, export_columns: tuple = ("ligand_name", "Pose_Valid"),
+             csv_header: str = "ligand_name,Pose_Valid,Pose_Validity_Checks",
+             export_rows: list | None = None, detect: str = "ok"):
     """A scripted product. Each knob is one thing a real user could hit."""
-    def call(method: str, path: str, body: object = None, timeout: int = 120):
+    def call(method: str, path: str, body: object = None, timeout: int = 120,
+             raw: bool = False):
         if method == "POST" and path == "/stations":
             return {"id": "st1"}
         if path.endswith("/onboarding/resolve"):
@@ -151,11 +153,18 @@ def fake_api(*, has_site: bool = True, pose_valid: str = "True", job: str = "com
         if path.startswith("/jobs/"):
             return {"status": job}
         if "/results/screening" in path:
+            # The RAW table: ligand_name, and no Pose_Valid -- that column is
+            # derived by the export layer, not stored here.
             return {"rows": rows if rows is not None else
-                    [{"Ligand": "aspirin", "Pose_Valid": pose_valid,
-                      "Pose_Validity_Failures": ""}]}
+                    [{"ligand_name": "aspirin", "Pose_Validity_Checks": "e30="}]}
         if "/results/export" in path:
-            return {"columns": export_text}
+            default = [{"ligand_name": "aspirin", "Pose_Valid": pose_valid,
+                        "Pose_Validity_Failures": ""}]
+            return {"columns": list(export_columns),
+                    "rows": default if export_rows is None else export_rows}
+        if "/exports/screening.csv" in path:
+            assert raw, "a CSV download must be read as text, not parsed as JSON"
+            return csv_header + "\naspirin,True,e30=\n"
         raise AssertionError(f"the driver called something unscripted: {method} {path}")
     return call
 
@@ -194,7 +203,8 @@ def test_it_fails_when_poses_are_called_implausible_on_the_defaults(monkeypatch)
 def test_a_blank_verdict_is_not_a_pass(monkeypatch) -> None:
     """Unchecked is not valid: a blank column means nobody measured."""
     message = drive_expecting_failure(
-        monkeypatch, rows=[{"Ligand": "aspirin", "Pose_Valid": "", "Pose_Validity_Failures": ""}]
+        monkeypatch,
+        export_rows=[{"ligand_name": "aspirin", "Pose_Valid": "", "Pose_Validity_Failures": ""}],
     )
     assert "Blank is not pass" in message
 
@@ -207,9 +217,22 @@ def test_it_fails_when_the_results_table_is_empty(monkeypatch) -> None:
     assert "empty" in drive_expecting_failure(monkeypatch, rows=[])
 
 
-def test_it_fails_when_the_export_loses_the_validity_columns(monkeypatch) -> None:
-    message = drive_expecting_failure(monkeypatch, export_text="Score only")
-    assert "Pose_Valid" in message
+def test_it_fails_when_the_export_loses_the_validity_column(monkeypatch) -> None:
+    """A lab that cannot see Pose_Valid cannot tell a good pose from a bad one."""
+    message = drive_expecting_failure(monkeypatch, export_columns=("ligand_name", "Score"))
+    assert "no Pose_Valid column" in message
+
+
+def test_it_fails_when_the_downloaded_csv_drops_the_columns(monkeypatch) -> None:
+    """The table and the download are two artefacts; this one is what a lab keeps."""
+    message = drive_expecting_failure(monkeypatch, csv_header="ligand_name,Score")
+    assert "downloaded CSV" in message
+
+
+def test_it_fails_when_poses_docked_but_the_export_is_empty(monkeypatch) -> None:
+    """Rows docked and nothing exportable is a user-visible dead end."""
+    message = drive_expecting_failure(monkeypatch, export_rows=[])
+    assert "export is empty" in message
 
 
 def test_a_dead_api_is_cannot_run_and_never_a_pass(monkeypatch) -> None:
@@ -238,10 +261,11 @@ def test_the_driver_sends_the_defaults_it_claims_to(monkeypatch) -> None:
     seen: list[dict] = []
     inner = fake_api()
 
-    def recording(method: str, path: str, body: object = None, timeout: int = 120):
+    def recording(method: str, path: str, body: object = None, timeout: int = 120,
+                  raw: bool = False):
         if path in ("/jobs", "/jobs/dry-run") and isinstance(body, dict):
             seen.append(body)
-        return inner(method, path, body, timeout)
+        return inner(method, path, body, timeout, raw)
 
     monkeypatch.setattr(module, "call", recording)
     monkeypatch.setattr(module.time, "sleep", lambda _s: None)
@@ -280,9 +304,10 @@ def test_the_walk_downloads_the_structure_before_asking_about_the_site(monkeypat
     seen: list[tuple[str, object]] = []
     inner = fake_api()
 
-    def recording(method: str, path: str, body: object = None, timeout: int = 120):
+    def recording(method: str, path: str, body: object = None, timeout: int = 120,
+                  raw: bool = False):
         seen.append((path, body))
-        return inner(method, path, body, timeout)
+        return inner(method, path, body, timeout, raw)
 
     monkeypatch.setattr(module, "call", recording)
     monkeypatch.setattr(module.time, "sleep", lambda _s: None)
@@ -305,10 +330,11 @@ def test_a_detector_that_finds_nothing_does_not_fail_the_walk(monkeypatch) -> No
     module = load_driver()
     inner = fake_api()
 
-    def refusing_detector(method: str, path: str, body: object = None, timeout: int = 120):
+    def refusing_detector(method: str, path: str, body: object = None, timeout: int = 120,
+                          raw: bool = False):
         if "/pockets/detect" in path:
             raise module.Fail("No pockets found")
-        return inner(method, path, body, timeout)
+        return inner(method, path, body, timeout, raw)
 
     monkeypatch.setattr(module, "call", refusing_detector)
     monkeypatch.setattr(module.time, "sleep", lambda _s: None)

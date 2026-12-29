@@ -61,7 +61,8 @@ class CannotRun(Exception):
     """The check could not be performed. Not a pass."""
 
 
-def call(method: str, path: str, body: object = None, timeout: int = 120) -> object:
+def call(method: str, path: str, body: object = None, timeout: int = 120,
+         raw: bool = False) -> object:
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(BASE + path, data=data, method=method)
     req.add_header("Content-Type", "application/json")
@@ -69,18 +70,20 @@ def call(method: str, path: str, body: object = None, timeout: int = 120) -> obj
         req.add_header("X-API-Key", KEY)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read()
+            payload = resp.read()
     except urllib.error.HTTPError as exc:  # the body carries the product's own words
         detail = exc.read()[:600].decode("utf-8", "replace")
         raise Fail(f"{method} {path} -> HTTP {exc.code}: {detail}") from None
     except Exception as exc:  # noqa: BLE001 - a dead API is "cannot run", not a defect
         raise CannotRun(f"{method} {path} -> {type(exc).__name__}: {exc}") from None
-    if not raw:
+    if raw:  # a file download, e.g. the screening CSV: hand back its text
+        return payload.decode("utf-8", "replace")
+    if not payload:
         return {}
     try:
-        return json.loads(raw)
+        return json.loads(payload)
     except ValueError:
-        return {"_raw": raw[:400].decode("utf-8", "replace")}
+        return {"_raw": payload[:400].decode("utf-8", "replace")}
 
 
 def step(n: int, what: str) -> None:
@@ -205,10 +208,29 @@ def main() -> int:
 
     step(7, "read the verdict the user reads")
     screening = call("GET", f"/stations/{sid}/results/screening?limit=50")
-    rows = screening.get("rows") or []
-    if not rows:
+    raw_rows = screening.get("rows") or []
+    if not raw_rows:
         raise Fail("the run completed but the results table is empty")
-    verdicts = [(str(r.get("Ligand") or r.get("Compound") or "?"),
+    print(f"    {len(raw_rows)} row(s) docked: "
+          f"{', '.join(str(r.get('ligand_name') or '?') for r in raw_rows[:MAX_LIGANDS])}")
+
+    # Pose_Valid is a DERIVED column: the screening CSV stores the encoded
+    # Pose_Validity_Checks, and docking_pro.export.derived_columns decodes it
+    # (pose_validity.py:60). So the raw table carries no verdict -- reading it
+    # there reported "blank is not pass" against a product that had run the
+    # checks (2026-12-29). The export is where a lab reads it, so that is where
+    # this asks.
+    export = call("GET", f"/stations/{sid}/results/export?limit=50")
+    rows = export.get("rows") or []
+    columns = export.get("columns") or []
+    if not rows:
+        raise Fail(f"the export is empty though {len(raw_rows)} pose(s) docked; columns={columns}")
+    if "Pose_Valid" not in columns:
+        raise Fail(
+            "the export has no Pose_Valid column, so a lab cannot tell a plausible pose "
+            f"from an implausible one. columns={columns}"
+        )
+    verdicts = [(str(r.get("ligand_name") or r.get("Ligand") or r.get("Compound") or "?"),
                  str(r.get("Pose_Valid", "")).strip(),
                  str(r.get("Pose_Validity_Failures", "")).strip()) for r in rows[:MAX_LIGANDS]]
     for name, valid, failures in verdicts:
@@ -225,13 +247,13 @@ def main() -> int:
             f"default settings -- this is what a professor shows colleagues (F11): {bad}"
         )
 
-    step(8, "the CSV a lab exports")
-    export = call("GET", f"/stations/{sid}/results/export?limit=50")
-    text = json.dumps(export)
+    step(8, "the CSV a lab downloads carries the same verdict")
+    csv_text = call("GET", f"/stations/{sid}/exports/screening.csv", raw=True)
+    header = str(csv_text).splitlines()[0] if csv_text else ""
     for column in ("Pose_Valid", "Pose_Validity_Checks"):
-        if column not in text:
-            raise Fail(f"the export is missing {column}, which the PDF and CSV both describe")
-    print("    export carries the pose-validity columns")
+        if column not in header:
+            raise Fail(f"the downloaded CSV's header has no {column}: {header[:200]}")
+    print("    downloaded CSV header carries the pose-validity columns")
     return 0
 
 
