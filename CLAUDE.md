@@ -1032,6 +1032,28 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   probe firing is not evidence it answered yours: ask what granularity it reported at, and
   whether that is the granularity your sentence claims. *MASTER 4's distinction, kept in its
   terms.*
+  **AND THE SWEEP MUST CARRY NO PATHSPEC — INCLUDING THE FILE YOU ARE FIXING.** #244 retracted a
+  mechanism, swept `CLAUDE.md` for it, and wrote in its own body that the wording was *"accounted
+  for, not a live claim"* — true of that one file, and the claim was live in
+  `docs/reviews/A3-METHODS-PARAGRAPH-2026-12-29.md` the whole time, which is the copy the next
+  chat reads. One PR after committing the occurrence-level refinement above, by its author. **A
+  sweep scoped to the file you just edited cannot find the copy you forgot: that is what it is
+  for.** *Found by `local_fa8568ad`, which verified the retraction before acting on it and
+  declined to edit the block itself as not its own.*
+  **Narrow on SINGLE WORDS, never on the phrase, or the sweep times out and nobody runs it.** A
+  `git show` per Markdown file over this tree exceeds 120 s and was killed twice; a sweep that
+  cannot finish is a guard in name only. **A line wrap breaks at a space, so a single word
+  cannot be split** — which makes `git grep -liE 'word1|word2'` a sound pre-filter for a phrase
+  it could never match itself. Filter first, flatten only the candidates, then count:
+  `for f in $(git grep -liE 'vendor|silence|relative' origin/main -- '*.md' '*.txt' '*.py' | sed 's|^origin/main:||' | sort -u); do git show "origin/main:$f" | tr -d '\r' | tr '\n' ' ' | sed 's/> / /g' | tr -s ' ' | grep -oE '<phrase1>|<phrase2>' | sort | uniq -c | sed "s|^|$f |"; done`
+  Pick the filter words from the claim's own vocabulary, and **run the control inside the same
+  loop** — a phrase known present must come back. 169 candidates of 577 blobs, three hits, all
+  three read: one the live claim, one the still-true symptom sentence, and one a
+  `tests/test_pose_levers.py` docstring about a Vinardo leg, which is the unrelated hit the
+  account-for-each-hit rule exists to catch. **A control written as a SEPARATE `grep -q` loop exits 1 when
+  its last file does not match**, and the harness then reports a failed sweep while every line of
+  output is present — read the output, not the status, the same inversion as `(unhealthy)` above.
+  The form above ends in `sed` and exits 0, so the two do not share a status: say which you ran.
   **THE PAIRING IS THE RULE, NOT THE PERSON.** What caught this, and the four false flag
   findings, and the 29, and the three-docs count — six errors across two sessions in two days
   — was reading **the merged copy against the message that described it**: two artefacts, each
