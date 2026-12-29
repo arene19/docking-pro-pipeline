@@ -57,6 +57,31 @@ in `docking-pro:1.0.4-dev`:
 | the module as this PR has it | `1 passed` |
 | all three touched test files | `62 passed` |
 
+**The mechanism is worse than a wrong list, and it is what the guard is for.** The gate
+reaches the suite through the image publish, not from `update-customer.sh`:
+`update-customer.sh` calls `./scripts/publish-image.sh`, which runs
+`bash scripts/smoke-test-image.sh` and on failure says *"not saving or pushing it"* and
+exits 1. A reader grepping `update-customer.sh` for the gate finds nothing — it names it
+zero times.
+
+And `SMOKE_TESTS` **pins node ids where it cares and names a whole file where it does
+not**: four named tests from `test_customer_deploy_boot.py`, against bare
+`tests/test_license_manager.py` and `tests/test_tier_manager.py`. So every test later added
+to either of those two files joins the release gate silently. The invariant that is supposed
+to prevent this is a comment above the list — *"read nothing from the repo root (no
+launchers, docs or Dockerfiles)"* — written on **2026-12-14** in `0f4bfd0`, true when
+written, and never enforced by anything. The three violators arrived afterwards, into a list
+that accepted them without a word: `42ec8b2` and `6a7c69d` on **2026-12-28**, `bc8d980` on
+**2026-12-29**. The first of them globs `Dockerfile*` from `parents[1]`, which is precisely
+what that comment forbids.
+
+So: **the guard is the fix, and moving the three tests is the cleanup.** Moving them
+unblocks today's pack; only the guard stops the next test added to those two files from
+doing it again. `test_tier_manager.py` is globbed on the same terms and reads nothing from
+the repo root today — it is the next one to break this way, and nothing but the guard is
+watching it. *Chain, dating and the node-id/whole-file split put to this line by MASTER 6
+and verified here against `origin/main`; the `test_tier_manager.py` exposure found here.*
+
 **Negative result.** This is a release-gate defect, not a product defect: a customer who
 already has a pack is unaffected, and nothing a professor sees changes. It blocks the
 beta only in that no new pack can be cut. It is also not what blocked the rest of this
@@ -531,6 +556,35 @@ main checkout at `7545a9f`, **465 commits behind `origin/main`**, and all three 
 the withdrawn `sample_report_pack` with its wrong molecular weights. Not this chat's to
 act on; the owner may want to know before any of them is sent anywhere.
 
+**F17 — the main checkout's compose project is `repo`, which is the live
+`docking-pro-api`'s project, so a customer-file `up` or `down` there reaches a running
+container.** This is not something a lab meets; it is something a chat on this machine
+meets, and it is destructive rather than merely confusing. Same `docker-compose.customer.yml`,
+two directories, two different answers: from a worktree it resolves tier `academic` with an
+empty licence key and image `docking-pro:1.0.4`; from the main checkout it resolves
+`enterprise` with a non-empty key and image `docking-pro:1.0.4-dev`, under project `repo`.
+Compose takes the project name from the directory, and the owner's container runs under that
+same project — so a `down` run from the main checkout to clean up after a test would stop a
+container nothing in that command names.
+
+**Ask the project question with the filtered form, never a bare `docker compose config`:**
+
+```bash
+docker compose -f docker-compose.customer.yml config | grep '^name:'
+```
+
+A bare `docker compose config` renders the **resolved** environment, so run from the main
+checkout it prints the enterprise licence key in full. The filtered form answers which
+project you are in without rendering any value. *The hazard in the unfiltered command was
+found by the `CLAUDE.md` shortening chat and relayed by MASTER 6; verified here, and this
+walk's own earlier use of the bare form is why the warning is stated this plainly. Nothing
+containing that value was committed — checked across every commit on this branch with a
+control proving the search can find it.*
+
+`scripts/check_release_secrets.py` is the check that keeps that value out of a pack, and it
+passed on this build — both over the tree and with `--pack` over the assembled directory.
+It is the thing to point at whenever a pack is suspected of carrying a secret.
+
 **Operational note.** `C:/…/DockingProBuild/suite.queue/` holds two tickets from
 2026-12-28 (`1798467201-f5432fad`, `1798467314-654ffcff`), ~21 h old. They are far past the
 3-hour window so they starve nobody, and they are not mine to remove.
@@ -564,6 +618,10 @@ docked rigidly is the one that cannot continue.
 | 4 | **F13/F14** stop and restart instructions that cannot work | first support emails |
 | 5 | **F1** release gate (fixed here), **F12** `start.sh` deleting other containers | one blocks cutting packs, the other is destructive but needs an unlucky machine |
 | 6 | F2–F7, F15, F16 docs and pack tidy-ups | cheap, visible, none blocking |
+
+F17 is not in that order because it is not a customer-facing defect: it is a hazard for
+whoever next runs compose on this machine, and it is acted on by using the filtered command,
+not by changing the product.
 
 ## Reproducing any of this
 

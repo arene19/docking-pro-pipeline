@@ -302,7 +302,16 @@ def test_smoke_list_passes_without_a_checkout(tmp_path: Path) -> None:
     Dockerfiles, scripts/ or .env.example. #172 and #187 added tests that read
     those to a listed module: the suite stayed green in every checkout, and the
     gate then refused every image, so no customer pack could be built. Nothing
-    said so until somebody next cut a pack. Run the list where it has to pass."""
+    said so until somebody next cut a pack. Run the list where it has to pass.
+
+    Why a guard and not just the move: SMOKE_TESTS pins node ids for
+    test_customer_deploy_boot.py but names tests/test_license_manager.py and
+    tests/test_tier_manager.py as whole files, so every test later added to
+    either one joins the release gate silently. The invariant meant to prevent
+    that -- "read nothing from the repo root (no launchers, docs or
+    Dockerfiles)" -- is a comment above the list, written 2026-12-14, and a
+    comment enforces nothing: three tests added on 2026-12-28 and 2026-12-29
+    broke it. This is the enforcement; moving those three out was the cleanup."""
     pytest.importorskip("fcntl", reason="the boot tests import the API, which needs fcntl (Linux/macOS)")
     app = _image_shaped_tree(tmp_path / "app")
     assert not (app / "scripts").exists() and not (app / ".env.example").exists()
