@@ -354,6 +354,23 @@ reading files.
   seconds. Hunks reported ~350 lines apart were four lines apart inside one if/elif.
 - **`gh pr list` cannot see a branch with no PR**, so no tree built from it can either.
   Enumerate `git ls-remote --heads origin` too and merge unpublished branches explicitly.
+  **THAT INSTRUCTION WALKS YOU INTO THE RE-ROOT: some of those branches have no common
+  ancestor with `main` and must never be merged.** `ls-remote` lists them beside live
+  branches with nothing to tell them apart, and the rule above says to merge what has no PR.
+  `fix/plip-typed-contact-figures` and `fix/pc-science-handoff-sync` are September 2026 work
+  — tips `80ce35d` (09-17) and `431168c` (09-10) — and `git merge-base origin/main <branch>`
+  is **empty** for both, `git diff origin/main...<branch>` answering `fatal: no merge base`.
+  Both already had PRs, **#3 and #2, base `main`, both CLOSED**, which `--state open` hides.
+  Two discriminators, both cheap, run before you treat an unpublished branch as work to land:
+  `git merge-base origin/main origin/<branch>` — empty means pre-re-root, leave it alone
+  (control: a live branch returns a sha) — and `gh pr list --head <branch> --state all`,
+  which finds a closed PR that `--state open` does not. Lineage confirms it rather than
+  deciding it: `origin/old-main` is an ancestor of the first outright, and the second shares
+  `ff67357a` with it. *Found by MASTER 4 when this line was about to scope them as unstaffed
+  work; verified here with the control.* **This is the re-root biting branches, not PR
+  numbers** — the existing bullet in CI says a PR number early enough to predate the re-root
+  says nothing about your tree; this says the same of a branch, and here an instruction in
+  this file is what points you at it.
 - **Take a PR's branch from the PR:** `gh pr view <n> --json headRefName`, never a chat's
   displayed session row. `gh pr list --head <branch> --state all` returning nothing is a
   cheap check that a branch is not merge-bound at all.
@@ -686,7 +703,15 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   is strictly in using such a file as a CONTROL. *MASTER 4's generalisation, from its own
   `comm -12` over `git diff --name-only` both ways; the numbers below are re-derived here and
   its "29 duds, exactly one fires" is 28/1/1 — see the next bullet for the category that
-  makes the difference.* Before trusting a control, check the sample carries the signal:
+  makes the difference. **The 29 was not a miscount: it is the MODE-CHANGE count.**
+  `git diff --summary` reports 29 mode changes, of which exactly one also changed content, so
+  identical = 29 − 1 = 28, and the added file takes the path count to 30. Both numbers were
+  true, of different quantities, and 29 sat close enough to 28 to read as a slip rather than
+  as a different measurement — which is #224, the guard saying a number appearing twice is
+  not a second reading and the question is which quantity each instance measured. Self-
+  reported by MASTER 4, which had read that guard two messages earlier. **Neither of us
+  re-derived on suspicion; we re-derived because the counts would not reconcile, so the
+  disagreement was the instrument** — worth more than either number.* Before trusting a control, check the sample carries the signal:
   `for f in $(git diff --name-only A B); do git cat-file -e "A:$f" 2>/dev/null && [ "$(git rev-parse A:$f)" = "$(git rev-parse B:$f)" ] && echo "DUD $f"; done`
   A file that moved for real once can stop being one: `scripts/release.sh` was a dud at
   `5a88384` and is a live control after #227, so a cached reading of a control is itself
@@ -702,6 +727,15 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   stdout: `git cat-file -e <ref>:<path>` (rc 0 present, non-zero absent; control, both run:
   `scripts/release.sh` returns 0 at the same ref). This is the missing-ref rule one level
   down, on a path rather than a ref, and it fails in the same direction: **towards an answer.**
+  **The collision is structural, not unlucky: the string it prints BEGINS WITH THE REF you
+  passed**, so a 7-character slice equals the short ref for any ref of 7 characters or more.
+  It does not merely resemble a blob hash — it reliably equals one specific plausible wrong
+  answer, the commit you were asking about. Both failure shapes then report CHANGED: absent
+  on both sides compares two different ref-shaped strings (`4a4a616` against `5a88384`), and
+  absent on one side compares a ref-shaped string against a real hash. **So the quiet failure
+  over-reports change — the safe direction for disjointness and the wrong one for a
+  control**, which is the same asymmetry as the mode-only case one level down. *MASTER 4's
+  derivation, confirmed here; `rev-parse` on a present path gives a real `d6f374f1…`.*
 - **A pipe replaces the exit status.** `runner.sh | tail` reports tail's; a run that aborted
   with exit 9 was recorded as 0. Use `${PIPESTATUS[0]}` or do not pipe.
 - **A COMMAND SUBSTITUTION IN THE SAME LINE ALSO REPLACES `$?`.** `echo "[$(date)] exit: $?"`
