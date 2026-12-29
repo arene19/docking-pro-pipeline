@@ -642,6 +642,25 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   your record, and is then found there by the next search as though it had been discovered.
 - **Writing a claim into a document launders it.** The "per X" that made it checkable is the
   first thing lost. Re-derive it, or carry the attribution in with it.
+- **A CORRECTION THAT REACHES THE MESSAGE AND NOT THE MERGED COPY HAS NOT LANDED**, and the
+  merged copy is the one the next chat reads. A2's hand-up note said the lock helper was
+  "MASTER 4's"; this line corrected the note, and §6 of its **already-merged** record said
+  the helper was "being repaired by another line" — the same error, pointing at the same
+  wrong master, in the durable half. A reader following it would have taken a question to
+  the wrong master, which is the duplicate-build hazard this file opens with. **This line
+  accepted the correction and never asked where else the claim was written**; A2 went and
+  looked, and fixed both (#213). So when any claim is corrected, yours or a peer's, grep the
+  tracked tree for it before calling it closed — `git grep -nil '<the wrong phrase>'
+  origin/main`, which is also the check that it is gone: absent from the tree is the pass
+  condition, and it was verified here after #213.
+- **MANGLED OUTPUT IS A FINDING ABOUT THE TOOL, even when the field you came for is
+  legible.** A2's first `DRY_RUN=1` printed `An ovewrite-lock-owner: wrote …` — a status
+  line landing mid-sentence inside its own content, plus `wrote …/owner` for a write that
+  never happened. **A2 saw it was mangled, said so, and moved on, because the one field it
+  needed was readable.** That mangling was a second defect in the helper, found
+  independently hours later and fixed in #212. Noticing an anomaly and setting it aside
+  because it falls outside your question is how a defect survives a session that was looking
+  straight at it. Recorded by A2 against itself; both artefacts are in #209 and #213.
 - **A tool that encodes a rule concentrates that rule's failures into one place instead of
   spreading them — better only if somebody tests the tool.** The owner-file helper's first
   version wrote a dead pid, in exactly the direction it existed to prevent, and passed both
