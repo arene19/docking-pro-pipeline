@@ -644,15 +644,19 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   first thing lost. Re-derive it, or carry the attribution in with it.
 - **A CORRECTION THAT REACHES THE MESSAGE AND NOT THE MERGED COPY HAS NOT LANDED**, and the
   merged copy is the one the next chat reads. A2's hand-up note said the lock helper was
-  "MASTER 4's"; this line corrected the note, and §6 of its **already-merged** record said
-  the helper was "being repaired by another line" — the same error, pointing at the same
-  wrong master, in the durable half. A reader following it would have taken a question to
+  "MASTER 4's"; this line corrected the note, and §6 of its **already-merged** record
+  attributed the repair to a different master — the same error, pointing at the same wrong
+  master, in the durable half. (The exact sentence is in #213's diff and is deliberately not
+  quoted here; the last clause of this bullet says why.) A reader following it would have taken a question to
   the wrong master, which is the duplicate-build hazard this file opens with. **This line
   accepted the correction and never asked where else the claim was written**; A2 went and
   looked, and fixed both (#213). So when any claim is corrected, yours or a peer's, grep the
   tracked tree for it before calling it closed — `git grep -nil '<the wrong phrase>'
   origin/main`, which is also the check that it is gone: absent from the tree is the pass
-  condition, and it was verified here after #213.
+  condition, verified here after #213. **Do not quote the wrong phrase into this file while
+  writing the guard about it** — that is the queue section's "keep the sentinel out of your
+  prose" hazard, and the first draft of this bullet carried the phrase verbatim, so the grep
+  it prescribes would have found it here and read as a failure. Caught before merging.
 - **MANGLED OUTPUT IS A FINDING ABOUT THE TOOL, even when the field you came for is
   legible.** A2's first `DRY_RUN=1` printed `An ovewrite-lock-owner: wrote …` — a status
   line landing mid-sentence inside its own content, plus `wrote …/owner` for a write that
