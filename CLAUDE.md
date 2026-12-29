@@ -11,14 +11,26 @@ file: a guard that is not a command, a script or a check that fails loudly has n
 line.** Prose asking the next chat to remember something has, repeatedly, not worked;
 several rules here were broken by their own author hours after merging them.
 
+## The goal
+
+**One professor installs the Academic pack and gets a believable docking result without help**
+(owner, 2026-12-29). A pass runs from a clean install to an exported report, through the app's
+own screens, with no workaround. `docs/reviews/A5-FIRST-HOUR-2026-12-29.md` is the walk to
+repeat. After that comes selling to small labs.
+
+- **Until it has passed twice, work only on what stops it.** Not now: new features, new review
+  sweeps, or edits to this file other than corrections and deletions.
+- **Spare usage is not a reason to start work.** Asked to "find more to do", answer with the
+  next step towards the goal. The owner naming a specific task overrides this section.
+
 ## Who decides: the master chat
 
 **Owner rule, 2026-12-28, standing.** The owner does not supervise chats one by one.
 
 - **There is ONE master chat: MASTER 6 — Docking Pro, both lines**, session
-  `local_66b04548-96f4-4595-bbf3-6fbe55228d9b`, Opus 5 at extra high. It owns the work
-  queue, sequencing, which chats exist, who uses the machine, and every merge except the one
-  case under *Merging*, on both the review line and the licence/compliance line. It may
+  `local_66b04548-96f4-4595-bbf3-6fbe55228d9b`, on Opus 5 at extra high; the next master starts
+  on the newest model. It owns the work queue, sequencing, which chats exist, who uses the
+  machine, and every merge except the one case under *Merging*, on both the review line and the licence/compliance line. It may
   instruct, re-brief, re-model, stop or archive any chat, whichever master started it.
   **MASTER 3, 4 and 5 (`local_35a16041`, `local_71d82c69`, `local_4cb83369`), named in older
   records, are relieved.** **An archived session cannot receive messages, so a session id
@@ -41,10 +53,17 @@ several rules here were broken by their own author hours after merging them.
   Two chats once built the same feature, ~3,800 insertions where one was needed. One chat
   owns each task, so never hand a task to a chat somebody else is briefing: route it through
   them, or take it over explicitly.
-- A chat that has filled its context is a worse chat, and only the master is watching for
-  it. The master starts continuations, its own included, and judges when it is worth it.
-  A continuation brief stands alone: task, what is verified and by which commands, what is
-  in flight, which branches and PRs, what is owner-only. Never "see the other chat".
+- **Work that changes no code and ends in an answer is a subagent (`Agent`), not a chat**:
+  reading a diff, checking a claim, sweeping files or logs. It needs no click from the owner and
+  its reading stays out of your context. A chat is for work that ends in a PR or needs the
+  machine. A subagent's report is not proof: re-run the command its conclusion rests on.
+- **A brief is about 250 words:** the problem, what is established and by which command, what to
+  leave alone, what done looks like. Give the command that produces a number, never the number.
+  Restate nothing from this file but the model and effort, and do not tell a new chat to read
+  it first: it has already loaded it.
+- A chat that has filled its context is a worse chat, and only the master is watching for it.
+  The master starts continuations, its own included. A continuation brief adds what is in
+  flight, which branches and PRs, and what is owner-only. Never "see the other chat".
 - **Handing the master role on:** PR the session id in this section, merge it, tell every
   live chat, then archive the old master — only once it is idle, because an archived
   session cannot receive messages.
@@ -86,21 +105,13 @@ several rules here were broken by their own author hours after merging them.
   reaffirmed 2026-12-29: the Windows box is not the release box. (It went uncommitted for a
   time and four chats re-derived it: **an owner decision that is not in the tracked tree is
   not one the next chat can read.**)
-  - **THIS LINE SAID "PAID-TIER PACKS ARE NOT BUILT OR VERIFIED ON THIS MACHINE" UNTIL
-    2026-12-29, AND `docs/validation/2026-12-28/install_update_e2e.md` (#134) DISPROVES IT.**
-    That record, written the day before, has a **Pro** pack installed from `release/` and
-    docking on it (−6.89 kcal/mol in 21 s); a second **Pro** pack built here by
-    `update-customer.sh 1.0.5 --tier=pro` **on WSL, from a worktree**, with image smoke and
-    `assert-customer-pack` both PASS; and an update manifest **signed with the real vendor
-    key, read from `vendor.env` where it sits, and verified against the public key 1.0.4
-    ships**. None of that violates the owner's decision — **WSL is the Linux side of this box
-    and is exactly where the decision points** — so the decision and the false description had
-    been bundled into one sentence, and the sentence was doing the arguing.
-  - **Still not established, and do not upgrade it:** whether that 1.0.5 pack carried a
-    vendor-signed paid-tier *licence key*. The record's row does not say so, and
-    `assert-customer-pack` is not shown to check one — it passed a pack that the same record
-    notes had no Windows exe and 1.0.4-named Linux bins. *Packs were built and verified here;
-    a minted customer licence key is a narrower claim and this is not evidence for it.*
+  - `docs/validation/2026-12-28/install_update_e2e.md` (#134) records a **Pro** pack installed
+    and docked on here, a second built by `update-customer.sh 1.0.5 --tier=pro` **on WSL, from a
+    worktree**, and an update manifest signed with the real vendor key. **WSL is the Linux side
+    of this box, so that is where the decision points**, not a breach of it.
+  - **Not established, and do not upgrade it:** whether that 1.0.5 pack carried a vendor-signed
+    paid-tier *licence key*. The record does not say, and `assert-customer-pack` is not shown to
+    check: it passed that pack with no Windows exe and with Linux bins named 1.0.4.
   - A run against a key a real customer holds has still not happened. The two-tier render is
     a different thing and is covered: #237 arms an in-process Ed25519 issuer in `conftest` and
     takes the tier away with `DOCKING_PRO_FORCE_DOWNGRADE=1`, no key needed.
@@ -334,67 +345,43 @@ this machine are two different toolchains, and where they disagree the disagreem
 finding** — the first post-block failure was `undici` needing Node ≥22.19 against a pinned
 Node 20, unreproducible locally on Node 24.
 
-**Most of this repo merged unchecked, and BOTH counts this file has carried were wrong.** It
-said **exactly one** PR in main's own history ever merged with Actions working, **#4**
-(`2689eff`); a review chat reported **14** instead. **Both of those are right, and this file's
-first attempt to reconcile them — "the 14 over-counts by six" — was wrong a third time.**
-They count different commits. **14** PRs had a green run on the PR's own head before merging
-(`event=pull_request`); **8** of those were also green on the **merge commit** afterwards
-(`event=push`): **#5, #10, #104, #106, #107, #108, #109, #110**. The six that differ — #6, #7,
-#8, #11, #12, #13 — each passed on its head and then failed or was cancelled on the merge
-commit; #6's head run succeeded in 946 s while the push run on `06877a9` failed in 15 s.
-**#4 passed on neither.** So ***did this PR's code pass*** and ***was main green at that
-commit*** are different questions, and `event` is what separates them — a number appearing
-twice is not two readings of the same quantity. **Treat the 14 with care even so: #6, #7, #11
-and #12 merged eight days after their green runs**, so those runs say nothing about the tree
-they landed in. *Second count and the event distinction from the setup-review chat, with run
-ids; verified here on all six plus two controls (#5 green on both, #4 on neither).*
-**SEPARATE THE TWO QUESTIONS, BECAUSE THIS FILE CONFLATED THEM: *did Actions run* is answered
-by `runner_name`, *did it pass* by the conclusion.** #6, #7, #11 and #12 are NO-RUNNER
-failures dying in 15–31 s — the billing tell one paragraph up — so "#5–#99 had no CI at all"
-was wrong in character: those runs existed and were refused runners. #8 (499 s, cancelled)
-and #13 held real runners too. Re-derive with
-`gh api "repos/<owner>/<repo>/actions/runs?head_sha=<sha>"` for conclusions, then
-`.../runs/<id>/jobs` for `runner_name`, and `--is-ancestor` against a known-ancestor control.
-The #100–~#111 clear window and the #112-onward blackout still look right; **a green run on
-a two-line PR still does not retroactively check 95 unexamined diffs**, which is the
-only part of the original claim that survives. **A PR number is not a commit, and a merge is
-not evidence that the merge is in your history:** the repository was re-rooted, and #1's
-merge commit `681c91a` is NOT an ancestor of `main`.
+**Most of this repo merged unchecked. Two counts, two questions, and `event` separates them:**
+
+- *Did the PR's code pass?* **14** had a green run on their own head (`event=pull_request`): the
+  eight below plus #6, #7, #8, #11, #12 and #13. #6, #7, #11 and #12 merged eight days later, so
+  those runs say nothing about the tree they landed in.
+- *Was main green at that commit?* **8** on the merge commit (`event=push`): #5, #10, #104, #106,
+  #107, #108, #109, #110. **#4 passed on neither.**
+- *Did Actions run at all* is a third question, answered by `runner_name` and not by the
+  conclusion. Re-derive with `gh api "repos/<owner>/<repo>/actions/runs?head_sha=<sha>"`, then
+  `.../runs/<id>/jobs`.
+- **A PR number is not a commit, and a merge is not evidence that the merge is in your
+  history:** the repository was re-rooted, and #1's merge commit `681c91a` is NOT an ancestor of
+  `main`. Use `--is-ancestor`, with a known ancestor as the control.
 
 ## Models
 
-- Anything editing `src/docking_pro/pipeline/` or `src/docking_pro/viz/` runs on **Opus 5**.
-  5.5 and 5.6 are stopped by the bio safety classifier there. **If flagged, switch model
-  immediately — never ask first, never narrow the task**, and re-brief rather than rebuild
-  the worktree.
-- **Opus 5 always runs at extra high effort** (owner rule, standing forever). Set
-  `effort: xhigh` explicitly on every session — it is not inherited, and a worker started
-  from a lower-effort session may not get it. Check it applied; say so if refused. Every
-  handover prompt restates this.
-- **Everything else runs on the newest model, and you must pass `model` EXPLICITLY, because
-  a session inherits its parent's.** The rule above is a narrow exemption for `pipeline/`
-  and `viz/`, **not a default**, and it cuts both ways: a `pipeline/` chat started from a
-  newer-model parent inherits exactly the model the classifier stops. Decide by the DIFF,
-  not the subject: a chat reviewing pipeline behaviour but editing only `tests/` is not
-  exempt, and a one-line edit to `viz/` is. `effort` is NOT inherited, so pass it too.
-- **`start_session`'s `model` is UNRELIABLE for a raise, so check it every time:
-  `get_session <id>` right after the start, and compare `model` to what you passed.** On a
-  mismatch use `set_session_model`, which applies from the target's NEXT turn. Confirm with
-  `get_session`, NOT `list_sessions`: a list entry carries no model field at all, so that
-  check cannot fail.
-- **THAT CHECK CATCHES A DROP; IT DOES NOT PROVE WHICH MODEL IS IN FORCE.** `get_session`
-  has given two answers for one session whose every model call was to `claude-opus-5-6`
-  (`claude-opus-5-6` at 23:39Z, `claude-opus-5` at 00:25Z and 00:44Z), and `claude-opus-5`
-  for one the owner had switched to 5.6 by hand. Report "read X at time T", never "the
-  session is on X".
-- **No mechanism is established, and none may be written here without evidence.** Already
-  committed and retracted: that the parameter cannot raise a session above its parent, and
-  that a raise was seen to be honoured. "It never works" is not established either.
-- **`set_session_model` on your OWN session may be refused** (*"Refusing to change this
-  session's own model or effort; ask the user to pick it in the model menu."*). The source
-  of the refusal is not established. When it fires, the owner's model menu is the only path:
-  say so.
+- **Every chat starts on the newest model, masters included** (owner, 2026-12-29). Pass `model`
+  EXPLICITLY, because a session inherits its parent's, and `effort: xhigh`, which is not
+  inherited.
+- **One exception: a chat whose DIFF will touch `src/docking_pro/pipeline/` or
+  `src/docking_pro/viz/` starts on Opus 5**, because the bio safety classifier stops newer
+  models there. Decide by the diff, not the subject: reviewing pipeline behaviour while editing
+  only `tests/` is not exempt, and a one-line edit to `viz/` is.
+- **Do not start on Opus 5 to be safe.** Flags have also hit chats that touched neither folder,
+  so they cannot be predicted, and the app moves a flagged chat to Opus 5 itself. If it has
+  not, **switch immediately: never ask first, never narrow the task**, and re-brief rather than
+  rebuild the worktree.
+- **Opus 5 always runs at extra high effort** (owner rule, standing forever). Check it applied;
+  say so if refused. Every handover prompt restates this.
+- **`start_session`'s `model` is UNRELIABLE for a raise, so run `get_session <id>` right after
+  the start** and compare. On a mismatch use `set_session_model`, which applies from the
+  target's NEXT turn. Not `list_sessions`: it carries no model field, so that check cannot fail.
+- **That check catches a drop; it does not prove which model is in force.** `get_session` has
+  given two answers for one session whose every call was to `claude-opus-5-6`. Report "read X at
+  time T". No mechanism is established, and none may be written here without evidence.
+- **`set_session_model` on your OWN session may be refused.** The owner's model menu is then the
+  only path: say so.
 
 ## Guards: how to not be wrong
 
