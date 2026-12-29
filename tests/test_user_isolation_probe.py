@@ -855,8 +855,15 @@ def test_report_bundle_hides_a_compound_name_it_knows(split) -> None:
     reason=(
         "FINDING F1 (2026-12-29): the report bundle pseudonymises by globbing the "
         "station's ligand artefacts, so a name whose file is gone is never mapped and "
-        "leaves verbatim. strict=True: when this starts passing the finding is fixed "
-        "and the marker must go. docs/reviews/sec-isolation-2026-12-29/FINDINGS.md"
+        "leaves verbatim. NARROWED, NOT CLOSED (2026-12-29): local_names() now also "
+        "reads results/docked_poses and runs/<id>/docked_poses, so a ligand whose "
+        "input was deleted after it docked IS recovered -- the common real case. This "
+        "fixture deletes the input AND writes no pose output, so nothing on disk "
+        "records the name and no discovery-based scheme can recover it. Closing it "
+        "fully means not relying on disk discovery at all, which is a different "
+        "mechanism and the owner's call. strict=True: when this starts passing the "
+        "finding is fixed and the marker must go. "
+        "docs/reviews/sec-isolation-2026-12-29/FINDINGS.md"
     ),
 )
 def test_report_bundle_and_a_compound_whose_file_is_gone(split) -> None:
@@ -885,22 +892,37 @@ def test_report_bundle_and_a_compound_whose_file_is_gone(split) -> None:
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "FINDING F2 (2026-12-29): local_names() drops every name under three "
-        "characters (report_routes.py:324), for ligands, receptors and stations "
-        "alike, so a two-character name is never pseudonymised. strict=True: when "
-        "this starts passing the finding is fixed and the marker must go. "
+        "FINDING F2 (2026-12-29): names shorter than three characters are dropped "
+        "by the len(n) >= 3 floor in local_names(), so a compound named J8 is "
+        "never mapped and leaves the bundle verbatim. STILL OPEN BY DECISION "
+        "(owner, 2026-12-29): a boundary-matched fix was written and dropped "
+        "because it breaks test_local_names_ignores_names_too_short_to_be_"
+        "identifying and would rewrite two-letter words in the user's own prose. "
+        "No live name reaches the floor (shortest stem on the install is four), "
+        "so there is no field trigger. strict=True: when this starts passing the "
+        "finding is fixed and the marker must go. "
         "docs/reviews/sec-isolation-2026-12-29/FINDINGS.md"
     ),
 )
 def test_report_bundle_and_a_two_character_compound_name(split) -> None:
     """``local_names`` drops any name shorter than three characters.
 
-    The live Pro install has ligand artefacts named ``J8_*``, so short compound
-    names are not hypothetical here.
+    The floor applies to ligands, receptors and stations alike. CORRECTED
+    2026-12-29: the earlier wording here said the live Pro install has artefacts
+    named ``J8_*`` so short names "are not hypothetical", which is false. The
+    live names are ``J8_R`` and ``J8_S`` -- four characters -- and the shortest
+    ligand stem in any live station is four, so NO live name reaches the floor.
+    A two-character name is untested here, not observed in the field.
     """
     short = "J8"
     name_map, discovered = _name_map_for(split["station_b"], [short])
-    assert short not in discovered["ligand"], "expected the <3 char filter to drop it"
+    # This line used to assert `short not in discovered["ligand"]` with the message
+    # "expected the <3 char filter to drop it", which pinned the defect rather than
+    # the promise. It is not asserted the other way either: that would pin
+    # DISCOVERY as the mechanism, and F1's eventual fix may well not use discovery
+    # at all -- at which point a correct fix would fail a test whose promise still
+    # holds. The promise is the next assertion. (local_6fc37577, 2026-12-29.)
+    print(f"  discovered as a ligand: {short in discovered['ligand']}")
     line = f"2026-08-29 14:13:43 | INFO     | docking_pro.pipeline.gnina_engine | [-] GNINA docking {short} -> FXIa"
     out = _bundle_chain(line, name_map)
     print(f"  OUT: {out}")
