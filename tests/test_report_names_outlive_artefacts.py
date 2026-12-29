@@ -89,6 +89,8 @@ def test_a_two_character_name_is_mapped_and_matched_on_boundaries(install) -> No
     assert SHORT in name_map, "the floor is 2 now, so a two-character artefact is discovered"
     assert SHORT not in out, f"a two-character compound name survives the bundle: {out!r}"
 
+    from docking_pro.api.report_routes import pseudonymise
+
     token = name_map[SHORT]
     # Boundary control: the whole point of not simply lowering the floor.
     assert "J80" in pseudonymise("pose J80 scored -7.1", name_map), "J8 must not match inside J80"
