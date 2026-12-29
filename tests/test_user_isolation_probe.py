@@ -889,6 +889,21 @@ def test_report_bundle_and_a_compound_whose_file_is_gone(split) -> None:
     )
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "FINDING F2 (2026-12-29): names shorter than three characters are dropped "
+        "by the len(n) >= 3 floor in local_names(), so a compound named J8 is "
+        "never mapped and leaves the bundle verbatim. STILL OPEN BY DECISION "
+        "(owner, 2026-12-29): a boundary-matched fix was written and dropped "
+        "because it breaks test_local_names_ignores_names_too_short_to_be_"
+        "identifying and would rewrite two-letter words in the user's own prose. "
+        "No live name reaches the floor (shortest stem on the install is four), "
+        "so there is no field trigger. strict=True: when this starts passing the "
+        "finding is fixed and the marker must go. "
+        "docs/reviews/sec-isolation-2026-12-29/FINDINGS.md"
+    ),
+)
 def test_report_bundle_and_a_two_character_compound_name(split) -> None:
     """``local_names`` drops any name shorter than three characters.
 

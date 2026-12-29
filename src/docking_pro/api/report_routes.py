@@ -466,7 +466,7 @@ def local_names() -> dict[str, list[str]]:
     for kind in names:
         # Longest first, so "aspirin_tautomer_2" is replaced before "aspirin"
         # and no fragment of a longer name survives as a token.
-        names[kind] = sorted({n for n in names[kind] if len(n) >= 2}, key=len, reverse=True)
+        names[kind] = sorted({n for n in names[kind] if len(n) >= 3}, key=len, reverse=True)
     return names
 
 
@@ -491,15 +491,13 @@ def pseudonymise(text: str, name_map: dict[str, str]) -> str:
     for name in sorted(name_map, key=len, reverse=True):
         if not name:
             continue
-        pattern = re.escape(name)
-        if len(name) < 3:
-            # A two-character name is a substring of too much to replace blind:
-            # "J8" sits inside "J80" and inside SMILES. Require a boundary both
-            # sides, counting "_" as a separator so "J8_batch1" still redacts.
-            # Three or more keeps the plain substring match it has always had,
-            # so nothing that was redacted before stops being redacted now.
-            pattern = rf"(?<![0-9A-Za-z]){pattern}(?![0-9A-Za-z])"
-        text = re.sub(pattern, name_map[name], text, flags=re.IGNORECASE)
+        # Plain substring, deliberately: the name is frequently a PREFIX of a
+        # longer token in the real log ("<name>_prot_2"), so anchoring here would
+        # stop redacting the shapes that actually leak. The >= 3 floor above is
+        # what keeps this from replacing blind; see F2 in
+        # docs/reviews/sec-isolation-2026-12-29/FINDINGS.md for why the floor
+        # stays and what closing it would cost.
+        text = re.sub(re.escape(name), name_map[name], text, flags=re.IGNORECASE)
     return text
 
 

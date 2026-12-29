@@ -82,20 +82,31 @@ def test_the_runs_archive_recovers_it_too(install) -> None:
     assert LIGAND not in out
 
 
-def test_a_two_character_name_is_mapped_and_matched_on_boundaries(install) -> None:
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "F2 IS OPEN BY DECISION, not by oversight (owner, 2026-12-29). Lowering "
+        "the len(n) >= 3 floor to 2 would close it, and a working boundary-matched "
+        "implementation was written and measured: J8_prot_2 redacts, J80 and J8X "
+        "survive. It was dropped because it breaks "
+        "test_local_names_ignores_names_too_short_to_be_identifying, whose reason "
+        "-- 'Replacing every two-letter string would turn the log into tokens' -- "
+        "is sound: boundary matching answers the substring half but not the "
+        "standalone-token half, so a ligand named 'as' or 'in' would rewrite the "
+        "user's own prose in user_text. Set against that, no name on the live "
+        "install reaches the floor at all (shortest stem is four characters), so "
+        "the defect has no field trigger. Closing it properly needs something that "
+        "can tell a compound id from a two-letter word; nothing in this module can. "
+        "strict=True: if this starts passing, somebody has built that, and this "
+        "marker must go together with the reasoning for retiring the other test."
+    ),
+)
+def test_a_two_character_name_is_mapped_at_all(install) -> None:
     (install / "pdbqt_ligands" / f"{SHORT}.pdbqt").write_text("ATOM\n", encoding="utf-8")
 
     out, name_map = _bundle(LINE.format(name=SHORT))
-    assert SHORT in name_map, "the floor is 2 now, so a two-character artefact is discovered"
+    assert SHORT in name_map, "a two-character artefact is below the floor and is not mapped"
     assert SHORT not in out, f"a two-character compound name survives the bundle: {out!r}"
-
-    from docking_pro.api.report_routes import pseudonymise
-
-    token = name_map[SHORT]
-    # Boundary control: the whole point of not simply lowering the floor.
-    assert "J80" in pseudonymise("pose J80 scored -7.1", name_map), "J8 must not match inside J80"
-    assert token in pseudonymise("file J8_batch1.sdf", name_map), "_ separates, so J8_batch1 redacts"
-    assert token not in pseudonymise("the J8X series", name_map), "J8 must not match inside J8X"
 
 
 def test_regression_a_long_name_still_matches_as_a_substring(install) -> None:
@@ -124,55 +135,44 @@ _REAL_SHAPES = (
 )
 
 
-def test_the_real_log_shapes_a_short_name_leaked_through(install) -> None:
-    (install / "pdbqt_ligands" / f"{SHORT}.pdbqt").write_text("ATOM\n", encoding="utf-8")
+def test_the_real_log_shapes_are_redacted(install) -> None:
+    """The three shapes local_6fc37577 measured as leaking, with a normal name.
+
+    Length is not what these are about: the name sits as a PREFIX of a longer
+    token ("<name>_prot_2"), which is why pseudonymise() must keep matching on a
+    plain substring rather than a word boundary.
+    """
+    (install / "pdbqt_ligands" / f"{LIGAND}.pdbqt").write_text("ATOM\n", encoding="utf-8")
     from docking_pro.api.report_routes import build_name_map, local_names, pseudonymise
 
     name_map = build_name_map(local_names())
     for shape in _REAL_SHAPES:
-        line = shape.format(name=SHORT)
-        out = pseudonymise(line, name_map)
-        assert SHORT not in out, f"a two-character name survived a real log shape: {out!r}"
+        out = pseudonymise(shape.format(name=LIGAND), name_map)
+        assert LIGAND not in out, f"a name survived a real log shape: {out!r}"
 
 
-def test_a_short_target_name_is_covered_too(install) -> None:
-    """The floor applied to receptors and stations as well, not only ligands.
+def test_a_target_name_is_covered_too(install) -> None:
+    """Receptors are globbed and reduced the same way, not only ligands.
 
     local_6fc37577's correction: a target name is often the thing a lab least
-    wants disclosed, and receptors are globbed the same way.
+    wants disclosed. Independent of the floor, which is why it survived the
+    decision to leave F2 open.
     """
-    (install / "proteins" / "raw" / "F2.pdb").write_text("ATOM\n", encoding="utf-8")
+    (install / "proteins" / "raw" / "FXIa_ref.pdb").write_text("ATOM\n", encoding="utf-8")
     from docking_pro.api.report_routes import build_name_map, local_names, pseudonymise
 
     name_map = build_name_map(local_names())
-    assert "F2" in name_map, "a two-character receptor must be discovered"
-    out = pseudonymise("docking aspirin -> F2 (exhaustiveness=8)", name_map)
-    assert "F2" not in out, f"a two-character target name survives: {out!r}"
+    assert "FXIa_ref" in name_map, "a receptor must be discovered"
+    out = pseudonymise("docking aspirin -> FXIa_ref (exhaustiveness=8)", name_map)
+    assert "FXIa_ref" not in out, f"a target name survives: {out!r}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "KNOWN OVER-REDACTION, accepted rather than fixed (2026-12-29): a ligand "
-        "literally named C1 or N1 matches inside a BARE, unlabelled SMILES, which "
-        "redact_log_text does not catch -- it only redacts a labelled one. "
-        "C1=CC=CC=C1 becomes <ligand-1>=CC=CC=<ligand-1>. That mangles a bundle; "
-        "it does not leak a name, so it is the safe direction. Avoiding it means "
-        "skipping short names inside _is_smiles() regions, which trades a "
-        "readability cost for a leak risk if detection misses, and is the owner's "
-        "call. Raised by local_6fc37577; reproduced here. strict=True: if this "
-        "starts passing somebody has made pseudonymisation SMILES-aware, and this "
-        "marker should go with a note saying so."
-    ),
-)
-def test_a_two_character_name_does_not_mangle_a_bare_smiles(install) -> None:
-    (install / "pdbqt_ligands" / "C1.pdbqt").write_text("ATOM\n", encoding="utf-8")
-    from docking_pro.api.report_routes import build_name_map, local_names, pseudonymise
-
-    name_map = build_name_map(local_names())
-    line = "scored CC(=O)Oc1ccccc1C(=O)O and ring C1=CC=CC=C1 closed"
-    out = pseudonymise(line, name_map)
-    assert "C1=CC=CC=C1" in out, f"a bare SMILES was mangled by a short ligand name: {out!r}"
+# The bare-SMILES over-redaction local_6fc37577 raised (a ligand named C1 turning
+# C1=CC=CC=C1 into <ligand-1>=CC=CC=<ligand-1>) is NOT reachable while the floor
+# stays at 3: a two-character name is never mapped, so nothing replaces inside a
+# SMILES. It is recorded in FINDINGS.md as a cost of closing F2, not as a live
+# defect, and there is deliberately no test here -- a test for it would have to
+# lower the floor itself to reach the code path.
 
 
 def test_the_csv_recovers_a_name_when_every_artefact_is_gone(install) -> None:
