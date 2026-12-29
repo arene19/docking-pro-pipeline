@@ -135,6 +135,27 @@ def _receptor_structure_path(
     return candidate if candidate.is_file() else None
 
 
+def _structure_present(
+    station_id: str, target_name: str, receptor: dict[str, Any]
+) -> bool:
+    """Whether this target's structure file is already on this machine.
+
+    A configured target is not a downloaded one. ``has_targets`` is
+    ``bool(active receptors)`` read out of ``config_master.yaml``, and a fresh
+    demo station is configuration only: ``load_demo_project`` writes the config
+    and copies a sample *report* pack into ``results/``, and no clean install
+    ships a 6WV3 file. The guided wizard told the user "structure and sample
+    compounds are ready" off ``has_targets`` alone. Only the server can see the
+    station's ``proteins/raw/``, so the screen cannot tell the two states apart
+    without this.
+
+    Deliberately not ``has_binding_site``: that answers a different question and
+    is false for a staged structure whose file merely lacks the configured
+    co-crystal ligand.
+    """
+    return _receptor_structure_path(station_id, target_name, receptor) is not None
+
+
 def _cocrystal_site_present(
     station_id: str, target_name: str, receptor: dict[str, Any]
 ) -> bool:
@@ -215,6 +236,9 @@ def build_first_run_status(
         if _has_binding_site(info, station_id=station_id, target_name=name)
     ]
     has_site = bool(site_targets)
+    structure_targets = [
+        name for name, info in receptors.items() if _structure_present(station_id, name, info)
+    ]
     ligand_count = _active_ligand_count(master)
     has_ligands = ligand_count > 0
     if has_results is None:
@@ -247,6 +271,10 @@ def build_first_run_status(
         # target it is focused on, and only the server can tell whether a
         # configured co-crystal ligand is actually in the structure.
         "binding_site_targets": site_targets,
+        # Active targets whose structure file is on this machine. The wizard's
+        # first screen says whether the example still has to be downloaded, and
+        # `has_targets` cannot tell it: that reads the config.
+        "structure_targets": structure_targets,
         "has_ligands": has_ligands,
         "ligand_count": ligand_count,
         "has_results": bool(has_results),
