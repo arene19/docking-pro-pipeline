@@ -19,6 +19,15 @@ _SMILES_KEY_RE = re.compile(
 _SMILES_LABEL_RE = re.compile(r"(?i)(SMILES\s*[=:]\s*)(\S+)")
 
 
+# Written by the desktop app on the Docker-free Windows install, in the data
+# folder it shares with this API (desktop/src-tauri/src/wsl_runtime.rs). The
+# path exists on no other install. Order is reading order for support.
+WSL_LOG_DIR = Path("/var/lib/arene/logs")
+# The general path rule stops at a space, and Windows user names have them.
+_WINDOWS_USER_RE = re.compile(r"(?i)(?:[a-z]:|/mnt/[a-z])[\\/]+Users[\\/]+[^\\/:*?\"<>|\r\n]+")
+_WSL_LOGS = ("wsl-status.txt", "launch.log", "serve.log")
+
+
 def redact_diagnostics_text(text: str) -> str:
     """Redact absolute filesystem paths and SMILES from diagnostics output."""
     redacted = _ABSOLUTE_PATH_RE.sub("[REDACTED]", text)
@@ -51,6 +60,7 @@ def build_diagnostics_bundle(
     last_run: dict[str, Any] | None = None,
     log_path: Path | None = None,
     minimal: bool = False,
+    wsl_log_dir: Path = WSL_LOG_DIR,
 ) -> str:
     """Assemble the support diagnostics text used by React and Streamlit."""
     lines = [
@@ -89,4 +99,12 @@ def build_diagnostics_bundle(
             lines.extend(redact_diagnostics_text(line) for line in tail)
         except OSError:
             pass
+    for name in _WSL_LOGS:
+        try:
+            text = (wsl_log_dir / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        lines.append(f"--- {name} ---")
+        recent = _WINDOWS_USER_RE.sub("[REDACTED]", "\n".join(text.splitlines()[-50:]))
+        lines.extend(redact_log_text(recent).splitlines())
     return "\n".join(lines) + "\n"

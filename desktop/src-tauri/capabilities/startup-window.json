@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "docking-pro-startup-window",
+  "description": "The start-up error card on the bundled splash page. No remote URLs: the app server's pages do not get these commands.",
+  "windows": ["main"],
+  "permissions": ["allow-desktop-startup"]
+}

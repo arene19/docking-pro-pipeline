@@ -82,7 +82,7 @@
     <div class="panel">
       <h1>Quit Arene Docking?</h1>
       <p>
-        Stop the local Docker services, or leave them running for a faster next launch.
+        Stop the local <span id="runtime">Docker </span>services, or leave them running for a faster next launch.
         Closing this window cancels and keeps Arene Docking open.
       </p>
       <div class="actions">
@@ -93,6 +93,8 @@
     <script>
       (function () {
         const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+        // Set by lib.rs: a Docker-free install has no Docker to talk about.
+        if (window.__areneRuntime === "wsl") document.getElementById("runtime").remove();
         const stopBtn = document.getElementById("stop-btn");
         const leaveBtn = document.getElementById("leave-btn");
 

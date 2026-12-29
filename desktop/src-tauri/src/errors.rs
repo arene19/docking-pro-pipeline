@@ -147,7 +147,7 @@ mod tests {
         let codes = &catalogue().codes;
         assert!(codes.contains_key(UNEXPECTED_CODE));
         // The codes the shell itself raises, before the API exists.
-        for code in ["E1009", "E1020", "E1021", "E1022", "E1023", "E1024", "E1025"] {
+        for code in ["E1009", "E1020", "E1021", "E1022", "E1023", "E1024", "E1025", "E1026"] {
             let entry = codes.get(code).unwrap_or_else(|| panic!("missing {code}"));
             assert!(!entry.title.is_empty(), "{code} has no title");
             assert!(!entry.hint.is_empty(), "{code} has no hint");
