@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-desktop-startup"
+description = "Enables the splash page's start-up error card: read the error, try again, show the log files, quit."
+commands.allow = ["get_startup_error", "retry_startup", "show_startup_logs", "exit_app"]

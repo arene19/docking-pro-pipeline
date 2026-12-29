@@ -610,3 +610,72 @@ be closed rather than narrowed. `gnina_out/` stems are `<name>_prot_N` with
 
 It still does not leak there: that station's `logs/docking_pro.log` is 8 lines
 and names no compound.
+
+## F3 — the report preview names every station to any authenticated caller
+
+**Severity: medium, and the first of the three that is live rather than latent.**
+Found because a draft fix for F1 nearly introduced a cross-station leak, which
+showed the 96-route sweep covers *route authorisation* and cannot see a handler
+the caller is legitimately authorised for composing a path into another
+tenant's data. The probe for that gap found this instead.
+
+Run 2026-12-29 19:42:24–19:45:43 UTC, `1 failed, 32 passed, 2 xfailed`:
+
+```
+test_report_preview_does_not_name_every_station_to_any_caller FAILED
+  preview name_map keys: ['StationA', 'StationB']
+```
+
+User A holds a per-user key granting **StationA only**. `POST
+/ui/product/report/preview` returns a `name_map` naming **StationB**.
+
+Verified on `origin/main` rather than inferred:
+
+* `_auth(x_api_key)` is `verify_and_resolve_api_caller` + `assert_api_caller_can_run`
+  + `_require_workspace_api`. **No station argument, no `assert_station_access`.**
+* `ReportIn` has no `station_id` field, and `build_report_payload(report)` takes
+  no station. The report is an install-level diagnostic.
+* `_station_names()` (`report_routes.py:291`) reads
+  `get_project_root() / "workspaces"` and `iterdir()`s it — **not `rel()`** — so
+  it lists every station whatever the active one is.
+* `preview_report` returns `"name_map": name_map` in its response body;
+  `send_report` discards it (`payload, _ = build_report_payload(body)`). The
+  disclosure is local and in-product, **not egress**.
+
+On this install a station name is a chemical series and a target apiece —
+`Coumarin_2OMe_VKOR`, `Coumarin_CA_FXI`, `WJ_Gnina`, `WJ_Vina`.
+
+### What containment *does* hold
+
+Compound names are contained, and the control proves the test can see a breach:
+
+```
+test_report_name_map_for_one_station_holds_no_other_stations_compounds PASSED
+  A ligand names  : ['canary_a_station_4c1d']       <- only A's own
+  A station names : ['StationA', 'StationB']
+test_red_control_a_cross_station_scan_is_visible_to_this_probe PASSED
+  stems visible to an all-station scan: ['canary_a_station_4c1d', 'canary_b_station_9e2f']
+```
+
+`local_names()`'s ligand and receptor kinds go through `rel()`, whose
+containment guard raises `UnsafePathError` rather than resolving into a
+neighbour. Only the `station` kind bypasses it.
+
+### The fix direction, and what it does not cover
+
+Narrowing `_station_names()` would be the wrong move: those names are exactly
+what turns a mention of station B in A's log tail into `<station-n>`, so
+narrowing discovery converts a local disclosure into an **egress** one. The dict
+has two audiences. The map `pseudonymise()` consumes should keep every station
+name; the copy echoed in the preview response should be filtered through
+`visible_station_ids(caller, station_ids)` (`api/auth.py:407`), which delegates
+to `filter_accessible_stations` (`licensing/rbac.py:186`). `_auth` already
+returns the caller and all four `auth_fn(...)` call sites in `report_routes.py`
+discard it, so no new parameter is needed.
+
+`visible_station_ids` opens with `if _identity_gate_bypassed(caller): return ids`,
+so on **Pro and Academic** — one shared API identity, no grants — the filter
+returns everything and the echoed map is unchanged. That is correct rather than
+broken: with a single identity there is no second user to disclose to. But it
+means a fix here closes nothing for the professor beta, whose exposure is the
+shared-key finding, not this one.

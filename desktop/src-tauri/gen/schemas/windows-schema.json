@@ -573,6 +573,12 @@
           "markdownDescription": "Enables desktop SSO IPC commands for OAuth and saved sessions."
         },
         {
+          "description": "Enables the splash page's start-up error card: read the error, try again, show the log files, quit.",
+          "type": "string",
+          "const": "allow-desktop-startup",
+          "markdownDescription": "Enables the splash page's start-up error card: read the error, try again, show the log files, quit."
+        },
+        {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",
           "type": "string",
           "const": "core:default",
