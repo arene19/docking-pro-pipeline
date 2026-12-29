@@ -32,6 +32,7 @@ send route refuses unless the user asked and an endpoint is configured.
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import os
@@ -319,6 +320,36 @@ def _pose_dirs() -> list[Path]:
     return dirs
 
 
+def _reduce_pose_stem(stem: str, target: str) -> list[str]:
+    """Every name a pose file's stem could be referring to, longest first.
+
+    Measured on the live install, a pose file is
+    ``docked_poses/CA_IX/<name>_ref_prot_1_CA_IX_docked.pdbqt`` while the log
+    writes ``<name>_ref_prot_1``. So ONE strip is not enough -- the target
+    segment sits between the name and the pipeline suffix, and stripping only
+    ``_docked`` leaves ``<name>_ref_prot_1_CA_IX``, which matches nothing in a
+    log line. Strip repeatedly, and strip the target by its own directory name
+    rather than by guessing where it starts. Every intermediate form is kept:
+    over-collecting costs a token that never matches, under-collecting leaks.
+    """
+    out = [stem]
+    current = stem
+    for _ in range(4):
+        lowered = current.lower()
+        for suffix in _POSE_SUFFIXES:
+            if lowered.endswith(suffix) and len(current) > len(suffix):
+                current = current[: -len(suffix)]
+                break
+        else:
+            tail = "_" + target.lower()
+            if target and lowered.endswith(tail) and len(current) > len(tail):
+                current = current[: -len(tail)]
+            else:
+                break
+        out.append(current)
+    return out
+
+
 def _pose_target_names() -> list[str]:
     out: list[str] = []
     for directory in _pose_dirs():
@@ -348,12 +379,34 @@ def _pose_ligand_stems() -> list[str]:
             except OSError:
                 continue
             for stem in stems:
-                out.append(stem)
-                lowered = stem.lower()
-                for suffix in _POSE_SUFFIXES:
-                    if lowered.endswith(suffix) and len(stem) > len(suffix):
-                        out.append(stem[: -len(suffix)])
+                out += _reduce_pose_stem(stem, target.name)
+    return out
+
+
+def _result_csv_ligands(max_rows: int = 5000) -> list[str]:
+    """Column 1 of every ``docking_results.csv`` this install has written.
+
+    The run's record of record, and the on-disk form of the run manifest
+    ``local_names``' docstring rejected: it survives when every artefact is
+    tidied. NOT universal -- measured on the live install it is present in two of
+    four stations -- so this is an additional source, never a replacement.
+    """
+    out: list[str] = []
+    paths = [rel("results", "docking_results.csv")]
+    try:
+        paths += [run / "docking_results.csv" for run in rel("runs").iterdir() if run.is_dir()]
+    except OSError:
+        pass
+    for path in paths:
+        try:
+            with path.open(encoding="utf-8", errors="replace", newline="") as handle:
+                for index, row in enumerate(csv.reader(handle)):
+                    if index > max_rows:
                         break
+                    if row and row[0].strip() and row[0].strip().lower() != "ligand":
+                        out.append(row[0].strip())
+        except (OSError, csv.Error):
+            continue
     return out
 
 
@@ -370,6 +423,7 @@ def local_names() -> dict[str, list[str]]:
                 _stems(rel("pdbqt_ligands"), (".pdbqt",))
                 + _stems(rel("ligands"), (".sdf", ".mol", ".mol2", ".smi"))
                 + _pose_ligand_stems()
+                + _result_csv_ligands()
             )
         ),
         "receptor": sorted(

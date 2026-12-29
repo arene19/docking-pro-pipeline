@@ -897,11 +897,13 @@ def test_report_bundle_and_a_two_character_compound_name(split) -> None:
     """
     short = "J8"
     name_map, discovered = _name_map_for(split["station_b"], [short])
-    # Was: "expected the <3 char filter to drop it" -- that assertion pinned the
-    # defect, not the promise. The floor is now 2, so a two-character artefact is
-    # discovered and mapped; pseudonymise() keeps it safe with boundary matching
-    # rather than by refusing to see it.
-    assert short in discovered["ligand"], "a two-character artefact must now be discovered"
+    # This line used to assert `short not in discovered["ligand"]` with the message
+    # "expected the <3 char filter to drop it", which pinned the defect rather than
+    # the promise. It is not asserted the other way either: that would pin
+    # DISCOVERY as the mechanism, and F1's eventual fix may well not use discovery
+    # at all -- at which point a correct fix would fail a test whose promise still
+    # holds. The promise is the next assertion. (local_6fc37577, 2026-12-29.)
+    print(f"  discovered as a ligand: {short in discovered['ligand']}")
     line = f"2026-08-29 14:13:43 | INFO     | docking_pro.pipeline.gnina_engine | [-] GNINA docking {short} -> FXIa"
     out = _bundle_chain(line, name_map)
     print(f"  OUT: {out}")

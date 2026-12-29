@@ -57,11 +57,17 @@ def test_red_control_nothing_on_disk_means_nothing_discovered(install) -> None:
 def test_a_docked_ligand_is_recovered_from_results_when_its_input_is_gone(install) -> None:
     poses = install / "results" / "docked_poses" / TARGET
     poses.mkdir(parents=True)
-    (poses / f"{LIGAND}_out.pdbqt").write_text("ATOM\n", encoding="utf-8")
+    # The live shape, measured on the owner's install: the stem carries the target
+    # between the name and the pipeline suffix, so one strip is not enough.
+    (poses / f"{LIGAND}_ref_prot_1_{TARGET}_docked.pdbqt").write_text("ATOM\n", encoding="utf-8")
     assert not list((install / "pdbqt_ligands").iterdir()), "the input must be absent for this to mean anything"
 
-    out, name_map = _bundle(LINE.format(name=LIGAND))
-    assert LIGAND in name_map, "the pose output records the name; it must be mapped"
+    logged = f"{LIGAND}_ref_prot_1"
+    out, name_map = _bundle(LINE.format(name=logged))
+    assert logged in name_map, (
+        "the log writes <name>_ref_prot_1 while the pose file is "
+        f"<name>_ref_prot_1_{TARGET}_docked; the stem must reduce to the logged form"
+    )
     assert LIGAND not in out, f"a docked compound's name still left the machine: {out!r}"
     assert TARGET in name_map, "the pose directory names the receptor"
 
@@ -165,3 +171,22 @@ def test_a_two_character_name_does_not_mangle_a_bare_smiles(install) -> None:
     line = "scored CC(=O)Oc1ccccc1C(=O)O and ring C1=CC=CC=C1 closed"
     out = pseudonymise(line, name_map)
     assert "C1=CC=CC=C1" in out, f"a bare SMILES was mangled by a short ligand name: {out!r}"
+
+
+def test_the_csv_recovers_a_name_when_every_artefact_is_gone(install) -> None:
+    """results/docking_results.csv is the run's record of record.
+
+    local_6fc37577 measured it as covering 13 of 13 names in two live stations.
+    It is NOT universal -- absent in the other two on the same install -- so it is
+    an additional source, never a replacement.
+    """
+    results = install / "results"
+    results.mkdir(parents=True, exist_ok=True)
+    (results / "docking_results.csv").write_text(
+        f"Ligand,FXIa,CA_IX\n{LIGAND}_ref_prot_1,-8.4,-7.1\n", encoding="utf-8"
+    )
+    assert not list((install / "pdbqt_ligands").iterdir())
+
+    out, name_map = _bundle(LINE.format(name=f"{LIGAND}_ref_prot_1"))
+    assert f"{LIGAND}_ref_prot_1" in name_map, "the CSV records the name; it must be mapped"
+    assert LIGAND not in out, f"a name recorded only in the CSV left the machine: {out!r}"
