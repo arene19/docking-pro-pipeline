@@ -296,6 +296,67 @@ def _station_names() -> list[str]:
         return []
 
 
+# Pose output outlives its input. A ligand whose .sdf/.pdbqt has been deleted,
+# archived or tidied after a run is invisible to _stems(), so its name was never
+# mapped and went into the bundle verbatim. These read the names back off the
+# output tree, which persists: results/docked_poses is the live one and
+# runs/<run_id>/docked_poses the copy each run leaves behind.
+_POSE_SUFFIXES = ("_screening_results", "_results", "_docked", "_poses", "_pose", "_out")
+
+
+def _pose_dirs() -> list[Path]:
+    dirs: list[Path] = []
+    live = rel("results", "docked_poses")
+    if live.is_dir():
+        dirs.append(live)
+    try:
+        for run in rel("runs").iterdir():
+            archived = run / "docked_poses"
+            if archived.is_dir():
+                dirs.append(archived)
+    except OSError:
+        pass
+    return dirs
+
+
+def _pose_target_names() -> list[str]:
+    out: list[str] = []
+    for directory in _pose_dirs():
+        try:
+            out += [p.name for p in directory.iterdir() if p.is_dir()]
+        except OSError:
+            continue
+    return out
+
+
+def _pose_ligand_stems() -> list[str]:
+    """Ligand names under every pose directory, with pipeline suffixes stripped.
+
+    Both the full stem and its stripped form are returned. _POSE_SUFFIXES is
+    drawn from the naming this repo actually writes, so a suffix we have not
+    seen degrades to the full stem -- still more than globbing inputs alone.
+    """
+    out: list[str] = []
+    for directory in _pose_dirs():
+        try:
+            targets = [p for p in directory.iterdir() if p.is_dir()]
+        except OSError:
+            continue
+        for target in targets:
+            try:
+                stems = [p.stem for p in target.iterdir() if p.is_file()]
+            except OSError:
+                continue
+            for stem in stems:
+                out.append(stem)
+                lowered = stem.lower()
+                for suffix in _POSE_SUFFIXES:
+                    if lowered.endswith(suffix) and len(stem) > len(suffix):
+                        out.append(stem[: -len(suffix)])
+                        break
+    return out
+
+
 def local_names() -> dict[str, list[str]]:
     """The names this install uses, by kind, longest first.
 
@@ -308,12 +369,14 @@ def local_names() -> dict[str, list[str]]:
             set(
                 _stems(rel("pdbqt_ligands"), (".pdbqt",))
                 + _stems(rel("ligands"), (".sdf", ".mol", ".mol2", ".smi"))
+                + _pose_ligand_stems()
             )
         ),
         "receptor": sorted(
             set(
                 _stems(rel("proteins", "raw"), (".pdb", ".cif"))
                 + _stems(rel("pdbqt_receptors"), (".pdbqt",))
+                + _pose_target_names()
             )
         ),
         "station": sorted(set(_station_names())),
@@ -321,7 +384,7 @@ def local_names() -> dict[str, list[str]]:
     for kind in names:
         # Longest first, so "aspirin_tautomer_2" is replaced before "aspirin"
         # and no fragment of a longer name survives as a token.
-        names[kind] = sorted({n for n in names[kind] if len(n) >= 3}, key=len, reverse=True)
+        names[kind] = sorted({n for n in names[kind] if len(n) >= 2}, key=len, reverse=True)
     return names
 
 
@@ -346,7 +409,15 @@ def pseudonymise(text: str, name_map: dict[str, str]) -> str:
     for name in sorted(name_map, key=len, reverse=True):
         if not name:
             continue
-        text = re.sub(re.escape(name), name_map[name], text, flags=re.IGNORECASE)
+        pattern = re.escape(name)
+        if len(name) < 3:
+            # A two-character name is a substring of too much to replace blind:
+            # "J8" sits inside "J80" and inside SMILES. Require a boundary both
+            # sides, counting "_" as a separator so "J8_batch1" still redacts.
+            # Three or more keeps the plain substring match it has always had,
+            # so nothing that was redacted before stops being redacted now.
+            pattern = rf"(?<![0-9A-Za-z]){pattern}(?![0-9A-Za-z])"
+        text = re.sub(pattern, name_map[name], text, flags=re.IGNORECASE)
     return text
 
 

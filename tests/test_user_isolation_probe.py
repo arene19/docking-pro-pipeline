@@ -855,8 +855,15 @@ def test_report_bundle_hides_a_compound_name_it_knows(split) -> None:
     reason=(
         "FINDING F1 (2026-12-29): the report bundle pseudonymises by globbing the "
         "station's ligand artefacts, so a name whose file is gone is never mapped and "
-        "leaves verbatim. strict=True: when this starts passing the finding is fixed "
-        "and the marker must go. docs/reviews/sec-isolation-2026-12-29/FINDINGS.md"
+        "leaves verbatim. NARROWED, NOT CLOSED (2026-12-29): local_names() now also "
+        "reads results/docked_poses and runs/<id>/docked_poses, so a ligand whose "
+        "input was deleted after it docked IS recovered -- the common real case. This "
+        "fixture deletes the input AND writes no pose output, so nothing on disk "
+        "records the name and no discovery-based scheme can recover it. Closing it "
+        "fully means not relying on disk discovery at all, which is a different "
+        "mechanism and the owner's call. strict=True: when this starts passing the "
+        "finding is fixed and the marker must go. "
+        "docs/reviews/sec-isolation-2026-12-29/FINDINGS.md"
     ),
 )
 def test_report_bundle_and_a_compound_whose_file_is_gone(split) -> None:
@@ -882,16 +889,6 @@ def test_report_bundle_and_a_compound_whose_file_is_gone(split) -> None:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "FINDING F2 (2026-12-29): local_names() drops every name under three "
-        "characters (report_routes.py:324), for ligands, receptors and stations "
-        "alike, so a two-character name is never pseudonymised. strict=True: when "
-        "this starts passing the finding is fixed and the marker must go. "
-        "docs/reviews/sec-isolation-2026-12-29/FINDINGS.md"
-    ),
-)
 def test_report_bundle_and_a_two_character_compound_name(split) -> None:
     """``local_names`` drops any name shorter than three characters.
 
@@ -900,7 +897,11 @@ def test_report_bundle_and_a_two_character_compound_name(split) -> None:
     """
     short = "J8"
     name_map, discovered = _name_map_for(split["station_b"], [short])
-    assert short not in discovered["ligand"], "expected the <3 char filter to drop it"
+    # Was: "expected the <3 char filter to drop it" -- that assertion pinned the
+    # defect, not the promise. The floor is now 2, so a two-character artefact is
+    # discovered and mapped; pseudonymise() keeps it safe with boundary matching
+    # rather than by refusing to see it.
+    assert short in discovered["ligand"], "a two-character artefact must now be discovered"
     line = f"2026-08-29 14:13:43 | INFO     | docking_pro.pipeline.gnina_engine | [-] GNINA docking {short} -> FXIa"
     out = _bundle_chain(line, name_map)
     print(f"  OUT: {out}")
