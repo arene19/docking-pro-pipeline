@@ -120,8 +120,16 @@ so the control can be replayed without docking again (paths in the JSON are the 
    to no lock and no chat. Short-lived and `--rm`, so the window is small; the gate is still
    a release script that runs under the lock.
 2. **`Pose_Validity_Failures` carries skips as well as failures**, prefixed
-   `not checked: `. That is deliberate and documented in
-   `_compute_pose_validity_failures` — *"we checked and it passed" and "we could not check"
-   are different statements* — but a column named *Failures* whose cell reads
-   `not checked: stereochemistry preserved from input` on a **valid** pose is worth a
-   professor's second glance. Not a defect; a wording question for whoever owns the report.
+   `not checked: `, which is what this run's cell shows on a **valid** pose. That is
+   deliberate and documented in `_compute_pose_validity_failures` — *"we checked and it
+   passed" and "we could not check" are different statements*. **Already being fixed in
+   #275** (`claude/pose-failures-cell`), which prefixes real failures with `failed: ` and
+   leaves the skip prefix alone; raised here only because this record quotes the cell.
+
+   **#275 and this PR are coupled through that string, not through a file.** Both touch
+   `Pose_Validity_Failures`: #275 changes what it says, this record quotes what it said.
+   The quote above stays accurate after #275, because only the *failure* entries change.
+   `prove_in_image.py` is forward-compatible with it by construction — it treats any entry
+   NOT prefixed `not checked: ` as a real failure, so a `failed: <label>` entry is still
+   caught and the assertion cannot go falsely green. Verified against
+   `origin/claude/pose-failures-cell` at the time of writing, not inferred.
