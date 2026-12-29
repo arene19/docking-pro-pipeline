@@ -656,7 +656,12 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   were drawn from the only flags that could not have exposed it**: `--screening` and `--host`
   are exactly the two that wrapper consumes itself, so they are in its text whatever happens
   downstream, and `release.sh` — the red control — has no `$@` at all and parses thirty-one
-  flags of its own. So pick the control from an input of the kind the claim is about: here, a
+  flags of its own. **Sharper, and MASTER 4's own account of it: those two are not merely
+  among the flags that wrapper can see, they are the COMPLETE set** — the only two `case`
+  arms before `*) PASSTHROUGH+=("${arg}")` — so there was no flag it could have drawn from
+  that script that would have exercised the downstream path at all. When every available
+  control is a dud, the shortage is in the sample, and the next bullet is that case in
+  general. So pick the control from an input of the kind the claim is about: here, a
   flag the wrapper does **not** consume. The check now searches the wrapper plus what it
   invokes, resolved from its own text (`python -m <module>` against `src/`, and any
   `scripts/*.py` it names); run both ways over the tree, wrapper-only reports exactly those 4
@@ -825,6 +830,18 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   with the controls before the fix; it declined to edit this file or neutralise the quote in
   its own record, both correctly. **The hazard was never quoting the string — it is a check
   whose negative result is indistinguishable from a wrapped line** (A2's words, kept).
+  **THAT SWEEP ANSWERS AT FILE LEVEL, AND A CORRECTION NEEDS THE OCCURRENCE LEVEL.** Its
+  `grep -q … && echo "MATCH: $f"` says *a* claim is in that file, never how many or where —
+  so one `MATCH` on a file you have already edited once reads as the occurrence you fixed.
+  That is how #229 reported a retraction as landing "in both places I wrote it" when there
+  were three: `grep -n 'three lines above'` over
+  `tests/test_documented_flags_exist.py` returns **1** where flattening returns **2**,
+  the missed one having wrapped mid-phrase inside the docstring — so the per-line grep gave
+  the false clean and the file-level sweep's single hit confirmed it. Count occurrences:
+  `git show <ref>:<path> | tr '\n' ' ' | tr -s ' ' | grep -o '<phrase>' | wc -l`, then read
+  each one and say what it is. *Found by MASTER 4, reading the merged copy against the
+  message that described it — the merged copy is the one the next chat gets, and a peer
+  reading it is the only check that caught this.*
 
 - **MANGLED OUTPUT IS A FINDING ABOUT THE TOOL, even when the field you came for is
   legible.** A2's first `DRY_RUN=1` printed `An ovewrite-lock-owner: wrote …` — a status
