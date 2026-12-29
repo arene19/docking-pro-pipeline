@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pandas as pd
 import pytest
@@ -41,9 +42,12 @@ from docking_pro.pipeline.pose_validity import (
     encode_checks,
     failures_by_ligand,
     figure_caption_line,
+    flexible_residue_atoms,
     load_receptor_atoms,
+    merge_flexible_side_chains,
     posebusters_available,
     pose_marker_lines,
+    pose_mol_from_pdbqt,
     receptor_clash_contacts,
     summarize_frame,
 )
@@ -300,6 +304,278 @@ def test_the_zinc_fixture_really_contains_a_metal() -> None:
     atoms = load_receptor_atoms(FIXTURES / "zinc_receptor.pdb")
     assert any(atom.is_metal for atom in atoms)
     assert any(atom.element == "ZN" for atom in atoms)
+
+
+# ---------------------------------------------------------------------------
+# Flexible side-chain docking, which is the Run page's DEFAULT.
+#
+# Vina's flexible output carries the receptor side-chains it was allowed to
+# move, in BEGIN_RES/END_RES blocks after the ligand. Nothing here fed the
+# checker such a file until F11, so every pose a professor's first run
+# produced was reported PHYSICALLY IMPLAUSIBLE: the "ligand" handed to
+# PoseBusters was the ligand plus two detached side-chains, which it
+# correctly rejected as not all connected. The pose below is unmodified
+# output from a real Academic install, committed with the review that found
+# it, so these tests run against the artefact rather than a reconstruction.
+# ---------------------------------------------------------------------------
+
+#: The real flexible pose: VKORC1_Human/aspirin, Vina, ASN A 217 and TYR A 276
+#: movable. Read from where the review committed it; a copy here would drift.
+FLEXIBLE_POSE = (
+    REPO_ROOT / "docs" / "reviews" / "a5-pose-validity-repro" / "aspirin_flexible_docked.pdbqt"
+)
+
+#: What that run docked. Aspirin: 13 heavy atoms.
+ASPIRIN_SMILES = "CC(=O)Oc1ccccc1C(=O)O"
+ASPIRIN_HEAVY_ATOMS = 13
+
+#: The same two residues with their side-chains in an input rotamer that
+#: overlaps the ligand — see ``build_fixtures.build_flexible_receptor``.
+FLEXIBLE_RECEPTOR = FIXTURES / "flexible_input_rotamer_receptor.pdb"
+
+
+def _flexible_pose_atom_counts() -> tuple[int, int]:
+    """Heavy atoms of model 1, as ``(ligand, inside BEGIN_RES blocks)``.
+
+    Counted off the file here rather than taken from the parser under test,
+    so the expected ligand size is independent of the code that produces it.
+    """
+    ligand = flexible = 0
+    in_block = False
+    for line in FLEXIBLE_POSE.read_text(encoding="utf-8").splitlines():
+        if line.startswith("ENDMDL"):
+            break
+        if line.startswith("BEGIN_RES"):
+            in_block = True
+            continue
+        if line.startswith("END_RES"):
+            in_block = False
+            continue
+        if not line.startswith(("ATOM", "HETATM")):
+            continue
+        if line[76:].strip().split()[0].upper() in {"H", "HD", "HS"}:
+            continue
+        if in_block:
+            flexible += 1
+        else:
+            ligand += 1
+    return ligand, flexible
+
+
+def test_the_flexible_fixture_really_is_a_flexible_pose() -> None:
+    """Guards the artefact: a rigid pose here would make every test below vacuous."""
+    text = FLEXIBLE_POSE.read_text(encoding="utf-8")
+    assert "BEGIN_RES ASN A 217" in text
+    assert "BEGIN_RES TYR A 276" in text
+
+    moved = flexible_residue_atoms(FLEXIBLE_POSE)
+    assert {(a.resname, a.chain, a.resnum) for a in moved} == {
+        ("ASN", "A", "217"),
+        ("TYR", "A", "276"),
+    }
+    ligand_atoms, flexible_atoms = _flexible_pose_atom_counts()
+    assert ligand_atoms == ASPIRIN_HEAVY_ATOMS
+    assert len(moved) == flexible_atoms > 0
+
+    # And the other side of the control: a rigid pose has none of this.
+    assert flexible_residue_atoms(FIXTURES / "valid_pose.pdbqt") == []
+
+
+def test_a_flexible_pose_is_read_as_the_ligand_alone() -> None:
+    """The ligand is the ligand; the moved side-chains are not part of it.
+
+    The mechanism, asserted directly: keeping the BEGIN_RES blocks gives a
+    molecule in three pieces — the ligand and the two side-chains — and
+    ``all_atoms_connected`` is what PoseBusters fails it on. Dropping them
+    gives one connected ligand of the right size.
+    """
+    from rdkit import Chem
+
+    from docking_pro.pipeline.analysis import _pdbqt_model_to_pdb
+
+    mol, reason = pose_mol_from_pdbqt(FLEXIBLE_POSE, ASPIRIN_SMILES)
+    assert mol is not None, reason
+    assert mol.GetNumAtoms() == ASPIRIN_HEAVY_ATOMS
+
+    with TemporaryDirectory() as tmp:
+        both = Path(tmp) / "with_side_chains.pdb"
+        ligand_only = Path(tmp) / "ligand_only.pdb"
+        assert _pdbqt_model_to_pdb(FLEXIBLE_POSE, both, drop_flexible_residues=False)
+        assert _pdbqt_model_to_pdb(FLEXIBLE_POSE, ligand_only, drop_flexible_residues=True)
+        kept = Chem.MolFromPDBFile(str(both), removeHs=False, sanitize=False)
+        dropped = Chem.MolFromPDBFile(str(ligand_only), removeHs=False, sanitize=False)
+
+    assert len(Chem.GetMolFrags(kept)) == 3, (
+        "the control must really be disconnected, or the fix proves nothing"
+    )
+    assert len(Chem.GetMolFrags(dropped)) == 1
+
+
+def _only_skips(column: str) -> bool:
+    """True when ``Pose_Validity_Failures`` reports skipped checks and no failure.
+
+    A skipped check is named in that column too ("not checked: ..."), and it
+    is not a failure: this pose is checked without a receptor or a box, so
+    three checks have nothing to run against. Asserting the column is empty
+    would be asserting the wrong thing.
+    """
+    return all(
+        part.strip().startswith("not checked:") for part in column.split(";") if part.strip()
+    )
+
+
+def test_a_real_flexible_pose_passes_every_geometry_check() -> None:
+    """F11, as a professor meets it: the Run page's defaults on a sound pose."""
+    result = check_pose_from_pdbqt(FLEXIBLE_POSE, reference_smiles=ASPIRIN_SMILES)
+    assert result.valid is True, f"{result.failures} / {result.notes}"
+    assert result.failures == ()
+    assert result.checker == "posebusters"
+    assert result.checks["pose_parsed"] is True
+    # Every geometry check ran and passed; nothing was skipped silently.
+    assert result.checks["bond_lengths"] is True
+    assert result.checks["internal_clash"] is True
+    assert result.checks["aromatic_ring_flatness"] is True
+    assert _only_skips(_failures_column(result)), _failures_column(result)
+
+
+def test_the_docked_rotamer_replaces_the_input_one_for_the_clash_check() -> None:
+    """A side-chain Vina moved is receptor, and it is the DOCKED one that counts.
+
+    Both halves run here on the same pose and the same receptor, so the
+    assertion is not "it passes" but "it passes *because* the input rotamer
+    was replaced": that rotamer overlaps the ligand by construction, so a
+    clash check given the receptor file as-is must reject this pose.
+    """
+    mol, reason = pose_mol_from_pdbqt(FLEXIBLE_POSE, ASPIRIN_SMILES)
+    assert mol is not None, reason
+
+    as_input = load_receptor_atoms(FLEXIBLE_RECEPTOR)
+    naive = [c for c in receptor_clash_contacts(mol, as_input) if c.verdict == "clash"]
+    assert naive, (
+        "the fixture receptor must overlap the ligand in its input rotamer, "
+        "or the substitution below proves nothing"
+    )
+
+    result = check_pose_from_pdbqt(
+        FLEXIBLE_POSE,
+        reference_smiles=ASPIRIN_SMILES,
+        receptor_path=FLEXIBLE_RECEPTOR,
+    )
+    assert result.checks["receptor_clash"] is True, result.notes
+    assert result.valid is True, f"{result.failures} / {result.notes}"
+    assert any("ASN A217" in note and "TYR A276" in note for note in result.notes)
+
+    merged, note = merge_flexible_side_chains(
+        as_input, flexible_residue_atoms(FLEXIBLE_POSE)
+    )
+    assert note is not None
+    # The backbone does not move and the BEGIN_RES block does not carry it,
+    # so dropping the whole residue would lose real receptor atoms.
+    assert {a.name for a in merged if a.resnum == "217" and a.name in {"N", "C", "O"}} == {
+        "N",
+        "C",
+        "O",
+    }
+    # One rotamer, not two: every moved atom replaced its own original.
+    assert len(merged) == len(as_input)
+
+
+def test_moved_side_chains_do_not_stand_in_for_a_receptor() -> None:
+    """Two side-chains are not a receptor, and must not answer for one.
+
+    With no receptor file the clash check stays unrun, as it is for a rigid
+    pose. Reporting "no clash with the receptor" after looking at fourteen of
+    its atoms would be the most expensive kind of green.
+    """
+    result = check_pose_from_pdbqt(FLEXIBLE_POSE, reference_smiles=ASPIRIN_SMILES)
+    assert result.checks["receptor_clash"] is None
+    assert any("no receptor structure available" in note for note in result.notes)
+
+
+def test_a_rigid_pose_is_unaffected_by_the_flexible_split() -> None:
+    """The fix must not move the rigid case, which is the other default."""
+    result = _check("valid_pose.pdbqt")
+    assert result.valid is True, f"{result.failures} / {result.notes}"
+    assert not any("flexible side-chain" in note for note in result.notes)
+
+
+def test_a_flexible_pose_reaches_the_frame_columns_as_valid(tmp_path: Path) -> None:
+    """The verdict the CSV and the browser read, from the pose file itself.
+
+    ``Pose_Valid`` and ``Pose_Validity_Failures`` are what the Results table,
+    the CSV export and the PDF all render, and they are derived from the
+    check map this frame carries — so this is the whole chain from the docked
+    file to the three surfaces, not the checker's return value again.
+    """
+    frame = pd.DataFrame(
+        [
+            {
+                "ligand_name": "aspirin",
+                "docked_pdbqt": str(FLEXIBLE_POSE),
+                "receptor_pdb": str(FLEXIBLE_RECEPTOR),
+                "SMILES": ASPIRIN_SMILES,
+            }
+        ]
+    )
+    annotate_screening_frame(frame)
+
+    record = {POSE_VALIDITY_CHECKS_COLUMN: frame[POSE_VALIDITY_CHECKS_COLUMN].iloc[0]}
+    apply_derived_columns(record)
+    assert record[POSE_VALID_COLUMN] is True
+    assert _only_skips(str(record[POSE_VALIDITY_FAILURES_COLUMN] or "")), record
+    assert "receptor_clash=pass" in str(record[POSE_VALIDITY_CHECKS_COLUMN])
+
+    assert failures_by_ligand(frame) == {}
+    summary = summarize_frame(frame)
+    assert (summary.checked, summary.failing) == (1, 0)
+    assert "pass the physical-validity checks" in (summary.sentence() or "")
+    assert figure_caption_line(failures_by_ligand(frame)) is None
+
+
+def test_the_pdf_does_not_mark_a_flexible_pose(tmp_path: Path, monkeypatch) -> None:
+    """The PDF a professor shows colleagues. Built from the real pose file.
+
+    The paired test above (``..._names_the_failing_pose``) is the control
+    that this assertion can fail: the same report prints the marker when the
+    verdict says so.
+    """
+    pypdf = pytest.importorskip("pypdf")
+    from docking_pro.export import pdf_export
+
+    frame = pd.DataFrame(
+        [
+            {
+                "ligand_name": "aspirin",
+                "Ligand_ID": "aspirin",
+                "Target": "VKORC1_Human",
+                "Docking_Score_kcal_mol": -6.9,
+                "Scoring_Engine": "vina",
+                "docked_pdbqt": str(FLEXIBLE_POSE),
+                "receptor_pdb": str(FLEXIBLE_RECEPTOR),
+                "SMILES": ASPIRIN_SMILES,
+            }
+        ]
+    )
+    annotate_screening_frame(frame)
+    assert frame[POSE_VALIDITY_CHECKS_COLUMN].iloc[0], "the row must have been checked"
+
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    from docking_pro.paths import clear_paths_cache, get_project_root
+
+    get_project_root.cache_clear()
+    clear_paths_cache()
+    monkeypatch.setattr(
+        "docking_pro.export.pdf_export.build_export_dataframe", lambda **_: frame
+    )
+    out = tmp_path / "report.pdf"
+    out.write_bytes(pdf_export.build_pdf_report("Flexible pose validity"))
+
+    text = re.sub(
+        r"\s+", " ", "".join(p.extract_text() or "" for p in pypdf.PdfReader(str(out)).pages)
+    )
+    assert POSE_INVALID_MARKER not in text
+    assert "aspirin*" not in text
+    assert "fail physical validity" not in text
 
 
 # ---------------------------------------------------------------------------
