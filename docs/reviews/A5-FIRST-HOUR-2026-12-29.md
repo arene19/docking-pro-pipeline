@@ -13,7 +13,7 @@ the findings only appear from one of them.
 ## What this is not
 
 - **No paid-tier mint was attempted, and no key was copied anywhere.** Owner decision,
-  reaffirmed 2026-12-29: paid-tier packs are not built or verified on this machine. The
+  reaffirmed 2026-12-29: paid-tier packs are not built or verified on this machine. **[Corrected 2026-12-29: the decision is real — the Windows box is not the release box — but the description is false. `docs/validation/2026-12-28/install_update_e2e.md` records a Pro pack installed and run here, a second Pro pack built here on WSL with smoke and `assert-customer-pack` passing, and a manifest signed with the real vendor key. A5's own conduct was right regardless: it attempted no mint and copied no key.]** The
   Academic path needs nothing from the owner, and Academic is what the professor beta
   ships, so nothing below is blocked by it. Saying "the key is missing" or "it is
   owner-only" would both be false.
