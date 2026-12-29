@@ -307,7 +307,7 @@ This run has no finished results yet. Wait for it to finish, or pick a run that 
 
 ### E5001 — The licence key is not valid
 
-The key could not be verified. Check that the whole key was pasted, or open the .arenelicense file we sent instead of typing it.
+The key could not be verified. Check that DOCKING_PRO_LICENSE_KEY in your .env holds the whole key on one line, with no spaces or line breaks, then start Arene Docking again.
 
 *HTTP 400 · since 1.0.5*
 
