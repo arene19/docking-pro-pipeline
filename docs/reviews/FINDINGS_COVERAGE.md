@@ -17,6 +17,11 @@ every column below is identical at all three**, except the merged-PR total itsel
 with every merge and is quoted with its tip wherever it appears. Quote the structure; re-run the
 totals (agenda §8d).
 
+**Merged onto `da58f08`, one merge past the derivation tip.** That merge (#216) touches only
+`CLAUDE.md` and `docs/reviews/AGENDA-2026-12-29.md` — verified by name, not assumed — so it moves
+the merged-PR total to 214 and changes no row here. The totals move with every merge; the
+structure does not.
+
 **Method, unchanged from the snapshot because it is sound.** A PR "claims" a finding only where
 its body says it fixes or closes it. A bare mention is not a claim — this matters more now than
 it did in December, because the bodies in this repository argue with each other: #5 names 09#2,
