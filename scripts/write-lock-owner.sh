@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # write-lock-owner.sh -- emit a CORRECT suite.lock/owner file.
 #   usage: bash write-lock-owner.sh "<job>" "<session id>" "<expected minutes>" "<container prefix>" [holder-pid]
+#   <expected minutes> is the WHOLE hold, counted from when the lock was taken -- not from now.
 # Why this exists (2026-12-28): the owner-file rule has several halves and they do not travel
 # together. One chat adopted the `owner` filename within minutes of it being named and still
 # wrote a bare `pid:`. A bare pid invites a Windows-side test against an MSYS number, which
@@ -96,7 +97,41 @@ fi
 # writes a confidently wrong WINPID with nothing reporting a problem. That is this
 # project's "right by luck had any stranger's process held that number", inside the helper
 # instead of inside a reader. Pass "$$" and it cannot arise.
-END=$(date -u -d "+${MINS} minutes" '+%H:%M:%S' 2>/dev/null || echo unknown)
+# FORCE=1 USED TO STAMP "taken:" WITH THE TIME OF WRITING (fixed 2026-12-30). A lock taken at
+# 14:18 whose estimate was corrected read "taken: 14:53", so a long hold looked fresh in the
+# field others judge staleness by. An owner file that exists means this lock dir was never
+# released, so its hold began when that file says: carry the line over, and count the end from
+# it. Read it here, before the redirect below truncates it.
+NOW=$(date +%s)
+TAKEN="$(date -d "@$NOW" '+%H:%M:%S %z') (= $(date -u -d "@$NOW" '+%H:%M:%S') UTC)"
+TAKEN_AT=$NOW
+if [ -e "$LOCK/owner" ]; then
+  PRIOR=$(tr -d '\r' < "$LOCK/owner" | sed -nE \
+    's/^taken: ([0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4} \(= [0-9]{2}:[0-9]{2}:[0-9]{2} UTC\))$/\1/p' | head -n 1)
+  PRIOR_UTC=${PRIOR#*= }; PRIOR_UTC=${PRIOR_UTC% UTC)}
+  if [ -n "$PRIOR" ] && PRIOR_AT=$(date -u -d "1970-01-01T${PRIOR_UTC}Z" +%s 2>/dev/null); then
+    # The line carries no date, so this is the latest such time: a hold under 24 hours.
+    TAKEN="$PRIOR"
+    TAKEN_AT=$((NOW - ((NOW - PRIOR_AT) % 86400)))
+  else
+    # Hand-written or damaged. That file was written at or after the acquisition, so its own
+    # mtime is nearer the truth than now -- and saying so beats inventing a time quietly.
+    TAKEN_AT=$(stat -c %Y "$LOCK/owner")
+    TAKEN="$(date -d "@$TAKEN_AT" '+%H:%M:%S %z') (= $(date -u -d "@$TAKEN_AT" '+%H:%M:%S') UTC)"
+    echo "write-lock-owner: NOTE -- no readable taken: line in the file being replaced;" >&2
+    echo "  using that file's own timestamp, so the hold may be older than it says." >&2
+  fi
+fi
+END=unknown
+case "$MINS" in
+  *[!0-9]*|'') ;;
+  *) END=$(date -u -d "@$((TAKEN_AT + 10#$MINS * 60))" '+%H:%M:%S' 2>/dev/null || echo unknown)
+     HELD=$(( (NOW - TAKEN_AT) / 60 ))
+     if [ "$HELD" -ge "$MINS" ]; then
+       echo "write-lock-owner: NOTE -- held for $HELD min already, so ~$MINS min has passed and" >&2
+       echo "  this file reads as overdue. Minutes count from acquisition: for N more, pass $HELD+N." >&2
+     fi ;;
+esac
 {
   echo "$JOB"
   echo "session: $SESS"
@@ -104,7 +139,7 @@ END=$(date -u -d "+${MINS} minutes" '+%H:%M:%S' 2>/dev/null || echo unknown)
   echo "  ^ test the WINDOWS one: Get-Process -Id $WINPID"
   echo "    Testing $MSYSPID the Windows way answers 'no such process' for a LIVE holder."
   [ -n "$CPREFIX" ] && echo "containers: ${CPREFIX}*  <- durable identifier, needs no namespace"
-  echo "taken: $(date '+%H:%M:%S %z') (= $(date -u '+%H:%M:%S') UTC)"
+  echo "taken: $TAKEN"
   echo "expect ~${MINS} min, about ${END} UTC. An overrun looks exactly like a death; it is not."
   echo "STALE only if ALL hold: no ${CPREFIX:-<my>}* container, AND Get-Process -Id $WINPID empty,"
   echo "  AND the clock well past the time above. Then TELL the holder -- do not remove it."

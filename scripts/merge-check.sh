@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # ONE COMMAND IN FRONT OF EVERY MERGE. Pass or fail, no reading required.
 #
-#   bash scripts/merge-check.sh --session <local_…>   # everything, ~15-25 min
+#   bash scripts/merge-check.sh --session <local_…>   # everything, about an hour
 #   bash scripts/merge-check.sh --quick               # rules + suite, no image build
+#   bash scripts/merge-check.sh --only "<step>"       # one step, never a pass
+#   bash scripts/merge-check.sh --minutes <n>         # correct the lock file's estimate
 #   bash scripts/merge-check.sh --list                # what it would run
 #
 # Why this exists: on 2026-12-28 #172 merged and broke the release gate for 15
@@ -31,16 +33,30 @@ IMAGE_DEV="${MERGE_CHECK_DEV_IMAGE:-docking-pro:1.0.4}"
 IMAGE_CUSTOMER="${MERGE_CHECK_CUSTOMER_IMAGE:-docking-pro:merge-check}"
 SESSION="${MERGE_CHECK_SESSION:-unknown}"
 TAG="${SESSION:6:8}"; [ -n "$TAG" ] || TAG="nosess"
-QUICK=0; LIST=0; ONLY=""; USE_LOCK=1; MINUTES=30
+QUICK=0; LIST=0; ONLY=""; USE_LOCK=1; MINUTES=""
+
+# An option that takes a value must get one. `--only` as the last argument used to
+# set ONLY to nothing, which reads downstream as "no --only": all five steps ran and
+# printed PASS. A following flag is a missing value too, not a step called --session.
+need_value() {
+  case "${2:-}" in
+    -*) ;;
+    *[![:space:]]*) return 0 ;;
+  esac
+  echo "merge-check: $1 needs a value" >&2
+  exit 64
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --quick) QUICK=1 ;;
     --list) LIST=1 ;;
-    --only) ONLY="${2:-}"; shift ;;
+    --only) need_value "$1" "${2:-}"; ONLY="$2"; shift ;;
+    --minutes) need_value "$1" "${2:-}"; MINUTES="$2"; shift
+      case "$MINUTES" in *[!0-9]*|0*) echo "merge-check: --minutes needs a whole number above 0, not $MINUTES" >&2; exit 64 ;; esac ;;
     --no-lock) USE_LOCK=0 ;;
-    --session) SESSION="${2:-}"; TAG="${SESSION:6:8}"; [ -n "$TAG" ] || TAG="nosess"; shift ;;
-    -h|--help) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --session) need_value "$1" "${2:-}"; SESSION="$2"; TAG="${SESSION:6:8}"; [ -n "$TAG" ] || TAG="nosess"; shift ;;
+    -h|--help) sed -n '2,8p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "merge-check: unknown argument $1" >&2; exit 64 ;;
   esac
   shift
@@ -61,6 +77,26 @@ describe() {
   esac
 }
 
+# How long each step holds the machine, in minutes, rounded up. The owner file quotes
+# the sum and other chats judge a dead hold by it, so one constant for every run is a
+# false claim in either direction. From the full gates of 2026-12-29: the suite took 37
+# and 51 minutes, and the slower whole gate 59. Correct these from the "took" column the
+# summary prints; use --minutes for one unusual run.
+step_minutes() {
+  case "$1" in
+    rules) echo 1 ;;
+    suite) echo 52 ;;
+    web) echo 2 ;;
+    image) echo 3 ;;
+    first-hour) echo 4 ;;
+    *) echo 1 ;;
+  esac
+}
+if [ -z "$MINUTES" ]; then
+  MINUTES=0
+  for s in "${STEPS[@]}"; do MINUTES=$((MINUTES + $(step_minutes "$s"))); done
+fi
+
 if [ "$LIST" = 1 ]; then
   for s in "${STEPS[@]}"; do printf '%-11s %s\n' "$s" "$(describe "$s")"; done
   exit 0
@@ -69,7 +105,11 @@ fi
 # ---------------------------------------------------------------- the lock ---
 HELD=0
 release() { if [ "$HELD" = 1 ]; then rm -rf "$LOCK"; HELD=0; echo "[merge-check] lock released"; fi; }
-trap release EXIT INT TERM
+# A handler that returns RESUMES the script: `trap release TERM` gave up the lock and then
+# ran the remaining steps without it, and could still print PASS. So a signal must exit.
+trap release EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 needs_machine=0
 for s in "${STEPS[@]}"; do case "$s" in suite|image|first-hour) needs_machine=1 ;; esac; done
@@ -124,7 +164,7 @@ declare -a RESULTS
 FAILED=0
 for s in "${STEPS[@]}"; do
   echo; echo "======== ${s}: $(describe "$s") ========"
-  started="$(date -u +%H:%M:%S)"
+  started="$(date -u +%H:%M:%S)"; t0=$SECONDS
   if [ "${MERGE_CHECK_FAKE:-0}" = 1 ]; then
     case ",${MERGE_CHECK_FAKE_FAIL:-}," in *",${s},"*) false ;; *) true ;; esac
   else
@@ -138,8 +178,9 @@ for s in "${STEPS[@]}"; do
     esac
   fi
   rc=$?
-  if [ "$rc" = 0 ]; then RESULTS+=("PASS $s (from $started)")
-  else RESULTS+=("FAIL $s (from $started, exit $rc)"); FAILED=1; fi
+  took="$(( (SECONDS - t0) / 60 ))m$(( (SECONDS - t0) % 60 ))s"
+  if [ "$rc" = 0 ]; then RESULTS+=("PASS $s (from $started, took $took)")
+  else RESULTS+=("FAIL $s (from $started, took $took, exit $rc)"); FAILED=1; fi
 done
 
 echo; echo "======== merge-check ========"

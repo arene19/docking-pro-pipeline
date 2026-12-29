@@ -23,14 +23,13 @@ Get your id with `get_session` on yourself, and **pass a full `local_…` id**. 
 fewer yields `mc--` — neither ties the lock or the containers to a chat, and `--session`
 re-derives the tag with no fallback. (Measured on #268's head; queued as its defect.)
 
-**`--only` must not be the last argument.** `--only` with nothing after it sets no step,
-so all five run with no *PARTIAL RUN* banner and a clean PASS — in a real run, the
-contended lock held for the full gate by a chat that meant one step. Verified by running
-it.
+`--only`, `--session` and `--minutes` exit **64** without a value. The lock's owner file
+quotes an estimate summed from the steps you asked for; pass `--minutes <n>` when you know
+this run will differ, because other chats judge a dead hold by it.
 
 ## 2. Before you start: the machine is shared
 
-The full run takes 15 to 25 minutes and the whole box. `merge-check.sh` takes the suite lock
+The full run takes about an hour (59 minutes on 2026-12-29) and the whole box. `merge-check.sh` takes the suite lock
 itself and exits **75 (NOT RUN)** if anyone holds it, so do not take the lock by hand
 first. Look before you queue:
 
@@ -54,7 +53,7 @@ do not edit `scripts/merge-check.sh` while it runs, because bash reads it lazily
 | 1 | FAIL: the summary names the step. **Also a mistyped step name** (`--only sweet`). |
 | 2 | Partial run (`--quick`/`--only`) that was green. **Not a pass.** |
 | 3 | Fake run (`MERGE_CHECK_FAKE=1`). Nothing was tested — and it overrides every other code below, so never probe exit codes with it set. |
-| 64 | Bad *flag*. A bad step name is 1, not this. |
+| 64 | Bad *flag*, or a flag without its value. A bad step name is 1, not this. |
 | 70 | The lock owner file was not written |
 | 75 | Machine busy: NOT RUN — **only for `suite`, `image` and `first-hour`.** `--only rules` and `--only web` never consult the lock (read from the `needs_machine` guard, not run). |
 
