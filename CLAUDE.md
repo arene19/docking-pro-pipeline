@@ -111,7 +111,22 @@ merges the other's PRs**, even when the delta looks trivially disjoint.
 - **Never `git stash`.** The stack is shared across every worktree.
 - **Merge commits only:** `gh pr merge --merge`. Never squash, never rebase.
 - **Never force-push. Never `--delete-branch`. Never delete a branch.**
-- **Never commit `docs/UPGRADE_IMAGE_PIN_PROMPT.md`.** It stays untracked.
+- **Keep `docs/local-backup-2026-12-25/` out of the tree** — it is a backup and holds a
+  second copy of `docs/UPGRADE_IMAGE_PIN_PROMPT.md`. Now in `.gitignore`, so a blanket `add`
+  cannot stage it; it was untracked only by nobody having added it.
+  **This line until 2026-12-29 read "Never commit `docs/UPGRADE_IMAGE_PIN_PROMPT.md`. It
+  stays untracked", and that sentence was never true at any commit since it was written.**
+  That file was committed on 2026-12-14 in `99c1d9e` ("Docs: add the two outstanding handoff
+  prompts"); the rule arrived twelve days later in `e9eb0c9`, into a tree where the file was
+  **already tracked with the identical blob**, and nothing has touched the path since. So
+  **nobody ever violated it** — the framing that sent anyone looking for a violator was
+  wrong, and the original wording was the stronger "it **must stay untracked**". The intent
+  is recoverable from `e9eb0c9`'s own message, which gives the second copy as the reason the
+  *backup directory* is left untracked: the concern was that directory, and the rule named
+  the wrong path. Ordering found by `local_5734b7cf`, verified here from both ends with
+  controls; the tracked copy is **deliberately left in place**, because `git rm --cached` on
+  14 KB of handoff prose to satisfy a sentence that was mistaken when written is a tidy-up
+  nobody asked for.
 - Remove a worktree: `rm -rf PATH && git worktree remove --force PATH`.
 - **Standing authorization (owner, 2026-12-27, widened 2026-12-28):** commit, push, open
   PRs and merge without asking, once verified. Never ask the owner about a merge in any
