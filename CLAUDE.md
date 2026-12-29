@@ -825,6 +825,18 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   with the controls before the fix; it declined to edit this file or neutralise the quote in
   its own record, both correctly. **The hazard was never quoting the string — it is a check
   whose negative result is indistinguishable from a wrapped line** (A2's words, kept).
+  **THAT SWEEP ANSWERS AT FILE LEVEL, AND A CORRECTION NEEDS THE OCCURRENCE LEVEL.** Its
+  `grep -q … && echo "MATCH: $f"` says *a* claim is in that file, never how many or where —
+  so one `MATCH` on a file you have already edited once reads as the occurrence you fixed.
+  That is how #229 reported a retraction as landing "in both places I wrote it" when there
+  were three: `grep -n 'three lines above'` over
+  `tests/test_documented_flags_exist.py` returns **1** where flattening returns **2**,
+  the missed one having wrapped mid-phrase inside the docstring — so the per-line grep gave
+  the false clean and the file-level sweep's single hit confirmed it. Count occurrences:
+  `git show <ref>:<path> | tr '\n' ' ' | tr -s ' ' | grep -o '<phrase>' | wc -l`, then read
+  each one and say what it is. *Found by MASTER 4, reading the merged copy against the
+  message that described it — the merged copy is the one the next chat gets, and a peer
+  reading it is the only check that caught this.*
 
 - **MANGLED OUTPUT IS A FINDING ABOUT THE TOOL, even when the field you came for is
   legible.** A2's first `DRY_RUN=1` printed `An ovewrite-lock-owner: wrote …` — a status

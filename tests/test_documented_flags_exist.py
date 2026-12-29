@@ -30,12 +30,29 @@ accepted and re-offers the release being pulled.
 recorded as known were all false, and this check could not have seen otherwise.**
 It compared each documented flag against the invoked script's own text, and both
 scripts in that list are pass-through wrappers -- so every flag they forward read
-as absent. ``docking-pro-run.sh`` is nine lines ending ``exec docker compose ...
-python -m docking_pro.pipeline.orchestrator "$@"``, and ``--config`` is declared
-in that module's ``parse_arguments``; ``run-validation-benchmark.sh`` collects
-unrecognised arguments into ``PASSTHROUGH``, says so in its own header three
-lines above the ``case`` that does it, and both benchmark runners declare
-``--keep-ions`` and ``--set``. All four documented commands work.
+as absent. ``docking-pro-run.sh`` is twelve lines -- nine non-blank, six of them
+code -- ending ``exec docker compose ... python -m
+docking_pro.pipeline.orchestrator "$@"``, and ``--config`` is declared in that
+module's ``parse_arguments``; ``run-validation-benchmark.sh`` collects
+unrecognised arguments into ``PASSTHROUGH`` and says so in its own header --
+*"everything else is passed to scripts/run_validation_benchmark.py"* -- and both
+benchmark runners declare ``--keep-ions`` and ``--set``. All four documented
+commands work.
+
+**Both figures in the paragraph above were wrong when first written, and the
+second correction did not reach this docstring.** It said "nine lines", which is
+the non-blank count offered as the line count -- 12 total, 9 non-blank, 6 code --
+and it said the header sits "three lines above the ``case``", which is 21 against
+45, twenty-four apart. #229 fixed the copy in ``CLAUDE.md`` and the comment block
+below, and reported both places as done. **There were three, and the third was
+missed by the search, not by the sweep**: ``grep -n 'three lines above'`` over
+this file returns 1 where flattening returns 2, because in the sentence above the
+phrase wrapped across two lines. The flattened tree sweep did fire -- and it
+answers at FILE level, so its one ``MATCH`` was read as the one occurrence that
+had already been fixed. A file-level sweep tells you a file contains the claim,
+never how many times. Count occurrences, flattened:
+``git show <ref>:<path> | tr '\n' ' ' | tr -s ' ' | grep -o '<phrase>' | wc -l``.
+Found by MASTER 4, reading the merged copy against the message that described it.
 
 The instrument was sound, its controls fired, and it was aimed one artefact short
 of the interface -- the wrapper resembles the command. **The control was drawn
