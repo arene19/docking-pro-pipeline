@@ -50,6 +50,9 @@
 #                         and exit; the parity test runs this. It prints
 #                         secrets from .env, so it is for support, not for a
 #                         log that leaves the machine.
+#   serve --status        exit 0 if the API started here is running, 3 if not
+#   serve --stop          ask it to finish, as `docker compose stop` does:
+#                         TERM, then KILL after 10 seconds
 #   serve --log PATH      append stdout and stderr to PATH once started
 #   serve --no-cgroup     skip the memory cap (debugging)
 #   serve --help
@@ -134,18 +137,24 @@ ARENE_PYTHON="${ARENE_PYTHON:-python}"
 ARENE_WSL_LIB="${ARENE_WSL_LIB:-/usr/lib/wsl/lib}"
 ARENE_RUN_UID="${ARENE_RUN_UID:-${ARENE_RUN_UID_DEFAULT}}"
 ARENE_RUN_GID="${ARENE_RUN_GID:-${ARENE_RUN_GID_DEFAULT}}"
+# /run is a tmpfs, so a stale file never survives the distro being terminated.
+ARENE_PID_FILE="${ARENE_PID_FILE:-/run/arene-serve.pid}"
+ARENE_STOP_GRACE="${ARENE_STOP_GRACE:-10}"
 # The data directories compose bind-mounts, plus the two the WSL route adds
 # (.env lives beside them, and backups must survive a distro swap).
 ARENE_DATA_DIRS="workspaces runs results config data backups"
 
 print_env_only=0
 no_cgroup=0
+action=start
 log_path="${ARENE_SERVE_LOG:-}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --print-env) print_env_only=1 ;;
     --no-cgroup) no_cgroup=1 ;;
+    --status) action=status ;;
+    --stop) action=stop ;;
     --log) shift; log_path="${1:-}" ;;
     --log=*) log_path="${1#--log=}" ;;
     --help|-h)
@@ -171,6 +180,46 @@ die() {
   fi
   exit 1
 }
+
+# ------------------------------------------------------- status and stop ----
+# The desktop asks these before it starts or terminates anything. No ps or
+# pgrep: the image has no procps, and a probe built on a missing tool reports
+# "not running" for everything. /proc needs nothing installed.
+serving_pid() {
+  local pid
+  [ -f "${ARENE_PID_FILE}" ] || return 1
+  pid="$(cat "${ARENE_PID_FILE}" 2>/dev/null)"
+  case "${pid}" in ''|*[!0-9]*) return 1 ;; esac
+  # The pid may have been reused; both names are this script's, before and
+  # after it execs the API.
+  tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null \
+    | grep -qE 'docking_pro\.api\.server|/serve(\.sh)?( |$)' || return 1
+  printf '%s' "${pid}"
+}
+
+if [ "${action}" = status ]; then
+  if pid="$(serving_pid)"; then say "running, pid ${pid}"; exit 0; fi
+  say "not running"
+  exit 3
+fi
+
+if [ "${action}" = stop ]; then
+  pid="$(serving_pid)" || { say "not running"; exit 0; }
+  say "stopping pid ${pid}"
+  kill -TERM "${pid}" 2>/dev/null || true
+  waited=0
+  while serving_pid >/dev/null; do
+    if [ "${waited}" -ge "$(( ARENE_STOP_GRACE * 5 ))" ]; then
+      say "still running after ${ARENE_STOP_GRACE}s; killing it"
+      kill -KILL "${pid}" 2>/dev/null || true
+      break
+    fi
+    sleep 0.2
+    waited=$(( waited + 1 ))
+  done
+  rm -f "${ARENE_PID_FILE}"
+  exit 0
+fi
 
 # Values are plain text in these blocks, so sed is enough and no eval of
 # customer data happens anywhere in this script.
@@ -356,6 +405,8 @@ if [ -n "${log_path}" ]; then
 fi
 
 cd "${ARENE_APP_ROOT}" || die E1023 "cannot enter ${ARENE_APP_ROOT}"
+# exec keeps the pid, so this is the API's own.
+echo "$$" > "${ARENE_PID_FILE}" 2>/dev/null || say "cannot write ${ARENE_PID_FILE}; --status and --stop will not see this run"
 say "starting the API on ${DOCKING_PRO_API_BIND}:${DOCKING_PRO_API_PORT} (edition ${ARENE_EDITION}, $(cat VERSION 2>/dev/null || echo 'unknown version'))"
 
 if [ "$(id -u)" = "0" ]; then

@@ -340,6 +340,10 @@ pub enum DesktopMode {
     LocalAttach { url: String },
     /// Thin client: skip Docker, connect directly to a remote lab URL.
     RemoteServer { url: String },
+    /// This app starts the API itself in its own WSL distro (`wsl_runtime.rs`).
+    LocalWsl { distro: String, url: String },
+    /// The WSL install file is there and unusable. Never treated as Docker.
+    BrokenWslInstall { error: String },
     /// `DOCKING_PRO_DESKTOP_SERVER_URL` is set but not allowed (for example
     /// plain http to a remote host). Startup shows `error` and connects nowhere.
     InvalidServerUrl { url: String, error: String },
@@ -369,6 +373,35 @@ pub fn is_loopback_server_url(url: &str) -> bool {
     // 12#5: decided from the parsed host only. The old substring fallback
     // called `http://localhost.attacker.com/app` loopback.
     false
+}
+
+/// Resolve the mode for an install that has a WSL runtime (`wsl_runtime.rs`).
+///
+/// A central server set in Settings still wins. A loopback URL that names our
+/// own API means the runtime this app starts: attaching instead would wait for
+/// an `open.bat` that this install does not have.
+pub fn resolve_wsl_desktop_mode(
+    install: Result<crate::wsl_runtime::WslInstall, String>,
+) -> DesktopMode {
+    let install = match install {
+        Ok(install) => install,
+        Err(error) => return DesktopMode::BrokenWslInstall { error },
+    };
+    let own = crate::wsl_runtime::APP_URL;
+    match resolve_desktop_mode(&install.data_dir) {
+        DesktopMode::LocalAttach { url } if !is_loopback_api(&url, own) => {
+            DesktopMode::LocalAttach { url }
+        }
+        DesktopMode::LocalDocker | DesktopMode::LocalAttach { .. } => {
+            DesktopMode::LocalWsl { distro: install.distro, url: own.to_string() }
+        }
+        other => other,
+    }
+}
+
+/// Loopback, on the same port as `own` (`localhost` and `127.0.0.1` alike).
+fn is_loopback_api(url: &str, own: &str) -> bool {
+    is_loopback_server_url(url) && url_port(url) == url_port(own)
 }
 
 /// Read `DOCKING_PRO_DESKTOP_SERVER_URL` from the environment or from the `.env`
@@ -1234,5 +1267,44 @@ mod tests {
         assert!(!should_intercept("/_stcore/health"));
         assert!(!should_intercept("/_stcore/stream"));
         assert!(!should_intercept("/?desktop_auth_code=abc"));
+    }
+
+    // ── WSL install ─────────────────────────────────────────────────────────
+
+    fn wsl_mode(env: &str) -> DesktopMode {
+        let dir = tmp_env(env);
+        resolve_wsl_desktop_mode(Ok(crate::wsl_runtime::WslInstall {
+            distro: "AreneDocking-1.0.4".into(),
+            data_dir: dir.path().to_path_buf(),
+        }))
+    }
+
+    #[test]
+    fn wsl_install_runs_its_own_runtime() {
+        let _env = env_guard();
+        for env in ["", "DOCKING_PRO_DESKTOP_SERVER_URL=http://localhost:8000/app\n"] {
+            match wsl_mode(env) {
+                DesktopMode::LocalWsl { distro, url } => {
+                    assert_eq!(distro, "AreneDocking-1.0.4");
+                    assert_eq!(url, "http://127.0.0.1:8000/app");
+                }
+                other => panic!("{env:?} gave {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn wsl_install_still_honours_a_central_server() {
+        let _env = env_guard();
+        let remote = wsl_mode("DOCKING_PRO_DESKTOP_SERVER_URL=https://lab.example.org/app\n");
+        assert!(matches!(remote, DesktopMode::RemoteServer { .. }), "{remote:?}");
+        let tunnel = wsl_mode("DOCKING_PRO_DESKTOP_SERVER_URL=http://localhost:9000/app\n");
+        assert!(matches!(tunnel, DesktopMode::LocalAttach { .. }), "{tunnel:?}");
+    }
+
+    #[test]
+    fn a_broken_wsl_install_is_never_docker() {
+        let mode = resolve_wsl_desktop_mode(Err("arene-wsl.json: not valid".into()));
+        assert!(matches!(mode, DesktopMode::BrokenWslInstall { .. }), "{mode:?}");
     }
 }

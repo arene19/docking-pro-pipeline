@@ -121,6 +121,12 @@ The science runtime started but Windows cannot reach it on 127.0.0.1. If WSL use
 
 *HTTP 503 · since 1.0.5*
 
+### E1026 — The Arene Docking runtime is older than this app
+
+The app was updated but the science runtime behind it was not. Run the installer again; it will update the runtime without touching your data folder.
+
+*HTTP 503 · since 1.0.5*
+
 ## E2xxx — Receptor and ligand preparation
 
 ### E2001 — The structure file could not be read

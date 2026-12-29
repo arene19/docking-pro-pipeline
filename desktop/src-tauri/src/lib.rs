@@ -2,6 +2,7 @@ pub mod errors;
 mod oauth_callback;
 mod server_config;
 mod session_store;
+mod wsl_runtime;
 
 use std::env;
 use std::fs;
@@ -221,6 +222,7 @@ where
 struct AppState {
     install_root: PathBuf,
     compose_file: String,
+    desktop_mode: DesktopMode,
 }
 
 struct LifecycleState {
@@ -245,6 +247,12 @@ static LIFECYCLE: LifecycleState = LifecycleState {
 /// Either `http://127.0.0.1:8000/app` (local Docker / React) or the remote server URL.
 static EFFECTIVE_SERVER_URL: OnceLock<String> = OnceLock::new();
 static DESKTOP_SESSION_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// LocalWsl only: there is a runtime this app started (or found already
+/// started) and closing the window should offer to stop.
+static WSL_SERVICE_UP: AtomicBool = AtomicBool::new(false);
+/// LocalWsl only: why start-up failed. The splash page asks for it rather than
+/// being told, because an early failure can beat the page's own scripts.
+static STARTUP_ERROR: Mutex<Option<errors::AreneError>> = Mutex::new(None);
 /// Set once the WebView has navigated to the app UI so swipe-back cannot return to splash.
 static APP_UI_READY: AtomicBool = AtomicBool::new(false);
 
@@ -525,6 +533,30 @@ fn exit_app(app: AppHandle) {
     app.exit(0);
 }
 
+/// Tauri IPC command: the coded start-up failure, if there is one. Polled by
+/// the splash page (`ui/index.html`).
+#[tauri::command]
+fn get_startup_error() -> Option<errors::AreneError> {
+    STARTUP_ERROR.lock().expect("startup error lock").clone()
+}
+
+/// Tauri IPC command: **Try again** on the start-up error card.
+#[tauri::command]
+fn retry_startup(app: AppHandle) {
+    // Taking the error is what makes a second click do nothing.
+    if STARTUP_ERROR.lock().expect("startup error lock").take().is_some() {
+        spawn_startup(app);
+    }
+}
+
+/// Tauri IPC command: **Show log files** on the start-up error card.
+#[tauri::command]
+fn show_startup_logs(app: AppHandle) -> Result<(), String> {
+    let root = current_install_root().unwrap_or_default();
+    let logs = wsl_runtime::WindowsHost::new(&root).logs().to_string_lossy().into_owned();
+    app.opener().open_path(logs, None::<&str>).map_err(|e| e.to_string())
+}
+
 /// Tauri IPC command: user choice from the custom quit dialog.
 /// Pass `null` / omit to cancel (close dialog only — do not quit the app).
 #[tauri::command]
@@ -543,6 +575,16 @@ fn resolve_quit_choice(choice: Option<bool>) {
     }
 }
 
+/// Tell a shell page whether this install has Docker, so it does not offer a
+/// Docker-free install "local Docker".
+fn runtime_label_script() -> &'static str {
+    if wsl_install().is_some() {
+        "window.__areneRuntime = 'wsl';"
+    } else {
+        "window.__areneRuntime = 'docker';"
+    }
+}
+
 fn open_quit_dialog(app: &AppHandle) {
     if let Some(existing) = app.get_webview_window("quit") {
         let _ = existing.close();
@@ -553,6 +595,7 @@ fn open_quit_dialog(app: &AppHandle) {
         "quit",
         tauri::WebviewUrl::App("quit.html".into()),
     )
+    .initialization_script(runtime_label_script())
     .title("Quit Arene Docking")
     .inner_size(420.0, 280.0)
     .min_inner_size(380.0, 250.0)
@@ -593,6 +636,7 @@ fn open_or_focus_settings_window(app: &AppHandle) {
         "settings",
         tauri::WebviewUrl::App("settings.html".into()),
     )
+    .initialization_script(runtime_label_script())
     .title("Arene Docking — Server Settings")
     .inner_size(480.0, 460.0)
     .min_inner_size(420.0, 380.0)
@@ -965,21 +1009,37 @@ pub fn run() {
             set_desktop_server_url,
             get_configured_sso_providers,
             exit_app,
-            quit_dialog_choice
+            quit_dialog_choice,
+            get_startup_error,
+            retry_startup,
+            show_startup_logs
         ])
         .setup(|app| {
             LIFECYCLE.shutdown.store(false, Ordering::SeqCst);
             LIFECYCLE.stop_services_on_exit.store(false, Ordering::SeqCst);
             LIFECYCLE.services_stopped.store(false, Ordering::SeqCst);
 
-            let install_root = find_install_root();
-            let desktop_mode = resolve_desktop_mode(&install_root);
-            let compose_file = resolve_compose_file(&install_root);
+            WSL_SERVICE_UP.store(false, Ordering::SeqCst);
+
+            // The WSL install names its own data folder and has no compose file.
+            let (install_root, desktop_mode, compose_file) = match wsl_install() {
+                Some(install) => {
+                    let root = install.as_ref().map(|i| i.data_dir.clone()).unwrap_or_default();
+                    (root, server_config::resolve_wsl_desktop_mode(install), String::new())
+                }
+                None => {
+                    let root = find_install_root();
+                    let mode = resolve_desktop_mode(&root);
+                    let compose_file = resolve_compose_file(&root);
+                    (root, mode, compose_file)
+                }
+            };
             {
                 let mut state = INSTALL_STATE.lock().expect("install state lock");
                 *state = Some(AppState {
                     install_root: install_root.clone(),
                     compose_file: compose_file.clone(),
+                    desktop_mode: desktop_mode.clone(),
                 });
             }
 
@@ -1039,6 +1099,10 @@ pub fn run() {
                     if let WindowEvent::CloseRequested { api, .. } = event {
                         api.prevent_close();
                         let app = app_for_close.clone();
+                        // WSL: decided now, not at launch — there is nothing to
+                        // stop when start-up failed, or has not got that far.
+                        let offers_stop =
+                            offers_docker_stop || WSL_SERVICE_UP.load(Ordering::SeqCst);
                         thread::spawn(move || {
                             // Local Docker / local attach: ask whether to stop services (or cancel).
                             // Thin-client / remote: quit immediately without the Docker prompt.
@@ -1047,7 +1111,7 @@ pub fn run() {
                             let app_for_stop = app.clone();
                             run_close_sequence(
                                 &LIFECYCLE,
-                                offers_docker_stop,
+                                offers_stop,
                                 || prompt_stop_services(&app_for_prompt),
                                 join_startup_thread,
                                 || {
@@ -1058,11 +1122,8 @@ pub fn run() {
                                 },
                                 |stop| {
                                     if stop {
-                                        if let Err(err) = docker_compose_down() {
-                                            show_error(
-                                                &app_for_stop,
-                                                &format!("Could not stop Docker services:\n{err}"),
-                                            );
+                                        if let Err(err) = stop_local_services() {
+                                            show_error(&app_for_stop, &err);
                                             return false;
                                         }
                                     }
@@ -1078,25 +1139,7 @@ pub fn run() {
 
             }
 
-            let startup = thread::spawn(move || {
-                if LIFECYCLE.shutdown.load(Ordering::SeqCst) {
-                    return;
-                }
-                if let Err(err) =
-                    startup_sequence(&handle, &install_root, &compose_file, &desktop_mode, &LIFECYCLE.shutdown)
-                {
-                    if !LIFECYCLE.shutdown.load(Ordering::SeqCst) {
-                        show_fatal_error(
-                            &handle,
-                            &format!("Failed to start Arene Docking:\n{err}"),
-                        );
-                    }
-                }
-            });
-            {
-                let mut slot = LIFECYCLE.startup_thread.lock().expect("startup thread lock");
-                *slot = Some(startup);
-            }
+            spawn_startup(handle);
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -1106,6 +1149,130 @@ pub fn run() {
                 exit_cleanup();
             }
         });
+}
+
+/// The WSL install beside this exe, if there is one (`wsl_runtime::INSTALL_FILE`).
+fn wsl_install() -> Option<Result<wsl_runtime::WslInstall, String>> {
+    let exe = env::current_exe().ok()?;
+    wsl_runtime::read_install(exe.parent()?)
+}
+
+/// Run start-up on its own thread; also what **Try again** does.
+fn spawn_startup(handle: AppHandle) {
+    let startup = thread::spawn(move || {
+        if LIFECYCLE.shutdown.load(Ordering::SeqCst) {
+            return;
+        }
+        let Some((install_root, compose_file, desktop_mode)) = ({
+            let state = INSTALL_STATE.lock().expect("install state lock");
+            state
+                .as_ref()
+                .map(|s| (s.install_root.clone(), s.compose_file.clone(), s.desktop_mode.clone()))
+        }) else {
+            return;
+        };
+        if matches!(desktop_mode, DesktopMode::LocalWsl { .. } | DesktopMode::BrokenWslInstall { .. }) {
+            wsl_startup(&handle, &install_root, &desktop_mode);
+            return;
+        }
+        if let Err(err) =
+            startup_sequence(&handle, &install_root, &compose_file, &desktop_mode, &LIFECYCLE.shutdown)
+        {
+            if !LIFECYCLE.shutdown.load(Ordering::SeqCst) {
+                show_fatal_error(
+                    &handle,
+                    &format!("Failed to start Arene Docking:\n{err}"),
+                );
+            }
+        }
+    });
+    let mut slot = LIFECYCLE.startup_thread.lock().expect("startup thread lock");
+    *slot = Some(startup);
+}
+
+/// Start-up without Docker. Every failure ends as a coded card in the window
+/// and a line in `launch.log` under the same reference.
+fn wsl_startup(app: &AppHandle, data_dir: &Path, mode: &DesktopMode) {
+    let host = wsl_runtime::WindowsHost::new(data_dir);
+    let failure = match wsl_start_and_open(app, &host, data_dir, mode) {
+        Ok(()) => None,
+        Err(wsl_runtime::StartFailure::Cancelled) => return,
+        Err(wsl_runtime::StartFailure::Coded(err)) => Some(err),
+    };
+    if let Some(mut err) = failure {
+        if LIFECYCLE.shutdown.load(Ordering::SeqCst) {
+            return;
+        }
+        wsl_runtime::Host::log(&host, &err.log_message());
+        // The detail is for the log: it can name a path or another program.
+        err.detail = None;
+        *STARTUP_ERROR.lock().expect("startup error lock") = Some(err);
+    }
+    // Last, and off this thread: on a PC whose WSL is broken this is slow, and
+    // closing the window waits for the start-up thread.
+    thread::spawn(move || host.write_wsl_status());
+}
+
+fn wsl_start_and_open(
+    app: &AppHandle,
+    host: &wsl_runtime::WindowsHost,
+    data_dir: &Path,
+    mode: &DesktopMode,
+) -> Result<(), wsl_runtime::StartFailure> {
+    let coded = |code: &str, detail: String| errors::AreneError::new(code, Some(detail));
+    let (distro, url) = match mode {
+        DesktopMode::LocalWsl { distro, url } => (distro, url),
+        DesktopMode::BrokenWslInstall { error } => return Err(coded("E1022", error.clone()).into()),
+        other => return Err(coded(errors::UNEXPECTED_CODE, format!("{other:?}")).into()),
+    };
+    if !data_dir.is_dir() {
+        let detail = format!("{} does not exist", data_dir.display());
+        return Err(coded("E1024", detail).into());
+    }
+    match wsl_runtime::ensure_api_key(data_dir) {
+        Ok(true) => wsl_runtime::Host::log(host, "first launch: wrote a new API key to .env"),
+        Ok(false) => {}
+        Err(e) => return Err(coded("E1024", e).into()),
+    }
+    let install =
+        wsl_runtime::WslInstall { distro: distro.clone(), data_dir: data_dir.to_path_buf() };
+    wsl_runtime::start(
+        host,
+        &install,
+        &|text| update_splash_status(app, text),
+        &WSL_SERVICE_UP,
+        &LIFECYCLE.shutdown,
+    )?;
+    ensure_react_ui_served(url).map_err(|e| coded("E1023", e))?;
+    let _ = EFFECTIVE_SERVER_URL.set(url.clone());
+    startup_sequence(app, data_dir, "", mode, &LIFECYCLE.shutdown).map_err(|e| {
+        if LIFECYCLE.shutdown.load(Ordering::SeqCst) {
+            wsl_runtime::StartFailure::Cancelled
+        } else {
+            coded(errors::UNEXPECTED_CODE, e).into()
+        }
+    })
+}
+
+/// **Stop services & quit**, for whichever way this install runs them.
+fn stop_local_services() -> Result<(), String> {
+    let wsl = {
+        let state = INSTALL_STATE.lock().expect("install state lock");
+        state.as_ref().and_then(|s| match &s.desktop_mode {
+            DesktopMode::LocalWsl { distro, .. } => Some((distro.clone(), s.install_root.clone())),
+            _ => None,
+        })
+    };
+    match wsl {
+        Some((distro, data_dir)) => {
+            let host = wsl_runtime::WindowsHost::new(&data_dir);
+            wsl_runtime::stop(&host, &distro)
+                .map_err(|e| format!("Could not stop Arene Docking's services:\n{e}"))?;
+            WSL_SERVICE_UP.store(false, Ordering::SeqCst);
+            Ok(())
+        }
+        None => docker_compose_down().map_err(|e| format!("Could not stop Docker services:\n{e}")),
+    }
 }
 
 /// Decide and carry out what closing the window means (12#3).
@@ -1173,7 +1340,7 @@ fn exit_cleanup() {
     if LIFECYCLE.services_stopped.load(Ordering::SeqCst) {
         return;
     }
-    let _ = docker_compose_down();
+    let _ = stop_local_services();
     LIFECYCLE.services_stopped.store(true, Ordering::SeqCst);
 }
 
@@ -2089,6 +2256,12 @@ fn startup_sequence(
             }
             url.clone()
         }
+        // Already started by `wsl_start_and_open`; only the opening is shared.
+        DesktopMode::LocalWsl { url, .. } => {
+            update_splash_status(app, "Loading workspace UI…");
+            url.clone()
+        }
+        DesktopMode::BrokenWslInstall { error } => return Err(error.clone()),
         DesktopMode::InvalidServerUrl { url, error } => {
             // 12#5: never connect to (or send a login to) a URL the Settings
             // window itself would refuse.
