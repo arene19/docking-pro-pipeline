@@ -27,6 +27,8 @@ Untagged findings are NOT necessarily still bugs — they simply haven't been re
 | **P12-009** | **`[FIXED v2026-07-13]`** — `gpu-image-smoke` CI + `docker-compose.customer.gpu.yml` |
 | **R-001** (found 2026-12-18, not from the audit) | **FIXED on `main`** (#29, `f094b1a`; #28's duplicate resolved into it at `905e371`) — tests called `subprocess.run(["bash", ...])`, which on Windows resolves to the WSL launcher in System32, not Git Bash, and could block forever. Cost four confirming full-suite runs. `shutil.which`-based guards did not catch it; `conftest.posix_shell()` resolves an absolute path instead. See **Found during remediation** at the end of this file |
 | **R-002** (found 2026-12-20, not from the audit) | **Open, unowned** — on the shipped Docker deployment the API's own project backups land in the container's writable layer (`backups` is mounted in no compose file, so `backup_dir()` always picks `/app/backups` over the mounted `/app/data/backups`) and are destroyed every time the app is stopped (`start.bat:136-138` runs `docker compose down` on a keypress), while `GET /ui/backup-status` still reports them as the latest good backup. Verified up to Docker semantics; no container run. See **Found during remediation** at the end of this file |
+| **R-003** (found 2026-12-29, not from the audit) | **Open, unowned** — `GET /stations/{station_id}/results/overview` carries no feature gate, and two reads inside it load the per-target screening CSV with a bare `pd.read_csv` and no tier filter. A station that once ran GNINA therefore serves its CNN affinities to an **Academic** install: once as a chart series labelled "CNN affinity (pK)", once pivoted into a column named `Best_Affinity_kcal_mol` — a predicted pK under a kcal/mol heading, which **mislabels on Pro too**. **Downgrade-path tier leak, not a professor-beta defect:** a fresh Academic install cannot write such a CSV. Established by running the shipped functions on both tiers; no end-to-end API or built-bundle run, no pytest leg, nothing in the container. See **Found during remediation** at the end of this file |
+| **R-004** (found 2026-12-29, not from the audit) | **Open, unowned** — the export column list is gated on the licence and never on whether any row holds a value, so a Pro or Enterprise install exports `CNN_Score`, `GNINA_Ranking_Score_pK` and `CNN_Affinity_pK` as three permanently-empty columns on **every** Vina run. `export/limitations.py` already states the principle this breaks (for the consensus columns) and `export/medchem_pack.py` already implements the fix. Not an Academic defect: Academic drops all three columns. See **Found during remediation** at the end of this file |
 | Customer **v1.0.1** image tars | **`[ALREADY OK — verified 2026-07-09]`** — release tars contain `app/.docking_pro_build_mode=customer` |
 | Mac `.dmg` / code-signing | **Deferred** — Docker Desktop + browser/`start.sh` on Mac for now |
 
@@ -1347,8 +1349,12 @@ P11-008, P11-012, P11-013, P11-015, P4-017, P10-15, P2-006, P2-016, P2-019, P5-0
 P3-012 (pre-dock filter order), P3-018, P4-011, P5-014, P6-014, P7-019, P9-011, P12-005, P12-006, P12-007, P12-008, P12-010, P12-011, P12-012, P12-015.
 
 Plus **R-001** (tests invoked `bash`, which resolves to the WSL launcher and could block — **fixed on
-`main`** by #29; #28's duplicate fix was resolved into it) and **R-002** (the API's own project backups are destroyed every time the shipped Docker
-deployment is stopped, while the status endpoint reports them as good), found during the
+`main`** by #29; #28's duplicate fix was resolved into it), **R-002** (the API's own project backups are destroyed every time the shipped Docker
+deployment is stopped, while the status endpoint reports them as good), **R-003**
+(`GET /results/overview` is ungated and serves a once-Pro station's GNINA CNN affinities to an
+Academic install, the matrix path putting a predicted pK in a `kcal/mol` column on every tier)
+and **R-004** (a Pro or Enterprise install exports three permanently-empty CNN columns on every
+Vina run), all found during the
 2026-12 remediation pass rather than by the audit — see **Found during remediation** at
 the end of this file.
 
@@ -1599,3 +1605,159 @@ being reported — but it does report a file whose writer it cannot identify.
 **Provenance.** Found while reviewing
 [#24](https://github.com/arene19/docking-pro-pipeline/pull/24)'s retention defaults; it is
 not #24's bug and was deliberately kept out of that PR. Pre-existing on `main`.
+### R-003 — `GET /results/overview` serves GNINA CNN affinities to an Academic install, once labelled honestly and once as kcal/mol
+
+- **Status:** open, unowned. Found 2026-12-29. **Verified by running the shipped functions
+  on both tiers, host-side**; no end-to-end run through the real API or the built React
+  bundle, **no pytest leg, nothing in the container.**
+- **Severity:** medium. A paid-tier number reaching a tier that may not read it, and — the
+  half that matters more — a predicted pK presented under a kcal/mol heading, where it
+  reads as a bad binder and sorts backwards.
+- **Scope — read this before quoting the severity, and before claiming a fix closed a
+  professor-beta defect.** **A fresh Academic install cannot reach this at all.** The
+  finding needs a `*_screening_results.csv` carrying real `best_cnn_affinity` values, and
+  Academic cannot write one: both GNINA entry points open with `require_pro("GNINA AI rescoring")`
+  and then `require_gnina_available()`, so no GNINA row is ever produced on Academic — the
+  licence refuses it before the missing binary is even reached — and the canonical screening
+  schema carries no CNN column, so a Vina run leaves none behind, not even an empty one. The
+  file can only arrive from a **Pro or Enterprise run on the same station**, after a key lapses
+  or support sets `DOCKING_PRO_FORCE_DOWNGRADE` to pin the install to Academic. This is a
+  **downgrade-path tier leak**. Whoever fixes it **must not claim it closed a live
+  professor-beta blocker**; it was never on the first-hour path.
+- **Where** (cited by content, because line numbers in this file go stale and a stale one
+  resolves to something that looks like an answer): `src/docking_pro/api/results_export_routes.py`
+  — the route registered for `"/stations/{station_id}/results/overview"`;
+  `src/docking_pro/shared/score_direction.py` — `primary_score_column`, `score_label`,
+  `_has_values`; `src/docking_pro/shared/matrix_results.py` — the chunk that assigns
+  `"Best_Affinity_kcal_mol": affinities`; `web/src/components/ResultsOverviewPanel.tsx` —
+  the `AffinityHistogram` whose `scoreLabel` comes from the server.
+
+**What happens.** The route authenticates, guards the station id and checks export
+permission, and then does no feature check of any kind. Two reads inside it take the
+per-target screening CSV straight off disk:
+
+- the **scoped chart series**, which calls `primary_score_column(df, engine)` on the raw
+  frame and ships `{ligand, score}` plus `score_label(score_col)` and `higher_is_better`;
+- the **multi-target matrix**, via `build_multi_target_long_table`, which runs the same
+  call and assigns the result into a field named `Best_Affinity_kcal_mol`, on which both
+  that module and the route then pivot.
+
+`primary_score_column` returns `best_cnn_affinity` for a gnina frame that holds any, and
+`score_label` maps that column to `"CNN affinity (pK)"`. Neither function knows what a tier
+is.
+
+| Fact | Verified by |
+|---|---|
+| The route has **no** `_require_feature` | `grep -c '_require_feature'` over the file returns **12**: **11 call sites** plus the definition. None of the 11 is in this route; they guard `ADMET_DASHBOARD`, `BENCHMARK_PACK`, `DIVERSITY_EXPORT`, `MEDCHEM_PACK` (2), `PLIP` (2), `PUBLICATION_FIGURES` (3) and `RUN_COMPARISON` in sibling routes of the same file |
+| `score_direction.py` is tier-blind | `grep -cie 'tier\|licen\|feature'` returns **0**; control: the same probe over `export/report_export.py` returns **34** |
+| `matrix_results.py` is tier-blind | the same probe returns **0** |
+| `score_label` says "CNN affinity (pK)" whenever the column is higher-is-better | `_HIGHER_IS_BETTER` holds `best_cnn_affinity` and `cnn_affinity` |
+| Academic cannot produce the input | `SCREENING_COLUMNS` matches `cnn` **0** times (control: it matches `best_affinity` once), and both `run_gnina_docking` and `virtual_screening_gnina` open with `get_tier_manager().require_pro("GNINA AI rescoring")` followed by `require_gnina_available()` — licence first, binary second |
+| An **empty** CNN column cannot trip it | `_has_values` ends in `pd.to_numeric(...).notna().any()`, so a column of blanks is not "has CNN" |
+| The panel applies no tier of its own | `grep -cie 'isProPlus\|tierHint\|capabilit'` over `ResultsOverviewPanel.tsx` returns **0** |
+
+**Reproduced on both tiers, same fixture, so each probe has a red control.** A screening CSV
+with `scoring_engine=gnina`, `best_affinity=-8.4/-7.1`, `best_cnn_affinity=7.42/6.15`;
+Academic via `DOCKING_PRO_FORCE_DOWNGRADE=1`, Pro via `DOCKING_PRO_TIER=pro` plus the
+in-process Ed25519 issuer `tests/license_test_keys.arm_development_issuer()` — a real
+verified key, not an env grant, which is the pattern `tests/conftest.py` uses. Running the
+route's own chart-series lines:
+
+```
+[PRO]  EGFR: score_col='best_cnn_affinity'  label='CNN affinity (pK)'  higher_is_better=True
+[PRO]  EGFR: series = [{'ligand':'LIG_A','score':7.42},{'ligand':'LIG_B','score':6.15}]
+[ACAD] EGFR: score_col='best_cnn_affinity'  label='CNN affinity (pK)'  higher_is_better=True
+[ACAD] EGFR: series = [{'ligand':'LIG_A','score':7.42},{'ligand':'LIG_B','score':6.15}]
+```
+
+and the long table:
+
+```
+[ACAD] columns: ['Ligand','Target','Best_Affinity_kcal_mol','run_id','scoring_engine']
+[ACAD] rows:    [{'Ligand':'LIG_A','Target':'EGFR','Best_Affinity_kcal_mol':7.42, ...}]
+```
+
+**The `kcal/mol` half is the more serious one, and it is not tier-specific.** `7.42` is a
+predicted pK. Under a heading that says kcal/mol a positive number reads as *unfavourable*,
+and a reader sorting ascending — the correct direction for kcal/mol — puts the best
+compound last. `export/derived_columns.py` records this exact contradiction, unit **and**
+sign, as already fixed once in the Streamlit header (#108) and once in the exported schema,
+with the reasoning for renaming rather than aliasing. The matrix path reintroduces it on a
+different surface, and it mislabels on **Pro and Enterprise too**, where no tier gate would
+ever help.
+
+**Why this is a defect and not merely a quirk.** `licensing/tier_manager.withheld_tier_artifacts()`
+returns exactly this CSV on Academic — confirmed in the run above — under a docstring
+stating that such a file "is not shown, exported or re-published while the tier lacks the
+feature", because "the export layer and the UI gate on the same feature flags". Six other
+layers keep that promise: Academic's `scoring_engines` is `('vina',)`, `Feature.GNINA` is
+Pro-only, `report_export._active_export_columns()` drops the three CNN columns (49 export
+columns on Pro, 32 on Academic), `build_export_dataframe` additionally drops any raw column
+whose name contains `cnn`, `api/server._redact_screening_rows` strips all four CNN keys
+from the API row payload, and `_row_primary_score` re-bases the score (the same gnina row
+exports `7.42` on Pro and `-8.4` on Academic). This one route makes the committed claim
+false as written.
+
+**Fix, and the trap in it.** Gating the two reads on `Feature.GNINA`, as the export layer
+already does, closes the tier half. It does **not** close the `kcal/mol` half: a field named
+`Best_Affinity_kcal_mol` holding whatever `primary_score_column` chose is wrong on every
+tier, and the honest repair is to carry the score column's identity alongside the value —
+`score_label` already exists for exactly that — rather than to name one field after one of
+the two quantities it can hold. Fixing only the gate would leave the mislabel in place on
+the tiers where the number is legitimate, which is where a chemist will actually read it.
+
+**Not checked.** No end-to-end Academic run through the real API or the built React bundle:
+this is the route's own code, run directly on the shipped modules, not an HTTP response.
+`web/` vitest was not run, though `hitSort.test.ts`, `sizeBias.test.ts` and
+`CompoundsPage.test.tsx` all touch CNN. No pytest leg and no container: a host pytest leg
+is "heavy" under `CLAUDE.md` and another session held the suite lock throughout. GNINA
+itself cannot run on this machine, so nothing here was confirmed against a real CNN run.
+
+**Provenance.** Found 2026-12-29 while answering "can a CNN score, or any claim about one,
+reach a user of an Academic install?". The chain was re-derived independently by a second
+session, by content rather than by line number, before it was logged. Pre-existing on
+`main`; no code was changed for this entry.
+
+### R-004 — A Pro or Enterprise install exports three permanently-empty CNN columns on every Vina run
+
+- **Status:** open, unowned. Found 2026-12-29, alongside R-003, as its red control.
+- **Severity:** low-to-medium, and entirely cosmetic until somebody reads the CSV as data.
+  Blank cells under `CNN_Score` and `CNN_Affinity_pK` invite the reading that the CNN ran
+  and scored nothing.
+- **Scope.** **Not an Academic defect** — Academic drops all three columns. This is the
+  *opposite* failure to R-003: there, a licence gate was missing; here, the licence gate is
+  the only gate there is.
+- **Where:** `src/docking_pro/export/report_export.py` — `_active_export_columns()` and the
+  `_PRO_ONLY_EXPORT_COLUMNS` set it filters with.
+
+**What happens.** `_active_export_columns()` removes `CNN_Score`, `GNINA_Ranking_Score_pK`
+and `CNN_Affinity_pK` when `Feature.GNINA` is off, and keeps them whenever it is on —
+whether or not a single row holds a value. Verified with a **Vina-only** fixture:
+
+```
+[PRO-VINA] CNN/GNINA COLUMNS: ['CNN_Score','GNINA_Ranking_Score_pK','CNN_Affinity_pK']
+[PRO-VINA]   values: [{'CNN_Score': None, 'GNINA_Ranking_Score_pK': None, 'CNN_Affinity_pK': None}, ...]
+[ACAD-VINA] CNN/GNINA COLUMNS: []
+```
+
+Because GNINA ships only in the GPU edition, **every** Pro or Enterprise install on a
+CPU-only machine exports three blank CNN columns on every run it will ever do.
+
+**The repo already holds both halves of this.** `export/limitations.py` states the
+principle, about the consensus columns: exporting them "would ship permanently-empty
+columns to runs that never asked for consensus" — which is why those five are withheld.
+And `export/medchem_pack.py` implements the test: its CNN column appears only when
+`"CNN_Affinity_pK" in top.columns` **and** `.notna().any()`. The main export list applies
+neither.
+
+**Fix.** The same two-part condition `medchem_pack` already uses: licence **and** a value
+present. Note that this means the export's column set stops being a constant per tier and
+starts depending on the rows, which is the behaviour `limitations.py` describes for the
+consensus columns, so the precedent is in-tree.
+
+**Not checked.** Host-side function calls only, as for R-003; no container, no pytest leg,
+no GPU edition.
+
+**Provenance.** Found 2026-12-29 as the red control for R-003 — the probe had to be shown
+able to emit CNN columns before its silence on Academic could count as evidence. Logged
+rather than fixed, by the owner's decision of the same day.
