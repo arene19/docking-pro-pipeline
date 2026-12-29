@@ -32,6 +32,7 @@ send route refuses unless the user asked and an endpoint is configured.
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import os
@@ -296,6 +297,146 @@ def _station_names() -> list[str]:
         return []
 
 
+# Pose output outlives its input. A ligand whose .sdf/.pdbqt has been deleted,
+# archived or tidied after a run is invisible to _stems(), so its name was never
+# mapped and went into the bundle verbatim. These read the names back off the
+# output tree, which persists: results/docked_poses is the live one and
+# runs/<run_id>/docked_poses the copy each run leaves behind.
+_ENGINE_DIRS = ("gnina_out", "vina_out", "cxfigs", "plip_out")
+_POSE_SUFFIXES = (
+    "_cpx_protonated",
+    "_protonated",
+    "_gnina",
+    "_cpx","_screening_results", "_results", "_docked", "_poses", "_pose", "_out")
+
+
+def _pose_dirs() -> list[Path]:
+    dirs: list[Path] = []
+    live = rel("results", "docked_poses")
+    if live.is_dir():
+        dirs.append(live)
+    try:
+        for run in rel("runs").iterdir():
+            archived = run / "docked_poses"
+            if archived.is_dir():
+                dirs.append(archived)
+    except OSError:
+        pass
+    return dirs
+
+
+def _reduce_pose_stem(stem: str, target: str) -> list[str]:
+    """Every name a pose file's stem could be referring to, longest first.
+
+    Measured on the live install, a pose file is
+    ``docked_poses/CA_IX/<name>_ref_prot_1_CA_IX_docked.pdbqt`` while the log
+    writes ``<name>_ref_prot_1``. So ONE strip is not enough -- the target
+    segment sits between the name and the pipeline suffix, and stripping only
+    ``_docked`` leaves ``<name>_ref_prot_1_CA_IX``, which matches nothing in a
+    log line. Strip repeatedly, and strip the target by its own directory name
+    rather than by guessing where it starts. Every intermediate form is kept:
+    over-collecting costs a token that never matches, under-collecting leaks.
+    """
+    out = [stem]
+    current = stem
+    for _ in range(4):
+        lowered = current.lower()
+        for suffix in _POSE_SUFFIXES:
+            if lowered.endswith(suffix) and len(current) > len(suffix):
+                current = current[: -len(suffix)]
+                break
+        else:
+            tail = "_" + target.lower()
+            if target and lowered.endswith(tail) and len(current) > len(tail):
+                current = current[: -len(tail)]
+            else:
+                break
+        out.append(current)
+    return out
+
+
+def _pose_target_names() -> list[str]:
+    out: list[str] = []
+    for directory in _pose_dirs():
+        try:
+            out += [p.name for p in directory.iterdir() if p.is_dir()]
+        except OSError:
+            continue
+    return out
+
+
+def _pose_ligand_stems() -> list[str]:
+    """Ligand names under every pose directory, with pipeline suffixes stripped.
+
+    Both the full stem and its stripped form are returned. _POSE_SUFFIXES is
+    drawn from the naming this repo actually writes, so a suffix we have not
+    seen degrades to the full stem -- still more than globbing inputs alone.
+    """
+    out: list[str] = []
+    for directory in _pose_dirs():
+        try:
+            targets = [p for p in directory.iterdir() if p.is_dir()]
+        except OSError:
+            continue
+        for target in targets:
+            try:
+                stems = [p.stem for p in target.iterdir() if p.is_file()]
+            except OSError:
+                continue
+            for stem in stems:
+                out += _reduce_pose_stem(stem, target.name)
+    return out
+
+
+def _engine_output_stems() -> list[str]:
+    """Ligand names under flat engine-output directories.
+
+    Measured on the live install, one of four stations (WJ_Gnina) has an EMPTY
+    ligand discovery set under every other source -- no ligands/, no
+    pdbqt_ligands/, no poses, no results CSV -- while 73 compound-named files sit
+    in gnina_out/. Its names exist on disk ONLY here. These directories are flat,
+    not nested under a target the way docked_poses/ is, so they get their own
+    walk; the stem reduction is the same, with "" as the target.
+    """
+    out: list[str] = []
+    for name in _ENGINE_DIRS:
+        directory = rel(name)
+        try:
+            entries = [p for p in directory.iterdir() if p.is_file()]
+        except OSError:
+            continue
+        for entry in entries:
+            out += _reduce_pose_stem(entry.stem, "")
+    return out
+
+
+def _result_csv_ligands(max_rows: int = 5000) -> list[str]:
+    """Column 1 of every ``docking_results.csv`` this install has written.
+
+    The run's record of record, and the on-disk form of the run manifest
+    ``local_names``' docstring rejected: it survives when every artefact is
+    tidied. NOT universal -- measured on the live install it is present in two of
+    four stations -- so this is an additional source, never a replacement.
+    """
+    out: list[str] = []
+    paths = [rel("results", "docking_results.csv")]
+    try:
+        paths += [run / "docking_results.csv" for run in rel("runs").iterdir() if run.is_dir()]
+    except OSError:
+        pass
+    for path in paths:
+        try:
+            with path.open(encoding="utf-8", errors="replace", newline="") as handle:
+                for index, row in enumerate(csv.reader(handle)):
+                    if index > max_rows:
+                        break
+                    if row and row[0].strip() and row[0].strip().lower() != "ligand":
+                        out.append(row[0].strip())
+        except (OSError, csv.Error):
+            continue
+    return out
+
+
 def local_names() -> dict[str, list[str]]:
     """The names this install uses, by kind, longest first.
 
@@ -308,12 +449,16 @@ def local_names() -> dict[str, list[str]]:
             set(
                 _stems(rel("pdbqt_ligands"), (".pdbqt",))
                 + _stems(rel("ligands"), (".sdf", ".mol", ".mol2", ".smi"))
+                + _pose_ligand_stems()
+                + _result_csv_ligands()
+                + _engine_output_stems()
             )
         ),
         "receptor": sorted(
             set(
                 _stems(rel("proteins", "raw"), (".pdb", ".cif"))
                 + _stems(rel("pdbqt_receptors"), (".pdbqt",))
+                + _pose_target_names()
             )
         ),
         "station": sorted(set(_station_names())),
@@ -346,6 +491,12 @@ def pseudonymise(text: str, name_map: dict[str, str]) -> str:
     for name in sorted(name_map, key=len, reverse=True):
         if not name:
             continue
+        # Plain substring, deliberately: the name is frequently a PREFIX of a
+        # longer token in the real log ("<name>_prot_2"), so anchoring here would
+        # stop redacting the shapes that actually leak. The >= 3 floor above is
+        # what keeps this from replacing blind; see F2 in
+        # docs/reviews/sec-isolation-2026-12-29/FINDINGS.md for why the floor
+        # stays and what closing it would cost.
         text = re.sub(re.escape(name), name_map[name], text, flags=re.IGNORECASE)
     return text
 

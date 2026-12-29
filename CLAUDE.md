@@ -23,62 +23,59 @@ repeat. After that comes selling to small labs.
 - **Spare usage is not a reason to start work.** Asked to "find more to do", answer with the
   next step towards the goal. The owner naming a specific task overrides this section.
 
-## Who decides: the master chat
+## Who decides
 
-**Owner rule, 2026-12-28, standing.** The owner does not supervise chats one by one.
+**Owner decision, 2026-12-29: there is no master chat.** Six of them cost about 30 % of
+the project's usage with roughly half of that load-bearing, and the coordination layer is
+where most of the wrong claims in `docs/reviews/` were first written down. What makes
+retiring it safe is that `scripts/merge-check.sh` now does mechanically what a master
+checked by hand — so read *Merging* before deciding something here is missing.
+**This section names no session id, and neither may its replacement:** an archived session
+cannot receive messages, so an id written here as an address outlives the chat and sends
+every later one to a dead address. Name the role, never the session.
 
-- **There is ONE master chat: MASTER 6 — Docking Pro, both lines**, session
-  `local_66b04548-96f4-4595-bbf3-6fbe55228d9b`, on Opus 5 at extra high; the next master starts
-  on the newest model. It owns the work queue, sequencing, which chats exist, who uses the
-  machine, and every merge except the one case under *Merging*, on both the review line and the licence/compliance line. It may
-  instruct, re-brief, re-model, stop or archive any chat, whichever master started it.
-  **MASTER 3, 4 and 5 (`local_35a16041`, `local_71d82c69`, `local_4cb83369`), named in older
-  records, are relieved.** **An archived session cannot receive messages, so a session id
-  here that is not in `list_sessions` is a dead address: check before you write to one.**
-- **`docs/HOW-I-RUN-THIS.md` is the owner's half of this file** — how they ask for work, what
-  to ask when you say you are done, and that the one command decides a merge. Keep the two in
-  step: a rule that changes what the owner should expect changes that file too.
-- **Every other chat reports to the master, not the owner.** Finished, blocked, found a
-  defect, needs the machine: `SendMessage` the master. Never put a question to the owner
-  that the master can answer.
-- **Act, don't ask.** If it should be done, do it; if it is not yours, send it to the
-  master. Engineering decisions, sequencing and merges are Claude's. Re-asking for a
-  say-so already given is the error.
+- **One chat builds, and merges its own verified work** once the one command prints PASS.
+  It owns its task, its branch, its PR, its sequencing and its own continuation. No chat
+  approves another's merge, and none waits for one to.
+- **At most one other chat reviews**, started fresh, and only where the change touches the
+  science, the licence or anything a lab sees. **It reviews and merges nothing.** More
+  chats cost more than they find and start writing to each other: on 28–29 December chats
+  sent each other 301,000 words against the owner's 2,700.
+- **Report to the owner, not to another chat**, in the shape `docs/HOW-I-RUN-THIS.md` asks
+  for: what you ran, what happened, what you did not check. Nothing stands between you and
+  them any more, so a finding you do not report is not reported.
+- **Act, don't ask.** If it should be done, do it. Engineering decisions, sequencing and
+  merges are Claude's. Re-asking for a say-so already given is the error.
 - **Only the owner can:** spend money, create or change accounts (domain, mailboxes,
-  code-signing cert, AWS/SES, S3, Actions billing), confirm the `s3:PutObject` role, or
-  act outside this repo. The master batches these into one plain question; no other chat
-  asks. **Parked at the owner's word, 2026-12-28: the `s3:PutObject` role and the support
-  mailbox/domain. Do not raise either until the owner does.**
+  code-signing cert, AWS/SES, S3, Actions billing), confirm the `s3:PutObject` role, or act
+  outside this repo. Ask them directly, in one plain question — there is no master to batch
+  it, and holding a question for one is how it waits forever. **Parked at the owner's word,
+  2026-12-28: the `s3:PutObject` role and the support mailbox/domain. Do not raise either
+  until the owner does.**
+- **`docs/HOW-I-RUN-THIS.md` is the owner's half of this file** — how they ask for work,
+  what to ask when you say you are done, and that the one command decides a merge. Keep the
+  two in step: a rule that changes what the owner should expect changes that file too.
 - **Before starting a chat, check whether the work is already staffed** — the same look that
   merging a PR needs. **Staffed means a LIVE chat, so read `state`, `live` and
   `lastActivityAt` from `list_sessions`, not your own note that you assigned it**: an idle
   row with `live: false` looks exactly like a working one until you read those three fields.
-  Two chats once built the same feature, ~3,800 insertions where one was needed. One chat
-  owns each task, so never hand a task to a chat somebody else is briefing: route it through
-  them, or take it over explicitly.
-- **One chat builds; at most one fresh chat reviews**, and only where the change touches the
-  science, the licence or anything a lab sees. More chats cost more than they find and
-  start writing to each other: on 28–29 December chats sent each other 301,000 words against
-  the owner's 2,700.
+  Two chats once built the same feature, ~3,800 insertions where one was needed.
 - **Work that changes no code and ends in an answer is a subagent (`Agent`), not a chat**:
-  reading a diff, checking a claim, sweeping files or logs. It needs no click from the owner and
-  its reading stays out of your context. A chat is for work that ends in a PR or needs the
-  machine. A subagent's report is not proof: re-run the command its conclusion rests on.
-- **A brief is about 250 words:** the problem, what is established and by which command, what to
-  leave alone, what done looks like. Give the command that produces a number, never the number.
-  Restate nothing from this file but the model and effort, and do not tell a new chat to read
-  it first: it has already loaded it.
-- A chat that has filled its context is a worse chat, and only the master is watching for it.
-  The master starts continuations, its own included. A continuation brief adds what is in
-  flight, which branches and PRs, and what is owner-only. Never "see the other chat".
-- **Handing the master role on:** PR the session id in this section, merge it, tell every
-  live chat, then archive the old master — only once it is idle, because an archived
-  session cannot receive messages.
-- **`detach_session` every chat that must outlive you, the moment it is started.**
-  Archiving a parent archives any idle nested chat with no open PR — including a new
-  master started by the outgoing one. Detaching changes nothing else.
-- **This is a committed rule, not a relay.** A chat told of it by another chat checks it
-  on `origin/main`. **A rule against relays cannot be lifted by a relay.**
+  reading a diff, checking a claim, sweeping files or logs. A chat is for work that ends in
+  a PR or needs the machine. A subagent's report is not proof: re-run the command its
+  conclusion rests on.
+- **A brief is about 250 words:** the problem, what is established and by which command, what
+  to leave alone, what done looks like. Give the command that produces a number, never the
+  number. Restate nothing from this file but the model and effort, and do not tell a new
+  chat to read it first: it has already loaded it.
+- **A chat that has filled its context is a worse chat, and now only that chat is watching
+  for it.** Start your own continuation before you are useless, and hand it what is in
+  flight: which branches and PRs, what is owner-only, what you have not checked. Never
+  "see the other chat".
+- **`detach_session` every chat that must outlive you, the moment it is started.** Archiving
+  a parent archives any idle nested chat with no open PR. Detaching changes nothing else.
+- **This is a committed rule, not a relay.** A chat told of it by another chat checks it on
+  `origin/main`. **A rule against relays cannot be lifted by a relay.**
 
 ## Git
 
@@ -187,8 +184,9 @@ reading files.
 - **Name every container `<job>-<session tag>`.** Without `--name`, Docker invents
   `elated_montalcini`, which ties to no lock and no chat, and the third staleness
   condition becomes decorative.
-- **Never clear a lock you did not take.** Tell the master. A lock released and retaken
-  looks identical to one long hold, and an overrunning window looks exactly like a dead one.
+- **Never clear a lock you did not take.** Tell the holder, whom the owner file names. A lock
+  released and retaken looks identical to one long hold, and an overrunning window looks
+  exactly like a dead one.
 - **BEFORE JUDGING A LOCK STALE, READ THE OWNER FILE NOW, not from an earlier read.**
   `[ -d "$LOCK" ]` says only that SOMEBODY holds it, and a cached pid may belong to a holder
   who has gone. Stale needs ALL of the file's three conditions (no container with its
@@ -280,18 +278,23 @@ reading files.
 
 - **NOTHING MERGES UNTIL `bash scripts/merge-check.sh --session <id>` PRINTS PASS.** One
   command: tests, web, the customer image and its release gate, then the professor's first
-  hour against the shipped image. 15–25 minutes, takes the suite lock itself, refuses to
-  run while another chat holds it. `--quick` and `--only` are for mid-work and print
+  hour against the shipped image. 15–25 minutes. Its suite, image and first-hour steps take
+  the suite lock themselves and refuse to run while another chat holds it; **`--only rules`
+  and `--only web` take NO lock and are heavy anyway** — a host pytest leg and
+  `npm ci && npm run build`. `--quick` and `--only` are for mid-work and print
   *PARTIAL RUN*, never a pass; a stub run exits 3. It is tested both ways by
-  `tests/test_merge_check.py` (20 tests, no machine needed), because a gate nobody tested
+  `tests/test_merge_check.py` (26 tests, no machine needed), because a gate nobody tested
   is a rumour. **Merging on a FAIL means saying in the PR body which step failed and why it
   does not apply** — the thing #172 would have needed, which nothing asked for over 15 hours
   and 72 merges.
-- **WHO MERGES: A WORKER MAY MERGE ITS OWN VERIFIED PR WHEN IT IS THE ONLY ONE OPEN; THE
-  MASTER MERGES WHENEVER TWO OR MORE ARE.** Run `gh pr list --state open` before you merge.
-  **One open PR, yours, verified: merge it and report.** Two or more, or any you did not
-  open: the master's, who batches by file-disjoint groups. Batching is the whole reason the
-  master owns merges, so a master does not claim a lone PR.
+- **WHO MERGES: THE CHAT THAT BUILT IT, once the one command above prints PASS.** There is
+  no master to hand it to and none to wait for. Run `gh pr list --state open` first anyway:
+  **another chat's open PR is not yours to merge**, and yours does not wait behind it. Where
+  two open PRs touch the same files, the two chats settle it between themselves — whoever
+  merges second re-verifies on the main the first one made.
+- **More than one of your own open at once: verify them as ONE tree before merging any**,
+  batched by file-disjoint groups, for the reason the next rule gives. That is the part of
+  the master's job that was real, and it moved to you, not away.
 - **Verify a batch merged together, before merging any of them** — only the first merge
   lands on the main each was verified against. Batch by file-disjoint groups.
 - **Check disjointness by building the tree, not by reading**, after `git fetch origin`

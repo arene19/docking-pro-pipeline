@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Release gate: test the exact image that ships, before it is saved or pushed.
 #
-# Usage: scripts/smoke-test-image.sh <image>
+# Usage: scripts/smoke-test-image.sh <image> [container-name-prefix]
 #
 # Nothing from this checkout's src/ is mounted, so the image's own code, config,
 # data and web/dist are what runs. Only tests/ is mounted (read-only); the
@@ -13,6 +13,14 @@
 # customer-mode build. Exit 0 only when all three pass.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# Every container below is named. The suite lock's first staleness condition is
+# "no container carrying the holder's prefix", so an auto-named container makes a
+# LIVE lock read STALE to a waiter -- which is how a second heavy leg lands in the
+# middle of someone's gate. Callers pass their own prefix (merge-check.sh passes
+# mc-<session tag>-smoke); $$ keeps a crashed run's leftover from colliding with
+# the next one. Named at worst identifies a real holder; unnamed strands everyone.
+CNAME="${2:-smoke-test-image}-$$"
 
 TAG="[smoke-test-image]"
 info() { printf '%s %s\n' "${TAG}" "$*"; }
@@ -36,7 +44,8 @@ SMOKE_TESTS=(
 
 # ── 1. What the image is ─────────────────────────────────────────────────────
 info "${IMAGE}: checking build mode, VERSION and web/dist..."
-docker run --rm --network none -e EXPECT_VERSION="${VERSION}" "${IMAGE}" sh -c '
+docker run --rm --network none --name "${CNAME}-mode" \
+  -e EXPECT_VERSION="${VERSION}" "${IMAGE}" sh -c '
   mode="$(tr -d " \r\n" < /app/.docking_pro_build_mode 2>/dev/null || true)"
   [ "${mode}" = "customer" ] || { echo "build mode is \"${mode:-missing}\", not customer"; exit 1; }
   ver="$(tr -d " \t\r\n" < /app/VERSION 2>/dev/null || true)"
@@ -67,7 +76,7 @@ info "${IMAGE}: running the pytest smoke suite inside the image (no source mount
 # /proc/self/mounts has no /app/tests line in that case, and cygpath'd it has
 # 343 files. cygpath is absent on Linux and WSL, where "$(pwd)" is already right.
 host_tests="$(cygpath -w "$(pwd)/tests" 2>/dev/null || echo "$(pwd)/tests")"
-docker run --rm --network none \
+docker run --rm --network none --name "${CNAME}-pytest" \
   -v "${host_tests}:/app/tests:ro" \
   -e HOME=/tmp -e DOCKING_PRO_ROOT=/tmp/smoke-root -e PYTHONDONTWRITEBYTECODE=1 \
   -e DOCKING_PRO_TESTS_AGAINST_CUSTOMER_IMAGE=1 \
@@ -77,7 +86,7 @@ docker run --rm --network none \
 
 # ── 3. The image's own CMD boots in the customer env ────────────────────────
 info "${IMAGE}: booting the API in the customer env..."
-cid="$(docker run -d \
+cid="$(docker run -d --name "${CNAME}-boot" \
   -e DOCKING_PRO_DEPLOY=customer -e DOCKING_PRO_USE_PREBUILT=true \
   -e DOCKING_PRO_TIER=academic -e DOCKING_PRO_UI=react \
   -e DOCKING_PRO_API_KEY="smoke-$$-${RANDOM}" -e DOCKING_PRO_API_REQUIRE_KEY=1 \
