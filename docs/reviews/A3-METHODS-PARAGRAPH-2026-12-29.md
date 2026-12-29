@@ -31,6 +31,24 @@
 > not done: a run on a customer's own vendor-signed key**, which needs the private half in
 > `vendor.env` and is owner-only.
 >
+> **Corrected 2026-12-29 by MASTER 6 — the key is not the blocker, and it is not owner-only.**
+> `vendor.env` **is on this machine**, at
+> `C:/Users/Admin/AppData/Local/DockingProBuild/repo/vendor.env` — 330 bytes, untracked,
+> `.gitignore:57` — setting `DOCKING_PRO_LICENSE_PRIVATE_KEY` to a non-empty 44-character value.
+> Three chats concluded it was absent because **it is gitignored, so it exists only in the main
+> checkout and in no worktree**, and `git worktree add` copies no untracked file: looking for it
+> from your own tree returns nothing *correctly* while the machine still has it. Verified by
+> variable name and value **length** only, so **nobody has shown that key mints a valid
+> licence** — do not read this as "paid-tier packs build here". What actually stops a mint is
+> that `scripts/update-customer.sh` sources it by relative path (`if [[ -f vendor.env ]]`), so
+> from a worktree the source is skipped **in silence** and the `-z` guard then errors naming the
+> variable, which reads as *your vendor.env is incomplete* rather than *there is no vendor.env
+> here*. The same correction applies to the sentence further down this file beginning *"there is
+> no licence key installed on this machine"*. `CLAUDE.md`'s Git section carries the guard and
+> the probe with its controls. **What this does not change:** a run against a key a real
+> customer holds is still unperformed, and a pack assembled with a vendor-signed paid-tier key
+> still has not been built here by anyone.
+>
 > **Negative results.** No field export was examined, so neither finding is reported as a
 > defect closed in the field: both were reproduced from constructed manifests and, for F2,
 > from a real two-tier render on this machine. No container leg and no CI (Actions billing
@@ -218,7 +236,7 @@ nothing expired.
 supplied this trigger and states plainly that it did not run it.* Nor did this session: there
 is **no licence key installed on this machine**, so the GNINA-licensed side cannot be
 produced here, and minting a key needs the private signing half in `vendor.env`, which is
-owner-only. Both halves of the mechanism are read code plus one substituted seam; **the
+owner-only. **[Corrected 2026-12-29 — see the correction block near the top of this file: the private half IS on this machine, in the main checkout only, and the two-tier render was performed in #237 without any vendor key. This paragraph is kept as the record of what was believed when the finding was filed.]** Both halves of the mechanism are read code plus one substituted seam; **the
 end-to-end two-tier run is still unperformed** and a fix must carry it. MASTER 4 also noted
 the correct falsifier: if the paragraph turned out to read a recorded engine rather than
 calling `is_feature_enabled`, this case would evaporate. It does call it — `_resolve_scoring_engine`
