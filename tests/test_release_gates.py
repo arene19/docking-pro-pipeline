@@ -256,7 +256,17 @@ def test_publish_image_gates_save_on_smoke_test_for_cpu_and_gpu() -> None:
 
 def test_smoke_test_image_runs_tests_without_source_mounts() -> None:
     text = (ROOT / "scripts" / "smoke-test-image.sh").read_text(encoding="utf-8")
-    assert '-v "$(pwd)/tests:/app/tests:ro"' in text
+    # The mount is pinned by its PROPERTIES, not by one literal. It used to be
+    # spelled `-v "$(pwd)/tests:/app/tests:ro"`, which from Git Bash produced no
+    # mount at all -- no /app/tests, no line in /proc/self/mounts, no error,
+    # docker run exit 0 -- so the gate failed looking like an image shipped
+    # without its tests (2026-12-29, probed in a container). The host side now
+    # goes through `cygpath -w`, with a `$(pwd)` fallback for Linux and WSL
+    # where cygpath does not exist. What must stay true is what this test now
+    # asserts: tests mounted read-only at /app/tests, from a host path the
+    # platform understands, and still no source mount.
+    assert ':/app/tests:ro"' in text
+    assert 'cygpath -w "$(pwd)/tests"' in text and 'echo "$(pwd)/tests"' in text
     assert "/app/src" not in text.replace("puts /app/src", "")
     assert "-e DOCKING_PRO_DEPLOY=customer" in text
     assert "/app/.docking_pro_build_mode" in text and "/app/web/dist/index.html" in text

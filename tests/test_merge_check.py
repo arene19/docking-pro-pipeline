@@ -118,7 +118,8 @@ GOOD_MASTER = {
 
 
 def fake_api(*, has_site: bool = True, pose_valid: str = "True", job: str = "completed",
-             rows: list | None = None, export_text: str = "Pose_Valid Pose_Validity_Checks"):
+             rows: list | None = None, export_text: str = "Pose_Valid Pose_Validity_Checks",
+             detect: str = "ok"):
     """A scripted product. Each knob is one thing a real user could hit."""
     def call(method: str, path: str, body: object = None, timeout: int = 120):
         if method == "POST" and path == "/stations":
@@ -128,6 +129,10 @@ def fake_api(*, has_site: bool = True, pose_valid: str = "True", job: str = "com
         if path.endswith("/first-run/status"):
             return {"has_targets": True, "has_binding_site": has_site,
                     "binding_site_targets": ["VKORC1_Human"] if has_site else []}
+        if "/pockets/detect" in path:
+            if detect == "refused":
+                raise AssertionError("the walk must tolerate a refused detector")
+            return {"pockets": [{"id": 1}], "method": "fpocket"}
         if path == "/jobs/dry-run":
             return {"ok": True}
         if path == "/jobs":
@@ -251,3 +256,49 @@ def test_every_host_mount_is_built_from_a_path_the_platform_understands() -> Non
     assert 'cygpath -w "$(pwd)/tests"' in smoke
     gate = GATE.read_text(encoding="utf-8")
     assert 'cygpath -w "$REPO"' in gate
+
+
+def test_the_walk_downloads_the_structure_before_asking_about_the_site(monkeypatch) -> None:
+    """A fresh demo station is config only: no structure, so no site, correctly.
+
+    Verified in the shipped image on 2026-12-29 -- proteins/raw empty,
+    _receptor_structure_path None. Asking the site question first made the walk
+    report F10 against a product that was behaving properly.
+    """
+    module = load_driver()
+    seen: list[tuple[str, object]] = []
+    inner = fake_api()
+
+    def recording(method: str, path: str, body: object = None, timeout: int = 120):
+        seen.append((path, body))
+        return inner(method, path, body, timeout)
+
+    monkeypatch.setattr(module, "call", recording)
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    assert module.main() == 0
+    detect = [(p, b) for p, b in seen if "/pockets/detect" in p]
+    assert detect, "the walk never asked for the structure"
+    assert detect[0][1] == {"download_if_missing": True, "top_n": 5}
+    status_at = next(i for i, (p, _b) in enumerate(seen) if "/first-run/status" in p)
+    detect_at = next(i for i, (p, _b) in enumerate(seen) if "/pockets/detect" in p)
+    assert detect_at < status_at, "the site question was asked before the structure arrived"
+
+
+def test_a_detector_that_finds_nothing_does_not_fail_the_walk(monkeypatch) -> None:
+    """The co-crystal ligand is a site in its own right -- that is the F10 fix.
+
+    A pocket detector refusing is this product's normal behaviour on a solved
+    complex, and failing the walk on it would make the gate demand the very
+    thing F10 was about.
+    """
+    module = load_driver()
+    inner = fake_api()
+
+    def refusing_detector(method: str, path: str, body: object = None, timeout: int = 120):
+        if "/pockets/detect" in path:
+            raise module.Fail("No pockets found")
+        return inner(method, path, body, timeout)
+
+    monkeypatch.setattr(module, "call", refusing_detector)
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    assert module.main() == 0

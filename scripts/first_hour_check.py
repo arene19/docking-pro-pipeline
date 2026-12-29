@@ -106,7 +106,23 @@ def main() -> int:
     target = "VKORC1_Human" if "VKORC1_Human" in receptors else sorted(receptors)[0]
     print(f"    station {sid}, target {target}")
 
-    step(2, "the wizard's step 2: does the product say this structure has a binding site?")
+    step(2, "the wizard's step 2: press the button that looks for the site")
+    # A fresh demo station is CONFIG ONLY -- verified 2026-12-29 in the shipped
+    # image: proteins/raw is empty and _receptor_structure_path is None right
+    # after onboarding/resolve, in any clean install, because nothing ships a
+    # structure file. The user's next action is this button, which downloads
+    # the PDB the demo names. So the site question cannot be asked before it.
+    # Whatever the detector then says about pockets is NOT this step's business:
+    # the co-crystal ligand is a site in its own right, which is the whole point
+    # of the F10 fix, so a detector that finds nothing must not fail the walk.
+    try:
+        pockets = call("POST", f"/stations/{sid}/receptors/{target}/pockets/detect",
+                       {"download_if_missing": True, "top_n": 5}, timeout=900)
+        print(f"    pocket detection: {len(pockets.get('pockets') or [])} pocket(s)")
+    except Fail as exc:
+        print(f"    pocket detection refused, which this step tolerates: {exc}")
+
+    step(3, "with the structure in hand, does the product say it has a binding site?")
     status = call("GET", f"/stations/{sid}/first-run/status")
     if not status.get("has_targets"):
         raise Fail("first-run/status says the demo has no targets")
@@ -120,7 +136,7 @@ def main() -> int:
     if isinstance(named, list) and target not in named:
         raise Fail(f"a binding site is reported, but not for {target}: {named}")
 
-    step(3, "compounds the demo ships")
+    step(4, "compounds the demo ships")
     ligands = master.get("ligands") or {}
     if isinstance(ligands, dict):
         chosen = dict(list(ligands.items())[:MAX_LIGANDS])
@@ -132,7 +148,7 @@ def main() -> int:
         raise Fail("the demo project loaded no compounds -- the wizard's step 3 is dead")
     print(f"    {len(chosen)} compound(s)")
 
-    step(4, "dry run, then dock on the Run tab's defaults (flexible side-chain docking ON)")
+    step(5, "dry run, then dock on the Run tab's defaults (flexible side-chain docking ON)")
     receptor_info = {**receptors[target], "active": True}
     docking = {**(master.get("docking_params") or {}), **FAST}
     workflow = {**(master.get("workflow") or {}), "run_enable_flexible": True,
@@ -159,7 +175,7 @@ def main() -> int:
     if not job_id:
         raise Fail(f"POST /jobs returned no job id: {job}")
 
-    step(5, f"wait for job {job_id} (up to {JOB_TIMEOUT_S}s)")
+    step(6, f"wait for job {job_id} (up to {JOB_TIMEOUT_S}s)")
     deadline = time.time() + JOB_TIMEOUT_S
     state = {}
     while time.time() < deadline:
@@ -174,7 +190,7 @@ def main() -> int:
         raise Fail(f"the docking job did not finish within {JOB_TIMEOUT_S}s: {json.dumps(state)[:300]}")
     print(f"    {state.get('status')}")
 
-    step(6, "read the verdict the user reads")
+    step(7, "read the verdict the user reads")
     screening = call("GET", f"/stations/{sid}/results/screening?limit=50")
     rows = screening.get("rows") or []
     if not rows:
@@ -196,7 +212,7 @@ def main() -> int:
             f"default settings -- this is what a professor shows colleagues (F11): {bad}"
         )
 
-    step(7, "the CSV a lab exports")
+    step(8, "the CSV a lab exports")
     export = call("GET", f"/stations/{sid}/results/export?limit=50")
     text = json.dumps(export)
     for column in ("Pose_Valid", "Pose_Validity_Checks"):
