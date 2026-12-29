@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
     --list) LIST=1 ;;
     --only) ONLY="${2:-}"; shift ;;
     --no-lock) USE_LOCK=0 ;;
-    --session) SESSION="${2:-}"; TAG="${SESSION:6:8}"; shift ;;
+    --session) SESSION="${2:-}"; TAG="${SESSION:6:8}"; [ -n "$TAG" ] || TAG="nosess"; shift ;;
     -h|--help) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "merge-check: unknown argument $1" >&2; exit 64 ;;
   esac
@@ -112,7 +112,7 @@ run_web() {
 run_image() {
   ( cd web && npm ci --silent && npm run build ) || return 1
   docker build --build-arg DOCKING_PRO_BUILD_MODE=customer -t "$IMAGE_CUSTOMER" . || return 1
-  bash scripts/smoke-test-image.sh "$IMAGE_CUSTOMER"
+  bash scripts/smoke-test-image.sh "$IMAGE_CUSTOMER" "mc-${TAG}-smoke"
 }
 run_first_hour() {
   docker image inspect "$IMAGE_CUSTOMER" >/dev/null 2>&1 || {
