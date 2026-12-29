@@ -141,7 +141,7 @@ pose is checked, on every tier:
 | Column | What it says |
 | --- | --- |
 | `Pose_Valid` | `True` when every check that ran passed, `False` when one failed, **blank when the pose was not checked** |
-| `Pose_Validity_Failures` | which checks failed, and which could not be run |
+| `Pose_Validity_Failures` | which checks failed (`failed: <name>`), and which could not be run (`not checked: <name>`) |
 | `Pose_Strain_kcal_mol` | heuristic torsional strain — reported, never part of the verdict |
 
 The checks are: bond lengths, bond angles, aromatic-ring planarity, double-bond
