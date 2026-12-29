@@ -57,6 +57,31 @@ in `docking-pro:1.0.4-dev`:
 | the module as this PR has it | `1 passed` |
 | all three touched test files | `62 passed` |
 
+**The mechanism is worse than a wrong list, and it is what the guard is for.** The gate
+reaches the suite through the image publish, not from `update-customer.sh`:
+`update-customer.sh` calls `./scripts/publish-image.sh`, which runs
+`bash scripts/smoke-test-image.sh` and on failure says *"not saving or pushing it"* and
+exits 1. A reader grepping `update-customer.sh` for the gate finds nothing — it names it
+zero times.
+
+And `SMOKE_TESTS` **pins node ids where it cares and names a whole file where it does
+not**: four named tests from `test_customer_deploy_boot.py`, against bare
+`tests/test_license_manager.py` and `tests/test_tier_manager.py`. So every test later added
+to either of those two files joins the release gate silently. The invariant that is supposed
+to prevent this is a comment above the list — *"read nothing from the repo root (no
+launchers, docs or Dockerfiles)"* — written on **2026-12-14** in `0f4bfd0`, true when
+written, and never enforced by anything. The three violators arrived afterwards, into a list
+that accepted them without a word: `42ec8b2` and `6a7c69d` on **2026-12-28**, `bc8d980` on
+**2026-12-29**. The first of them globs `Dockerfile*` from `parents[1]`, which is precisely
+what that comment forbids.
+
+So: **the guard is the fix, and moving the three tests is the cleanup.** Moving them
+unblocks today's pack; only the guard stops the next test added to those two files from
+doing it again. `test_tier_manager.py` is globbed on the same terms and reads nothing from
+the repo root today — it is the next one to break this way, and nothing but the guard is
+watching it. *Chain, dating and the node-id/whole-file split put to this line by MASTER 6
+and verified here against `origin/main`; the `test_tier_manager.py` exposure found here.*
+
 **Negative result.** This is a release-gate defect, not a product defect: a customer who
 already has a pack is unaffected, and nothing a professor sees changes. It blocks the
 beta only in that no new pack can be cut. It is also not what blocked the rest of this
