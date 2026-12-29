@@ -177,9 +177,18 @@ Note `gnina_engine.py` lives under `pipeline/`, not `engines/`.
 
 ## 6. Incidental: how the owner-file helper's argument 5 composes badly with the advice
 
-Not part of A2; recorded because `write-lock-owner.sh` is being repaired by another line and
-this is a reproducible way to produce a wrong owner file **while following the written
-guidance**.
+Not part of A2; recorded because this is a reproducible way to produce a wrong owner file
+**while following the written guidance**.
+
+> **Correction, 2026-12-29.** This section first said `write-lock-owner.sh` was "being
+> repaired by another line". It is **MASTER 5's** — the review line, this review's own
+> master — handed to it by MASTER 4, which has not touched it. A reader following the
+> original sentence would have taken a question about it to the wrong master, which is
+> the duplicate-build hazard `CLAUDE.md` records. Fixed in PRs #211 (the advice, which
+> was the root cause) and #212 (the helper: an already-Windows argument 5 is now
+> recovered with a note, and only a genuinely untranslatable pid refuses, with exit 4).
+> Per MASTER 5, `ps -p` cannot distinguish those two cases — same empty result — so the
+> discriminator is a reverse lookup on the WINPID column; attributed, not re-derived here.
 
 The standing advice is to resolve the Windows pid as `ps -p $$ | awk 'NR==2{print $4}'` in
 anything you write. The helper's own code is
@@ -203,6 +212,25 @@ the file and confirming the session id was mine, with arg 5 = the holder's MSYS 
 which the helper resolved to Windows `24660`). The helper is not wrong and this review did
 not edit it; the two instructions simply do not compose, and the failure is silent in the
 direction of a useless owner file.
+
+**The translation was never the broken part.** Line 53 is
+`ps -p "$MSYSPID" | awk 'NR==2{print $4}'`, and field 4 is the WINPID column — exactly what
+the file's own header tells a reader to test. It is correct for every MSYS pid it is given.
+What is ambiguous is what argument 5 *accepts*: `MSYSPID="${5:-$PPID}"` takes either kind of
+number without complaint, so a caller who resolves the Windows pid first — as the standing
+advice said to — is silently wrong. Anyone shortening this finding to "the helper resolved
+the pid wrongly" would go on to fix the one line that works.
+
+**A second defect in the same helper, found by MASTER 5 while fixing this one and recorded
+here because this review tripped it too:** under `DRY_RUN=1` with stdout redirected, the
+trailing status line overwrote the dry run's own job, session and pid lines and printed
+`wrote …/owner` for a write that never happened. This review's first `DRY_RUN=1` call shows
+exactly that — `expect ~12 min, about 00:03:12 UTC. An ovewrite-lock-owner: wrote …` is the
+status line landing mid-sentence in `An overrun looks exactly like a death`. **The oddity
+was visible and was not chased**, because the one field being read (`WINDOWS UNRESOLVED`)
+was legible. Nothing here rests on it: the same string was independently written by the
+real owner file during the leg, which is what the diagnosis was built on. Status now goes
+to stderr (*per MASTER 5*).
 
 ## 5. What ran, where, and which checks are constructions
 
