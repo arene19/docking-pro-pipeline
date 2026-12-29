@@ -643,20 +643,38 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
 - **Writing a claim into a document launders it.** The "per X" that made it checkable is the
   first thing lost. Re-derive it, or carry the attribution in with it.
 - **A CORRECTION THAT REACHES THE MESSAGE AND NOT THE MERGED COPY HAS NOT LANDED**, and the
-  merged copy is the one the next chat reads. A2's hand-up note said the lock helper was
-  "MASTER 4's"; this line corrected the note, and §6 of its **already-merged** record
-  attributed the repair to a different master — the same error, pointing at the same wrong
-  master, in the durable half. (The exact sentence is in #213's diff and is deliberately not
-  quoted here; the last clause of this bullet says why.) A reader following it would have taken a question to
-  the wrong master, which is the duplicate-build hazard this file opens with. **This line
-  accepted the correction and never asked where else the claim was written**; A2 went and
-  looked, and fixed both (#213). So when any claim is corrected, yours or a peer's, grep the
-  tracked tree for it before calling it closed — `git grep -nil '<the wrong phrase>'
-  origin/main`, which is also the check that it is gone: absent from the tree is the pass
-  condition, verified here after #213. **Do not quote the wrong phrase into this file while
-  writing the guard about it** — that is the queue section's "keep the sentinel out of your
-  prose" hazard, and the first draft of this bullet carried the phrase verbatim, so the grep
-  it prescribes would have found it here and read as a failure. Caught before merging.
+  merged copy is the one the next chat reads. A2's hand-up note mis-attributed the lock
+  helper to the wrong master; this line corrected the note, and §6 of its **already-merged**
+  record carried the same error at the same wrong master — in the durable half. A reader
+  following it would have taken a question to the wrong master, which is the duplicate-build
+  hazard this file opens with. **This line accepted the correction and never asked where
+  else the claim was written**; A2 went and looked, and fixed both (#213). So when any claim
+  is corrected, yours or a peer's, sweep the tracked tree for it before calling it closed.
+  **A BARE `git grep` CANNOT DO THAT SWEEP, AND ITS EMPTY RESULT IS THE PASS CONDITION**,
+  which is the worst direction a check can fail in. This file's own probe rule — *a
+  fixed-string grep over wrapped Markdown cannot match* — fired against the guard committed
+  into this file, one PR after it was written: at main `8e6a866`,
+  `git grep -nil 'being repaired …' origin/main` returned **nothing** while the phrase sat in
+  `docs/reviews/VERIFICATION-A2-2026-12-29.md`, wrapped across two lines **inside a
+  blockquote**. This repo wraps Markdown at about 78–90 characters over 104 tracked `docs/`
+  files, so most multi-word phrases there are wrapped. Flatten, and strip the blockquote
+  markers that a wrap puts at the start of every continuation line — `tr` alone still
+  misses it:
+  `for f in $(git ls-tree -r --name-only origin/main | grep -E '\.md$'); do git show "origin/main:$f" | tr '\n' ' ' | sed 's/> / /g' | tr -s ' ' | grep -q '<phrase>' && echo "MATCH: $f"; done`
+  Controls, both run: the flattened form finds the phrase that the bare grep cannot, and the
+  bare grep does find a phrase that happens not to wrap — so the empty result is the defect,
+  not a broken probe.
+  **The pass condition is NOT zero hits: ACCOUNT FOR EACH HIT.** A correction or retraction
+  block legitimately quotes the wording it retracts, and a conformance test quotes the name
+  it forbids on purpose; a live claim is the failure. Zero-hits-is-pass is what made this
+  guard satisfiable by line wrapping alone. **Do not exclude `docs/reviews/` to make the
+  count clean** — a pathspec is part of the instrument, and that would exclude exactly the
+  documents the sweep exists for. **And do not mutilate a historical review record to suit a
+  grep.** Found by A2 against the guard this line had just committed, and re-derived here
+  with the controls before the fix; it declined to edit this file or neutralise the quote in
+  its own record, both correctly. **The hazard was never quoting the string — it is a check
+  whose negative result is indistinguishable from a wrapped line** (A2's words, kept).
+
 - **MANGLED OUTPUT IS A FINDING ABOUT THE TOOL, even when the field you came for is
   legible.** A2's first `DRY_RUN=1` printed `An ovewrite-lock-owner: wrote …` — a status
   line landing mid-sentence inside its own content, plus `wrote …/owner` for a write that
