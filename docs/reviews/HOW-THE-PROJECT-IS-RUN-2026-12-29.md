@@ -146,22 +146,66 @@ For 28 December and 29 December up to 11:46Z:
 The master role solves problems that having many chats creates: who holds the machine, who
 merges, who tells whom. With one or two chats at a time, most of it is unnecessary.
 
-### 5. The rulebook is the wrong tool for most of what is in it
+### 5. The rulebook works, but nothing stops it growing
 
-`CLAUDE.md` grew from 5 KB to 98.5 KB in two days. #253 cut it to 44 KB while I was working. That
-was right, and it should go further.
+**Written rules do change what chats do.** I expected the opposite, and the first version of this
+review said so. The shell and session records show otherwise. Each row counts how often chats did
+what the rule asks, before and after it reached main:
 
-- **Loading it was not the main cost.** I estimate 2 % of usage on 28 December and 6 % on 29
-  December, before the cut. Writing it, correcting it and discussing it cost far more.
-- **Prose does not hold.** The file itself recorded that several rules were broken by their own
-  author hours after merging. By the project's own count, 29 % of the rules carried a command to run.
-- **Even the enforced rule had a hole.** The hook that blocks dangerous git commands never ran for
-  PowerShell (#252). Its 23 tests called the parser directly and never the hook itself.
-- **The long section on how not to be wrong is mostly general advice.** A model either follows
-  it already or will not because of a paragraph.
+| Rule | Before | After |
+|---|---|---|
+| Name the model when starting a chat | 9 of 50 | 15 of 17 |
+| Set the effort level when starting a chat | 8 of 22 | 42 of 45 |
+| Name every container | 94 of 278 | 15 of 19 |
+| Write the lock's owner file with the helper script | 6 of 35 | 23 of 27 |
+| Read a command's exit status safely | 41 of 74 | 214 of 222 |
+| Replace files through a temporary copy | 103 of 451 | 110 of 156 |
 
-A rulebook should hold owner decisions and the few traps that cannot be automated. The project's
-shortening record cites a suggested limit of 200 lines. That is a good target.
+This is before and after, not a trial. Briefs repeated some of these rules, the work changed, and
+the exit-status habit was already improving. All six ask for one visible action. Most of the
+"how to not be wrong" section asks for judgement, and I cannot score that.
+
+**The file has now been cut in half twice in two days.** The first cut, #177 on the evening of 28
+December, took it from 35 KB to 20 KB. It added the test that a guard must be a command, a script
+or a check to earn a line. Over the next 15½ hours, 39 merges took it to 98.5 KB. By my count, 35 of
+its 136 bullets then carried a command. The second cut, #253, keeps the same test, and still
+nothing enforces it. **Expect it to grow back.**
+
+**Did the second cut remove the right things?**
+
+- **It lost no live rule that I can find.** I compared all 671 sentences of the old file with the
+  new one, so the check did not depend on rules anyone thought to name. I read the 133 that read
+  like instructions and had mostly gone. They were history, repeats, or rules for the ended
+  two-master arrangement. As a control I deleted 40 rules one at a time, and the check flagged 39.
+- **It shortened the rules but did not choose between them.** By the project's own count, 151
+  rules became 147. The section on how not to be wrong is still the largest, at 35 % of the file.
+- **It checked commands, not claims.** 45 commands were re-run. The false CI statement in section
+  3 came through.
+- **It breaks one of its own rules.** It says never to cite a line number, and cites several. The
+  four that name a script or source file are correct today.
+
+**What to do:** keep the cut. Add a size limit to the gate script, so a change that takes the file
+over the limit fails. Put incident stories in the pull request. Then choose: keep owner decisions,
+machine traps and rules that name one action, and drop general advice. The project's shortening
+record cites a suggested limit of 200 lines, which is a good target.
+
+**Does the short version work as well as the long one?** Nobody knows yet. There are two ways to
+find out:
+
+- **Free, and enough for now.** Re-run the count above on chats started after the cut. So far that
+  is one chat, which did the right thing 6 times out of 6. Among chats that started with a file
+  anywhere from 20 KB to 98 KB I saw no clear link between its size and rule-following, but that
+  is only 17 chats.
+- **A proper trial.** Take about 12 tasks that each tempt a chat to break one rule. Run each five
+  times with the long file, the short file and no file, in a throwaway copy, and let a script score
+  the commands. The no-file runs matter most: a rule that is followed without the file can go.
+  With 60 scored actions per version, this would reliably show a fall from 90 % to 70 %. A fall to
+  80 % needs about 200. I estimate $100 at list prices. **Not before the beta.**
+
+Two smaller points. **Loading the file was not the main cost:** I estimate 2 % of usage on 28
+December and 6 % on 29 December, before the cut. Writing, correcting and discussing it cost far
+more. **And the one rule that was enforced had a hole:** the hook that blocks dangerous git
+commands never ran for PowerShell (#252). Its 23 tests called the parser and never the hook.
 
 ### 6. The largest usage cost is long chats
 
@@ -189,7 +233,8 @@ the feedback the project most lacks.
 | **Release checklist as a script** | **Mostly built already.** `update-customer.sh` runs the gate. Run it every day, not only at release |
 | **Issue tracker** | **Yes.** GitHub Issues is unused. One line per defect would replace the agenda tables, the 313 KB backlog and most handovers |
 | **Fewer agents** | **Yes.** One building, at most one reviewing |
-| **Lock and queue rules in prose** | **Replace** with one script that takes the lock, runs the command and releases it |
+| **Lock and queue rules in prose** | **Replace** with one script that takes the lock, runs the command and releases it. The owner-file helper shows this works |
+| **A size limit on the rulebook** | **Yes**, checked by the gate script |
 | **Feature freeze and a tagged release candidate** | **Yes**, now |
 | Required reviewers, sprints, sign-off boards | **No.** Ceremony at this scale |
 | A dedicated coordinator or master | **No**, once there are one or two chats |
@@ -215,6 +260,9 @@ but do not say whether they start while billing is blocked, so try one job.
   to this project, which fall under "other work". I assigned chats to categories by hand.
 - **Costs per method** cover the whole chat, so some include fixes. Treat them as rough.
 - **The rulebook's share** is estimated from its size, not measured.
+- **Rule-following** was scored by pattern matching on commands in 84 local transcripts, from 26
+  December to about noon UTC on the 29th. I spot-checked samples, and some matches are wrong. A few
+  chats supply most of the actions, so treat the counts as a direction and not as rates.
 - **CI:** I read run records (result, duration, commit) and job durations. I opened no logs and
   re-ran nothing. The 14 green runs prove CI passed on those commits, not that main was green
   after each merge: #6, #7, #11 and #12 merged eight days after their runs.
