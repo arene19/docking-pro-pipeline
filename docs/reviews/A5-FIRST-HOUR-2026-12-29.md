@@ -296,6 +296,62 @@ the guard, the limit and the guide are tier-independent. Not a pack-assembly pro
 `config/default.yaml` in the pack is byte-identical to the repo's. Reproduced three times,
 once per pocket, in one session; not re-checked after a container restart.
 
+### F10, corrected and fixed 2026-12-29 by `local_132711f7` — the wording above stands as written
+
+Two things in F10 are not right, found while fixing it. Reproduced through the real API
+on `origin/main` `47e1338`, in `docking-pro:1.0.4-dev`.
+
+1. **The box limit is the second half of the cause, not the whole of it.** The first half
+   is that `shared/onboarding.py::_has_binding_site` knew only two of the three sources
+   `resolve_docking_box` tries and omitted the co-crystal ligand — the one that is an
+   observation rather than a prediction. That is why the demo, whose site its own
+   structure shows, was sent to pocket detection at all. `has_binding_site` read
+   **false** on a station whose dry run passed with a **19.5 × 17.3 × 20.3 Å** box
+   from SWF, and whose Site line already read *"Search box from the bound molecule SWF."*
+2. **`forced_grid_confirmed` is reachable, under another name.** The grep was for the
+   server's key; the client's name is `use_forced_grid`. The grid PATCH route maps one
+   to the other — `if body.use_forced_grid is True or body.forced_grid_confirmed is
+   True:` in `api/setup_ligands_routes.py` — and the control is the checkbox
+   *"Use forced grid for this target"*, in Setup → Grid & pockets and in the
+   Streamlit UI. What is true, and
+   worse, is that it rides **only on the typed-box branch**: `applyGrid({fromPocket:
+   true})` never sends it, so no path in the product forces an **applied pocket**.
+
+**And the limit itself is not wrong.** fpocket's pocket #1 is the *same site* as SWF —
+centres **3.45 Å** apart, `contains_native_ligand: true` — yet its box is 32.2 Å against
+the co-crystal box's 20.3 Å. The detected box is too generous for the site it describes:
+`parse_fpocket_output` sizes it from the cavity's **lining atoms** and then adds
+2 × padding on top of a bound that already encloses the site. On the alpha-sphere centres
+(`pocketN_vert.pqr`) the same padding gives 26.4 / 38.0 / 27.8 Å — two of three inside the
+limit. **Not changed**: it fixes two of three here, moves the search volume for every
+target and tier, and `tests/test_pocket_detection.py` pins the lining basis on purpose
+(H-05). Reproduction: `docs/reviews/f10-wizard-step2-repro/`.
+
+#### The padding is the shorter lever, and it is in the wizard's own file
+
+The guided wizard asks for the padding itself: `findBindingSite()` sends
+`padding: 6` on `api.detectPockets`. Since the box is the lining extent plus
+2 × padding — 20.2 + 12 = 32.2 for pocket #1, which is the shipped number — the wizard
+is choosing a box the product will then refuse. From that extent: **padding 3 → 26.2 Å**
+and **padding 1 → 22.2 Å**, both inside the limit. `local_576da365` measured exactly those
+two numbers live through the API on a hand-driven customer install, which is a second
+source for them, not a second reading of mine.
+
+**Not changed here, and the reason is that one structure cannot choose the number.**
+6WV3 is the only case in hand where an *observed* answer exists to compare against, and
+it does not settle it: at padding 0 pocket #1 would be 20.2 × 17.5 × 16.2 against the
+co-crystal box's 19.5 × 17.3 × **20.3** — narrower than the observed box on the third
+axis, so 0 is too tight. Padding 3 gives 26.2 × 23.5 × 22.2, which covers the observed box
+on every axis and fits. That is a basis from **n = 1**. Choosing a default wants the same
+comparison over several co-crystal complexes, which is a piece of work with a result, not
+a line edit.
+
+**One thing in the relayed note is wrong, corrected here so nobody hunts for it:** there
+is no second *detect* call at a different padding. `FirstRunPage.tsx` has two hard-coded
+paddings, and they are different quantities — `padding: 6` on `api.detectPockets` (the
+pocket box) and `padding: 8` on `api.fetchProtein` (the receptor entry's own `padding`,
+which sizes the **co-crystal** box). Read in the tree at the branch tip.
+
 ---
 
 ## 5. The run, and the result it prints

@@ -1,0 +1,130 @@
+
+==============================================================================
+0. Environment
+==============================================================================
+docking_pro from: /app/src/docking_pro/__init__.py
+fpocket: /usr/local/bin/fpocket
+tier env: academic root: /app
+MAX_SAFE_BOX_EDGE_A = 28.0
+
+==============================================================================
+1. What the pipeline itself resolves for the demo receptor (no pocket at all)
+==============================================================================
+2026-12-29 13:32:54 | INFO     | docking_pro.pipeline.grid_box | [-] Grid box for /pdb/6WV3.pdb: center=(-9.678500175476074, 26.598499298095703, 56.45949935913086) size=(19.527000427246094, 17.295000076293945, 20.320999145507812)
+source   : cocrystal_ligand  guessed: False
+detail   : box derived from co-crystal ligand SWF plus 6.0 A padding
+center   : [-9.68, 26.6, 56.46]
+size     : 19.5 x 17.3 x 20.3   (max 20.3)
+oversized_grid_error -> None
+
+==============================================================================
+2. How big the protein actually is (what 'protein-sized' means here)
+==============================================================================
+whole file       extent 91.6 x 51.2 x 51.7   (max 91.6)   n_atoms=3222
+chain A protein  extent 90.7 x 49.0 x 51.7   (max 90.7)   n_atoms=3004
+SWF ligand       extent 7.5 x 5.3 x 8.3   (max 8.3)   n_atoms=23
+
+==============================================================================
+3. fpocket, run exactly as the API runs it (padding 6.0, top_n 3)
+==============================================================================
+2026-12-29 13:32:55 | INFO     | docking_pro.pipeline.pocket_detection | [-] fpocket detected 3 pocket(s) for 6WV3.pdb
+selection_required: True
+
+pocket #1  score 0.81  recommended=True  contains_native=True
+   center : [-7.17, 24.26, 56.82]
+   size   : 32.2 x 29.5 x 28.2   (max 32.2)
+   refused: YES
+   detail : VKORC1_Human: box edge 32.2 Å — docking box edge exceeds 28 Å — a protein-sized box is not a binding site. Use the structure's co-crystal ligand, or pick a smaller site. To dock against this box anyway, type its centre and size under Setup → Grid & pockets and tick "Use forced grid for this target" (API: forced_grid_confirmed).
+
+pocket #2  score 0.35  recommended=False  contains_native=False
+   center : [21.12, 19.1, 61.74]
+   size   : 35.4 x 40.7 x 35.1   (max 40.7)
+   refused: YES
+   detail : VKORC1_Human: box edge 40.7 Å — docking box edge exceeds 28 Å — a protein-sized box is not a binding site. Use the structure's co-crystal ligand, or pick a smaller site. To dock against this box anyway, type its centre and size under Setup → Grid & pockets and tick "Use forced grid for this target" (API: forced_grid_confirmed).
+
+pocket #3  score 0.16  recommended=False  contains_native=False
+   center : [44.91, 22.46, 58.68]
+   size   : 23.5 x 24.0 x 35.0   (max 35.0)
+   refused: YES
+   detail : VKORC1_Human: box edge 35.0 Å — docking box edge exceeds 28 Å — a protein-sized box is not a binding site. Use the structure's co-crystal ligand, or pick a smaller site. To dock against this box anyway, type its centre and size under Setup → Grid & pockets and tick "Use forced grid for this target" (API: forced_grid_confirmed).
+
+==============================================================================
+4. Where the pocket box size comes from: lining atoms + 2*padding
+==============================================================================
+fpocket output files (first 8): ['pocket10_atm.pdb', 'pocket10_vert.pqr', 'pocket11_atm.pdb', 'pocket11_vert.pqr', 'pocket12_atm.pdb', 'pocket12_vert.pqr', 'pocket13_atm.pdb', 'pocket13_vert.pqr']
+
+pocket #1
+   lining atoms          n=  77  extent      20.2 x 17.5 x 16.2   (max 20.2)
+   shipped box (pad 6.0)                     32.2 x 29.5 x 28.2   (max 32.2)
+   alpha-sphere centres  n= 137  extent      12.8 x 14.4 x 9.4   (max 14.4)
+   alpha box (pad 6.0)                       24.8 x 26.4 x 21.4   (max 26.4)
+
+pocket #2
+   lining atoms          n= 130  extent      23.4 x 28.7 x 23.1   (max 28.7)
+   shipped box (pad 6.0)                     35.4 x 40.7 x 35.1   (max 40.7)
+   alpha-sphere centres  n= 204  extent      18.2 x 26.0 x 19.5   (max 26.0)
+   alpha box (pad 6.0)                       30.2 x 38.0 x 31.5   (max 38.0)
+
+pocket #3
+   lining atoms          n=  40  extent      11.5 x 12.0 x 23.0   (max 23.0)
+   shipped box (pad 6.0)                     23.5 x 24.0 x 35.0   (max 35.0)
+   alpha-sphere centres  n=  50  extent      8.9 x 6.1 x 15.8   (max 15.8)
+   alpha box (pad 6.0)                       20.9 x 18.1 x 27.8   (max 27.8)
+
+==============================================================================
+5. The guided wizard, driven through the real API
+==============================================================================
+project root now: /tmp/station_root_3ckwzay5
+2026-12-29 13:32:58 | INFO     | docking_pro.workspace.manager | [-] Created station Arene_Demo at /tmp/station_root_3ckwzay5/workspaces/Arene_Demo
+2026-12-29 13:32:58 | INFO     | docking_pro.workspace.demo_loader | [-] Created demo station Arene_Demo rather than overwriting an existing one
+demo station: Arene_Demo
+staged: /tmp/station_root_3ckwzay5/workspaces/Arene_Demo/proteins/raw/6WV3.pdb
+2026-12-29 13:32:58 | INFO     | httpx2 | [-] HTTP Request: GET http://testserver/stations/Arene_Demo/first-run/status "HTTP/1.1 200 OK"
+
+first-run status on a fresh demo station:
+   suggested_step     3
+   has_targets        True
+   has_binding_site   True
+   has_ligands        True
+   can_redock         True
+   primary_target     VKORC1_Human
+   binding_site_targets ['VKORC1_Human']
+2026-12-29 13:32:58 | INFO     | httpx2 | [-] HTTP Request: GET http://testserver/stations/Arene_Demo/config "HTTP/1.1 200 OK"
+
+receptor entry keys: ['active', 'chain', 'ensemble_enabled', 'ensemble_members', 'flexible_residues', 'native_ligand_resname', 'padding', 'pdb_id', 'relax_sterics', 'strip_disulfides']
+2026-12-29 13:32:59 | INFO     | docking_pro.pipeline.pocket_detection | [-] fpocket detected 3 pocket(s) for 6WV3.pdb
+2026-12-29 13:32:59 | INFO     | httpx2 | [-] HTTP Request: POST http://testserver/stations/Arene_Demo/receptors/VKORC1_Human/pockets/detect "HTTP/1.1 200 OK"
+
+POST pockets/detect -> 200
+   recommended_pocket_id: 1
+   #1  size 32.2 x 29.5 x 28.2   (max 32.2)
+   #2  size 35.4 x 40.7 x 35.1   (max 40.7)
+   #3  size 23.5 x 24.0 x 35.0   (max 35.0)
+2026-12-29 13:32:59 | INFO     | httpx2 | [-] HTTP Request: PATCH http://testserver/stations/Arene_Demo/receptors/VKORC1_Human/grid "HTTP/1.1 400 Bad Request"
+
+   PATCH grid selected_pocket=1 -> 400
+      VKORC1_Human: box edge 32.2 Å — docking box edge exceeds 28 Å — a protein-sized box is not a binding site. Use the structure's co-crystal ligand, or pick a smaller site. To dock against this box anyway, type its centre and size under Setup → Grid & pockets and tick "Use forced grid for this target" (API: forced_grid_confirmed).
+2026-12-29 13:32:59 | INFO     | httpx2 | [-] HTTP Request: PATCH http://testserver/stations/Arene_Demo/receptors/VKORC1_Human/grid "HTTP/1.1 400 Bad Request"
+
+   PATCH grid selected_pocket=2 -> 400
+      VKORC1_Human: box edge 40.7 Å — docking box edge exceeds 28 Å — a protein-sized box is not a binding site. Use the structure's co-crystal ligand, or pick a smaller site. To dock against this box anyway, type its centre and size under Setup → Grid & pockets and tick "Use forced grid for this target" (API: forced_grid_confirmed).
+2026-12-29 13:32:59 | INFO     | httpx2 | [-] HTTP Request: PATCH http://testserver/stations/Arene_Demo/receptors/VKORC1_Human/grid "HTTP/1.1 400 Bad Request"
+
+   PATCH grid selected_pocket=3 -> 400
+      VKORC1_Human: box edge 35.0 Å — docking box edge exceeds 28 Å — a protein-sized box is not a binding site. Use the structure's co-crystal ligand, or pick a smaller site. To dock against this box anyway, type its centre and size under Setup → Grid & pockets and tick "Use forced grid for this target" (API: forced_grid_confirmed).
+2026-12-29 13:32:59 | INFO     | httpx2 | [-] HTTP Request: GET http://testserver/stations/Arene_Demo/first-run/status "HTTP/1.1 200 OK"
+
+first-run status after trying every pocket:
+   has_binding_site: True  suggested_step: 3
+   binding_site_targets ['VKORC1_Human']
+
+==============================================================================
+6. What the run path says about the same station
+==============================================================================
+2026-12-29 13:32:59 | INFO     | httpx2 | [-] HTTP Request: GET http://testserver/stations/Arene_Demo/config "HTTP/1.1 200 OK"
+2026-12-29 13:33:00 | INFO     | docking_pro.pipeline.grid_box | [-] Grid box for /tmp/station_root_3ckwzay5/workspaces/Arene_Demo/proteins/raw/6WV3.pdb: center=(-9.678500175476074, 26.598499298095703, 56.45949935913086) size=(19.527000427246094, 17.295000076293945, 20.320999145507812)
+2026-12-29 13:33:00 | INFO     | docking_pro.pipeline.dry_run | [-] Fail-closed flexible docking enabled for 1 target(s): VKORC1_Human
+dry run ok: True  errors: 0
+   msg: VKORC1_Human: grid center=(-9.678500175476074, 26.598499298095703, 56.45949935913086), size=(19.527000427246094, 17.295000076293945, 20.320999145507812)
+
+DONE

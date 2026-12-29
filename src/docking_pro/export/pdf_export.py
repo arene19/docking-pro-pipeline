@@ -321,7 +321,10 @@ def _render_pose_validity_section(pdf: FPDF, df: pd.DataFrame) -> None:
         pdf.multi_cell(
             pdf.epw,
             4,
-            _pdf_safe(f"  {name}: {'; '.join(failure_labels(failures))}"),
+            # "BADPOSE_1: no internal steric clash" reads as a property of
+            # the pose; it is the check the pose FAILED. The marker heading
+            # above is a verdict on the pose, not on these lines.
+            _pdf_safe(f"  {name} - failed: {'; '.join(failure_labels(failures))}"),
             new_x=XPos.LMARGIN,
             new_y=YPos.NEXT,
         )

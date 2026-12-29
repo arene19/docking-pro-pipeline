@@ -79,7 +79,7 @@ export function PoseValiditySummaryCard({
             {failing.slice(0, MAX_LISTED).map((entry) => (
               <li key={`${entry.ligand}@@${entry.target}`}>
                 <strong>{entry.ligand}</strong>
-                {entry.target ? ` @ ${entry.target}` : ""} — {entry.failures.join("; ")}
+                {entry.target ? ` @ ${entry.target}` : ""} — Failed: {entry.failures.join("; ")}
               </li>
             ))}
           </ul>

@@ -48,6 +48,20 @@ describe("PoseValiditySummaryCard", () => {
     expect(container.textContent).toContain("no internal steric clash");
   });
 
+  /**
+   * The check labels are positive statements of what each check verifies, so
+   * printing one with no verdict word in front of it hands the reader a
+   * failure worded as a pass: "bad_0 @ T1 — no internal steric clash" is the
+   * list of what this pose FAILED. The whole rendered line is asserted, not a
+   * substring of it, because the substring is what read correctly all along.
+   */
+  it("prints a failed check as a failure, not as a statement about the pose", () => {
+    render(<PoseValiditySummaryCard rows={rows(0, 1)} />);
+    expect(screen.getByRole("listitem").textContent).toBe(
+      "bad_0 @ T1 — Failed: no internal steric clash",
+    );
+  });
+
   it("says so on a clean run rather than going silent", () => {
     const { container } = render(<PoseValiditySummaryCard rows={rows(12, 0)} />);
     expect(container.textContent).toContain(

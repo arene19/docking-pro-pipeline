@@ -1603,7 +1603,9 @@ def figure_caption_line(
     if not flagged:
         return None
     parts = [
-        f"{name}{glyph} ({'; '.join(failure_labels(failures))})"
+        # The lead-in says these compounds failed; without a verdict word
+        # here too, the parenthesis reads as what the pose satisfies.
+        f"{name}{glyph} (failed: {'; '.join(failure_labels(failures))})"
         for name, failures in sorted(flagged.items())
     ]
     return (

@@ -11,6 +11,7 @@ prompt does not nag every launch.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from docking_pro.workspace.manager import load_station_meta, save_station_meta
@@ -105,14 +106,83 @@ def _active_ligand_count(master: dict[str, Any]) -> int:
     return count
 
 
-def _has_binding_site(receptor: dict[str, Any]) -> bool:
+def _receptor_structure_path(
+    station_id: str, target_name: str, receptor: dict[str, Any]
+) -> Path | None:
+    """Return the structure a run would read for this target, or ``None``.
+
+    Resolved the way the pocket-detection route resolves it: an uploaded
+    custom PDB first, then ``proteins/raw/{pdb_id}.pdb`` in the station. No
+    download is attempted — this answers a status question, not a run.
+    """
+    from docking_pro.paths import active_station_context, rel
+    from docking_pro.pipeline.receptor_paths import resolve_custom_receptor_pdb
+
+    with active_station_context(station_id):
+        try:
+            custom = resolve_custom_receptor_pdb(target_name, receptor)
+        except Exception:  # noqa: BLE001 - a status flag must never raise
+            custom = None
+        if custom is not None and Path(custom).is_file():
+            return Path(custom)
+        pdb_id = str(receptor.get("pdb_id") or "").strip().upper()
+        if not pdb_id:
+            return None
+        try:
+            candidate = rel("proteins", "raw", f"{pdb_id}.pdb")
+        except Exception:  # noqa: BLE001 - an unsafe pdb_id is simply "no structure"
+            return None
+    return candidate if candidate.is_file() else None
+
+
+def _cocrystal_site_present(
+    station_id: str, target_name: str, receptor: dict[str, Any]
+) -> bool:
+    """True when this target's configured co-crystal ligand is in its structure.
+
+    ``resolve_docking_box`` places the box on the co-crystal ligand whenever one
+    is configured and present, ahead of any detected pocket: of the three
+    ``BINDING_SITE_SOURCES`` it is the only one that is an observation rather
+    than a prediction. The configured resname alone does not settle it — the
+    residue has to be in the file — so this asks the same parser the resolver
+    asks, instead of trusting the entry.
+    """
+    resname = str(receptor.get("native_ligand_resname") or "").strip()
+    if not resname:
+        return False
+    path = _receptor_structure_path(station_id, target_name, receptor)
+    if path is None:
+        return False
+    from docking_pro.pipeline.grid_box import list_native_ligand_matches
+
+    try:
+        matches = list_native_ligand_matches(str(path), resname)
+    except Exception:  # noqa: BLE001 - an unreadable PDB is "no site", not a 500
+        return False
+    chain = str(receptor.get("native_ligand_chain") or "").strip()
+    if chain:
+        return any(str(chain_id) == chain for _model, chain_id in matches)
+    return bool(matches)
+
+
+def _has_binding_site(
+    receptor: dict[str, Any], *, station_id: str = "", target_name: str = ""
+) -> bool:
+    """Whether a run could place a docking box on this target.
+
+    The three branches are the three :data:`BINDING_SITE_SOURCES` that
+    ``resolve_docking_box`` tries, in its order. Omitting the co-crystal branch
+    told a user with a solved complex — the shipped VKORC1/SWF demo among them
+    — that their target had no binding site, and sent the guided wizard to
+    pocket detection for a site the structure already shows.
+    """
     center = receptor.get("force_center")
     size = receptor.get("force_size")
     if center and size:
         return True
     if receptor.get("selected_pocket") is not None:
         return True
-    return False
+    return _cocrystal_site_present(station_id, target_name, receptor)
 
 
 def _can_redock(receptors: dict[str, dict[str, Any]]) -> bool:
@@ -139,7 +209,12 @@ def build_first_run_status(
         master = {}
     receptors = _active_receptors(master)
     has_targets = bool(receptors)
-    has_site = any(_has_binding_site(info) for info in receptors.values())
+    site_targets = [
+        name
+        for name, info in receptors.items()
+        if _has_binding_site(info, station_id=station_id, target_name=name)
+    ]
+    has_site = bool(site_targets)
     ligand_count = _active_ligand_count(master)
     has_ligands = ligand_count > 0
     if has_results is None:
@@ -168,6 +243,10 @@ def build_first_run_status(
         "suggested_step": suggested_step,
         "has_targets": has_targets,
         "has_binding_site": has_site,
+        # Per-target, because the wizard's Continue button asks about the one
+        # target it is focused on, and only the server can tell whether a
+        # configured co-crystal ligand is actually in the structure.
+        "binding_site_targets": site_targets,
         "has_ligands": has_ligands,
         "ligand_count": ligand_count,
         "has_results": bool(has_results),
