@@ -298,6 +298,17 @@ export function FirstRunPage() {
     status?.primary_target ||
     receptors[0] ||
     null;
+  /**
+   * Whether the focused target's structure file is on this machine: true, false,
+   * or null when the API does not say (an older build omits `structure_targets`).
+   * `has_targets` is not this — it reads `config_master.yaml`, and is true for a
+   * fresh demo station that holds no PDB.
+   */
+  const structureOnDisk = useMemo<boolean | null>(() => {
+    const staged = status?.structure_targets;
+    if (!staged || !primaryTarget) return null;
+    return staged.includes(primaryTarget);
+  }, [status, primaryTarget]);
   const primaryEntry = primaryTarget
     ? ((master?.receptors || {})[primaryTarget] as Record<string, unknown> | undefined)
     : undefined;
@@ -330,20 +341,22 @@ export function FirstRunPage() {
     setPresets([]);
   }, [stationId]);
 
-  async function refresh() {
-    if (!stationId) return;
+  /** Re-read status + config. Returns the status, or null if it was not applied. */
+  async function refresh(): Promise<FirstRunStatus | null> {
+    if (!stationId) return null;
     const sid = stationId;
     const [st, cfg] = await Promise.all([
       api.firstRunStatus(sid),
       api.getConfig(sid),
     ]);
-    if (stationRef.current !== sid) return; // 13#3: the station changed meanwhile
+    if (stationRef.current !== sid) return null; // 13#3: the station changed meanwhile
     setStatus(st);
     setMaster(cfg.master);
     setStep((prev) => {
       const suggested = suggestedWizardStep(st);
       return prev === 1 && suggested > 1 ? suggested : prev;
     });
+    return st;
   }
 
   useEffect(() => {
@@ -648,16 +661,40 @@ export function FirstRunPage() {
       if (movedTo) setStationId(movedTo);
       if (res.master) setMaster(res.master);
       const demoReceptors = res.master?.receptors || {};
-      setGuidedTarget(
-        demoReceptors.VKORC1_Human
-          ? "VKORC1_Human"
-          : Object.keys(demoReceptors)[0] || null,
-      );
-      await refresh();
+      const demoTarget = demoReceptors.VKORC1_Human
+        ? "VKORC1_Human"
+        : Object.keys(demoReceptors)[0] || null;
+      setGuidedTarget(demoTarget);
+      const after = await refresh();
+      // A5#1: this said "structure and sample compounds are ready" on a station
+      // that holds no structure file at all. `resolve mode=demo` writes
+      // `config_master.yaml` and a sample report pack and nothing into
+      // `proteins/raw/`; no clean install ships 6WV3, and the file arrives in
+      // step 2, which detects pockets with `download_if_missing`. The compounds
+      // really are ready — they are SMILES in the config — so only the
+      // structure half was false. `structure_targets` is the server's answer
+      // about the files; when it is absent (an older API) say nothing either
+      // way, and say nothing when the demo went to another station, whose
+      // status this page has not read.
+      const demoPdbId = String(
+        (demoTarget ? (demoReceptors[demoTarget] as { pdb_id?: string })?.pdb_id : "") || "",
+      )
+        .trim()
+        .toUpperCase();
+      const staged = movedTo ? undefined : after?.structure_targets;
+      let structureNote = "";
+      if (demoTarget && staged) {
+        structureNote = staged.includes(demoTarget)
+          ? ` The ${demoPdbId || demoTarget} structure file is already on this machine.`
+          : ` No structure file is on this machine yet — step 2 downloads ${
+              demoPdbId || demoTarget
+            } from RCSB when it finds the binding site.`;
+      }
       setMsg(
-        movedTo
+        (movedTo
           ? `Example loaded into a new station (${movedTo}) — your other station is untouched.`
-          : "Demo project loaded — structure and sample compounds are ready.",
+          : "Demo project loaded — the example target and sample compounds are configured.") +
+          structureNote,
       );
       setStep(2);
     });
@@ -1264,8 +1301,12 @@ export function FirstRunPage() {
             Start with the ready-made example, or add your own structure.
           </p>
           {status?.has_targets && (
-            <p className="success">
-              Structure ready ({receptors.join(", ") || primaryTarget}).{" "}
+            <p className={structureOnDisk === false ? "muted" : "success"}>
+              {structureOnDisk === false
+                ? `Target configured (${receptors.join(", ") || primaryTarget}) — its structure file is downloaded in step 2.`
+                : structureOnDisk === true
+                  ? `Structure ready (${receptors.join(", ") || primaryTarget}).`
+                  : `Target configured (${receptors.join(", ") || primaryTarget}).`}{" "}
               {guidedTarget && (master?.receptors || {})[guidedTarget]
                 ? `Step 2 edits ${guidedTarget}.`
                 : "Continue to the binding site."}
@@ -1273,7 +1314,10 @@ export function FirstRunPage() {
           )}
           <div>
             <strong>Recommended for a first try</strong>
-            <p className="muted">Load an example protein and sample compounds.</p>
+            <p className="muted">
+              Set up the example target and sample compounds. The structure file
+              itself downloads in step 2.
+            </p>
             <button type="button" disabled={busy} onClick={() => void loadDemo()}>
               Use the example
             </button>

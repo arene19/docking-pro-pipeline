@@ -1,0 +1,19 @@
+{
+  "pose_pdbqt": "/out/aspirin_HIV_Protease_docked.pdbqt",
+  "receptor_path": "/out/HIV_Protease_chainA_protonated.pdb",
+  "box_center": [
+    11.634000778198242,
+    22.470001220703125,
+    5.858500003814697
+  ],
+  "box_size": [
+    26.854000091552734,
+    22.213998794555664,
+    20.634998321533203
+  ],
+  "reference_smiles": "CC(=O)OC1=CC=CC=C1C(=O)O",
+  "begin_res_blocks": 6,
+  "expected_skips": [
+    "stereochemistry"
+  ]
+}

@@ -605,7 +605,11 @@ def _compute_pose_validity_failures(record: Mapping[str, Any]) -> str | None:
     if not checks:
         return None
     result = PoseValidity(checks=checks)
-    parts = [CHECK_LABELS.get(name, name) for name in result.failures]
+    # Each entry says which it is. A bare label beside a "not checked: "
+    # entry left the reader supplying the polarity of one and being handed
+    # the other's, inside one column; the header comments carry the
+    # polarity for the FILE, and a cell is read without them.
+    parts = [f"failed: {CHECK_LABELS.get(name, name)}" for name in result.failures]
     parts += [f"not checked: {CHECK_LABELS.get(name, name)}" for name in result.skipped]
     return "; ".join(parts) if parts else ""
 
@@ -795,9 +799,9 @@ DERIVED_COLUMNS: tuple[DerivedColumn, ...] = (
         sort="none",
         caption=(
             "Pose_Validity_Failures names the checks the top-ranked pose failed, "
-            "semicolon-separated, and is blank when none failed. Where a check could not be "
-            "run it is listed as 'not checked: <name>' rather than omitted, so a gap in what "
-            "was verified is visible on the row itself."
+            "semicolon-separated as 'failed: <name>', and is blank when none failed. "
+            "Where a check could not be run it is listed as 'not checked: <name>' rather "
+            "than omitted, so a gap in what was verified is visible on the row itself."
         ),
         compute=_compute_pose_validity_failures,
         numeric=False,
