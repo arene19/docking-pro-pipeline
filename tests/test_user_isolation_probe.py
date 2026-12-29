@@ -892,8 +892,12 @@ def test_report_bundle_and_a_compound_whose_file_is_gone(split) -> None:
 def test_report_bundle_and_a_two_character_compound_name(split) -> None:
     """``local_names`` drops any name shorter than three characters.
 
-    The live Pro install has ligand artefacts named ``J8_*``, so short compound
-    names are not hypothetical here.
+    The floor applies to ligands, receptors and stations alike. CORRECTED
+    2026-12-29: the earlier wording here said the live Pro install has artefacts
+    named ``J8_*`` so short names "are not hypothetical", which is false. The
+    live names are ``J8_R`` and ``J8_S`` -- four characters -- and the shortest
+    ligand stem in any live station is four, so NO live name reaches the floor.
+    A two-character name is untested here, not observed in the field.
     """
     short = "J8"
     name_map, discovered = _name_map_for(split["station_b"], [short])

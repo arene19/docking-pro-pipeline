@@ -302,7 +302,12 @@ def _station_names() -> list[str]:
 # mapped and went into the bundle verbatim. These read the names back off the
 # output tree, which persists: results/docked_poses is the live one and
 # runs/<run_id>/docked_poses the copy each run leaves behind.
-_POSE_SUFFIXES = ("_screening_results", "_results", "_docked", "_poses", "_pose", "_out")
+_ENGINE_DIRS = ("gnina_out", "vina_out", "cxfigs", "plip_out")
+_POSE_SUFFIXES = (
+    "_cpx_protonated",
+    "_protonated",
+    "_gnina",
+    "_cpx","_screening_results", "_results", "_docked", "_poses", "_pose", "_out")
 
 
 def _pose_dirs() -> list[Path]:
@@ -383,6 +388,28 @@ def _pose_ligand_stems() -> list[str]:
     return out
 
 
+def _engine_output_stems() -> list[str]:
+    """Ligand names under flat engine-output directories.
+
+    Measured on the live install, one of four stations (WJ_Gnina) has an EMPTY
+    ligand discovery set under every other source -- no ligands/, no
+    pdbqt_ligands/, no poses, no results CSV -- while 73 compound-named files sit
+    in gnina_out/. Its names exist on disk ONLY here. These directories are flat,
+    not nested under a target the way docked_poses/ is, so they get their own
+    walk; the stem reduction is the same, with "" as the target.
+    """
+    out: list[str] = []
+    for name in _ENGINE_DIRS:
+        directory = rel(name)
+        try:
+            entries = [p for p in directory.iterdir() if p.is_file()]
+        except OSError:
+            continue
+        for entry in entries:
+            out += _reduce_pose_stem(entry.stem, "")
+    return out
+
+
 def _result_csv_ligands(max_rows: int = 5000) -> list[str]:
     """Column 1 of every ``docking_results.csv`` this install has written.
 
@@ -424,6 +451,7 @@ def local_names() -> dict[str, list[str]]:
                 + _stems(rel("ligands"), (".sdf", ".mol", ".mol2", ".smi"))
                 + _pose_ligand_stems()
                 + _result_csv_ligands()
+                + _engine_output_stems()
             )
         ),
         "receptor": sorted(
