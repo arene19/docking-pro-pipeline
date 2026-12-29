@@ -108,8 +108,11 @@ brief: exactly one pull request in main's history, #4, ever merged with CI worki
 
 **It is wrong in both directions.** GitHub's run records show:
 
-- **14 pull requests** in main's history had a green CI run on the exact commit that merged:
+- **14 pull requests** in main's history passed CI on their own final commit, before they merged:
   #5, #6, #7, #8, #10, #11, #12, #13, #104, #106, #107, #108, #109 and #110.
+- **8 of those** also passed on the merge commit afterwards: #5, #10, #104, #106, #107, #108, #109
+  and #110. `CLAUDE.md` now gives the 8 and calls the 14 an over-count (#258). Both are right. They
+  count different commits.
 - **#4 is not one of them.** All three of its runs failed.
 
 The claim had been "verified" and corrected once already, with a control, in #194. What was
@@ -168,15 +171,21 @@ the exit-status habit was already improving. All six ask for one visible action.
 **The file has now been cut in half twice in two days.** The first cut, #177 on the evening of 28
 December, took it from 35 KB to 20 KB. It added the test that a guard must be a command, a script
 or a check to earn a line. Over the next 15½ hours, 39 merges took it to 98.5 KB. By my count, 35 of
-its 136 bullets then carried a command. The second cut, #253, keeps the same test, and still
-nothing enforces it. **Expect it to grow back.**
+its 136 bullets then carried a command. The second cut, #253, kept the same test, and nothing enforced
+it. Since then #259 has added a test that fails if the file passes 55,000 characters or drops below
+10,000. It works only when somebody runs the tests, and it limits size, not quality.
 
 **Did the second cut remove the right things?**
 
 - **It lost no live rule that I can find.** I compared all 671 sentences of the old file with the
-  new one, so the check did not depend on rules anyone thought to name. I read the 133 that read
-  like instructions and had mostly gone. They were history, repeats, or rules for the ended
-  two-master arrangement. As a control I deleted 40 rules one at a time, and the check flagged 39.
+  new one, so the check did not depend on rules anyone thought to name. What had gone was history,
+  repeats, or rules for the ended two-master arrangement.
+- **How far to trust that.** An earlier version of this review said 39 of 40 rules deleted on purpose
+  were flagged. That overstated it, because I had then read only the flagged sentences that
+  looked like instructions. Tested on all 145 rules, that would have shown me 116. I have now read
+  the rest, plus the near matches: 142 of 145 whole rules would be seen, and 350 of 382 single
+  sentences. The check finds missing text. It cannot find a rule whose meaning changed while its
+  words stayed, or one that is false.
 - **It shortened the rules but did not choose between them.** By the project's own count, 151
   rules became 147. The section on how not to be wrong is still the largest, at 35 % of the file.
 - **It checked commands, not claims.** 45 commands were re-run. The false CI statement in section
@@ -184,10 +193,10 @@ nothing enforces it. **Expect it to grow back.**
 - **It breaks one of its own rules.** It says never to cite a line number, and cites several. The
   four that name a script or source file are correct today.
 
-**What to do:** keep the cut. Add a size limit to the gate script, so a change that takes the file
-over the limit fails. Put incident stories in the pull request. Then choose: keep owner decisions,
-machine traps and rules that name one action, and drop general advice. The project's shortening
-record cites a suggested limit of 200 lines, which is a good target.
+**What to do:** keep the cut, and run the new size test from the gate script. Put incident stories
+in the pull request. Then choose: keep owner decisions, machine traps and rules that name one
+action, and drop general advice. The project's shortening record cites a suggested limit of 200
+lines, which is a good target.
 
 **Does the short version work as well as the long one?** Nobody knows yet. There are two ways to
 find out:
