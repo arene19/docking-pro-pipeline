@@ -1,5 +1,8 @@
-import sys
-sys.path.insert(0, r"C:\Users\Admin\AppData\Local\DockingProBuild\repo\.claude\hooks")
+import json, os, subprocess, sys
+# Resolve beside THIS file. The hardcoded main-checkout path this replaced meant
+# every worktree run imported the main checkout's hook, not the edited one.
+HOOKS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HOOKS)
 from git_guard import violations
 
 MAIN = r"C:\Users\Admin\AppData\Local\DockingProBuild\repo"
@@ -42,4 +45,36 @@ for cmd, cwd, want, label in CASES:
           + "blocked=" + str(got) + " want=" + str(want))
 print()
 print("FAILURES:", fails, "of", len(CASES))
-sys.exit(1 if fails else 0)
+# ---------------------------------------------------------------------------
+# Dispatch tests. Everything above imports violations() directly and so cannot
+# see the tool_name gate in run() -- which is exactly how the PowerShell tool
+# went unguarded: the parser was right and nothing tested what invoked it.
+# These feed real hook JSON to the real entry point and read its exit code.
+GUARD = os.path.join(HOOKS, "git_guard.py")
+
+def exit_code(tool, command):
+    payload = json.dumps({"tool_name": tool, "tool_input": {"command": command},
+                          "cwd": MAIN})
+    r = subprocess.run([sys.executable, "-I", GUARD], input=payload,
+                       capture_output=True, text=True)
+    return r.returncode
+
+DISPATCH = [
+    ("Bash",       S,          2, "Bash stash still blocked"),
+    ("PowerShell", S,          2, "PowerShell stash blocked"),
+    ("PowerShell", S + " list", 0, "PowerShell stash list allowed"),
+    ("PowerShell", "git status", 0, "PowerShell benign git allowed"),
+    ("Read",       S,          0, "non-shell tool untouched"),
+]
+
+dfails = 0
+print()
+for tool, cmd, want, label in DISPATCH:
+    got = exit_code(tool, cmd)
+    ok = got == want
+    dfails += not ok
+    print(("PASS " if ok else "FAIL ") + label.ljust(30)
+          + "exit=" + str(got) + " want=" + str(want))
+print()
+print("DISPATCH FAILURES:", dfails, "of", len(DISPATCH))
+sys.exit(1 if (fails or dfails) else 0)
