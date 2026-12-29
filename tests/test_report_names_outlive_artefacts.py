@@ -100,3 +100,68 @@ def test_regression_a_long_name_still_matches_as_a_substring(install) -> None:
     out, name_map = _bundle("docking aspirin2 and aspirin")
     assert "aspirin" not in out, f"a longer name stopped being redacted inside a word: {out!r}"
     assert name_map["aspirin"] in out
+
+
+# The three real log shapes local_6fc37577 measured, lifted from their LOG_SHAPES
+# rather than invented. They predicted that implementing "whole token" with \b
+# would regress all three, because Python's \b counts "_" as a word character and
+# the name is a PREFIX of a longer token in the real log. Verified standalone:
+# \b leaves all three in the clear, including the one carrying the docking score.
+# The committed rule uses an explicit alphanumeric boundary instead, so "_" is a
+# separator and a digit is not.
+_REAL_SHAPES = (
+    "PLIP profile saved for {name}_prot_2 (score=-8.4)",
+    "GNINA docking {name}_prot_2 -> FXIa (cnn_scoring=rescore)",
+    "protonated structure written to /tmp/temp_{name}_prot_2_FXIa_FXIa_complex_protonated.pdb",
+)
+
+
+def test_the_real_log_shapes_a_short_name_leaked_through(install) -> None:
+    (install / "pdbqt_ligands" / f"{SHORT}.pdbqt").write_text("ATOM\n", encoding="utf-8")
+    from docking_pro.api.report_routes import build_name_map, local_names, pseudonymise
+
+    name_map = build_name_map(local_names())
+    for shape in _REAL_SHAPES:
+        line = shape.format(name=SHORT)
+        out = pseudonymise(line, name_map)
+        assert SHORT not in out, f"a two-character name survived a real log shape: {out!r}"
+
+
+def test_a_short_target_name_is_covered_too(install) -> None:
+    """The floor applied to receptors and stations as well, not only ligands.
+
+    local_6fc37577's correction: a target name is often the thing a lab least
+    wants disclosed, and receptors are globbed the same way.
+    """
+    (install / "proteins" / "raw" / "F2.pdb").write_text("ATOM\n", encoding="utf-8")
+    from docking_pro.api.report_routes import build_name_map, local_names, pseudonymise
+
+    name_map = build_name_map(local_names())
+    assert "F2" in name_map, "a two-character receptor must be discovered"
+    out = pseudonymise("docking aspirin -> F2 (exhaustiveness=8)", name_map)
+    assert "F2" not in out, f"a two-character target name survives: {out!r}"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "KNOWN OVER-REDACTION, accepted rather than fixed (2026-12-29): a ligand "
+        "literally named C1 or N1 matches inside a BARE, unlabelled SMILES, which "
+        "redact_log_text does not catch -- it only redacts a labelled one. "
+        "C1=CC=CC=C1 becomes <ligand-1>=CC=CC=<ligand-1>. That mangles a bundle; "
+        "it does not leak a name, so it is the safe direction. Avoiding it means "
+        "skipping short names inside _is_smiles() regions, which trades a "
+        "readability cost for a leak risk if detection misses, and is the owner's "
+        "call. Raised by local_6fc37577; reproduced here. strict=True: if this "
+        "starts passing somebody has made pseudonymisation SMILES-aware, and this "
+        "marker should go with a note saying so."
+    ),
+)
+def test_a_two_character_name_does_not_mangle_a_bare_smiles(install) -> None:
+    (install / "pdbqt_ligands" / "C1.pdbqt").write_text("ATOM\n", encoding="utf-8")
+    from docking_pro.api.report_routes import build_name_map, local_names, pseudonymise
+
+    name_map = build_name_map(local_names())
+    line = "scored CC(=O)Oc1ccccc1C(=O)O and ring C1=CC=CC=C1 closed"
+    out = pseudonymise(line, name_map)
+    assert "C1=CC=CC=C1" in out, f"a bare SMILES was mangled by a short ligand name: {out!r}"
