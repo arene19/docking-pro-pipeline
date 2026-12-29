@@ -656,7 +656,12 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
   were drawn from the only flags that could not have exposed it**: `--screening` and `--host`
   are exactly the two that wrapper consumes itself, so they are in its text whatever happens
   downstream, and `release.sh` — the red control — has no `$@` at all and parses thirty-one
-  flags of its own. So pick the control from an input of the kind the claim is about: here, a
+  flags of its own. **Sharper, and MASTER 4's own account of it: those two are not merely
+  among the flags that wrapper can see, they are the COMPLETE set** — the only two `case`
+  arms before `*) PASSTHROUGH+=("${arg}")` — so there was no flag it could have drawn from
+  that script that would have exercised the downstream path at all. When every available
+  control is a dud, the shortage is in the sample, and the next bullet is that case in
+  general. So pick the control from an input of the kind the claim is about: here, a
   flag the wrapper does **not** consume. The check now searches the wrapper plus what it
   invokes, resolved from its own text (`python -m <module>` against `src/`, and any
   `scripts/*.py` it names); run both ways over the tree, wrapper-only reports exactly those 4
