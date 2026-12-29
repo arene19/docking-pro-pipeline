@@ -235,6 +235,28 @@ The work had split into two lines that did not share files, so there were two ma
   builds from a worktree today, with nothing from the owner.** *Academic path found by MASTER 4
   and re-derived by MASTER 5; the file's presence, the relative-path sourcing and the silent
   skip were derived here.*
+- **AND THE ANSWER TO ALL OF THAT IS: PAID-TIER PACKS ARE NOT BUILT OR VERIFIED ON THIS MACHINE.
+  STOP RE-DERIVING IT.** Owner decision 2026-12-27 that the Windows box is not the release box,
+  **reaffirmed 2026-12-29 and extended to paid-tier pack verification specifically**, when the
+  owner was given the alternative of making the key lookup location-independent and chose the
+  release box instead. **So the three bullets above describe a constraint with no task behind it.**
+  Concretely, and each of these has cost a chat at least once:
+  - *"No pack has been assembled here with a vendor-signed paid-tier key"* is **expected and
+    correct**, not a defect, not a gap in coverage, and not something to file. Say it that way.
+  - **Do not patch the relative-path lookup.** The `VENDOR_ENV`-or-absolute-path design question
+    the bullet above parks is **closed as won't-fix for this machine** — it exists to let a
+    worktree mint, and no worktree needs to.
+  - **Do not ask the owner for the signing key, the private half, or an exception to work in the
+    main checkout.** All three have been raised; the key was never the blocker, and the owner has
+    now answered the question those requests were really asking.
+  - The **Academic** path still builds from a worktree with nothing from the owner, and Academic
+    is what the professor beta ships, so this closes nothing the beta needs.
+  **The reason this bullet exists at all is that the 2026-12-27 decision was never committed.**
+  It lived in one chat's memory and in no tracked file — verified absent from `origin/main` with a
+  control that found 26 other WSL mentions — and in the eleven days since, four chats reasoned
+  about the signing key from scratch and two of them concluded this machine had no licence key.
+  **An owner decision that is not in the tracked tree is not a decision the next chat can read**,
+  which is this file's whole premise applied to the owner rather than to a peer.
 - **Never `git stash`.** The stack is shared across every worktree.
 - **Merge commits only:** `gh pr merge --merge`. Never squash, never rebase.
 - **Never force-push. Never `--delete-branch`. Never delete a branch.**
