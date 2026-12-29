@@ -89,6 +89,17 @@ def _context_from_manifest(manifest: dict[str, Any], snapshot: dict[str, Any] | 
         "plip_requested": (manifest.get("workflow") or {}).get("plip_requested"),
         "environment": manifest.get("environment") or {},
         **_receptor_prep_record(manifest),
+        # The engine that protonated the receptors, from the run's own record.
+        # The receptor sentence used to be keyed to
+        # ``workflow.physiological_protonation``, which gates LIGAND protonation
+        # and nothing else. None means unrecorded.
+        **_receptor_protonation_record(manifest),
+        # Which scoring engine actually produced the rows, from the run's own
+        # record. The engine sentence used to be re-derived at export time from
+        # ``docking_params.scoring_engine`` plus ``is_feature_enabled``, so one
+        # manifest rendered two different paragraphs depending on the licence
+        # present when the lab clicked export. None means unrecorded.
+        **_scoring_engine_record(manifest),
         "run_id": manifest.get("run_id"),
         "warning_count": len(manifest.get("warnings") or []),
         "status": manifest.get("status"),
@@ -289,6 +300,170 @@ def _receptor_prep_clause(tools: dict[str, str | None] | None, env: dict[str, An
     return text.lstrip()
 
 
+#: The recognised receptor-protonation engines, **best fidelity first**, as
+#: (key, display name). The keys are the values
+#: :attr:`~docking_pro.pipeline.prep_policy.ReceptorPrepRecord.protonation_engine`
+#: can take: ``protein_prep.add_hydrogens_pdbfixer`` sets ``pdbfixer`` on its
+#: normal path and ``openbabel`` in its ``ImportError`` fallback, and nothing
+#: else writes that field.
+#:
+#: This is a **different axis** from :data:`_PREP_TOOLS`, which is the PDBQT
+#: typing toolchain: one run can be typed by Meeko and protonated by OpenBabel,
+#: and the paragraph used to name the first and not the second.
+#:
+#: Derived the same way as :data:`_PREP_TOOLS`, for the same reason: the display
+#: names and the worst-first rank below come from this one declaration, because
+#: two hand-maintained dicts over one key set is how the prep clause once
+#: produced a ``KeyError`` inside an export a user triggers.
+_PROTONATION_ENGINES: tuple[tuple[str, str], ...] = (
+    ("pdbfixer", "PDBFixer"),
+    ("openbabel", "OpenBabel"),
+)
+
+#: Display names. Derived -- never maintain in parallel with the rank below.
+_PROTONATION_ENGINE_NAMES: dict[str, str] = dict(_PROTONATION_ENGINES)
+
+#: Worst fidelity first, for the per-target list. A position in this list is a
+#: fidelity claim, so an engine absent from it must never reach it.
+_PROTONATION_WORST_FIRST: dict[str, int] = {
+    key: index for index, (key, _) in enumerate(reversed(_PROTONATION_ENGINES))
+}
+
+#: What the OpenBabel fallback costs, in the words its own run warning uses.
+#: Stated wherever that engine is named, because it is the whole reason the
+#: engine is worth a sentence: PDBFixer rebuilds missing residues and
+#: side-chain atoms before adding hydrogens and the fallback does not, so two
+#: runs that differ only here are two different structures.
+_OPENBABEL_PROTONATION_CONSEQUENCE = (
+    "missing residues and side-chain atoms were not rebuilt; treat binding-site "
+    "geometry, and the affinities computed from it, with extra caution"
+)
+
+
+def _receptor_protonation_record(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Which engine the run recorded as having added each receptor's hydrogens.
+
+    ``manifest.receptor_prep.<target>.preparation`` is
+    :meth:`~docking_pro.pipeline.prep_policy.ReceptorPrepRecord.as_dict`, built
+    by ``orchestrator._prepare_receptor_conformer`` and carried to the manifest
+    by ``_summarize_receptor_prep``; ``protonation_engine`` is the engine that
+    ran. ``_receptor_prep_record`` beside this one reads ``entry["tool"]``, the
+    PDBQT typing toolchain, and nothing else -- so the outcome was already in
+    the manifest the paragraph is built from, one key away from the clause that
+    ignored it.
+
+    ``None`` when the manifest has no ``receptor_prep`` block at all. Per target
+    ``None`` when that target recorded no ``preparation`` -- a run prepared
+    without an explicit policy writes none (``ReceptorPrepResult.preparation``
+    stays empty), and a receptor served from a prep cache written before the
+    sidecar carried it cannot answer either. **The target is kept**, for the
+    same reason ``_receptor_prep_record`` keeps one with no ``tool``: a sentence
+    naming the engine for *some* of the receptors while reading as though it
+    covered them all is the shape of the defect, not the fix.
+
+    For an ensemble, ``_summarize_receptor_prep`` records the first member's
+    ``preparation`` for the whole target, because members share one prep policy.
+    That is the granularity available here, and the clause below says nothing
+    per member.
+    """
+    prep = manifest.get("receptor_prep")
+    if not isinstance(prep, dict) or not prep:
+        return {"receptor_protonation_engines": None}
+    engines: dict[str, str | None] = {}
+    for target, entry in prep.items():
+        preparation = entry.get("preparation") if isinstance(entry, dict) else None
+        engine = preparation.get("protonation_engine") if isinstance(preparation, dict) else None
+        engine = str(engine).strip().lower() if engine else ""
+        engines[str(target)] = engine or None
+    return {"receptor_protonation_engines": engines or None}
+
+
+def _receptor_protonation_clause(engines: dict[str, str | None] | None) -> str:
+    """Name the engine that protonated the receptors, or say it was not recorded.
+
+    This sentence replaces *"Receptor structures were prepared with
+    protonation"*, which was appended whenever ``workflow`` carried a truthy
+    ``physiological_protonation``. That key gates **ligand** protonation and
+    nothing else: it is read by ``LigandPrepPolicy.from_config`` and by the
+    orchestrator's ligand expansion, ``ReceptorPrepPolicy`` has no protonation
+    field, and ``_prepare_receptor_conformer`` calls ``add_hydrogens_pdbfixer``
+    with no condition on it. So the old sentence was wrong twice over: it went
+    silent, with the flag off, about receptors that were protonated anyway, and
+    with the flag on it read **character for character the same** whether
+    PDBFixer protonated them or the ``ImportError`` fallback did it with
+    OpenBabel -- the case whose own run warning says missing residues and atoms
+    were not rebuilt, in the paragraph this product builds to be pasted into a
+    paper.
+
+    Three kinds of entry, kept apart exactly as :func:`_receptor_prep_clause`
+    keeps them. A **recognised** engine is named and, below PDBFixer, carries
+    its consequence. An **unrecognised** value is reported verbatim and carries
+    none, because this function cannot know what an engine it has never heard
+    of rebuilds. An entry with **no engine recorded** is reported as such.
+
+    The pH is deliberately not stated. The record carries one, but it is
+    ``policy.ph`` -- the configured value -- and this clause exists because a
+    configured value is not an outcome.
+    """
+    if engines is None:
+        return (
+            "The receptor protonation engine was not recorded for this run, so this "
+            "paragraph cannot say which tool added the receptor hydrogens, nor whether "
+            "missing residues and side-chain atoms were rebuilt."
+        )
+    recognised = {e for e in engines.values() if e in _PROTONATION_ENGINE_NAMES}
+    unrecognised = sorted({e for e in engines.values() if e and e not in _PROTONATION_ENGINE_NAMES})
+    unrecorded = sorted(target for target, engine in engines.items() if engine is None)
+    openbabel_targets = sorted(t for t, engine in engines.items() if engine == "openbabel")
+
+    if len(set(engines.values())) == 1 and not unrecorded:
+        only = next(iter(set(engines.values())))
+        named = _PROTONATION_ENGINE_NAMES.get(only)
+        if named is None:
+            return (
+                f"The run records the receptor protonation engine as {only!r}, which this "
+                "report cannot characterise, so nothing is stated here about whether "
+                "missing residues and side-chain atoms were rebuilt."
+            )
+        if only == "openbabel":
+            return (
+                "Receptor hydrogens were added with OpenBabel rather than PDBFixer, so "
+                f"{_OPENBABEL_PROTONATION_CONSEQUENCE}."
+            )
+        return f"Receptor hydrogens were added with {named}."
+
+    # Worst fidelity first among the engines this code can rank, so a reader
+    # scanning one sentence meets the weakest receptor first. Unrecognised
+    # engines are NOT in this list: in a worst-first ordering a position is a
+    # fidelity claim, and they get their own clause below where no neighbour
+    # implies a rank. The subscript cannot raise -- both maps are derived from
+    # one declaration, so the filter's key set IS the rank's.
+    known = sorted(
+        ((t, engine) for t, engine in engines.items() if engine in _PROTONATION_ENGINE_NAMES),
+        key=lambda kv: (_PROTONATION_WORST_FIRST[kv[1]], kv[0]),
+    )
+    parts = [f"{_PROTONATION_ENGINE_NAMES[engine]} for {target}" for target, engine in known]
+    text = (
+        "Receptor protonation differed by target: " + "; ".join(parts) + "."
+        if parts
+        else ""
+    )
+    for value in unrecognised:
+        targets = sorted(t for t, engine in engines.items() if engine == value)
+        text += (
+            f" For {_join(targets)} the recorded protonation engine is {value!r}, which "
+            "this report cannot characterise."
+        )
+    if unrecorded:
+        text += f" No protonation engine is recorded for {_join(unrecorded)}."
+    if "openbabel" in recognised:
+        text += (
+            f" For {_join(openbabel_targets)} "
+            f"{_OPENBABEL_PROTONATION_CONSEQUENCE}."
+        )
+    return text.lstrip()
+
+
 def _tautomer_record(manifest: dict[str, Any]) -> dict[str, Any]:
     """What the run recorded about tautomer enumeration.
 
@@ -365,9 +540,12 @@ def _context_from_config(config: dict[str, Any]) -> dict[str, Any]:
         "ligand_count": len(config.get("ligands") or {}),
         "workflow": config.get("workflow") or {},
         "environment": {},
-        # No run, so no receptor was typed by anything. The clause must not read
-        # this as "a run that did not record it" -- see _receptor_prep_clause.
+        # No run, so no receptor was typed or protonated by anything, and no
+        # scoring engine produced a row. The clauses must not read these as "a
+        # run that did not record it" -- see _receptor_prep_clause.
         "receptor_prep_tools": None,
+        "receptor_protonation_engines": None,
+        "scoring_engines_used": None,
         "run_id": None,
         "warning_count": 0,
         # No run, so nothing ran: a config alone can never evidence a filter.
@@ -441,11 +619,45 @@ def _gnina_clause(cnn_scoring: Any) -> str:
     )
 
 
-def _resolve_scoring_engine(dock_params: dict[str, Any]) -> str | None:
-    """The engine this install would actually use, or ``None`` when unrecorded.
+def _scoring_engine_record(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Which scoring engines actually produced this run's rows.
 
-    A GNINA request on a tier without ``Feature.GNINA`` resolves to Vina,
-    because that is what the run does.
+    ``outputs.scoring_engines_used`` is written by
+    :func:`~docking_pro.workflow.run_manager.build_run_manifest` from the
+    ``scoring_engine`` column of the run's own result rows -- the column
+    ``docking_engine`` declares in its canonical screening schema and every
+    engine stamps on what it produced (``gnina_engine`` writes ``gnina``,
+    ``covalent_engine`` writes ``vina_covalent``, the Vina path writes the
+    resolved ``sf_name``). That column is the per-pose record of what ran; it is
+    not reachable from :func:`build_methods_paragraph`, whose inputs are a
+    config and a run id, so it is aggregated into the manifest at the one place
+    that holds both the rows and the manifest -- and read back here.
+
+    ``None`` when the manifest carries no such record: every run that predates
+    this key, and any run that produced no rows at all. The clause reports that
+    as unrecorded rather than re-deriving an answer.
+
+    ``outputs.ligand_score_column`` is deliberately **not** used as a second
+    source. A CNN affinity column does prove GNINA rescored, but its absence
+    proves nothing, so it could only ever confirm one engine -- and a sentence
+    standing on two different kinds of evidence cannot be read as one claim.
+    """
+    outputs = manifest.get("outputs") or {}
+    engines = outputs.get("scoring_engines_used")
+    if not isinstance(engines, list):
+        return {"scoring_engines_used": None}
+    cleaned = sorted({str(value).strip().lower() for value in engines if str(value).strip()})
+    return {"scoring_engines_used": cleaned or None}
+
+
+def _configured_scoring_engine(dock_params: dict[str, Any]) -> str | None:
+    """The engine this install would use for this configuration, or ``None``.
+
+    The tier gate belongs **here and nowhere else**. This answers "what would
+    happen if this configuration were run on this machine now", which is the
+    question a configured-settings paragraph is asking, and it is exactly the
+    wrong question to ask about a run that already happened: see
+    :func:`_engine_clause`.
     """
     if "scoring_engine" not in dock_params:
         return None
@@ -455,15 +667,66 @@ def _resolve_scoring_engine(dock_params: dict[str, Any]) -> str | None:
     return scoring_engine
 
 
-def _engine_clause(dock_params: dict[str, Any]) -> str:
-    scoring_engine = _resolve_scoring_engine(dock_params)
-    if scoring_engine is None:
-        return "Molecular docking was performed with the Arene Docking pipeline."
+def _engine_clause(dock_params: dict[str, Any], engines_used: list[str] | None = None) -> str:
+    """Name the engine that produced the scores, from what the run recorded.
+
+    ``engines_used`` is ``manifest.outputs.scoring_engines_used``; ``None``
+    means the run did not record it, and the clause then names the *configured*
+    engine as a configuration and says the outcome is unrecorded.
+
+    This clause used to read ``docking_params.scoring_engine`` -- the request --
+    and resolve the licence **at export time** through
+    ``get_tier_manager().is_feature_enabled(Feature.GNINA)``. One manifest
+    therefore rendered two different methods paragraphs, and it does not take a
+    lapsed key to flip it: ``DOCKING_PRO_FORCE_DOWNGRADE`` is checked before any
+    key is read and returns Academic outright, and ``license_manager`` describes
+    it as the variable support sets to pin an install to Academic. So a screen
+    that really did run on GNINA, re-exported after support set that variable,
+    printed "Molecular docking was performed with AutoDock Vina" into the
+    paragraph this product builds to be pasted into a paper -- while
+    ``report_export``, in this same package, prefers the row's own
+    ``scoring_engine`` with no tier gate, so the table beside it said ``gnina``.
+
+    This module's own ``_receptor_prep_record`` docstring already states the
+    principle: reconstructing what a run did from what resolves *now* "would
+    answer a different question -- what this machine could do today, not what
+    that run did". Licence instead of PATH, same error.
+    """
+    engines = [engine for engine in (engines_used or []) if engine]
+    if not engines:
+        return _unrecorded_engine_clause(dock_params)
+    if len(engines) > 1:
+        joined = ", ".join(sorted(engines))
+        return (
+            f"Molecular docking was performed with more than one scoring function "
+            f"({joined}); the Scoring_Engine column of the exported table records which "
+            f"produced each reported score."
+        )
+    scoring_engine = engines[0]
     if scoring_engine == "gnina":
         return _gnina_clause(dock_params.get("cnn_scoring"))
     if scoring_engine == "vina":
         return "Molecular docking was performed with AutoDock Vina using the Arene Docking pipeline."
     return f"Molecular docking was performed with scoring engine '{scoring_engine}'."
+
+
+def _unrecorded_engine_clause(dock_params: dict[str, Any]) -> str:
+    """The engine sentence for a run whose manifest records no engine outcome.
+
+    It names the configured engine as a *configuration* and says plainly that
+    the outcome was not recorded, rather than going silent or re-deriving one
+    from today's licence. The CNN-rescoring parenthetical is never attached
+    here: with no record that GNINA ran at all, the mode it was configured with
+    cannot evidence a rescoring that may not have happened.
+    """
+    if "scoring_engine" not in dock_params:
+        return "Molecular docking was performed with the Arene Docking pipeline."
+    configured = str(dock_params["scoring_engine"]).lower()
+    named = {"vina": "AutoDock Vina", "gnina": "GNINA"}.get(configured, f"'{configured}'")
+    return (
+        f"{named} was the configured scoring engine; this run did not record which "
+        f"engine produced the reported scores."
+    )
 
 
 def _search_clause(dock_params: dict[str, Any]) -> str:
@@ -497,12 +760,16 @@ def _conformer_clause(dock_params: dict[str, Any]) -> str:
     return clause + "."
 
 
-def _receptor_clause(receptors: dict[str, Any], workflow: dict[str, Any]) -> str:
+def _receptor_clause(receptors: dict[str, Any]) -> str:
+    """The grid-box half of the receptor description, from receptor config.
+
+    It takes no ``workflow``, deliberately. The protonation half that used to
+    live here read ``workflow.physiological_protonation`` -- a LIGAND key -- and
+    is now :func:`_receptor_protonation_clause`, keyed to the run's own record.
+    Leaving an unused ``workflow`` argument in this signature would leave the
+    obvious place to put that read back.
+    """
     parts: list[str] = []
-    # Only claim receptor protonation when workflow explicitly enabled it —
-    # presence of receptor metadata alone is not evidence of prep (BETA-SCI-019).
-    if workflow.get("physiological_protonation"):
-        parts.append("Receptor structures were prepared with protonation")
     uses_native_box = any(
         info.get("native_ligand_resname")
         or info.get("box_center")
@@ -717,7 +984,7 @@ def _configured_engine_text(dock_params: dict[str, Any]) -> str:
     ``cnn_scoring: none`` is named for what it is -- but in the configured
     voice, because no run has happened.
     """
-    scoring_engine = _resolve_scoring_engine(dock_params)
+    scoring_engine = _configured_scoring_engine(dock_params)
     if scoring_engine is None:
         return ""
     if scoring_engine == "vina":
@@ -812,9 +1079,14 @@ def _configured_settings_sentences(
     if prep_bits:
         sentences.append("Configured ligand preparation: " + "; ".join(prep_bits) + ".")
 
+    # No "protonation" bit here either. Nothing in the configuration governs
+    # receptor protonation -- ``physiological_protonation`` is a ligand key and
+    # ``ReceptorPrepPolicy`` has no protonation field -- so listing it as a
+    # configured receptor-prep choice told the reader that turning that switch
+    # off would stop the receptors being protonated, which is not true of this
+    # pipeline. The run voice names the engine the run recorded; the configured
+    # voice has nothing to name.
     receptor_bits: list[str] = []
-    if workflow.get("physiological_protonation"):
-        receptor_bits.append("protonation")
     if any(
         info.get("native_ligand_resname")
         or info.get("box_center")
@@ -846,7 +1118,7 @@ def _run_sentences(ctx: dict[str, Any], *, collapse_by_parent: bool | None) -> l
     workflow = ctx["workflow"]
 
     target_text = ", ".join(receptor_names) if receptor_names else "the selected target(s)"
-    sentences = [_engine_clause(dock_params)]
+    sentences = [_engine_clause(dock_params, ctx.get("scoring_engines_used"))]
     if ligand_count:
         sentences.append(f"{ligand_count} compound(s) were docked against {target_text}.")
     search_text = _search_clause(dock_params)
@@ -869,7 +1141,7 @@ def _run_sentences(ctx: dict[str, Any], *, collapse_by_parent: bool | None) -> l
     )
     if ligand_text:
         sentences.append(ligand_text)
-    receptor_text = _receptor_clause(ctx["receptors"], workflow)
+    receptor_text = _receptor_clause(ctx["receptors"])
     if receptor_text:
         sentences.append(receptor_text)
     plip_text = _plip_clause(
@@ -927,6 +1199,14 @@ def build_methods_paragraph(
     # provenance, and it is the thing this clause qualifies: it names what is
     # installed, while this says what the run used.
     if ctx.get("has_run"):
+        # Both receptor-provenance sentences sit here, before Software:, for the
+        # reason stated above: the versions list names what is installed, and
+        # these two name what the run used. Protonation first, because it is
+        # upstream -- the typing toolchain reads a structure the protonation
+        # step produced.
+        sentences.append(
+            _receptor_protonation_clause(ctx.get("receptor_protonation_engines"))
+        )
         sentences.append(_receptor_prep_clause(ctx.get("receptor_prep_tools"), env))
     if tool_bits:
         sentences.append(

@@ -191,6 +191,12 @@ def test_a_real_run_still_reads_in_the_past_tense(monkeypatch, tmp_path) -> None
             },
         },
         "workflow": {"plip_profiled": False},
+        # The run's own record of which engine produced the rows (A3/F2). The
+        # past-tense engine sentence is earned by this, not by the request plus
+        # whatever licence is installed when the pack is built; a manifest
+        # without it is reported as unrecorded, which is what every run merged
+        # before that change gets.
+        "outputs": {"scoring_engines_used": ["vina"]},
     }
     (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     (run_dir / "config_snapshot.yaml").write_text(

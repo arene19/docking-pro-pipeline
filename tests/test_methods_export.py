@@ -365,6 +365,9 @@ def test_no_run_context_claims_nothing_in_the_past_tense(monkeypatch) -> None:
         "ligands were protonated at pH",
         "Ligands were protonated at pH",
         "Receptor structures were prepared with protonation",
+        # The sentence that replaced it (A3/F1) is a run claim too, and the
+        # configured voice must not reach for it either.
+        "Receptor hydrogens were added with",
         "Interaction profiling used PLIP.",
         "Molecular docking was performed",
         "Search exhaustiveness was set to",
@@ -437,10 +440,17 @@ def test_no_run_context_names_the_configured_box_policy(monkeypatch) -> None:
             "workflow": {"physiological_protonation": True},
         }
     ).split("Size-normalised ranking metrics")[0]
+    # No "protonation" in this list any more (A3/F1): nothing in the
+    # configuration governs receptor protonation -- ``physiological_protonation``
+    # is a ligand key and ``ReceptorPrepPolicy`` has no protonation field -- so
+    # listing it here told the reader that turning that switch off would stop
+    # the receptors being protonated. The box policy, which the configuration
+    # genuinely determines, is unchanged.
     assert (
-        "Configured receptor preparation: protonation; grid boxes centered on "
+        "Configured receptor preparation: grid boxes centered on "
         "co-crystal ligands unless manually overridden." in methods
     )
+    assert "Configured receptor preparation: protonation" not in methods
     assert "were centered" not in methods
 
 
