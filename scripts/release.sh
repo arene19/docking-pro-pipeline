@@ -120,6 +120,9 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is not on PATH"
 if [[ -z "${MAINTENANCE_END}" ]]; then
   fail "--maintenance-end=YYYY-MM-DD is required: every paid key this cuts needs an update window"
 fi
+source "$(dirname "$0")/lib/maintenance_window.sh"
+MAINTENANCE_END="$(resolve_maintenance_end "${MAINTENANCE_END}")" || exit 2
+
 if [[ ! "${MAINTENANCE_END}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
    || [[ "$(date -d "${MAINTENANCE_END}" +%Y-%m-%d 2>/dev/null || true)" != "${MAINTENANCE_END}" ]]; then
   fail "--maintenance-end '${MAINTENANCE_END}' is not a real calendar date (YYYY-MM-DD)"

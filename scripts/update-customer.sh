@@ -62,6 +62,9 @@ if [[ "${ALL_TIERS}" -eq 1 || "${CUSTOMER_TIER}" != "academic" ]]; then
     echo "  Nothing has been changed. Re-run with, for example, --maintenance-end=2028-01-31" >&2
     exit 2
   fi
+  source "$(dirname "$0")/lib/maintenance_window.sh"
+  MAINTENANCE_END="$(resolve_maintenance_end "${MAINTENANCE_END}")" || exit 2
+
   if [[ ! "${MAINTENANCE_END}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
     echo "[update-customer] ERROR: --maintenance-end must be YYYY-MM-DD, got '${MAINTENANCE_END}'" >&2
     echo "  Nothing has been changed." >&2

@@ -13,6 +13,35 @@ Nothing in this file is customer-facing. `docs/CUSTOMER_INSTALL.md` is.
 
 ---
 
+## The maintenance window: twelve months from issue
+
+**The house standard is twelve months of updates from the day a key is issued.**
+Pass `--maintenance-end=+12m` (or `+12m` as the second argument to
+`generate-customer-license.sh`) and the date is computed for you, announced, and
+then validated exactly as a typed date is.
+
+Why twelve months, and why it is safe to standardise on it:
+
+* It is what comparable lab software does -- a perpetual licence plus a year of
+  included updates, renewable. A buyer recognises the shape without explanation.
+* **The tier is perpetual and the window is not.** A key whose window has ended
+  keeps running, at its licensed tier, for ever; it simply cannot install a
+  release cut after that date. `resolve_tier()` grants a tier from a signature
+  alone and the date governs the maintenance window only -- so a lapsed window
+  can never take a lab's software away, which is what makes a one-year window
+  fair to sell to a small lab with no budget for a renewal it forgot.
+* Renewal costs one script run and no account, which keeps it cheap to support.
+
+A longer window is a per-customer decision, not a new default: pass the date, or
+`+2y`. There is deliberately **no default at all** -- see PR #189. A window that
+nobody chose is what shipped 75-year keys.
+
+**Not enforced on the pack-update route.** `update-from-pack.bat` and
+`update-from-pack.sh` do not read the licence or the window, so a lab whose
+window has ended can still install a newer pack by hand. The window is honest at
+mint time and unenforced at that door; closing it is an open product decision,
+not an oversight in these scripts.
+
 ## 1. Onboarding a customer
 
 **What they get:** a download link and one file. Nothing else, no per-customer build.

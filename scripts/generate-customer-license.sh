@@ -26,6 +26,9 @@ if [[ -z "${EXPIRY}" ]]; then
   echo "  ${TIER^} features themselves never expire: the tier comes from the signature." >&2
   exit 2
 fi
+source "$(dirname "$0")/lib/maintenance_window.sh"
+EXPIRY="$(resolve_maintenance_end "${EXPIRY}")" || exit 2
+
 if [[ ! "${EXPIRY}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
   echo "[generate-customer-license] ERROR: maintenance end must be YYYY-MM-DD, got '${EXPIRY}'" >&2
   exit 2
