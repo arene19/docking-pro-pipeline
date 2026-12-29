@@ -102,7 +102,9 @@ def run():
         data = json.load(sys.stdin)
     except Exception:
         return 0
-    if data.get("tool_name") != "Bash":
+    # Both shells reach git. The matcher in .claude/settings.json must list
+    # every tool named here, or the hook is never invoked for it at all.
+    if data.get("tool_name") not in ("Bash", "PowerShell"):
         return 0
     cmd = (data.get("tool_input") or {}).get("command") or ""
     bad = violations(cmd, data.get("cwd") or os.getcwd())
