@@ -348,6 +348,9 @@ def build_run_manifest(
             "artifact_dir": str(run_dir),
         },
     }
+    engines_used = _manifest_scoring_engines_used(screening_results)
+    if engines_used:
+        manifest["outputs"]["scoring_engines_used"] = engines_used
     if completed_at:
         manifest["completed_at"] = completed_at
     elif status not in {"in_progress"}:
@@ -402,6 +405,45 @@ def _manifest_execution(config: dict[str, Any]) -> dict[str, Any]:
         }
     except Exception:  # noqa: BLE001 - never fail a run over a manifest field
         return {}
+
+
+#: The result column every engine stamps on the rows it produced. Declared in
+#: ``docking_engine.SCREENING_COLUMNS`` as part of the canonical screening
+#: schema; ``gnina_engine`` writes ``gnina``, ``covalent_engine`` writes
+#: ``vina_covalent``, and the Vina path writes the resolved ``sf_name``.
+SCORING_ENGINE_COLUMN = "scoring_engine"
+
+
+def _manifest_scoring_engines_used(screening_results: dict[str, Any]) -> list[str]:
+    """Which engines actually produced this run's rows.
+
+    The manifest recorded the engine the run was **asked** for
+    (``inputs.docking_params.scoring_engine``) and no outcome at all, so
+    ``export.methods_export`` had nothing to key its engine sentence to and
+    re-derived one at export time from the request plus
+    ``is_feature_enabled(Feature.GNINA)`` -- which made one manifest render two
+    different methods paragraphs depending on the licence present when the lab
+    clicked export, with ``DOCKING_PRO_FORCE_DOWNGRADE`` alone enough to flip
+    it. ``export.report_export`` already preferred this column, ungated, for
+    the table beside that paragraph, so the two could disagree inside one
+    export bundle.
+
+    This is the per-pose column aggregated at the one point that holds both the
+    rows and the manifest. Empty -- so the key is omitted entirely -- for a run
+    that produced no rows, which has no outcome to record; readers treat an
+    absent key as unrecorded rather than as an answer.
+    """
+    engines: set[str] = set()
+    for df in (screening_results or {}).values():
+        if df is None or getattr(df, "empty", True):
+            continue
+        if SCORING_ENGINE_COLUMN not in getattr(df, "columns", []):
+            continue
+        for value in df[SCORING_ENGINE_COLUMN].dropna().unique():
+            token = str(value).strip().lower()
+            if token:
+                engines.add(token)
+    return sorted(engines)
 
 
 def _manifest_score_column(screening_results: dict[str, Any], scoring_engine: Any) -> str:

@@ -1,5 +1,48 @@
 # A3 — the methods paragraph, reviewed clause by clause
 
+> **FIXED 2026-12-29 — both findings, by `local_fa8568ad` on branch
+> `claude/a3-methods-outcome-not-request-c151b2`.** The closing section below still reads
+> "No fix is included here", which was true when it was written; this block is what a later
+> chat needs so that neither finding is re-derived or re-filed. Nothing else in the record
+> is edited.
+>
+> * **F1.** The receptor sentence is now keyed to
+>   `receptor_prep.<target>.preparation.protonation_engine` — the engine the run recorded —
+>   and `_receptor_clause` no longer takes `workflow` at all, so the ligand key cannot be
+>   read there again. The OpenBabel fallback states that missing residues and side-chain
+>   atoms were not rebuilt. The configured voice lost its `protonation` receptor bit:
+>   nothing in the configuration governs receptor protonation, so listing it told the
+>   reader that switch would stop it.
+> * **F2.** `build_run_manifest` writes `outputs.scoring_engines_used` from the
+>   `scoring_engine` column of the run's own rows, and the engine sentence reads that.
+>   `is_feature_enabled` is gone from the run path; the tier gate stays in the
+>   *configured* voice alone, where "what would this install do now" is the question being
+>   asked. A manifest with no such record — every run merged before this change — names the
+>   configured engine as a configuration and says the outcome was not recorded.
+>
+> **The two-licence reproduction this record flagged as unperformed was performed**, and
+> without a minted vendor key: `tests/conftest.py` arms an in-process issuer that turns
+> `DOCKING_PRO_TIER=enterprise` into a real Ed25519-signed key checked by the production
+> verifier, and `DOCKING_PRO_FORCE_DOWNGRADE=1` beside it takes the tier away before any
+> key is read. Both renderings therefore go through the real `TierManager`, not a
+> substituted `get_tier_manager`. On `origin/main` the two differed, printing
+> *"Molecular docking was performed with AutoDock Vina"* and *"Molecular docking used GNINA
+> with CNN scoring mode 'rescore'"* for one manifest; they are now equal. **What is still
+> not done: a run on a customer's own vendor-signed key**, which needs the private half in
+> `vendor.env` and is owner-only.
+>
+> **Negative results.** No field export was examined, so neither finding is reported as a
+> defect closed in the field: both were reproduced from constructed manifests and, for F2,
+> from a real two-tier render on this machine. No container leg and no CI (Actions billing
+> is off until 2027-01-01). `tests/test_orchestrator_post_dock_hbond.py` contributes **7
+> setup errors** that are **not** this diff: they are a `UnicodeDecodeError` on byte `0x97`
+> inside `create_station`, identical on `origin/main` (1 passed, 7 errors) and on this
+> branch (1 passed, 7 errors), and three of the seven are named in `BASELINE_AUDIT.md`
+> (the other four are tests added after that 2026-12-21 list, failing at the same fixture
+> line). **Reading probe 2's new output needs care:** both renderings say "GNINA was the
+> configured scoring engine", which is the *unrecorded* voice naming a configuration — the
+> probe's manifest carries no `scoring_engines_used` — and not a claim that GNINA ran.
+
 **Base: `origin/main` at `4a4a616`** (the merge of #224), read and run from a detached
 worktree of that commit, never from the reviewing worktree. **No heavy run was taken**: no
 suite lock, no container, no `docker build`, no pytest leg. Everything below is rendered

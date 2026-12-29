@@ -168,7 +168,11 @@ def build_medchem_methods_block(
 
     parts: list[str] = []
     if has_run:
-        parts.append(_engine_clause(dock_params))
+        # The run's own record of which engine produced the rows, not the
+        # request re-gated against the licence that happens to be installed
+        # when this pack is built. ``_resolve_context`` carries it; a caller
+        # that dropped it would put this block back on the export-time licence.
+        parts.append(_engine_clause(dock_params, ctx.get("scoring_engines_used")))
         search = _search_clause(dock_params)
         if search:
             parts.append(search.rstrip("."))

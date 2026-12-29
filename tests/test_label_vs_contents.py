@@ -39,12 +39,27 @@ RESCORING_CLAIM = "AI-augmented rescoring"
 def gnina_licensed(monkeypatch):
     """A tier where ``Feature.GNINA`` is on.
 
-    ``methods_export.py:100-101`` rewrites ``gnina`` to ``vina`` when the
-    feature is off, which is why the clause is already correct on Academic.
-    The exposure is the GPU edition, so that is the tier under test.
+    The tier no longer reaches this clause at all -- see
+    ``_recorded_engine`` below and A3/F2 -- but it is left set because these
+    tests are about what a GNINA *run* claims, and a reader should be able to
+    see at a glance that the licence is not what makes the claim appear.
     """
     monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
     monkeypatch.setattr("docking_pro.export.methods_export.latest_run_id", lambda: None)
+
+
+def _recorded_engine(dock_params: dict) -> list[str] | None:
+    """What a run that did what it was asked would have recorded.
+
+    ``_engine_clause`` takes the engine from ``outputs.scoring_engines_used``,
+    the run's own record, instead of re-deriving it from the request plus the
+    licence resolved at export time (A3/F2). D1 is about the *CNN rescoring*
+    claim, which still keys off the recorded ``cnn_scoring`` mode, so these
+    cases supply the engine record a matching run would carry and go on asking
+    the question they were written to ask.
+    """
+    engine = dock_params.get("scoring_engine")
+    return [str(engine)] if engine else None
 
 
 #: Every GNINA input the audit measured, and whether the CNN actually rescored.
@@ -78,7 +93,7 @@ def test_the_rescoring_claim_tracks_the_cnn_mode(
     written unconditionally at both returns — excluding the string ``"none"``
     from the truthy test alone would still leave three of them wrong.
     """
-    clause = _engine_clause(dock_params)
+    clause = _engine_clause(dock_params, _recorded_engine(dock_params))
     assert (RESCORING_CLAIM in clause) is rescoring_ran, clause
 
 
@@ -87,7 +102,8 @@ def test_the_whole_d1_matrix_at_once(gnina_licensed) -> None:
     claiming = [
         label
         for label, params, _ in D1_MATRIX
-        if params.get("scoring_engine") == "gnina" and RESCORING_CLAIM in _engine_clause(params)
+        if params.get("scoring_engine") == "gnina"
+        and RESCORING_CLAIM in _engine_clause(params, _recorded_engine(params))
     ]
     assert claiming == [
         "cnn_scoring='rescore'",
@@ -102,7 +118,7 @@ def test_cnn_scoring_none_says_the_score_is_vinas(gnina_licensed) -> None:
     A methods paragraph that just drops the clause leaves the reader to assume
     the default.  ``cnn_scoring: none`` is a positive fact about the run.
     """
-    clause = _engine_clause({"scoring_engine": "gnina", "cnn_scoring": "none"})
+    clause = _engine_clause({"scoring_engine": "gnina", "cnn_scoring": "none"}, ["gnina"])
     assert "none" in clause
     assert "Vina" in clause
     assert RESCORING_CLAIM not in clause
@@ -110,7 +126,7 @@ def test_cnn_scoring_none_says_the_score_is_vinas(gnina_licensed) -> None:
 
 def test_an_unrecorded_cnn_mode_claims_nothing_either_way(gnina_licensed) -> None:
     """Silence in the manifest is not evidence of rescoring, nor of its absence."""
-    clause = _engine_clause({"scoring_engine": "gnina"})
+    clause = _engine_clause({"scoring_engine": "gnina"}, ["gnina"])
     assert "GNINA" in clause
     assert RESCORING_CLAIM not in clause
     assert "not record" in clause
@@ -118,7 +134,7 @@ def test_an_unrecorded_cnn_mode_claims_nothing_either_way(gnina_licensed) -> Non
 
 def test_an_unknown_cnn_mode_fails_closed(gnina_licensed) -> None:
     """A mode this module does not know is never upgraded into a claim."""
-    clause = _engine_clause({"scoring_engine": "gnina", "cnn_scoring": "teleport"})
+    clause = _engine_clause({"scoring_engine": "gnina", "cnn_scoring": "teleport"}, ["gnina"])
     assert RESCORING_CLAIM not in clause
 
 
@@ -134,13 +150,34 @@ def test_the_rescoring_mode_set_has_not_drifted_from_the_engine() -> None:
     assert CNN_RESCORING_MODES | {"none"} == CNN_SCORING_MODES
 
 
-def test_an_unlicensed_tier_was_already_correct(monkeypatch) -> None:
-    """The pre-existing ``gnina`` -> ``vina`` rewrite, pinned so it cannot be lost."""
-    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
+def test_the_tier_at_export_time_does_not_touch_the_engine_sentence(monkeypatch) -> None:
+    """Retires ``test_an_unlicensed_tier_was_already_correct``, which pinned a defect.
+
+    That test asserted the ``gnina`` -> ``vina`` rewrite this clause performed
+    when ``Feature.GNINA`` was off at export, "pinned so it cannot be lost".
+    The rewrite was correct about one thing -- a GNINA request an Academic run
+    would refuse is not a GNINA run -- and wrong about which question it was
+    answering: it resolved the licence at **export** time, so one manifest
+    rendered two different methods paragraphs, and
+    ``DOCKING_PRO_FORCE_DOWNGRADE`` alone was enough to make a run that really
+    used GNINA print AutoDock Vina into a paragraph built to be pasted into a
+    paper (A3/F2, and ``tests/test_methods_engine_is_the_run_not_the_licence.py``).
+
+    The behaviour it was guarding against losing -- the pipeline refusing GNINA
+    on a tier that does not license it -- is a run-time gate and still exists in
+    ``dry_run``, which errors on exactly that configuration. What is retired is
+    the idea that the export can reconstruct it afterwards.
+    """
     monkeypatch.setattr("docking_pro.export.methods_export.latest_run_id", lambda: None)
-    clause = _engine_clause({"scoring_engine": "gnina", "cnn_scoring": "rescore"})
-    assert RESCORING_CLAIM not in clause
-    assert "AutoDock Vina" in clause
+    params = {"scoring_engine": "gnina", "cnn_scoring": "rescore"}
+    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
+    on_academic = _engine_clause(params, ["gnina"])
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    on_enterprise = _engine_clause(params, ["gnina"])
+    assert on_academic == on_enterprise
+    assert RESCORING_CLAIM in on_academic
+    # Control: the clause can still say Vina -- when the run recorded Vina.
+    assert "AutoDock Vina" in _engine_clause(params, ["vina"])
 
 
 # ---------------------------------------------------------------------------
