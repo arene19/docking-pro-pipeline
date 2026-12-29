@@ -1,4 +1,4 @@
-> **This is a rebuild, produced 2026-12-29 against `origin/main` @ `8b2fd41` (210 merged PRs).**
+> **This is a rebuild, produced 2026-12-29 against `origin/main` @ `8e6a866` (213 merged PRs).**
 > It replaces the 2026-12-21 snapshot, which is kept verbatim in §7 so the two are comparable
 > without digging in git history. Agenda item **A6**.
 >
@@ -11,9 +11,11 @@
 
 Derived from `docs/reviews/00-summary.md` (the roll-up's own §2 tables, which is where the 159
 and the 7/70/82 split come from), the 16 area files, and every PR body in the repository
-(`gh pr list --state all --limit 400`). Re-derived unchanged at two tips, `ae0ae61` and
-`8b2fd41`, an hour apart and 7 merges apart: **every count and every column below is identical
-at both.** Quote the structure; re-run the totals (agenda §8d).
+(`gh pr list --state all --limit 400`). Re-derived unchanged at three tips — `ae0ae61`,
+`8b2fd41` and `8e6a866`, spanning 12 merges while this was being written: **every count and
+every column below is identical at all three**, except the merged-PR total itself, which rises
+with every merge and is quoted with its tip wherever it appears. Quote the structure; re-run the
+totals (agenda §8d).
 
 **Method, unchanged from the snapshot because it is sound.** A PR "claims" a finding only where
 its body says it fixes or closes it. A bare mention is not a claim — this matters more now than
@@ -74,8 +76,9 @@ nothing about whether its commit is in the tree you are running — and #1–#34
 range the snapshot covered.
 
 ```
-210 merged PRs → 209 merge commits are ancestors of origin/main, 1 is not.
+At 8e6a866: 213 merged PRs → 212 merge commits are ancestors of origin/main, 1 is not.
 The one that is not is #1 (681c91a), which claims no finding.
+(At 8b2fd41 it was 210 → 209 + the same #1; at ae0ae61, 201 → 200 + the same #1.)
 ```
 
 Run with `git rev-parse --verify` on each ref first (a missing ref makes `--is-ancestor` fail in
@@ -178,8 +181,17 @@ Its eight findings — the snapshot's whole "no PR at all" medium list — lande
 PRs #41–#51 instead. A reader looking for plan-PR 20 finds nothing and should not conclude the
 work is missing.
 
-**No PR numbered above #187 cites any of the 159.** The 23 merges since (including MASTER 4's
-#188 and #189) are licensing, compliance and tooling work that names no area finding.
+**No PR numbered above #187 cites any of the 159.** The 26 merges since (including MASTER 4's
+#188 and #189, both now merged) are licensing, compliance and tooling work that names no area
+finding.
+
+**`gh pr list` cannot see a branch with no PR, so neither can any claim map built from PR
+bodies.** `git ls-remote --heads origin` was enumerated for this reason: one real branch has no
+PR — `claude/bold-greider-915b1b`, one commit ahead of main, which agenda A11 records as
+abandoned. Its commit message cites **no** finding id, so it changes nothing here. (CLAUDE.md
+separately records that the same message's past-tense claim about `MAX_SCREENING_WORKERS`
+describes a symbol that does not exist in `src/` on main at all — a reason not to mine it for
+dispositions.)
 
 ## 4. Per-area disposition, and each area's own limit
 
