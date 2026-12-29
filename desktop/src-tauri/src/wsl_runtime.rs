@@ -222,12 +222,15 @@ fn code_for_wsl_failure(out: &CmdOutput) -> &'static str {
         // command (in every language) and then waits for a key.
         "--install",
     ];
-    const BLOCKED: &[&str] = &["ERROR_ACCESS_DISABLED_BY_POLICY", "E_ACCESSDENIED"];
+    const BLOCKED: &[&str] = &["ERROR_ACCESS_DISABLED_BY_POLICY"];
     const MISSING: &[&str] =
         &["WSL_E_DISTRO_NOT_FOUND", "ERROR_FILE_NOT_FOUND", "ERROR_PATH_NOT_FOUND"];
     let text = out.all();
     let has = |names: &[&str]| names.iter().any(|name| text.contains(name));
-    if has(BLOCKED) {
+    // Denied while attaching a disk (`.../MountVhd/HCS/E_ACCESSDENIED`) is a
+    // locked or misowned disk file, which is not IT's doing.
+    let denied = text.contains("E_ACCESSDENIED") && !text.contains("/Mount");
+    if has(BLOCKED) || denied {
         "E1021"
     } else if has(MISSING) {
         "E1022"
@@ -297,8 +300,10 @@ fn list_distros(host: &dyn Host, running_only: bool) -> Result<Vec<String>, Aren
         return Ok(names(&out.stdout));
     }
     // "You have no distributions" and "none are running" are answers, not
-    // failures, and wsl.exe exits non-zero for the first.
-    if out.all().contains("WSL_E_DEFAULT_DISTRO_NOT_FOUND") || (running_only && out.code.is_some()) {
+    // failures. A real failure names itself ("Error code: Wsl/..."), in every
+    // language; "none are running" does not.
+    let none_running = running_only && out.code.is_some() && !out.all().contains("Wsl/");
+    if out.all().contains("WSL_E_DEFAULT_DISTRO_NOT_FOUND") || none_running {
         return Ok(Vec::new());
     }
     Err(wsl_failure("wsl --list", &out))
@@ -380,6 +385,11 @@ pub fn start(
         .wsl(&in_distro(distro, &[SERVE, "--status"]), BOOT_TIMEOUT)
         .map_err(|e| launch_failure(&e))?
         .ok();
+    // The checks above can take seconds. Until serve is started nothing is
+    // marked as ours, so a window closed by now quit without being asked.
+    if cancelled() {
+        return Err(StartFailure::Cancelled);
+    }
     let mut child = None;
     if already_serving {
         host.log(&format!("{distro} is already serving; attaching to it"));
@@ -395,31 +405,32 @@ pub fn start(
         host.log(&format!("started serve in {distro} (runtime {version})"));
     }
 
-    match wait_for_health(host, distro, child, status, shutdown) {
-        Ok(()) => Ok(()),
-        // Leave a cancelled start running: the quit dialog has already asked.
-        Err(StartFailure::Cancelled) => Err(StartFailure::Cancelled),
-        Err(failure) => {
-            // Never leave a half-started runtime behind an error: "Try again"
-            // has to begin from nothing.
-            match stop(host, distro) {
-                Ok(()) => owns_service.store(false, Ordering::SeqCst),
-                Err(e) => host.log(&format!("could not stop {distro} after the failure: {e}")),
-            }
-            Err(failure)
+    let mut may_be_working = false;
+    let result = wait_for_health(host, distro, child, status, shutdown, &mut may_be_working);
+    // Clean up only what this call started and what is certainly no use. One
+    // that was already there can be hours into a job; one that is slow, or
+    // healthy but unreachable, is what "Try again" should find and attach to.
+    // Both stay marked as ours, so closing the window offers to stop them.
+    // A cancelled start is left alone: the quit dialog has already asked.
+    if matches!(result, Err(StartFailure::Coded(_))) && !already_serving && !may_be_working {
+        match stop(host, distro) {
+            Ok(()) => owns_service.store(false, Ordering::SeqCst),
+            Err(e) => host.log(&format!("could not stop {distro} after the failure: {e}")),
         }
     }
+    result
 }
 
 fn wait_for_free_port(host: &dyn Host, shutdown: &AtomicBool) -> Result<(), StartFailure> {
     let deadline = host.now() + PORT_RELEASE;
     loop {
+        // Before the verdict, not after: looking takes about two seconds.
         let state = host.port();
-        if state == PortState::Free {
-            return Ok(());
-        }
         if shutdown.load(Ordering::SeqCst) {
             return Err(StartFailure::Cancelled);
+        }
+        if state == PortState::Free {
+            return Ok(());
         }
         if host.now() >= deadline {
             return Err(port_taken(host, &state).into());
@@ -440,12 +451,14 @@ fn port_taken(host: &dyn Host, state: &PortState) -> AreneError {
     AreneError::new("E1009", Some(format!("port {API_PORT} is held by {owner}; answering: {what}")))
 }
 
+/// `may_be_working` is set when the failure does not mean the API is broken.
 fn wait_for_health(
     host: &dyn Host,
     distro: &str,
     mut child: Option<Box<dyn ServeChild>>,
     status: &dyn Fn(&str),
     shutdown: &AtomicBool,
+    may_be_working: &mut bool,
 ) -> Result<(), StartFailure> {
     let started = host.now();
     let limit = HEALTH_TIMEOUT.as_secs();
@@ -484,6 +497,7 @@ fn wait_for_health(
         host.sleep(Duration::from_secs(1));
     }
 
+    *may_be_working = true;
     // Is it the API that is not up, or Windows that cannot reach it? Only
     // asking from inside tells them apart, and the two need different people.
     const INSIDE: &str = "import sys,urllib.request as u;\
@@ -543,11 +557,17 @@ pub fn stop(host: &dyn Host, distro: &str) -> Result<(), String> {
 pub fn ensure_api_key(data_dir: &Path) -> Result<bool, String> {
     const KEY: &str = "DOCKING_PRO_API_KEY";
     let path = data_dir.join(".env");
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(format!(".env could not be read: {e}")),
     };
+    // Old Notepad's "Unicode". Appending plain text to it would garble it.
+    if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
+        return Err(".env is saved as UTF-16; save it again as UTF-8".to_string());
+    }
+    // Only looked at, never written back, so an accent saved as ANSI is fine.
+    let text = String::from_utf8_lossy(&bytes);
     let present = text.trim_start_matches('\u{feff}').lines().any(|line| {
         let line = line.trim();
         line.strip_prefix("export ")
@@ -588,17 +608,33 @@ pub fn log_dir(data_dir: &Path) -> PathBuf {
 pub struct WindowsHost {
     logs: PathBuf,
     epoch: Instant,
+    cancel: Option<&'static AtomicBool>,
 }
 
 impl WindowsHost {
     pub fn new(data_dir: &Path) -> Self {
         let mut logs = log_dir(data_dir);
-        // A data folder that has gone away is exactly when the log matters.
-        if !data_dir.is_dir() || fs::create_dir_all(&logs).is_err() {
+        // A data folder that has gone away or turned read-only is exactly when
+        // the log matters; serve then reports the folder itself, as E1024.
+        let writable = |name: &str| {
+            OpenOptions::new().create(true).append(true).open(logs.join(name)).is_ok()
+        };
+        if !data_dir.is_dir()
+            || fs::create_dir_all(&logs).is_err()
+            || !writable("launch.log")
+            || !writable("serve.log")
+        {
             logs = std::env::temp_dir().join("AreneDocking-logs");
             let _ = fs::create_dir_all(&logs);
         }
-        WindowsHost { logs, epoch: Instant::now() }
+        WindowsHost { logs, epoch: Instant::now(), cancel: None }
+    }
+
+    /// Give up on a `wsl.exe` call once `cancel` is set, so closing the window
+    /// during start-up does not wait out a slow distro boot.
+    pub fn cancelled_by(mut self, cancel: &'static AtomicBool) -> Self {
+        self.cancel = Some(cancel);
+        self
     }
 
     pub fn logs(&self) -> &Path {
@@ -687,7 +723,11 @@ fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
 }
 
 /// Run to completion or to `timeout`, whichever is first, never longer.
-fn run_with_deadline(mut cmd: Command, timeout: Duration) -> Result<CmdOutput, LaunchError> {
+fn run_with_deadline(
+    mut cmd: Command,
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+) -> Result<CmdOutput, LaunchError> {
     let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let out = drain(child.stdout.take());
     let err = drain(child.stderr.take());
@@ -696,7 +736,7 @@ fn run_with_deadline(mut cmd: Command, timeout: Duration) -> Result<CmdOutput, L
         if let Some(status) = child.try_wait()? {
             break Some(status.code().unwrap_or(-1));
         }
-        if Instant::now() >= deadline {
+        if Instant::now() >= deadline || cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
             let _ = child.kill();
             let _ = child.wait();
             break None;
@@ -748,7 +788,7 @@ impl Host for WindowsHost {
         let mut cmd = quiet(wsl_exe());
         // Without this wsl.exe writes its own messages as UTF-16.
         cmd.env("WSL_UTF8", "1").args(args);
-        run_with_deadline(cmd, timeout)
+        run_with_deadline(cmd, timeout, self.cancel)
     }
 
     /// The launcher stays our child for as long as the app runs, and simply
@@ -803,11 +843,11 @@ impl Host for WindowsHost {
     fn port_owner(&self) -> Option<String> {
         let mut netstat = quiet("netstat");
         netstat.args(["-ano", "-p", "TCP"]);
-        let table = run_with_deadline(netstat, Duration::from_secs(10)).ok()?.stdout;
+        let table = run_with_deadline(netstat, Duration::from_secs(10), None).ok()?.stdout;
         let pid = listening_pid(&table, API_PORT)?;
         let mut tasklist = quiet("tasklist");
         tasklist.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
-        let row = run_with_deadline(tasklist, Duration::from_secs(10)).ok()?.stdout;
+        let row = run_with_deadline(tasklist, Duration::from_secs(10), None).ok()?.stdout;
         let name = row.trim().strip_prefix('"').and_then(|r| r.split('"').next()).unwrap_or("?");
         Some(format!("{name} (process {pid})"))
     }

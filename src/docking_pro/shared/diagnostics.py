@@ -23,6 +23,8 @@ _SMILES_LABEL_RE = re.compile(r"(?i)(SMILES\s*[=:]\s*)(\S+)")
 # folder it shares with this API (desktop/src-tauri/src/wsl_runtime.rs). The
 # path exists on no other install. Order is reading order for support.
 WSL_LOG_DIR = Path("/var/lib/arene/logs")
+# The general path rule stops at a space, and Windows user names have them.
+_WINDOWS_USER_RE = re.compile(r"(?i)(?:[a-z]:|/mnt/[a-z])[\\/]+Users[\\/]+[^\\/:*?\"<>|\r\n]+")
 _WSL_LOGS = ("wsl-status.txt", "launch.log", "serve.log")
 
 
@@ -103,5 +105,6 @@ def build_diagnostics_bundle(
         except OSError:
             continue
         lines.append(f"--- {name} ---")
-        lines.extend(redact_log_text("\n".join(text.splitlines()[-50:])).splitlines())
+        recent = _WINDOWS_USER_RE.sub("[REDACTED]", "\n".join(text.splitlines()[-50:]))
+        lines.extend(redact_log_text(recent).splitlines())
     return "\n".join(lines) + "\n"

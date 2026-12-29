@@ -192,7 +192,8 @@ serving_pid() {
   case "${pid}" in ''|*[!0-9]*) return 1 ;; esac
   # The pid may have been reused; both names are this script's, before and
   # after it execs the API.
-  tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null \
+  # 2>/dev/null comes first: a pid that has gone fails in the redirect itself.
+  tr '\0' ' ' 2>/dev/null < "/proc/${pid}/cmdline" \
     | grep -qE 'docking_pro\.api\.server|/serve(\.sh)?( |$)' || return 1
   printf '%s' "${pid}"
 }

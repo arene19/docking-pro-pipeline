@@ -468,7 +468,13 @@ pub fn read_env_file_value(install_root: &Path, key: &str) -> Option<String> {
 /// comments); otherwise a new line is appended.
 pub fn write_env_file_value(install_root: &Path, key: &str, value: &str) -> std::io::Result<()> {
     let env_path = install_root.join(".env");
-    let existing = fs::read_to_string(&env_path).unwrap_or_default();
+    // Only a missing file counts as empty. One that cannot be read (in use, or
+    // not UTF-8) must not be replaced by this single line: it holds the licence.
+    let existing = match fs::read_to_string(&env_path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
     let prefix = format!("{key}=");
 
     let mut found = false;
@@ -979,6 +985,15 @@ mod tests {
         // Other lines are preserved.
         assert_eq!(read_env_file_value(dir.path(), "FOO"), Some("bar".into()));
         assert_eq!(read_env_file_value(dir.path(), "BAZ"), Some("qux".into()));
+    }
+
+    #[test]
+    fn write_env_file_value_never_replaces_a_file_it_cannot_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = b"# Universit\xe9\nDOCKING_PRO_LICENSE_KEY=abc\n";
+        std::fs::write(dir.path().join(".env"), before).unwrap();
+        assert!(write_env_file_value(dir.path(), "DOCKING_PRO_DESKTOP_SERVER_URL", "").is_err());
+        assert_eq!(std::fs::read(dir.path().join(".env")).unwrap(), before);
     }
 
     #[test]

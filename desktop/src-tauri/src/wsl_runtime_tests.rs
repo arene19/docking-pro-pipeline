@@ -23,6 +23,8 @@ struct FakePc {
     serve_dies: Option<&'static str>,
     healthy_inside: bool,
     spawned: Cell<bool>,
+    /// The user closes the window while this command (or "port") is running.
+    closes: Option<(&'static str, std::rc::Rc<AtomicBool>)>,
     clock: Cell<Duration>,
     calls: RefCell<Vec<String>>,
     log: RefCell<Vec<String>>,
@@ -43,6 +45,7 @@ impl FakePc {
             serve_dies: None,
             healthy_inside: false,
             spawned: Cell::new(false),
+            closes: None,
             clock: Cell::new(Duration::ZERO),
             calls: RefCell::new(vec![]),
             log: RefCell::new(vec![]),
@@ -51,6 +54,14 @@ impl FakePc {
 
     fn called(&self, needle: &str) -> bool {
         self.calls.borrow().iter().any(|c| c.contains(needle))
+    }
+
+    fn maybe_close(&self, now: &str) {
+        if let Some((during, shutdown)) = &self.closes {
+            if now.contains(during) {
+                shutdown.store(true, Ordering::SeqCst);
+            }
+        }
     }
 
     fn is_running(&self, name: &str) -> bool {
@@ -73,6 +84,7 @@ impl Host for FakePc {
     fn wsl(&self, args: &[&str], timeout: Duration) -> Result<CmdOutput, LaunchError> {
         let line = args.join(" ");
         self.calls.borrow_mut().push(line.clone());
+        self.maybe_close(&line);
         assert!(timeout <= Duration::from_secs(60), "{line} may wait {timeout:?}");
         if let Some(e) = &self.launch_error {
             return Err(e.clone());
@@ -110,6 +122,7 @@ impl Host for FakePc {
     }
 
     fn port(&self) -> PortState {
+        self.maybe_close("port");
         if self.port_held_by.is_some_and(|d| !self.is_running(d)) && !self.spawned.get() {
             return PortState::Free;
         }
@@ -160,12 +173,17 @@ fn coded(outcome: &Outcome) -> &AreneError {
 }
 
 fn assert_code(pc: &FakePc, code: &str, detail: &str) {
+    assert!(!code_and_owns(pc, code, detail), "a failed start must not claim a running service");
+}
+
+/// The code and detail are right; returns whether the app still claims a service.
+fn code_and_owns(pc: &FakePc, code: &str, detail: &str) -> bool {
     let outcome = run(pc);
     let e = coded(&outcome);
     assert_eq!(e.code, code, "{:?}", e.detail);
     let got = e.detail.as_deref().unwrap_or("");
     assert!(got.contains(detail), "{got:?} does not mention {detail:?}");
-    assert!(!outcome.owns, "a failed start must not claim a running service");
+    outcome.owns
 }
 
 #[test]
@@ -239,6 +257,23 @@ fn policy_is_e1021() {
     let mut pc = FakePc::healthy();
     pc.broken.insert("/app/VERSION", said(-1, "Error code: Wsl/ERROR_ACCESS_DISABLED_BY_POLICY"));
     assert_code(&pc, "E1021", "ERROR_ACCESS_DISABLED_BY_POLICY");
+
+    // A locked disk file is not policy.
+    let mut pc = FakePc::healthy();
+    let locked = "Error code: Wsl/Service/CreateInstance/MountVhd/HCS/E_ACCESSDENIED";
+    pc.broken.insert("/app/VERSION", said(-1, locked));
+    assert_code(&pc, "E1023", "MountVhd");
+}
+
+#[test]
+fn a_failed_list_is_not_read_as_nothing_running() {
+    let mut pc = FakePc::healthy();
+    pc.broken.insert("--running", said(-1, "There are no running distributions."));
+    assert!(run(&pc).result.is_ok());
+    assert!(stop(&pc, OURS).is_ok());
+
+    pc.broken.insert("--running", said(-1, "Error code: Wsl/Service/E_UNEXPECTED"));
+    assert!(stop(&pc, OURS).is_err(), "said it had stopped what it could not see");
 }
 
 // ------------------------------------------------- missing and stale distro --
@@ -357,17 +392,42 @@ fn a_crash_with_no_code_is_e1023_with_the_end_of_the_log() {
 }
 
 #[test]
-fn an_api_that_never_answers_is_e1011_after_90_seconds_and_is_stopped() {
-    let pc = FakePc { port_after: PortState::Free, ..FakePc::healthy() };
-    assert_code(&pc, "E1011", "no /health after 90s");
+fn a_slow_start_is_e1011_after_90_seconds_and_try_again_attaches_to_it() {
+    let mut pc = FakePc { port_after: PortState::Free, ..FakePc::healthy() };
+    assert!(code_and_owns(&pc, "E1011", "no /health after 90s"), "closing must offer to stop it");
     assert_eq!(pc.clock.get(), HEALTH_TIMEOUT);
-    assert!(pc.called(&format!("--terminate {OURS}")), "left a half-started runtime behind");
+    assert!(!pc.called("--terminate"), "a PC slower than 90 s would never get past this");
+
+    pc.serving.set(true);
+    pc.spawned.set(false);
+    pc.port_after = PortState::Arene;
+    assert!(run(&pc).result.is_ok());
+    assert!(!pc.spawned.get());
+}
+
+/// It may be hours into a job the user chose to leave running.
+#[test]
+fn a_failed_attach_never_stops_what_was_already_running() {
+    let unreachable = PortState::Free;
+    let refusing = PortState::Refusing("DOCKING_PRO_API_KEY is not configured".into());
+    let other = PortState::Other("HTTP 404".into());
+    for (port_after, healthy_inside, code) in [
+        (unreachable.clone(), true, "E1025"),
+        (unreachable, false, "E1011"),
+        (refusing, true, "E1011"),
+        (other, true, "E1009"),
+    ] {
+        let pc = FakePc { serving: Cell::new(true), port_after, healthy_inside, ..FakePc::healthy() };
+        assert!(code_and_owns(&pc, code, ""), "{code}: closing must still offer to stop it");
+        assert!(!pc.called("--stop") && !pc.called("--terminate"), "{code} killed a running job");
+    }
 }
 
 #[test]
 fn healthy_inside_but_unreachable_from_windows_is_e1025() {
     let pc = FakePc { port_after: PortState::Free, healthy_inside: true, ..FakePc::healthy() };
-    assert_code(&pc, "E1025", "unreachable from Windows");
+    assert!(code_and_owns(&pc, "E1025", "unreachable from Windows"));
+    assert!(!pc.called("--terminate"), "stopping a healthy API fixes nothing");
 }
 
 #[test]
@@ -378,6 +438,22 @@ fn an_api_that_refuses_is_reported_at_once_with_its_reason() {
     };
     assert_code(&pc, "E1011", "DOCKING_PRO_API_KEY is not configured");
     assert_eq!(pc.clock.get(), Duration::ZERO);
+    assert!(pc.called(&format!("--terminate {OURS}")), "a corrected .env needs a fresh start");
+}
+
+/// Closing before there is anything to stop shows no quit dialog, so nothing may
+/// be started after it: the user was never asked.
+#[test]
+fn closing_the_window_before_serve_starts_starts_nothing() {
+    for closed_during in ["--list --quiet", "/app/VERSION", "--status", "port"] {
+        let shutdown = std::rc::Rc::new(AtomicBool::new(false));
+        let pc = FakePc { closes: Some((closed_during, shutdown.clone())), ..FakePc::healthy() };
+        let owns = AtomicBool::new(false);
+        let result = start(&pc, &install(), &|_| {}, &owns, &shutdown);
+        assert!(shutdown.load(Ordering::SeqCst), "{closed_during} never came up");
+        assert!(matches!(result, Err(StartFailure::Cancelled)), "{closed_during}: {result:?}");
+        assert!(!pc.spawned.get() && !owns.load(Ordering::SeqCst), "{closed_during}");
+    }
 }
 
 #[test]
@@ -457,6 +533,12 @@ fn the_api_key_is_written_once_and_never_over_anything() {
     assert!(ensure_api_key(dir.path()).unwrap());
     assert!(read().starts_with(&format!("{licence}\nDOCKING_PRO_API_KEY=")));
 
+    // One accent saved as ANSI is no reason not to start.
+    let ansi = b"# Universit\xe9\nDOCKING_PRO_API_KEY=abc\n";
+    std::fs::write(&env, ansi).unwrap();
+    assert!(!ensure_api_key(dir.path()).unwrap());
+    assert_eq!(std::fs::read(&env).unwrap(), ansi);
+
     // UTF-16 from an old Notepad: unreadable, so untouched.
     let utf16 = [0xFFu8, 0xFE, b'A', 0, b'=', 0xD8];
     std::fs::write(&env, utf16).unwrap();
@@ -519,7 +601,7 @@ fn a_command_that_waits_forever_is_killed_at_its_deadline() {
         cmd.arg("60");
     }
     let began = Instant::now();
-    let out = run_with_deadline(cmd, Duration::from_millis(500)).unwrap();
+    let out = run_with_deadline(cmd, Duration::from_millis(500), None).unwrap();
     assert_eq!(out.code, None);
     assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
 }

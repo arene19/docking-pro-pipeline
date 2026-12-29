@@ -507,8 +507,10 @@ fn get_desktop_server_url() -> Option<String> {
 /// to restart the app after a successful save.
 #[tauri::command]
 fn set_desktop_server_url(url: String) -> Result<(), String> {
-    let install_root =
-        current_install_root().ok_or_else(|| "Install root not initialised".to_string())?;
+    // Empty when arene-wsl.json is damaged: there is no folder to save into.
+    let install_root = current_install_root()
+        .filter(|root| !root.as_os_str().is_empty())
+        .ok_or_else(|| "Install root not initialised".to_string())?;
     let normalized = server_config::validate_desktop_server_url(&url)?;
     server_config::write_env_file_value(&install_root, server_config::DESKTOP_SERVER_URL_ENV, &normalized)
         .map_err(|e| format!("Could not write .env file: {e}"))
@@ -545,6 +547,16 @@ fn get_startup_error() -> Option<errors::AreneError> {
 fn retry_startup(app: AppHandle) {
     // Taking the error is what makes a second click do nothing.
     if STARTUP_ERROR.lock().expect("startup error lock").take().is_some() {
+        // The advice may have been to run the installer again, which rewrites
+        // the install file this was read from.
+        if let Some(install) = wsl_install() {
+            if let Some(state) = INSTALL_STATE.lock().expect("install state lock").as_mut() {
+                if let Ok(install) = &install {
+                    state.install_root = install.data_dir.clone();
+                }
+                state.desktop_mode = server_config::resolve_wsl_desktop_mode(install);
+            }
+        }
         spawn_startup(app);
     }
 }
@@ -1193,7 +1205,7 @@ fn spawn_startup(handle: AppHandle) {
 /// Start-up without Docker. Every failure ends as a coded card in the window
 /// and a line in `launch.log` under the same reference.
 fn wsl_startup(app: &AppHandle, data_dir: &Path, mode: &DesktopMode) {
-    let host = wsl_runtime::WindowsHost::new(data_dir);
+    let host = wsl_runtime::WindowsHost::new(data_dir).cancelled_by(&LIFECYCLE.shutdown);
     let failure = match wsl_start_and_open(app, &host, data_dir, mode) {
         Ok(()) => None,
         Err(wsl_runtime::StartFailure::Cancelled) => return,
