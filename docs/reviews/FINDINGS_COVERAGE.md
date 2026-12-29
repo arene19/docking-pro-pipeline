@@ -1,37 +1,467 @@
-> **THIS IS A SNAPSHOT OF 2026-12-21, NOT A CURRENT TRACKER. DO NOT QUOTE ITS COUNTS AS CURRENT.**
+> **This is a rebuild, produced 2026-12-29 against `origin/main` @ `8e6a866` (213 merged PRs).**
+> It replaces the 2026-12-21 snapshot, which is kept verbatim in §7 so the two are comparable
+> without digging in git history. Agenda item **A6**.
 >
-> It was produced on 2026-12-21 against `origin/main` at `85cd075`, over **PRs #1–#34 only**.
-> Main has moved by roughly 200 merged PRs since. Its "45 covered / 99 open-PR / 15 no-PR"
-> split therefore describes 2026-12-21 and nothing after it, which is agenda §4.11's standing
-> warning about this exact file. Until it is rebuilt, the honest answer to "is this area
-> finding still open?" is **unknown**.
->
-> **Why it is here.** Until 2026-12-29 this file lived only in the user-level projects folder
-> (`C:/Users/Admin/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/tools/`)
-> and had **never been committed on any ref** — verified with
-> `git log --all --diff-filter=AD -- '*FINDINGS_COVERAGE*'` returning empty, against the control
-> that grepping main's tree for "findings" does return `docs/reviews/HANDOVER-B-open-findings.txt`,
-> so the empty result is absence and not a broken probe. CLAUDE.md records that three chats have
-> already concluded the tooling in that folder was lost. It is committed here, unchanged below
-> this header, so there is no fourth. The original file is left in place and untouched.
-> Committed by MASTER 5 at main `3e1a1d1`.
->
-> **A rebuild must check ancestry, which this snapshot does not.** The repository was re-rooted:
-> `old-main` shares no merge base with `main`, so a PR number says nothing about whether its
-> commit is in the tree you are running — and **#1–#34 is exactly the range this file covers**.
-> Verified at main `a431471`, with `git rev-parse --verify` run on each ref first (a missing ref
-> fails in the direction of an answer) and main's own tip as a positive control: #1's merge
-> `681c91a` is **not** an ancestor of main, while #4's `2689eff` **is**. A row reading "covered
-> by a merged PR" whose merge is not in main is worse than one reading open, because it stops
-> anyone looking. Rebuilding this file is agenda item **A6**.
+> **Nothing here was run.** No suite leg, no container, no `docker build`, no lock taken — the
+> brief for this item is reading only. So the strongest thing this document can say about any
+> finding is *the fix is present in the tree and a named test claims it*, never *the fix works*.
+> Where a disposition rests on reading rather than running, the row says so.
 
-# Findings coverage: review findings vs pull requests
+# Findings coverage: the 159 review findings against today's main
 
-Produced 2026-12-21 by a read-only pass over `docs/reviews/00-summary.md`, the 16 area files and `gh pr list --state all` (34 PRs: #1-#34). No file in the repo was changed, no test was run, no PR was commented on. `origin/main` was at `85cd075` when read.
+Derived from `docs/reviews/00-summary.md` (the roll-up's own §2 tables, which is where the 159
+and the 7/70/82 split come from), the 16 area files, and every PR body in the repository
+(`gh pr list --state all --limit 400`). Re-derived unchanged at three tips — `ae0ae61`,
+`8b2fd41` and `8e6a866`, spanning 12 merges while this was being written: **every count and
+every column below is identical at all three**, except the merged-PR total itself, which rises
+with every merge and is quoted with its tip wherever it appears. Quote the structure; re-run the
+totals (agenda §8d).
 
-**Method.** A PR "claims" a finding only where its body says it fixes or closes it. A bare mention (e.g. "11#7 is not in scope", "08#4 is left alone") is *not* a claim. Plan-PR numbers ("PR 12", "PR 17") are the roll-up §4 numbering, not GitHub numbers; they are mapped to GitHub numbers below. Where two readings of a PR body were possible I read the body, and for three findings I also opened the PR's branch (read-only `git grep` / `git show`).
+**Merged onto `da58f08`, one merge past the derivation tip.** That merge (#216) touches only
+`CLAUDE.md` and `docs/reviews/AGENDA-2026-12-29.md` — verified by name, not assumed — so it moves
+the merged-PR total to 214 and changes no row here. The totals move with every merge; the
+structure does not.
 
-## 0. Counts
+**Method, unchanged from the snapshot because it is sound.** A PR "claims" a finding only where
+its body says it fixes or closes it. A bare mention is not a claim — this matters more now than
+it did in December, because the bodies in this repository argue with each other: #5 names 09#2,
+11#7 and 15#2 only to say they are **not** its job, #6 excludes 07#6 on purpose, #9 says 10#4
+"stays plausible for PR 22", and #65–#68 are docs-only PRs that cite twenty ids between them
+while changing no code. A mechanical `NN#N` grep over the bodies finds
+**253 PR-to-finding mentions over 158 findings**; reading each body for what it actually asserts
+gives the map in §3 — **163 claims over all 159 findings, across 43 PRs** (41 once the pair that
+#37 reverted is set aside). The gap between 253 and 163 is the non-claims: out-of-scope notes,
+deferrals, and the docs-only PRs. 04#5 is cited by **no** PR body at all, then and
+now — see its row.
+
+## 0. The answer, in one paragraph
+
+**All 159 findings are now claimed by a merged PR, and every one of those merges is in main's
+history.** The snapshot's three-way split — 45 covered by a merged PR, 99 by an open PR only,
+15 by no PR — has collapsed: the 21 PRs that were open on 2026-12-21 have all merged, and the
+15 findings that had no PR each got one (#38–#55). **Zero "covered" rows fail the ancestry
+check.** That is a statement about *presence*, not about correctness: see §1's four reservations
+and the eight rows in §6 that are not simply closed.
+
+## 1. Counts at main `8b2fd41`
+
+| | Critical (7) | High (70) | Medium (82) | Total (159) |
+|---|---|---|---|---|
+| Claimed by a merged PR whose merge is an ancestor of main | 7 | 70 | 82 | **159** |
+| Claimed only by an open PR | 0 | 0 | 0 | **0** |
+| No PR at all | 0 | 0 | 0 | **0** |
+| — of those, with at least one test naming the id at main | 5 | 65 | 82 | **152** |
+| — with no id-citing test anywhere in the tree | 2 | 5 | 0 | **7** |
+
+**Four reservations, none of which the table can carry.**
+
+1. **No test was run.** "A test names the id" is a documentary fact about the tree, not evidence
+   that the case passes. The project's own rule is *run it, do not reason it*; this item was
+   scoped as reading only, so every row stops one step short of that, deliberately.
+2. **A test naming an id can still be a source-text assertion rather than a behavioural one.**
+   13#3 and 15#7 are pinned by substring assertions over `FirstRunPage.tsx` and `ui/app.py`,
+   which the roll-up records as the strongest form available for those surfaces (no JS test
+   runner exists in `web/package.json`; the Streamlit handler is inline in a large render
+   function). Counting them beside a mutation-checked guard flatters them.
+3. **"Claimed by a merged PR" is not "the defect is gone".** 07#6 is merged, present and
+   explicitly **not closed** by its own PR body.
+4. **The 7 rows with no id-citing test are not 7 uncovered findings, and the first count of them
+   was wrong.** Six are the five D1 ids plus 04#5, whose fixes are guarded by tests that never
+   name an id; the seventh is 12#1. **Both halves of this row were miscounted on the first pass**,
+   in opposite directions: a `tests/` pathspec cannot see a Rust `#[cfg(test)]` module, which
+   undercounted the desktop area by five, and two Python files appeared to cite 12#2 and 12#3 when
+   they were using a different numbering scheme entirely (§8), which overcounted it by two. The
+   pathspec is part of the instrument, and so is the assumption that an `NN#N` token means what
+   you think. Corrected by reading the citing lines and the `#[cfg(test)]` offsets.
+
+## 2. The ancestry check the snapshot lacked
+
+The repository was re-rooted: `old-main` shares no merge base with `main`, so a PR number says
+nothing about whether its commit is in the tree you are running — and #1–#34 is exactly the
+range the snapshot covered.
+
+```
+At 8e6a866: 213 merged PRs → 212 merge commits are ancestors of origin/main, 1 is not.
+The one that is not is #1 (681c91a), which claims no finding.
+(At 8b2fd41 it was 210 → 209 + the same #1; at ae0ae61, 201 → 200 + the same #1.)
+```
+
+Run with `git rev-parse --verify` on each ref first (a missing ref makes `--is-ancestor` fail in
+the direction of an answer), main's own tip as a positive control (passes) and `old-main` as a
+negative control (fails). **So: 0 of the 159 "covered" rows fail the ancestry check.**
+
+**Ancestry is necessary and not sufficient, and this repository holds the proof.** #35 (07#6)
+and #36 (10#4) are MERGED, and `d43d224` and `e574356` are both ancestors of main — yet #37
+reverted both. Had nothing else happened, those two rows would read "covered by a merged PR,
+merge is in main" while the code was absent. What makes them genuinely covered is #38 and #40,
+which re-landed the work as new commits. A second probe is therefore needed, and it is the one
+below.
+
+### 2a. The second probe: do the fix's own lines still stand?
+
+For each of the 41 crediting PRs, every product line it added (excluding `docs/`, `tests/`,
+`*.md`, lockfiles) was looked for in the same path at main, and every line it *removed* was
+checked for having come back.
+
+```
+41 PRs, 5,292 added product lines: 5,248 still present (99.2%).
+Per-PR survival: 39 of 41 at ≥95%; the two below are #49 (33/35, 94%) and #50 (3/6, 50%).
+```
+
+#49's two missing lines are its own, superseded by #51 on the same finding: #49 wrote the
+docstring sentence "Lines removed from the end of the log are not detected" and the flat
+`read_text().splitlines()` read, and #51 replaced both when it chained the lines and signed the
+head. Two PRs, one finding, the later one winning — not a regression.
+
+Control, which matters because an all-green probe proves nothing until it is shown able to go
+red: the same probe aimed at the tree immediately after #37's revert (`0986934`) reports **#35
+11/11 lines gone and 6/6 removed lines back** — it detects a revert when there is one.
+
+Two signals it raised, both run down by hand:
+
+- **#50 (04#10) at 3/6.** Not a revert: `_maybe_audit_eln_push` was reworked by the later
+  `user_source` work. The fix is present in evolved form — the `user_id` parameter, `caller_user
+  or resolve_run_user()`, `public_eln_error(result.error)`. Read at main.
+- **#14 (01#2) reports one removed line back:** `(role, display_name, now, normalized_email)`,
+  an **unguarded** role `UPDATE`. It is not #14's line returning; it is a *new* unguarded UPDATE
+  that #33 added inside `provision_user_checking_seats`. See 01#2's row — it is not reachable as
+  a demotion, and it is recorded because it reads exactly like the defect.
+- **#40 reports two removed lines back.** False positive, and the reason is worth keeping: the
+  probe matches line text, not location. `batch_csv = results_dir / "batch_results.csv"` and
+  `if not batch_csv.is_file():` are at main inside `upload_results_to_s3`, a function #55 added
+  later — the same two lines in a different function.
+
+## 3. GitHub PR number ↔ roll-up plan number
+
+Preserved from the snapshot, because the area files cross-reference the plan numbering. Every
+PR below is merged and an ancestor of main.
+
+| GitHub | plan | findings it claims | merged |
+|---|---|---|---|
+| #5 | PR 1 (D1) | 01#1 02#1 03#1 04#1 05#2 | 2026-12-14 |
+| #6 | PR 2 (D2) | 03#6 03#8 08#1 08#2 | 2026-12-22 |
+| #7 | PR 3 | 10#1 10#2 10#3 | 2026-12-22 |
+| #8 | PR 4 | 07#1 07#3 07#4 07#7 07#11 07#12 | 2026-12-14 |
+| #9 | PR 5 | 16#1 16#2 16#3 16#4 | 2026-12-22 |
+| #10 | PR 6 (D3+D7) | 04#2 04#3 04#9 05#1 06#6 11#6 11#11 15#4 | 2026-12-14 |
+| #11 | PR 8 | 11#1 11#2 11#3 11#4 | 2026-12-22 |
+| #12 | PR 9 (D8) | 03#2 03#3 03#4 03#5 14#6 11#14 | 2026-12-22 |
+| #13 | PR 7 (D5+D4) | 02#4 04#4 04#8 06#7 06#8 06#9 06#10 06#11 15#2 | 2026-12-14 |
+| #14 | PR 10 (D9) | 01#2 01#3 01#4 01#6 05#5 15#6 | 2026-12-21 |
+| #15 | PR 11 | 12#1 12#2 12#5 12#6 | 2026-12-21 |
+| #16 | PR 12 | 13#1 13#3 13#4 13#8 14#1 14#2 14#9 | 2026-12-21 |
+| #17 | PR 13 | 14#3 14#4 14#5 14#10 | 2026-12-21 |
+| #18 | PR 14 | 13#2 13#5 13#6 13#7 13#10 | 2026-12-22 |
+| #20 | PR 15 | 06#1 06#2 06#3 06#4 06#5 11#12 | 2026-12-21 |
+| #21 | PR 18 | 09#3 09#4 09#6 09#7 09#8 09#9 | 2026-12-21 |
+| #22 | PR 16 | 15#1 15#3 15#5 | 2026-12-21 |
+| #23 | PR 17 | 08#3 08#4 08#5 08#6 08#7 11#8 11#9 11#13 11#16 | 2026-12-22 |
+| #24 | PR 19 | 02#2 02#3 02#5 02#6 02#8 03#9 03#10 11#15 | 2026-12-22 |
+| #25 | PR 21 | 07#2 07#5 07#9 07#10 07#13 07#14 07#15 08#10 | 2026-12-22 |
+| #26 | PR 22 | 04#6 04#7 10#5 10#6 10#7 10#8 10#10 | 2026-12-21 |
+| #27 | PR 24 (split) | 05#3 | 2026-12-21 |
+| #28 | PR 23 | 16#5 16#6 16#7 16#8 16#9 16#10 | 2026-12-21 |
+| #31 | PR 24 (web) | 13#9 14#7 14#8 | 2026-12-22 |
+| #32 | PR 24 (desktop) | 12#3 12#4 | 2026-12-22 |
+| #33 | PR 24 (API/identity) | 01#5 01#7 05#4 | 2026-12-22 |
+| #34 | PR 24 (workflow/export) | 03#7 04#5 06#13 11#5 11#7 11#10 15#7 | 2026-12-22 |
+| #35 → reverted by #37 | — | 07#6 | 2026-12-21 |
+| #36 → reverted by #37 | — | 10#4 (import half) | 2026-12-21 |
+| #38 | — | 07#6 (re-landed; narrows only) | 2026-12-22 |
+| #39 | — | 09#5 | 2026-12-22 |
+| #40 | — | 10#4 (import half, re-landed) | 2026-12-22 |
+| #41 | — | 09#1 | 2026-12-22 |
+| #42 | — | 08#8 08#9 | 2026-12-22 |
+| #43 | — | 09#10 | 2026-12-22 |
+| #44 | — | 06#12 | 2026-12-22 |
+| #45 | — | 09#2 | 2026-12-22 |
+| #46 | — | 07#8 | 2026-12-22 |
+| #48 | PR 20 (part) | 02#7 02#9 02#10 | 2026-12-22 |
+| #49, #51 | PR 20 (part) | 10#9 | 2026-12-22/23 |
+| #50 | PR 20 (part) | 04#10 | 2026-12-22 |
+| #55 | — | 10#4 (worker-upload half, fail-safe) | 2026-12-23 |
+
+**Plan PR 20 ("Error handling and disclosure") was never opened as a PR and is not outstanding.**
+Its eight findings — the snapshot's whole "no PR at all" medium list — landed as the one-finding
+PRs #41–#51 instead. A reader looking for plan-PR 20 finds nothing and should not conclude the
+work is missing.
+
+**No PR numbered above #187 cites any of the 159.** The 26 merges since (including MASTER 4's
+#188 and #189, both now merged) are licensing, compliance and tooling work that names no area
+finding.
+
+**`gh pr list` cannot see a branch with no PR, so neither can any claim map built from PR
+bodies.** `git ls-remote --heads origin` was enumerated for this reason: one real branch has no
+PR — `claude/bold-greider-915b1b`, one commit ahead of main, which agenda A11 records as
+abandoned. Its commit message cites **no** finding id, so it changes nothing here. (CLAUDE.md
+separately records that the same message's past-tense claim about `MAX_SCREENING_WORKERS`
+describes a symbol that does not exist in `src/` on main at all — a reason not to mine it for
+dispositions.)
+
+## 4. Per-area disposition, and each area's own limit
+
+**Fifteen of the sixteen area files declare no base commit**, so their findings are not locatable
+by `path:line` — only by phrase. Area 01 declares `8de9b88`. That is a limit on *re-reading the
+original finding*, not on the dispositions below, which were derived from PR bodies and from
+main's own code; but it is why no row here cites a line number from an area file.
+
+| area | findings | all claimed by a merged ancestor | id-citing test at main | limit on this area's row |
+|---|---|---|---|---|
+| 01 auth/RBAC | 7 | yes | 6 of 7 | 01#1 is D1; see that cluster. Area 01 is the only area whose base (`8de9b88`) is declared, so it is the only one whose findings could be re-read mechanically. |
+| 02 API core | 10 | yes | 9 of 10 (02#1 is D1) | 02#9/02#10 are closed *as bypasses*; the redaction they now use is env-gated (`DOCKING_PRO_API_REDACT_JOBS`, defaulting to `api_rbac_active()`), so with RBAC off nothing is redacted — by design. |
+| 03 results/export | 10 | yes | 9 of 10 (03#1 is D1) | 03#6/03#8 fixed the *direction* in #6; the `*_kcal_mol` **labels** were deliberately left and renamed much later by #200 (agenda §8a, which warns its "eleven sites" was never counted). |
+| 04 setup/ligands/batch | 10 | yes | 8 of 10 (04#1 is D1; 04#5) | 04#5 is cited by no PR body at all; its row records what was read at main instead. |
+| 05 workspace/DB | 5 | yes | 4 of 5 (05#2 is D1) | 05#2 is D1. |
+| 06 pipeline orchestration | 13 | yes | 13 | 06#4's own closure is sound, but #59 records that `POST /jobs` still validates only `if payload.run_validation` — a caller that opts out validates nothing. That is a separate, filed fact, not part of 06#4. |
+| 07 engines/prep | 15 | yes | 15 | **07#6 is narrowed, not closed** (§6). The roll-up's fpocket note stays unverified for want of the tool. |
+| 08 analysis/chemistry | 10 | yes | 10 | 08#8's recorded confidence was deliberately left "plausible" by #53 even though #42 fixed it. |
+| 09 validation/viz | 10 | yes | 10 | 09#2's closure rests partly on reading (`plt.*` absent from `viz/`), recorded as such by #61. |
+| 10 licensing/compliance | 10 | yes | 10 | 10#4 took two PRs and five chats; the `s3:PutObject` question is retired, not answered — the repo ships no IAM. |
+| 11 integrations/workflow | 16 | yes | 16 | 11#13's fix was reworked again by #145; 11#9's by #57 and #71. |
+| 12 desktop | 6 | yes | 5 of 6, all in Rust `#[cfg(test)]` modules | **12#1 alone has no id-citing test in either language**, and no `cargo test` was run here. #32 also records three `server_config::tests` that race under parallel `cargo test` — unfixed, and CI never runs them. |
+| 13 web core | 10 | yes | 10 | Every 13-area test is a source-text assertion over `.tsx`: `web/package.json` declares no test runner. |
+| 14 web workflow | 10 | yes | 10 | **14#6a** — the "different run's file" fallback — was left as a follow-up by #12 and has not been tracked since (§6). |
+| 15 Streamlit UI | 7 | yes | 7 | 15#7's two ordering tests assert source order, not behaviour; the roll-up calls that the strongest available for inline Streamlit code. |
+| 16 release/upgrade | 10 | yes | 10 | 16#3's subject is CI, which is off until 2027-01-01 and was not read. Whether the shipped image now matches the tested image cannot be observed on this machine. |
+
+## 5. The full 159
+
+`PRs` = merged PRs whose bodies claim the finding; all are ancestors of main. `code` / `test` =
+files at main citing the id, outside `docs/` (a `.rs` test module counts as code — §1's
+reservation 4). Disposition words: **closed** = claimed, merge in main, fix lines present, an
+id-citing test exists; **closed, no id-citing test** = the first three, with §1's reservation 4;
+**narrowed** = the PR's own body says it does not close the finding.
+
+| ID | Sev | PRs | code | test | disposition | note |
+|---|---|---|---|---|---|---|
+| 01#1 | H | #5 | 0 | 0 | closed, no id-citing test | D1. No id in code or tests; the fix is `paths.py::get_active_station` reading the ContextVar before the env var, guarded by `tests/test_paths_station_isolation.py` (5 cases, no xfail/skipif). Read here. |
+| 01#2 | H | #14 | 2 | 1 | closed | #14 guards the raw role write in `upsert_user`; #33 later added `provision_user_checking_seats`, whose role UPDATE carries **no** last-Admin condition. Reachable only after `_set_role_or_http_error` has already passed, and only when the role is unchanged, so it cannot demote the last Admin on the SCIM path. Stated because the unguarded UPDATE is there and reads like the defect. |
+| 01#3 | M | #14 | 1 | 1 | closed |  |
+| 01#4 | M | #14 | 1 | 1 | closed |  |
+| 01#5 | M | #33 | 2 | 1 | closed | Two halves (`_spend_id_token_once`, `claim_desktop_id_token`); #63 records both mutation-checked. |
+| 01#6 | M | #14 | 2 | 1 | closed |  |
+| 01#7 | M | #33 | 2 | 1 | closed | #33 serialises with BEGIN IMMEDIATE. **#33's body declares a known remaining hole** — the seat check inside `set_user_role` not being serialised. That hole does not hold at main: `set_user_role` opens `BEGIN IMMEDIATE` before its read (the D9 fix put it there). Whether the seat count is exact was not re-measured. |
+| 02#1 | H | #5 | 0 | 0 | closed, no id-citing test | D1, as 01#1. |
+| 02#2 | H | #24 | 2 | 1 | closed |  |
+| 02#3 | H | #24 | 1 | 1 | closed |  |
+| 02#4 | H | #13 | 1 | 2 | closed |  |
+| 02#5 | M | #24 | 1 | 1 | closed |  |
+| 02#6 | M | #24 | 1 | 1 | closed |  |
+| 02#7 | M | #48 | 1 | 1 | closed |  |
+| 02#8 | M | #24 | 2 | 1 | closed |  |
+| 02#9 | M | #48 | 0 | 1 | closed | Closed as a bypass: the `warning` field now takes the same `_redact_error_text` path as the rest. That path is gated on `_api_redact_enabled()`, which defaults to `api_rbac_active()` — so with RBAC off nothing is redacted, by design, and 02#9 is no longer a *bypass* of N-009 rather than N-009 being always on. |
+| 02#10 | M | #48 | 0 | 1 | closed | As 02#9: `corrupt_store_message` and the 503 helpers return a named, fixed sentence; raw text reaches the caller only while redaction is off. |
+| 03#1 | C | #5 | 0 | 0 | closed, no id-citing test | D1, as 01#1. |
+| 03#2 | H | #12 | 0 | 1 | closed |  |
+| 03#3 | H | #12 | 0 | 1 | closed |  |
+| 03#4 | H | #12 | 0 | 1 | closed |  |
+| 03#5 | H | #12 | 0 | 1 | closed |  |
+| 03#6 | H | #6 | 0 | 1 | closed | Direction fixed by #6; the `*_kcal_mol` **labels** were deliberately left (customer-facing schema). The rename landed later as #200 — agenda §8a, which also warns its 'eleven sites' count was never checked. |
+| 03#7 | M | #34 | 1 | 1 | closed |  |
+| 03#8 | M | #6 | 0 | 1 | closed | As 03#6. |
+| 03#9 | M | #24 | 1 | 1 | closed |  |
+| 03#10 | M | #24 | 1 | 1 | closed |  |
+| 04#1 | C | #5 | 0 | 0 | closed, no id-citing test | D1, as 01#1. |
+| 04#2 | H | #10 | 0 | 1 | closed |  |
+| 04#3 | H | #10 | 0 | 1 | closed |  |
+| 04#4 | H | #13 | 3 | 1 | closed |  |
+| 04#5 | H | #34 | 0 | 0 | closed, no id-citing test | D6. Not cited by id in any PR body (the snapshot said the same) and cited in no test by id; #34 is the crediting PR by file. `extract_ensemble_zip` at main stages into `.<name>.incoming-<uuid>` and `os.replace`s, retiring the old frames rather than deleting first; `tests/test_workflow_export_group_d.py` asserts no staging dir is left. Read here. |
+| 04#6 | H | #26 | 1 | 1 | closed |  |
+| 04#7 | M | #26 | 1 | 1 | closed |  |
+| 04#8 | M | #13 | 2 | 2 | closed |  |
+| 04#9 | M | #10 | 0 | 1 | closed |  |
+| 04#10 | M | #50 | 0 | 2 | closed | #50's own lines are 3/6 present: `_maybe_audit_eln_push` was reworked by the later `user_source` work. The fix is present in evolved form — `user_id` parameter, `caller_user or resolve_run_user()`, `public_eln_error(result.error)`. Read here; it is the one PR whose line-survival probe drops below 94%. |
+| 05#1 | H | #10 | 1 | 1 | closed |  |
+| 05#2 | H | #5 | 0 | 0 | closed, no id-citing test | D1, as 01#1. |
+| 05#3 | H | #27 | 6 | 1 | closed |  |
+| 05#4 | M | #33 | 1 | 1 | closed |  |
+| 05#5 | M | #14 | 1 | 1 | closed |  |
+| 06#1 | H | #20 | 1 | 1 | closed |  |
+| 06#2 | H | #20 | 1 | 1 | closed |  |
+| 06#3 | H | #20 | 1 | 1 | closed |  |
+| 06#4 | H | #20 | 2 | 2 | closed |  |
+| 06#5 | M | #20 | 1 | 1 | closed |  |
+| 06#6 | H | #10 | 0 | 1 | closed |  |
+| 06#7 | H | #13 | 3 | 2 | closed |  |
+| 06#8 | H | #13 | 1 | 1 | closed |  |
+| 06#9 | M | #13 | 1 | 1 | closed |  |
+| 06#10 | M | #13 | 1 | 1 | closed |  |
+| 06#11 | H | #13 | 2 | 2 | closed |  |
+| 06#12 | M | #44 | 1 | 1 | closed |  |
+| 06#13 | M | #34 | 1 | 1 | closed | #34 fixed it; #69 fixed a self-deadlock the nested lock introduced. |
+| 07#1 | C | #8 | 2 | 1 | closed |  |
+| 07#2 | H | #25 | 2 | 1 | closed |  |
+| 07#3 | H | #8 | 1 | 1 | closed |  |
+| 07#4 | H | #8 | 1 | 1 | closed |  |
+| 07#5 | H | #25 | 1 | 1 | closed |  |
+| 07#6 | H | #35 #38 | 1 | 1 | **narrowed** | **Narrowed, not closed, and #38's body says so.** The cross-row bleed is fixed (`POSE_ROW_RE` is line-bound). A zero-filled `--cnn_scoring none` table still has five numbers and `float(columns[2]) >= 0` reads the zeros as CNN values. Needs a machine with GNINA (CUDA binary, no pip wheel). Merged as #35, reverted by #37, re-landed as #38. |
+| 07#7 | H | #8 | 1 | 1 | closed |  |
+| 07#8 | M | #46 | 1 | 3 | closed |  |
+| 07#9 | M | #25 | 2 | 2 | closed |  |
+| 07#10 | M | #25 | 1 | 2 | closed |  |
+| 07#11 | C | #8 | 1 | 1 | closed |  |
+| 07#12 | H | #8 | 1 | 1 | closed |  |
+| 07#13 | M | #25 | 2 | 1 | closed |  |
+| 07#14 | M | #25 | 1 | 1 | closed |  |
+| 07#15 | M | #25 | 1 | 1 | closed |  |
+| 08#1 | C | #6 | 0 | 1 | closed |  |
+| 08#2 | C | #6 | 0 | 1 | closed |  |
+| 08#3 | H | #23 | 1 | 1 | closed |  |
+| 08#4 | H | #23 | 2 | 1 | closed | Named as someone else's job by #8; closed by #23. |
+| 08#5 | H | #23 | 1 | 1 | closed |  |
+| 08#6 | M | #23 | 1 | 1 | closed |  |
+| 08#7 | M | #23 | 1 | 1 | closed |  |
+| 08#8 | M | #42 | 1 | 1 | closed | #42 fixed it; #53 is a docs-only record that deliberately left its recorded confidence 'plausible'. |
+| 08#9 | M | #42 | 1 | 1 | closed |  |
+| 08#10 | M | #25 | 1 | 1 | closed |  |
+| 09#1 | M | #41 | 3 | 1 | closed |  |
+| 09#2 | M | #45 | 1 | 2 | closed | #5 said its D1 fix removed 'the cause behind' it; that was never a claim on 09#2 itself. Closed by #45. #61 records the pyplot-global claim re-checked by reading: 0 `plt.*` calls in `viz/` against 6 explicit `Figure()`. |
+| 09#3 | H | #21 | 1 | 2 | closed |  |
+| 09#4 | M | #21 | 1 | 1 | closed |  |
+| 09#5 | M | #39 | 1 | 1 | closed |  |
+| 09#6 | M | #21 | 1 | 1 | closed |  |
+| 09#7 | M | #21 | 1 | 1 | closed |  |
+| 09#8 | M | #21 | 1 | 1 | closed |  |
+| 09#9 | M | #21 | 1 | 1 | closed |  |
+| 09#10 | M | #43 | 1 | 1 | closed |  |
+| 10#1 | C | #7 | 0 | 1 | closed |  |
+| 10#2 | H | #7 | 0 | 1 | closed |  |
+| 10#3 | H | #7 | 1 | 1 | closed |  |
+| 10#4 | H | #36 #40 #55 | 2 | 1 | closed | Import half: #36 (reverted by #37), re-landed as #40. Worker-upload half: #55, fail-safe. The five-chat `s3:PutObject` hold is retired — the repo ships no IAM at all (00-summary §3). |
+| 10#5 | H | #26 | 4 | 5 | closed | #26 fixed it; #90, #147 and #187 touch the same licensing surface later. |
+| 10#6 | H | #26 | 1 | 1 | closed |  |
+| 10#7 | H | #26 | 1 | 2 | closed |  |
+| 10#8 | M | #26 | 2 | 1 | closed |  |
+| 10#9 | M | #49 #51 | 1 | 2 | closed | Two PRs: #49 (verify every line, bind to run) then #51 (chain lines, sign the head). |
+| 10#10 | M | #26 | 1 | 1 | closed |  |
+| 11#1 | H | #11 | 0 | 1 | closed |  |
+| 11#2 | H | #11 | 4 | 1 | closed |  |
+| 11#3 | M | #11 | 1 | 1 | closed |  |
+| 11#4 | M | #11 | 2 | 1 | closed |  |
+| 11#5 | M | #34 | 1 | 1 | closed |  |
+| 11#6 | H | #10 | 0 | 1 | closed |  |
+| 11#7 | H | #34 | 1 | 1 | closed | Named as out of scope by #5; closed by #34. |
+| 11#8 | H | #23 | 1 | 1 | closed |  |
+| 11#9 | M | #23 | 3 | 3 | closed | #23 fixed it conditionally on a column one writer never wrote; #57 closed that no-op. #71 later fixed the test's own fixture. |
+| 11#10 | M | #34 | 1 | 1 | closed |  |
+| 11#11 | M | #10 | 0 | 1 | closed |  |
+| 11#12 | H | #20 | 2 | 1 | closed |  |
+| 11#13 | M | #23 | 1 | 2 | closed | #23 fixed it; #145 reworked `_archive_target_poses` again (poses that cannot be shown to be this run's are now withheld and named in ARCHIVE_INCOMPLETE.txt). |
+| 11#14 | M | #12 | 0 | 1 | closed | Not cited in #12's body; #23's body says #12 fixes it. `_is_cleared_pose` is at main and names the prefix hazard. |
+| 11#15 | M | #24 | 2 | 2 | closed |  |
+| 11#16 | M | #23 | 1 | 1 | closed |  |
+| 12#1 | H | #15 | 1 | 0 | closed, no id-citing test | Desktop. Cited at `lib.rs:42, 195, 432, 694, 937`, every one of them production code (the file's first `#[cfg(test)]` is at :2256). **The only finding of the 159 with no id-citing test in either language**, and no `cargo test` ran here. #15's body carries a "Not done here" section. Thinnest evidence behind any "closed" row. |
+| 12#2 | H | #15 | 2 | 0+rs | closed | Guarded in `server_config.rs`'s test module (cited at :794, inside the `#[cfg(test)]` that opens at :557). **The two `tests/*.py` hits this row first showed were a different numbering scheme** — see the collision note in §8. |
+| 12#3 | M | #32 | 1 | 0+rs | closed | Guarded in `lib.rs`'s test module (:2270, inside the `#[cfg(test)]` at :2256). **Its `run_manager.py` and `test_run_archive_only_this_run.py` hits belong to PR #145's own numbering, not to this finding** — §8. |
+| 12#4 | M | #32 | 1 | 0+rs | closed | Guarded in `oauth_callback.rs`'s test module (:905, `#[cfg(test)]` at :576). #32's body records the Windows half reproducing. |
+| 12#5 | M | #15 | 2 | 0+rs | closed | Guarded in `server_config.rs`'s test module (:1124, :1142). NB #32 records three `server_config::tests` racing under parallel `cargo test` — unfixed, and CI never runs them. |
+| 12#6 | M | #15 | 2 | 0+rs | closed | Guarded in `session_store.rs`'s test module (:178, `#[cfg(test)]` at :169). |
+| 13#1 | H | #16 | 1 | 1 | closed |  |
+| 13#2 | H | #18 | 1 | 2 | closed |  |
+| 13#3 | H | #16 | 1 | 1 | closed | Pinned as source-text assertions over `FirstRunPage.tsx` only; `web/package.json` declares no test runner, so no behavioural test can exist (00-summary §3a). |
+| 13#4 | M | #16 | 1 | 1 | closed |  |
+| 13#5 | M | #18 | 1 | 1 | closed |  |
+| 13#6 | M | #18 | 5 | 2 | closed |  |
+| 13#7 | M | #18 | 1 | 1 | closed |  |
+| 13#8 | M | #16 | 2 | 1 | closed |  |
+| 13#9 | M | #31 | 1 | 1 | closed |  |
+| 13#10 | M | #18 | 3 | 1 | closed |  |
+| 14#1 | H | #16 | 1 | 1 | closed |  |
+| 14#2 | H | #16 | 1 | 1 | closed |  |
+| 14#3 | H | #17 | 2 | 1 | closed |  |
+| 14#4 | H | #17 | 1 | 1 | closed |  |
+| 14#5 | H | #17 | 2 | 1 | closed |  |
+| 14#6 | H | #12 | 0 | 1 | closed (14#6a open) | D8, partial at #12: the 'different run's file' fallback (14#6a) was left as a follow-up in that PR body. Not separately tracked since; **treat 14#6a as unverified**. |
+| 14#7 | H | #31 | 2 | 1 | closed |  |
+| 14#8 | M | #31 | 1 | 1 | closed |  |
+| 14#9 | M | #16 | 1 | 1 | closed |  |
+| 14#10 | M | #17 | 3 | 1 | closed |  |
+| 15#1 | H | #22 | 1 | 2 | closed |  |
+| 15#2 | H | #13 | 2 | 1 | closed | D5. Named but **not** claimed by #5; closed with D5 in #13. |
+| 15#3 | H | #22 | 1 | 2 | closed |  |
+| 15#4 | H | #10 | 0 | 1 | closed |  |
+| 15#5 | M | #22 | 2 | 1 | closed |  |
+| 15#6 | M | #14 | 1 | 1 | closed |  |
+| 15#7 | M | #34 | 1 | 1 | closed |  |
+| 16#1 | H | #9 | 0 | 1 | closed |  |
+| 16#2 | H | #9 | 0 | 1 | closed | #9 records that GPU customers exist today, so this broke shipped installs; the fix refuses rather than warns. |
+| 16#3 | H | #9 | 0 | 1 | closed |  |
+| 16#4 | H | #9 | 0 | 1 | closed |  |
+| 16#5 | M | #28 | 1 | 1 | closed |  |
+| 16#6 | M | #28 | 1 | 1 | closed |  |
+| 16#7 | M | #28 | 1 | 1 | closed |  |
+| 16#8 | M | #28 | 2 | 2 | closed |  |
+| 16#9 | M | #28 | 1 | 1 | closed |  |
+| 16#10 | M | #28 | 1 | 1 | closed |  |
+
+## 6. The rows that are not simply "closed" — read this before claiming anything closed
+
+**Report a finding with its negative result.** Each item below is where a later chat is most
+likely to overclaim.
+
+1. **07#6 is narrowed, not closed, and nobody should record otherwise.** `parse_gnina_log`'s
+   row regex is now line-bound, so the cross-row bleed is gone. But a zero-filled
+   `--cnn_scoring none` table still carries five numbers per row, and the parser's
+   `len(columns) >= 4 and float(columns[2]) >= 0` then reads the zeros as real CNN values.
+   #38's own body says this. Under #6's `primary_score_column` a constant key makes the CSV
+   **unranked rather than inverted**, which is milder than pre-#6 and is not nothing.
+   Blocked on a machine with GNINA (CUDA binary, no pip wheel; `vina==1.2.7` also unbuildable
+   here for want of Boost). **It reads open because it is open, not because nobody re-checked.**
+2. **14#6a was left as a follow-up by #12 and has been tracked by nobody since.** The D8 pose
+   download is fixed for the prefix match; the "different run's file" fallback was deliberately
+   deferred in that PR body. No later PR cites 14#6. **Disposition: unknown.** Whoever picks it
+   up should read `LigandDetailDrawer.tsx` and the `names = [...]` exact-name list in
+   `results_export_routes.py` before assuming either way.
+3. **12#1 is closed by presence only.** Its id appears at five production sites in `lib.rs` and
+   in no test module in either language, and no `cargo test` ran here. #15's body carries a "Not
+   done here" section. Of the 159 it has the thinnest evidence behind a "closed". Its five
+   area-mates are each guarded by a Rust `#[cfg(test)]` case that names them — which this
+   document got wrong on its first pass in both directions (§1, reservation 4).
+4. **01#2: there is an unguarded role `UPDATE` at main**, in `provision_user_checking_seats`
+   (added by #33, after #14 closed 01#2). `upsert_user`'s equivalent write carries
+   `_KEEPS_AN_ADMIN_SQL`; this one does not. On the SCIM path it is reached only after
+   `_set_role_or_http_error` has already applied the guarded change, and only writes a role equal
+   to the current one, so **it cannot demote the last Admin today**. It is recorded because it is
+   one caller away from being able to, and because it reads exactly like the defect 01#2 names.
+5. **01#7: #33's body declares a known remaining hole, and that hole no longer holds.** It says
+   the seat check inside `set_user_role` is still check-then-write with no `BEGIN IMMEDIATE`. At
+   main `set_user_role` opens `BEGIN IMMEDIATE` before its first read — the D9 fix put it there,
+   so the two writers serialise. **Whether the seat count is exact was not re-measured**, and
+   `assert_can_add_seat` reads entitlements on its own connection. Stated so that nobody files
+   #33's warning as a live defect, and nobody records it as *verified* closed either.
+6. **02#9 and 02#10 are closed as bypasses, not as guarantees.** The `warning` field and the
+   job-store handlers now take the same redaction path as everything else; that path is gated on
+   `_api_redact_enabled()`, which defaults to `api_rbac_active()`. With RBAC off, nothing is
+   redacted. That is N-009's own design, not a regression — but "02#9 is fixed" and "the API
+   never returns raw error text" are different sentences.
+7. **08#8's recorded confidence is still `plausible` in the roll-up, deliberately** (#53 says
+   so), while #42 fixed it. A reader who treats the confidence column as a disposition will get
+   this one backwards. *"Plausible" has consistently meant nobody re-checked, not not fixed.*
+8. **04#5 is claimed by no PR body.** #34 is its crediting PR by file and by the D6 cluster, which
+   is how the snapshot recorded it too. At main `extract_ensemble_zip` stages into
+   `.<name>.incoming-<uuid>`, `os.replace`s, and retires the old frames rather than deleting them
+   first; `tests/test_workflow_export_group_d.py` asserts no staging directory is left behind.
+   That was **read, not run**.
+
+### What this rebuild does not cover
+
+- **It is not a review.** Nothing was reproduced; no finding was re-derived from the code to ask
+  whether it was correctly described in the first place.
+- **It does not read CI** (off until 2027-01-01, owner's standing decision), so 16#3 — "the
+  image shipped is never the image tested" — is closed on its script changes alone.
+- **It says nothing about the 41 findings dropped during verification**, which have no ids. The
+  snapshot found no PR for any of them; that was not re-checked here.
+- **It says nothing about the below-cap items** in areas 03, 07, 09, 11, 14 and 16. The
+  snapshot's §5 listed them by prose; they still have no ids, so they cannot be matched
+  mechanically, and two of them had a data-loss or false-success shape worth a human look.
+- **The 159 is the roll-up's own count**, taken from its §2 tables. The roll-up's §3 text
+  disagrees with its own table about how many findings are `plausible`; nothing here depends on
+  which is right.
+
+## 7. What the 2026-12-21 snapshot said, so the two are comparable
+
+Produced 2026-12-21 against main `85cd075` over PRs #1–#34, by the same method. Its counts, which
+**described 2026-12-21 and must not be quoted as current**:
 
 | | Critical (7) | High (70) | Medium (82) | Total (159) |
 |---|---|---|---|---|
@@ -39,347 +469,62 @@ Produced 2026-12-21 by a read-only pass over `docs/reviews/00-summary.md`, the 1
 | Covered only by an open PR | 3 | 42 | 54 | 99 |
 | No PR at all | 0 | 2 | 13 | 15 |
 
-No PR is in state `closed` with a claim: #2 and #3 (closed, unmerged) cite no finding.
+It recorded 11 merged PRs, 21 open and 2 closed-unmerged (#2, #3, neither citing a finding). Its
+three open criticals were 08#1, 08#2 (#6) and 10#1 (#7); all three merged on 2026-12-22. Its 15
+no-PR findings were 07#6, 10#4 (high) and 02#7, 02#9, 02#10, 04#10, 06#12, 07#8, 08#8, 08#9,
+09#1, 09#2, 09#5, 09#10, 10#9 (medium) — every one of which now has its own merged PR, with 07#6
+the single row whose disposition did not become "closed".
 
-Note: the brief said nine merged PRs. GitHub shows **11 merged**: seven review PRs (#5, #8, #10, #13, #16, #17, #28) and four that cite no finding (#1, #4, #29, #30). 21 are open, 2 are closed unmerged (#2, #3).
+**What it got right and what it could not have known.** Its claim map needed almost no
+correction: of its 159 rows, the crediting-PR set here differs only by the PRs that did not exist
+yet. Its two warnings — that a bare mention is not a claim, and that "plausible" means nobody
+re-checked — are the two things that kept this rebuild honest. What it could not check was
+ancestry, and the re-root makes that check mandatory for exactly its range (§2).
 
-## 0b. GitHub PR number vs roll-up plan number
+The snapshot lived only at
+`C:/Users/Admin/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/tools/FINDINGS_COVERAGE.md`
+and had never been committed on any ref until MASTER 5 committed it at `3e1a1d1`. That original
+file is untouched. Three chats have concluded the tooling in that folder was lost; this is the
+record so there is no fourth.
 
-| GitHub | State | Plan PR / group | Title |
-|---|---|---|---|
-| #1 | merged | - | chore: add Cursor reliability setup |
-| #2 | closed | - | fix: port PC science and professor-handoff checks |
-| #3 | closed | - | fix: type PLIP figures as H-bond ≤3.5 Å vs aromatic packing |
-| #4 | merged | - | Build Linux desktop bundles from WSL; packs find them |
-| #5 | merged | PR 1 (D1) | Station isolation: resolve the station from the ContextVar, not the env var (D1) |
-| #6 | open | PR 2 (D2) | Fix GNINA score direction: CNN affinity is higher-is-better (cluster D2) |
-| #7 | open | PR 3 | Compliance retention: never lose audit events, e-signatures or held runs (10#1, 10#2, 10#3) |
-| #8 | merged | PR 4 | PR 4: docking hangs and stale conjugates (07#1, 07#11, 07#3, 07#4, 07#7, 07#12) |
-| #9 | open | PR 5 | PR 5: Upgrade safety (review 16#1-16#4) |
-| #10 | merged | PR 6 (D3+D7) | PR 6: Path containment — central name validator + rel() containment (D3, D7) |
-| #11 | open | PR 8 | PR 8: SSRF and credential forwarding (11#1-#4) |
-| #12 | open | PR 9 | PR 9: Export correctness (03#2, 03#3, 03#4, D8) |
-| #13 | merged | PR 7 (D5+D4) | PR 7: Run lock and cancel — per-run lock owner and per-run cancel state (D5, D4) |
-| #14 | open | PR 10 | PR 10: Auth and SCIM — atomic last-Admin guard, SCIM role safety, audit station checks, API-key |
-| #15 | open | PR 11 | PR 11: Desktop trust — async session IPC, install-id check, server-URL validation, keyring-firs |
-| #16 | merged | PR 12 | PR 12: Web — no previous-station data after a station switch |
-| #17 | merged | PR 13 | PR 13: Web — what the Run, Setup and Ligands pages show is what is saved and run |
-| #18 | open | PR 14 | PR 14: Web — sign-in and API key changes cannot leak one user's state to another |
-| #19 | open | - (follow-ups, no finding) | Follow-ups: Windows cancel, custom_pdb_path containment, SSO token-exchange redirect |
-| #20 | open | PR 15 | Run lifecycle: cancel lands, live runs are spared, RMSD runs, uploads dock (06#1-06#5, 11#12) |
-| #21 | open | PR 18 | Validation and interactions: correct checks, directional contacts (PR 18) |
-| #22 | open | PR 16 | PR 16: Streamlit — gate destructive result actions, save station access explicitly |
-| #23 | open | PR 17 | PR 17: scope PLIP analysis and pharmacophore filters to the run that produced them |
-| #24 | open | PR 19 | PR 19: bound the API's memory, disk and threads |
-| #25 | open | PR 21 | Geometry and prep: keep modified residues, read real scores, centre the box (PR 21) |
-| #26 | open | PR 22 | Cloud, licensing and batch: build-marker bypass, result overwrite, plaintext license key, unver |
-| #27 | open | PR 24 (05#3 split out) | 05#3: load the example into a station of its own instead of over the user's targets, compounds  |
-| #28 | merged | PR 23 | Release tooling: stop running .env as code, check the real SPA, honour the pin (PR 23) |
-| #29 | merged | - | Tests: run the bash we found, not the WSL launcher |
-| #30 | merged | - | tests: stop the process-wide cancel flag leaking between tests |
-| #31 | open | PR 24 part (web) | Web UI: stale Hits filters, a re-run wizard completion, a stale ligand set |
-| #32 | open | PR 24 part (desktop) | Desktop: a cancelled quit no longer strands the app, and sign-in survives a stray connection |
-| #33 | open | PR 24 part (API/identity) | API and identity: truncated screening export, replayable id_token, SCIM seat race |
-| #34 | open | PR 24 part (workflow/export) | Workflow and export: lost config edits, wrong-run ELN push, misplaced archive |
+## 8. Instruments, so this file can be re-derived rather than trusted
 
-Plan PR 20 (error handling and disclosure) has **no GitHub PR at all**; see list 1.
+```sh
+git fetch origin && git rev-parse origin/main
+gh pr list --state all --limit 400 --json number,title,state,mergeCommit,mergedAt,body,files,additions
 
-## 1. Findings with no PR at all (the deliverable)
+# claims: every NN#N token in every PR body, ranges expanded, then READ each body
+#         (a mechanical grep gives 253 mentions over 158 findings; §3 is the read version: 163)
 
-**15 findings.** Ordered critical, high, medium; within severity by id. "Conf" is the area file's own confidence. Location is the roll-up's `Where` column (paths relative to `src/docking_pro/` unless shown).
+# ancestry — verify the ref first, and run both controls
+git rev-parse --verify "<mergeCommit>^{commit}"
+git merge-base --is-ancestor "<mergeCommit>" origin/main
+git merge-base --is-ancestor origin/main origin/main        # positive control: passes
+git merge-base --is-ancestor origin/old-main origin/main     # negative control: fails
 
-### Critical (0)
+# did the fix's own lines survive? (ancestry cannot see a revert)
+git diff --no-renames -U0 "<mergeCommit>^1" "<mergeCommit>" -- . ':!docs' ':!tests' ':!*.md'
+#   ...then look for each added line in `origin/main:<same path>`
+#   control: aim the same probe at 0986934 (just after #37's revert) — #35 must read 11/11 gone
 
-None. Every critical finding has a PR.
+# where a finding is named in the tree today
+git grep -nE '[0-9]{2}#[0-9]+' origin/main -- . ':!docs'
+#   two traps, both of which fired here:
+#   1. a .rs `#[cfg(test)]` module is not under tests/, so a `tests/` pathspec misses Rust
+#      coverage entirely. Compare each hit's line against the file's `#[cfg(test)]` offsets:
+#        git show origin/main:<file.rs> | grep -n 'cfg(test)'
+#   2. `NN#N` IS NOT A UNIQUE SCHEME. PR #145 numbers its own findings the same way, so
+#      `12#2` and `12#3` appear in `batch/queue_runner.py`, `workflow/run_manager.py`,
+#      `tests/test_batch_partial_has_no_score.py`, `tests/test_cloud_licensing_pr22.py` and
+#      `tests/test_run_archive_only_this_run.py` meaning something else entirely — batch
+#      partial-score rows and run-archive scoping, nothing to do with the desktop findings
+#      area 12 holds. Read the citing line; a token of the right shape is not an id.
+#      Cheap sweep for more: area 12's ids may only be cited under desktop/, 13/14's under
+#      web/ plus their API halves. Those were the only two collisions in the tree.
 
-### High (2)
+# the roll-up's own tables, which are where 159 and 7/70/82 come from
+git show origin/main:docs/reviews/00-summary.md
+```
 
-| ID | Finding | Where | Conf | Remark |
-|---|---|---|---|---|
-| 07#6 | GNINA pose-table regex matches across line breaks; fewer than 5 numeric columns misparses and the CSV sorts worst-first | `pipeline/gnina_engine.py:54-57, 210-213, 635-636` | plausible | PR #6 deliberately excludes it (needs a real GNINA table) |
-| 10#4 | AWS Batch results are never uploaded, so a successful job reports failed or imports stale local results | `cloud/aws_batch.py:196-224`, `batch/queue_runner.py:497-513` | plausible | PR #9 says plan-PR 22 will settle it; PR #26 does not list it |
-
-### Medium (13)
-
-| ID | Finding | Where | Conf | Remark |
-|---|---|---|---|---|
-| 02#7 | One job-store write error in the worker's error path kills the worker thread; all queued jobs stall | `api/server.py:679-687, 799-808` | plausible |  |
-| 02#9 | `GET /jobs/{id}/results` returns the raw job error in `warning`, bypassing the N-009 redaction | `api/server.py:1483-1484` | confirmed |  |
-| 02#10 | Job-store exception handlers return absolute server paths and OS error text to callers | `api/server.py:1143-1149`, `job_store.py:41-44` | confirmed |  |
-| 04#10 | ELN push audit event records the server identity instead of the API caller, and stores the raw vendor error | `api/eln_station_routes.py:321`, `integrations/eln/dispatch.py:198-207` | confirmed |  |
-| 06#12 | A malformed PDB makes dry-run raise instead of reporting an error — HTTP 500 on validate/submit | `pipeline/dry_run.py:95-96, 150-151, 315, 443` | plausible |  |
-| 07#8 | `--pH` is not an Open Babel option: the protonation fallback ignores the requested pH while the manifest claims it applied | `pipeline/protein_prep.py:688, 707` | plausible |  |
-| 08#8 | PLIP temp files shared between ligands with a common prefix; the cleanup glob deletes another analysis's pose files | `pipeline/analysis.py:429-433, 525-532` | plausible |  |
-| 08#9 | `generate_summary_report` raises `TypeError` instead of reporting a failed ligand | `pipeline/analysis.py:1056-1065` | plausible |  |
-| 09#1 | Native-ligand residue name written unescaped into the portable ChimeraX script (script injection) | `viz/chimerax_export.py:290-300` | confirmed |  |
-| 09#2 | Publication figures use pyplot's process-global current figure from concurrent request threads | `viz/publication_plots.py:221-249 et al.` | plausible | PR #5 says D1 fix removes the "cause behind" it, but 09#2 is a separate pyplot-global-figure bug |
-| 09#5 | Native-ligand extraction and pose conversion write fixed-name temp files in the shared station dir; `save_redocking_result` is an unlocked read-modify-write | `validation/receptor_validation.py:442-462, 376-388` | plausible |  |
-| 09#10 | `ligand_2d` assumes `RemoveHs` strips every hydrogen; the unguarded bond loop mislabels atom ids or raises `IndexError` | `viz/pose_interactions.py:751-785` | plausible |  |
-| 10#9 | Audit-trail verification checks only the last line and doesn't bind the record to the run requested | `compliance/audit_trail.py:221-252` | confirmed |  |
-
-### Near-misses in list 1
-
-- **07#6** (high, plausible): PR #6 states it is excluded on purpose; the fix needs a real GNINA `--cnn_scoring none` table nobody could capture. PR #6 says "should be its own PR once one is captured". Nothing has been opened.
-- **10#4** (high, plausible): PR #9 says it "stays plausible for PR 22", but PR #26 (plan-PR 22) does not list it. It falls between the two. Roll-up §3d calls it one of the two worth settling first.
-- **09#2** (medium): PR #5 says the D1 fix "also removes the cause behind the station-bleed symptoms referenced in 09#2". The roll-up lists 09#2 as its own bug (publication figures use pyplot's process-global current figure), which a ContextVar fix cannot touch. Treat as uncovered.
-- Plan PR 20 "Error handling and disclosure" (02#9, 02#10, 06#12, 08#9, 09#1, 09#10, 04#10, 10#9) was never started: all eight are in the table above.
-
-## 2. Findings claimed by a PR that is still open, grouped by PR
-
-**#6** (PR 2 (D2)) - Fix GNINA score direction: CNN affinity is higher-is-better (cluster D2): 03#6 (H), 03#8 (M), 08#1 (C), 08#2 (C)
-
-**#7** (PR 3) - Compliance retention: never lose audit events, e-signatures or held runs (10#1, : 10#1 (C), 10#2 (H), 10#3 (H)
-
-**#9** (PR 5) - PR 5: Upgrade safety (review 16#1-16#4): 16#1 (H), 16#2 (H), 16#3 (H), 16#4 (H)
-
-**#11** (PR 8) - PR 8: SSRF and credential forwarding (11#1-#4): 11#1 (H), 11#2 (H), 11#3 (M), 11#4 (M)
-
-**#12** (PR 9) - PR 9: Export correctness (03#2, 03#3, 03#4, D8): 03#2 (H), 03#3 (H), 03#4 (H), 03#5 (H), 11#14 (M), 14#6 (H)
-  - 11#14: not cited in PR #12; its own code carries the fix (`_is_cleared_pose`, results_policy.py) and PR #23 says "PR #9 already fixes it" (plan-PR 9 = GitHub #12)
-  - 14#6: partial: the "different run's file" fallback (14#6a) is left as a follow-up in the PR
-
-**#14** (PR 10) - PR 10: Auth and SCIM — atomic last-Admin guard, SCIM role safety, audit station : 01#2 (H), 01#3 (M), 01#4 (M), 01#6 (M), 05#5 (M), 15#6 (M)
-
-**#15** (PR 11) - PR 11: Desktop trust — async session IPC, install-id check, server-URL validatio: 12#1 (H), 12#2 (H), 12#5 (M), 12#6 (M)
-
-**#18** (PR 14) - PR 14: Web — sign-in and API key changes cannot leak one user's state to another: 13#2 (H), 13#5 (M), 13#6 (M), 13#7 (M), 13#10 (M)
-
-**#20** (PR 15) - Run lifecycle: cancel lands, live runs are spared, RMSD runs, uploads dock (06#1: 06#1 (H), 06#2 (H), 06#3 (H), 06#4 (H), 06#5 (M), 11#12 (H)
-
-**#21** (PR 18) - Validation and interactions: correct checks, directional contacts (PR 18): 09#3 (H), 09#4 (M), 09#6 (M), 09#7 (M), 09#8 (M), 09#9 (M)
-
-**#22** (PR 16) - PR 16: Streamlit — gate destructive result actions, save station access explicit: 15#1 (H), 15#3 (H), 15#5 (M)
-
-**#23** (PR 17) - PR 17: scope PLIP analysis and pharmacophore filters to the run that produced th: 08#3 (H), 08#4 (H), 08#5 (H), 08#6 (M), 08#7 (M), 11#8 (H), 11#9 (M), 11#13 (M), 11#16 (M)
-
-**#24** (PR 19) - PR 19: bound the API's memory, disk and threads: 02#2 (H), 02#3 (H), 02#5 (M), 02#6 (M), 02#8 (M), 03#9 (M), 03#10 (M), 11#15 (M)
-
-**#25** (PR 21) - Geometry and prep: keep modified residues, read real scores, centre the box (PR : 07#2 (H), 07#5 (H), 07#9 (M), 07#10 (M), 07#13 (M), 07#14 (M), 07#15 (M), 08#10 (M)
-
-**#26** (PR 22) - Cloud, licensing and batch: build-marker bypass, result overwrite, plaintext lic: 04#6 (H), 04#7 (M), 10#5 (H), 10#6 (H), 10#7 (H), 10#8 (M), 10#10 (M)
-
-**#27** (PR 24 (05#3 split out)) - 05#3: load the example into a station of its own instead of over the user's targ: 05#3 (H)
-
-**#31** (PR 24 part (web)) - Web UI: stale Hits filters, a re-run wizard completion, a stale ligand set: 13#9 (M), 14#7 (H), 14#8 (M)
-
-**#32** (PR 24 part (desktop)) - Desktop: a cancelled quit no longer strands the app, and sign-in survives a stra: 12#3 (M), 12#4 (M)
-
-**#33** (PR 24 part (API/identity)) - API and identity: truncated screening export, replayable id_token, SCIM seat rac: 01#5 (M), 01#7 (M), 05#4 (M)
-
-**#34** (PR 24 part (workflow/export)) - Workflow and export: lost config edits, wrong-run ELN push, misplaced archive: 03#7 (M), 04#5 (H), 06#13 (M), 11#5 (M), 11#7 (H), 11#10 (M), 15#7 (M)
-  - 04#5: not cited by id; PR #34 fixes workflow/ensemble_io.py, the one function D6 names (04#5 + 11#10), by extracting to staging and swapping in only after validation
-
-(C = critical, H = high, M = medium.) Findings with a claim in *both* an open and a merged PR are not repeated here; none exist except the notes below.
-
-Findings that appear in this list only (open PR, nothing merged): 99. Open critical: 08#1, 08#2, 10#1.
-
-### Merged-PR coverage, for completeness
-
-- **#5** (PR 1 (D1)): 01#1, 02#1, 03#1, 04#1, 05#2
-- **#8** (PR 4): 07#1, 07#3, 07#4, 07#7, 07#11, 07#12
-- **#10** (PR 6 (D3+D7)): 04#2, 04#3, 04#9, 05#1, 06#6, 11#6, 11#11, 15#4
-- **#13** (PR 7 (D5+D4)): 02#4, 04#4, 04#8, 06#7, 06#8, 06#9, 06#10, 06#11, 15#2
-- **#16** (PR 12): 13#1, 13#3, 13#4, 13#8, 14#1, 14#2, 14#9
-- **#17** (PR 13): 14#3, 14#4, 14#5, 14#10
-- **#28** (PR 23): 16#5, 16#6, 16#7, 16#8, 16#9, 16#10
-
-## 3. PRs that cite no finding, or cite one that does not exist
-
-- Ids cited in any PR title or body that are **not in the review**: **none** - every `NN#N` token in every PR resolves to a real finding.
-
-- PRs citing **no finding id**:
-  - #1: Cursor reliability setup (merged, tooling)
-  - #2: closed, unmerged; "port PC science and professor-handoff checks"
-  - #3: closed, unmerged; PLIP figure typing
-  - #4: Linux desktop bundles from WSL (merged, tooling)
-  - #19: open; three follow-ups left by merged PRs #8, #10, #11 (Windows cancel/timeout, `custom_pdb_path` containment, SSO token-exchange `client_secret` replay on redirect). Real extra work, in none of the 159, written up as "unassigned" in HANDOVER-2026-12-15.md
-  - #29: merged, test harness (`bash` resolves to the WSL launcher)
-  - #30: merged, test harness (process-wide cancel flag leaking between tests)
-
-- **Extra work inside PRs that do cite ids** (not in the review, called out by the PR itself): #7 also fixes `set_legal_hold`/`clear_legal_hold` overwriting an unreadable store and `is_on_hold` ignoring station-wide holds for oddly named runs; #6 also fixes four callers the review did not list (`report_export.sort_export_dataframe`, `matrix_results`, `ui/app._load_affinity_ranking`, `ui/components/run_comparison`); #10 hardens other name globs in passing; #12 validates `selected_run_id` on extra routes; #16 wraps the Ligands page too; #24 changes 03#10 from "cap" to "stop writing the copy" (the user decided, see memory).
-- **Naming trap worth catching.** Bodies mix GitHub numbers and plan numbers. PR #23's body says 11#14 is fixed by "PR #9 ... and #9 merges ahead of this branch"; GitHub #9 is *Upgrade safety*. The fix is in GitHub **#12** (plan-PR 9). Also #20 cites `docs/reviews/11-integrations.md`; the file is `11-integrations-workflow.md`. Neither is a finding-id error, but a reader following either by number lands on the wrong PR/file.
-- 11#7 and 08#4 are each *named* by a merged PR as someone else's job (#5, #8) and are only claimed by an open PR (#34, #23). If those two open PRs stall, the merged PRs' "scheduled for a later PR" is the only record.
-
-## 4. Dropped, needs-a-repro and critical-in-repro cross-checks
-
-- **Dropped during verification (41).** The roll-up gives no ids for them and the area files describe them in prose. No PR cites any of them by id, and I found no PR that obviously fixes one. Nearest thematic neighbours, none the same defect: PR #19 item 1 (Windows cancel via `taskkill`) vs the area-06 dropped "`is_process_alive` on Windows" (different function); PR #6 explicitly leaves the dropped `vs_metrics` alias ordering alone. **No dropped finding has a PR.**
-- **Critical findings in the needs-a-repro list (§3): none.** All seven criticals are `confirmed` and none appears in §3; all seven have a PR (03#1/04#1 via #5 merged; 07#1/07#11 via #8 merged; 08#1/08#2 via #6 **open**; 10#1 via #7 **open**).
-- Findings the roll-up table marks `plausible`: **27** (the text of §3 says 29, and §3 names 38 distinct ids because its group d also lists several items the table marks confirmed). The counts disagree inside the roll-up itself; nothing here depends on which is right.
-  - Plausible **with** a PR (17): 01#5 (#33, open), 01#7 (#33, open), 02#4 (#13, merged), 03#7 (#34, open), 04#3 (#10, merged), 04#9 (#10, merged), 05#5 (#14, open), 06#4 (#20, open), 06#6 (#10, merged), 08#4 (#23, open), 08#5 (#23, open), 10#8 (#26, open), 11#5 (#34, open), 11#9 (#23, open), 13#3 (#16, merged), 15#6 (#14, open), 15#7 (#34, open)
-  - Plausible **without** a PR (10): 02#7, 06#12, 07#6, 07#8, 08#8, 08#9, 09#2, 09#5, 09#10, 10#4
-  - The two the roll-up says to settle first: **10#4** has no PR (see list 1); **16#2** has one (#9, open) and the PR records that GPU customers exist today, so 16#2 is confirmed in practice.
-- §3d also names confirmed-but-deployment-dependent items (e.g. 16#1, 16#8, 12#4, 11#5, 09#4); all have PRs.
-
-## 5. Below-cap items (no ids; outside the 159)
-
-The roll-up notes below-cap items in areas 03, 07, 09, 11, 14, 16. They have no ids, so they cannot be matched mechanically. By reading, and without verifying the code:
-
-- **Probably covered:** 07 below-cap "conjugate files named from raw `ligand_name`" by merged PR #10 (it says it covers "the 07 below-cap covalent-prep item" under D3); 14 below-cap "dashboard per-ligand score keeps the first row" is 03#8, in open PR #6.
-- **No PR found for any of:** 07 - no timeout on `run_external_command`/`run_system_command`; last receptor-prep tier returns success without checking a PDBQT was written; P2Rank CSV without centre columns gives a pocket at the origin; covalent CSV written only after the whole batch; `mk_prepare_ligand.py` has no timeout; conjugate SDF never invalidated. 03 - methods/med-chem pack label with the latest run; pack embeds every publication figure; ADMET dedupe by `Name`; arbitrary `proteins/raw/*.pdb` fallback; SDF/PyMOL export for an older run falls back to the latest pose file.  11 - `import_station_zip` caps only the compressed size. 14 - histogram `Math.min/max` spread; EULA gate skipped on any load error; beginner "Selected pose" substring match; Export-page PyMOL target from the previous scope. 16 - `open.bat` `:fail` paren bug, 32-bit disk-guard compare, `start.bat` `%CD%` in a block, `backup-projects.bat` apostrophe, `assert-customer-pack.sh` Ed25519 needle, dev-host compose LAN bind.
-- Worth a human look from this appendix: the two with data-loss or false-success shape - 07 "last receptor-prep tier returns success without checking a PDBQT was written" and 14 "EULA/privacy gate skipped on any load error".
-
-## 6. Coverage table (all 159)
-
-`state` = best state across claiming PRs. Merged beats open.
-
-| ID | Sev | Conf | PR | State | Note |
-|---|---|---|---|---|---|
-| 01#1 | H | confi | #5 | merged |  |
-| 01#2 | H | confi | #14 | open |  |
-| 01#3 | M | confi | #14 | open |  |
-| 01#4 | M | confi | #14 | open |  |
-| 01#5 | M | plaus | #33 | open |  |
-| 01#6 | M | confi | #14 | open |  |
-| 01#7 | M | plaus | #33 | open |  |
-| 02#1 | H | confi | #5 | merged |  |
-| 02#2 | H | confi | #24 | open |  |
-| 02#3 | H | confi | #24 | open |  |
-| 02#4 | H | plaus | #13 | merged |  |
-| 02#5 | M | confi | #24 | open |  |
-| 02#6 | M | confi | #24 | open |  |
-| 02#7 | M | plaus | - | none |  |
-| 02#8 | M | confi | #24 | open |  |
-| 02#9 | M | confi | - | none |  |
-| 02#10 | M | confi | - | none |  |
-| 03#1 | C | confi | #5 | merged |  |
-| 03#2 | H | confi | #12 | open |  |
-| 03#3 | H | confi | #12 | open |  |
-| 03#4 | H | confi | #12 | open |  |
-| 03#5 | H | confi | #12 | open |  |
-| 03#6 | H | confi | #6 | open |  |
-| 03#7 | M | plaus | #34 | open |  |
-| 03#8 | M | confi | #6 | open |  |
-| 03#9 | M | confi | #24 | open |  |
-| 03#10 | M | confi | #24 | open |  |
-| 04#1 | C | confi | #5 | merged |  |
-| 04#2 | H | confi | #10 | merged |  |
-| 04#3 | H | plaus | #10 | merged |  |
-| 04#4 | H | confi | #13 | merged |  |
-| 04#5 | H | confi | #34 | open | not cited by id; PR #34 fixes workflow/ensemble_io.py, the one function D6 names (04#5 + 11#10), by extracting to staging and swapping in only after validation |
-| 04#6 | H | confi | #26 | open |  |
-| 04#7 | M | confi | #26 | open |  |
-| 04#8 | M | confi | #13 | merged |  |
-| 04#9 | M | plaus | #10 | merged |  |
-| 04#10 | M | confi | - | none |  |
-| 05#1 | H | confi | #10 | merged |  |
-| 05#2 | H | confi | #5 | merged |  |
-| 05#3 | H | confi | #27 | open |  |
-| 05#4 | M | confi | #33 | open |  |
-| 05#5 | M | plaus | #14 | open |  |
-| 06#1 | H | confi | #20 | open |  |
-| 06#2 | H | confi | #20 | open |  |
-| 06#3 | H | confi | #20 | open |  |
-| 06#4 | H | plaus | #20 | open |  |
-| 06#5 | M | confi | #20 | open |  |
-| 06#6 | H | plaus | #10 | merged |  |
-| 06#7 | H | confi | #13 | merged |  |
-| 06#8 | H | confi | #13 | merged |  |
-| 06#9 | M | confi | #13 | merged |  |
-| 06#10 | M | confi | #13 | merged |  |
-| 06#11 | H | confi | #13 | merged |  |
-| 06#12 | M | plaus | - | none |  |
-| 06#13 | M | confi | #34 | open |  |
-| 07#1 | C | confi | #8 | merged |  |
-| 07#2 | H | confi | #25 | open |  |
-| 07#3 | H | confi | #8 | merged |  |
-| 07#4 | H | confi | #8 | merged |  |
-| 07#5 | H | confi | #25 | open |  |
-| 07#6 | H | plaus | - | none |  |
-| 07#7 | H | confi | #8 | merged |  |
-| 07#8 | M | plaus | - | none |  |
-| 07#9 | M | confi | #25 | open |  |
-| 07#10 | M | confi | #25 | open |  |
-| 07#11 | C | confi | #8 | merged |  |
-| 07#12 | H | confi | #8 | merged |  |
-| 07#13 | M | confi | #25 | open |  |
-| 07#14 | M | confi | #25 | open |  |
-| 07#15 | M | confi | #25 | open |  |
-| 08#1 | C | confi | #6 | open |  |
-| 08#2 | C | confi | #6 | open |  |
-| 08#3 | H | confi | #23 | open |  |
-| 08#4 | H | plaus | #23 | open | merged PR #8 deliberately left it; fixed by #23 |
-| 08#5 | H | plaus | #23 | open |  |
-| 08#6 | M | confi | #23 | open |  |
-| 08#7 | M | confi | #23 | open |  |
-| 08#8 | M | plaus | - | none |  |
-| 08#9 | M | plaus | - | none |  |
-| 08#10 | M | confi | #25 | open |  |
-| 09#1 | M | confi | - | none |  |
-| 09#2 | M | plaus | - | none |  |
-| 09#3 | H | confi | #21 | open |  |
-| 09#4 | M | confi | #21 | open |  |
-| 09#5 | M | plaus | - | none |  |
-| 09#6 | M | confi | #21 | open |  |
-| 09#7 | M | confi | #21 | open |  |
-| 09#8 | M | confi | #21 | open |  |
-| 09#9 | M | confi | #21 | open |  |
-| 09#10 | M | plaus | - | none |  |
-| 10#1 | C | confi | #7 | open |  |
-| 10#2 | H | confi | #7 | open |  |
-| 10#3 | H | confi | #7 | open |  |
-| 10#4 | H | plaus | - | none |  |
-| 10#5 | H | confi | #26 | open |  |
-| 10#6 | H | confi | #26 | open |  |
-| 10#7 | H | confi | #26 | open |  |
-| 10#8 | M | plaus | #26 | open |  |
-| 10#9 | M | confi | - | none |  |
-| 10#10 | M | confi | #26 | open |  |
-| 11#1 | H | confi | #11 | open |  |
-| 11#2 | H | confi | #11 | open |  |
-| 11#3 | M | confi | #11 | open |  |
-| 11#4 | M | confi | #11 | open |  |
-| 11#5 | M | plaus | #34 | open |  |
-| 11#6 | H | confi | #10 | merged |  |
-| 11#7 | H | confi | #34 | open | PR #5 says "not in scope"; fixed by #34 |
-| 11#8 | H | confi | #23 | open |  |
-| 11#9 | M | plaus | #23 | open |  |
-| 11#10 | M | confi | #34 | open |  |
-| 11#11 | M | confi | #10 | merged |  |
-| 11#12 | H | confi | #20 | open |  |
-| 11#13 | M | confi | #23 | open |  |
-| 11#14 | M | confi | #12 | open | not cited in PR #12; its own code carries the fix (`_is_cleared_pose`, results_policy.py) and PR #23 says "PR #9 already fixes it" (plan-PR 9 = GitHub #12) |
-| 11#15 | M | confi | #24 | open |  |
-| 11#16 | M | confi | #23 | open |  |
-| 12#1 | H | confi | #15 | open |  |
-| 12#2 | H | confi | #15 | open |  |
-| 12#3 | M | confi | #32 | open |  |
-| 12#4 | M | confi | #32 | open |  |
-| 12#5 | M | confi | #15 | open |  |
-| 12#6 | M | confi | #15 | open |  |
-| 13#1 | H | confi | #16 | merged |  |
-| 13#2 | H | confi | #18 | open |  |
-| 13#3 | H | plaus | #16 | merged |  |
-| 13#4 | M | confi | #16 | merged |  |
-| 13#5 | M | confi | #18 | open |  |
-| 13#6 | M | confi | #18 | open |  |
-| 13#7 | M | confi | #18 | open |  |
-| 13#8 | M | confi | #16 | merged |  |
-| 13#9 | M | confi | #31 | open |  |
-| 13#10 | M | confi | #18 | open |  |
-| 14#1 | H | confi | #16 | merged |  |
-| 14#2 | H | confi | #16 | merged |  |
-| 14#3 | H | confi | #17 | merged |  |
-| 14#4 | H | confi | #17 | merged |  |
-| 14#5 | H | confi | #17 | merged |  |
-| 14#6 | H | confi | #12 | open | partial: the "different run's file" fallback (14#6a) is left as a follow-up in the PR |
-| 14#7 | H | confi | #31 | open |  |
-| 14#8 | M | confi | #31 | open |  |
-| 14#9 | M | confi | #16 | merged |  |
-| 14#10 | M | confi | #17 | merged |  |
-| 15#1 | H | confi | #22 | open |  |
-| 15#2 | H | confi | #13 | merged |  |
-| 15#3 | H | confi | #22 | open |  |
-| 15#4 | H | confi | #10 | merged |  |
-| 15#5 | M | confi | #22 | open |  |
-| 15#6 | M | plaus | #14 | open |  |
-| 15#7 | M | plaus | #34 | open |  |
-| 16#1 | H | confi | #9 | open |  |
-| 16#2 | H | confi | #9 | open |  |
-| 16#3 | H | confi | #9 | open |  |
-| 16#4 | H | confi | #9 | open |  |
-| 16#5 | M | confi | #28 | merged | PR #9 leaves for plan-PR 23 (= #28) |
-| 16#6 | M | confi | #28 | merged |  |
-| 16#7 | M | confi | #28 | merged |  |
-| 16#8 | M | confi | #28 | merged |  |
-| 16#9 | M | confi | #28 | merged | same |
-| 16#10 | M | confi | #28 | merged |  |
+Run from a worktree of `origin/main`, never the main checkout, which sits on a feature branch and
+will tell you a test does not exist.
