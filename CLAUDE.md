@@ -323,11 +323,19 @@ Node 20, unreproducible locally on Node 24.
 
 **Most of this repo merged unchecked, and BOTH counts this file has carried were wrong.** It
 said **exactly one** PR in main's own history ever merged with Actions working, **#4**
-(`2689eff`); a review chat reported **14** instead. Measured here per PR as the conclusion of
-the runs on the **exact merge-commit SHA**, each confirmed an ancestor of `main`: **eight**
-merged with a fully green run — **#5, #10, #104, #106, #107, #108, #109, #110** — and **#4 is
-not among them**, its run having held runners for 152 s and concluded `failure`. The 14
-over-counts by six; **no mechanism for that is offered here**, only the measurement.
+(`2689eff`); a review chat reported **14** instead. **Both of those are right, and this file's
+first attempt to reconcile them — "the 14 over-counts by six" — was wrong a third time.**
+They count different commits. **14** PRs had a green run on the PR's own head before merging
+(`event=pull_request`); **8** of those were also green on the **merge commit** afterwards
+(`event=push`): **#5, #10, #104, #106, #107, #108, #109, #110**. The six that differ — #6, #7,
+#8, #11, #12, #13 — each passed on its head and then failed or was cancelled on the merge
+commit; #6's head run succeeded in 946 s while the push run on `06877a9` failed in 15 s.
+**#4 passed on neither.** So ***did this PR's code pass*** and ***was main green at that
+commit*** are different questions, and `event` is what separates them — a number appearing
+twice is not two readings of the same quantity. **Treat the 14 with care even so: #6, #7, #11
+and #12 merged eight days after their green runs**, so those runs say nothing about the tree
+they landed in. *Second count and the event distinction from the setup-review chat, with run
+ids; verified here on all six plus two controls (#5 green on both, #4 on neither).*
 **SEPARATE THE TWO QUESTIONS, BECAUSE THIS FILE CONFLATED THEM: *did Actions run* is answered
 by `runner_name`, *did it pass* by the conclusion.** #6, #7, #11 and #12 are NO-RUNNER
 failures dying in 15–31 s — the billing tell one paragraph up — so "#5–#99 had no CI at all"
