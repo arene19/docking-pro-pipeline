@@ -359,11 +359,21 @@ EOF
     cp scripts/assert-customer-pack.sh "${release_dir}/scripts/"
     chmod +x "${release_dir}/scripts/assert-customer-pack.sh"
   fi
+  # Copy BEFORE chmod. This cp used to sit one line *below* the chmod that named
+  # it, so the mode change ran against a path that did not exist yet, failed into
+  # 2>/dev/null, and the file then landed from a mode-644 source at 644. Nothing
+  # reported it: verify-release.sh runs it as ./scripts/verify-release-offline.sh
+  # and, under set -e, a non-executable script exits 126 with only bash's
+  # "Permission denied" -- no [verify-release] FAIL line to read.
+  cp scripts/verify-release-offline.sh "${release_dir}/scripts/" 2>/dev/null || true
   chmod +x "${release_dir}/scripts/resolve-compose-file.py" "${release_dir}/scripts/verify-release.sh" \
     "${release_dir}/scripts/lib/compose-file.sh" \
-    "${release_dir}/scripts/install-docker-wsl.sh" \
-    "${release_dir}/scripts/verify-release-offline.sh" 2>/dev/null || true
-  cp scripts/verify-release-offline.sh "${release_dir}/scripts/" 2>/dev/null || true
+    "${release_dir}/scripts/install-docker-wsl.sh"
+  # That cp is allowed to no-op, so this one is conditional -- as an `if`, not a
+  # `[[ ]] && chmod`, which would return 1 on the else branch and abort set -e.
+  if [[ -f "${release_dir}/scripts/verify-release-offline.sh" ]]; then
+    chmod +x "${release_dir}/scripts/verify-release-offline.sh"
+  fi
 
   # Tier-scoped docs: Academic stays teaching/install-focused; Pro adds API /
   # science packs; Enterprise adds IT/compliance. Avoid shipping SSO/ELN/IQOQ
