@@ -734,7 +734,15 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
     that `grep` can return zero.** `grep -o '169[^.]\{0,120\}\.'` reads **0** over the flattened
     `CLAUDE.md` at `0d5d03b` while `grep -c '169 candidates of 577 blobs'` reads **1** on the
     identical text: the committed sentence runs on through commas and a colon, and **the next
-    period is 148 characters away**, past the bound. The empty result was a fact about the
+    period's index is 148** counting from the `1` of `169` — so **144 characters sit between `169`
+    and it, against a bound of 120**, which is the quantity the pattern bounds and the number to
+    quote. Confirmed by widening the bound rather than by arithmetic: the probe reads 0 at
+    `\{0,143\}` and **1** at `\{0,144\}`. *Say which quantity, because re-deriving it gives 148,
+    147 or 144 depending on where you start, and a bare number invites a reader to get a different
+    one and doubt the rule — `local_fa8568ad`'s point. Worse, checking this produced a fifth
+    reading: measuring from the END of the 27-character phrase gives **exactly 120**, equal to the
+    bound, which would have read as confirming it and measures something else. The guard about a
+    number appearing twice, fired inside the verification of the guard beside it.* The empty result was a fact about the
     window's reach, not about the file — and it was reported to this line as *"not committed"*,
     which would have left a committed figure standing had the relay been taken.
     **The control was `1693 candidates`, an invented number — and a string that is ABSENT and a
@@ -744,8 +752,17 @@ faithful enough to answer, so nothing feels wrong. Everything below is a special
     (`169 candidates of 577 blobs, three hits, all three read` reads **1**).
     **Three triggers, and both of this line's own flattened-context probes carried one**, each
     isolated here: a **trailing** bound and a required terminator, as above; a **leading** bound —
-    `grep -o '.\{40\}docking-pro-pipeline'` reads **0** where the bare phrase reads **1**, because
-    the phrase sits inside the first 40 characters; and the terminator alone — over
+    `grep -o '.\{40\}docking-pro-pipeline'` **over `bea5608`** reads **0** where the bare phrase
+    reads **1**, the phrase being the H1 title at index 3. **Anchor it to that ref and do not
+    re-run it against live `CLAUDE.md`: committing this example put a SECOND occurrence of its own
+    search term into the file it searches**, so at `f6c9a6a` the bare form reads 2 and the bounded
+    form 1 — a reader re-running the documented command sees 1 where this bullet says 0 and
+    concludes the guard is wrong. That is the contamination guard below (*a transcript grep is not
+    a second source*) with the contamination supplied by **committing the example into its own
+    corpus**, and it bites only a probe whose corpus is the document carrying it. The other two
+    triggers are immune for reasons worth copying: trigger 1 is pinned to a ref a later `main`
+    cannot disturb, and trigger 3's corpus is a literal string inside the command. *Caught by
+    `local_fa8568ad` one PR after the example was committed.* and the terminator alone — over
     `A sentence that never terminates with a full stop`, `[^.]*never[^.]*\.` reads **0** while
     `never[^.]*` reads **1**. Prefer an unterminated form (`grep -o 'phrase[^.]*'`) or a plain
     fixed string, and when you must bound the window, bound it generously and control it with
