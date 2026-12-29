@@ -1,4 +1,8 @@
-# F10 — the guided wizard cannot pass step 2 on the demo it ships
+# F10 — the guided wizard could not pass step 2 on the demo it ships
+
+**Fixed on `main` by PR 269 (`0a87ded`).** The title is past tense on purpose: this
+directory is the reproduction of a closed defect, kept because the measurements in it
+are the argument for *why* it was closed that way. What is still open is below.
 
 `reproduce.py` drives the defect end to end: it resolves the demo receptor's box the way
 the pipeline does, runs fpocket the way the API runs it, measures where the pocket box
@@ -47,3 +51,21 @@ the run path resolves one, from the co-crystal ligand, inside the limit.
 With the fix, section 5 reads `suggested_step 3`, `has_binding_site True`,
 `binding_site_targets ['VKORC1_Human']`. The three pockets are still refused, correctly —
 they are genuinely larger than the limit, and nothing needs them.
+
+**Confirmed by running, 2026-12-29:** the command above, from a detached worktree of
+`0a87ded`, exits 0 and prints exactly that — `suggested_step 3`, `has_binding_site True`,
+`binding_site_targets ['VKORC1_Human']`, the three pockets still 400 — with sections 1–4
+and 6 identical to the `47e1338` output recorded above. The receptor entry at that point
+carries no `force_center`, `force_size` or `selected_pocket`, so the site comes from the
+co-crystal path and not from anything the three failed `PATCH`es wrote.
+
+## Still open
+
+A target with **no** co-crystal ligand still dead-ends here, and section 4 is why:
+`findBindingSite()` asks for `padding: 6`, and the pocket box is the lining-atom extent
+plus 2 × padding. From pocket #1's extent of 20.2 Å, padding 3 would give 26.2 Å and
+padding 1 would give 22.2 Å, both inside the limit. That number was **not** changed: at
+padding 0 this pocket is 20.2 × 17.5 × 16.2 against the co-crystal box's
+19.5 × 17.3 × **20.3** — narrower than the observed box on the third axis — so one
+structure cannot choose a default. Picking one wants this pocket-box-against-co-crystal-box
+comparison over several complexes.
