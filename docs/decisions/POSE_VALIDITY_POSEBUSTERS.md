@@ -205,3 +205,46 @@ that took a ligand's SMILES from the component dictionary while taking its
 coordinates from the deposit would be docking the wrong enantiomer, and
 `test_crystal_pose_against_the_component_descriptor_flags_only_stereo` pins the
 discrepancy down so it stays visible.
+
+## 7. Flexible side-chain docking: the ligand is the ligand
+
+Added 2026-12-29, after F11 in `docs/reviews/A5-FIRST-HOUR-2026-12-29.md`.
+
+Flexible side-chain docking is **on by default on the Run page**, and Vina's
+output for it carries the receptor side-chains it was allowed to move, in
+`BEGIN_RES`/`END_RES` blocks after the ligand. This module had no handling for
+them, so it read them as ligand atoms: the aspirin pose in the review loaded as
+**27 atoms in 3 fragments** — the ligand, ASN A 217 and TYR A 276 — PoseBusters
+correctly reported `all_atoms_connected=False`, and `pose_parsed` failed. Every
+geometry check after it was skipped, and every surface printed *PHYSICALLY
+IMPLAUSIBLE POSE* over a sound pose. That was the result of a first run with
+the shipped defaults.
+
+Two decisions, and why each went the way it did.
+
+**The ligand is parsed without them.** `analysis._pdbqt_model_to_pdb` grew a
+`drop_flexible_residues` flag rather than this module growing a second PDBQT
+reader; `iter_pdbqt_model_atoms` beside it is now the one state machine that
+knows the block layout. The default is unchanged, so the PLIP path still gets
+every atom.
+
+**The moved side-chains go to the receptor side of the clash check, replacing
+their input rotamer** — rather than being discarded. Discarding them looks
+tidier and is wrong in a way that would have shipped: fixing only the parse
+newly *reaches* `receptor_clash`, which is handed the receptor file, in which
+every side-chain stands in its input rotamer, the moved ones included. Flexible
+docking exists because the ligand wants the space such a side-chain vacates, so
+a ligand checked against the input rotamer is checked against a conformation the
+protein is not in — and the verdict would have gone back to red under a
+different check's name. The substitution matches on chain, residue number with
+insertion code, residue name and atom name, so the backbone, which does not move
+and which the `BEGIN_RES` block does not carry past CA, stays in the receptor.
+
+With no receptor file there is no merge: two side-chains are not a receptor, and
+`receptor_clash` stays unrun rather than answering "no clash" after looking at
+fourteen atoms of it. Section 5's rule again — "we did not check" must not look
+like "we checked".
+
+`tests/test_pose_validity.py` runs this against the unmodified pose the review
+committed, at `docs/reviews/a5-pose-validity-repro/`, not a reconstruction of
+it. Reverting the one operative line turns six of those tests red.
