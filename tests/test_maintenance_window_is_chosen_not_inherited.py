@@ -133,10 +133,12 @@ def _working_bash(tmp_path: Path) -> str:
     candidates = [
         "C:/Program Files/Git/bin/bash.exe",
         "C:/Program Files/Git/usr/bin/bash.exe",
-        shutil.which("bash") or "bash",
+        shutil.which("bash"),
         "/bin/bash",
     ]
     for candidate in candidates:
+        if not candidate:
+            continue
         try:
             done = subprocess.run(
                 [candidate, str(probe)],
