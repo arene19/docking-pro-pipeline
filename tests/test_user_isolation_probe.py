@@ -962,3 +962,118 @@ def test_station_route_surface_does_not_depend_on_ui_mode(split, monkeypatch) ->
     assert counts["streamlit"] == counts["react"], (
         f"the route surface depends on the UI mode: {counts}"
     )
+
+
+# --------------------------------------------------------------------------
+# 7. Cross-station containment inside one route's helper.
+#
+# The sweep in section 3 asks whether A is refused on B's station. It cannot
+# see the other half: whether a handler A is legitimately authorised for
+# composes a path that reaches B's data. ``local_names()`` goes through
+# ``rel()``, which is station-scoped and raises ``UnsafePathError`` rather than
+# resolving into a neighbour -- but nothing asserted that, and a draft fix for
+# F1 that looped over every station directory went around ``rel()`` entirely.
+# Caught by a NameError rather than by a test, which is why this exists.
+# --------------------------------------------------------------------------
+
+A_CANARY = "canary_a_station_4c1d"
+B_CANARY = "canary_b_station_9e2f"
+
+
+def _all_station_ligand_stems(station_id: str) -> list[str]:
+    """Every ligand stem under every station, the way a draft fix collected them.
+
+    Deliberately bypasses ``rel()`` the way the draft did, so the red control
+    below can show this probe is able to see a cross-station name at all.
+    """
+    from docking_pro.paths import rel, set_active_station
+
+    set_active_station(station_id)
+    try:
+        workspaces = rel("pdbqt_ligands").parents[1]
+    finally:
+        set_active_station(None)
+    return sorted({p.stem for p in workspaces.glob("*/pdbqt_ligands/*.pdbqt")})
+
+
+def test_report_name_map_for_one_station_holds_no_other_stations_compounds(split) -> None:
+    """A bundle built for A must not learn B's compound names."""
+    map_a, found_a = _name_map_for(split["station_a"], [A_CANARY])
+    map_b, found_b = _name_map_for(split["station_b"], [B_CANARY])
+
+    # Positive arm first: discovery has to work, or "no foreign name" is empty.
+    assert A_CANARY in found_a["ligand"], "A's own compound was not discovered"
+    assert B_CANARY in found_b["ligand"], "B's own compound was not discovered"
+
+    print(f"  A ligand names   : {found_a['ligand']}")
+    print(f"  A station names  : {found_a['station']}")
+
+    assert B_CANARY not in found_a["ligand"], "station A's name map learned B's compound"
+    assert A_CANARY not in found_b["ligand"], "station B's name map learned A's compound"
+    assert not any(B_CANARY in key for key in map_a), (
+        "B's compound is a key in A's name map, which the preview shows to A's user"
+    )
+
+
+def test_red_control_a_cross_station_scan_is_visible_to_this_probe(split) -> None:
+    """Without this, "no foreign name" could mean the probe cannot see one.
+
+    Collects stems the way the draft fix did. B's canary must appear, proving
+    the test above is asserting containment rather than an empty directory.
+    """
+    _name_map_for(split["station_a"], [A_CANARY])
+    _name_map_for(split["station_b"], [B_CANARY])
+    stems = _all_station_ligand_stems(split["station_a"])
+    print(f"  stems visible to an all-station scan: {stems}")
+    assert A_CANARY in stems
+    assert B_CANARY in stems, (
+        "the all-station scan cannot see B's compound, so the containment test "
+        "above proves nothing -- fix this probe before trusting it"
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "FINDING F3 (2026-12-29): POST /ui/product/report/preview is not "
+        "station-scoped and returns the name map in its body, so any "
+        "authenticated caller gets every station's name regardless of grants. "
+        "Observed: name_map keys ['StationA', 'StationB'] for a caller granted "
+        "StationA alone. strict=True: when this starts passing the finding is "
+        "fixed and the marker must go. "
+        "docs/reviews/sec-isolation-2026-12-29/FINDINGS.md"
+    ),
+)
+def test_report_preview_does_not_name_every_station_to_any_caller(split) -> None:
+    """``POST /ui/product/report/preview`` returns the name map in its body.
+
+    Verified on ``origin/main`` rather than assumed:
+
+    * ``_auth(x_api_key)`` takes no station and does no station authorisation --
+      it resolves the caller and checks RUN_JOBS. ``ReportIn`` has no
+      ``station_id`` field either, so the route is not station-scoped at all.
+    * ``_station_names()`` reads ``get_project_root() / "workspaces"``, not
+      ``rel()``, so it lists every station whatever the active one is.
+    * ``preview_report`` returns ``"name_map": name_map`` in the response body.
+      ``send_report`` discards it (``payload, _ = build_report_payload(body)``),
+      so this is a local, in-product disclosure and not egress.
+
+    A chemist granted StationA alone therefore learns that StationB exists and
+    what it is called, and on the live install a station name carries a chemical
+    series and a target apiece (``Coumarin_2OMe_VKOR``, ``WJ_Gnina``).
+    """
+    client = _client(split["key_a"])
+    response = client.post("/ui/product/report/preview", json={"user_text": "probe"})
+    assert response.status_code == 200, response.text
+    name_map = response.json()["name_map"]
+    print(f"  preview name_map keys: {sorted(name_map)}")
+
+    # Positive arm: the map has to carry the caller's own station, or "B is
+    # absent" would just mean the map is empty for an unrelated reason.
+    assert split["station_a"] in name_map, (
+        "the caller's own station is not in the map, so this test cannot tell "
+        "containment from an empty map -- fix the probe before trusting it"
+    )
+    assert split["station_b"] not in name_map, (
+        "the preview response names a station this caller holds no grant for"
+    )
