@@ -34,3 +34,33 @@ Deliver **only** `DOCKING_PRO_LICENSE_KEY` in the customer `.env`.
 Do **not** ship `DOCKING_PRO_LICENSE_PRIVATE_KEY`, `DOCKING_PRO_LICENSE_SECRET`, or `generate-customer-license.sh` in customer packs.
 
 After rotating the signing keypair, rebuild/publish images so the embedded public key matches, then re-assemble packs (licenses are minted during `update-customer.sh` assemble).
+
+## If this file is lost
+
+`vendor.env` holds `DOCKING_PRO_LICENSE_PRIVATE_KEY` and
+`DOCKING_PRO_UPDATE_PRIVATE_KEY`. It is 330 bytes, untracked and gitignored, so it lives
+only in the main checkout and no worktree can see it. **On 2026-12-29 the owner confirmed
+there is no copy anywhere but this PC.**
+
+**Losing it cannot be fixed in software.** Every pack already shipped verifies against the
+public halves compiled into it — `_LICENSE_PUBLIC_KEY_B64` in
+`src/docking_pro/licensing/license_manager.py`, and the updater's equivalent. With the
+private halves gone:
+
+- no licence key can be minted that an installed pack will accept;
+- no update notice can be signed that an installed pack will accept.
+
+The only remedy would be building a fresh pack against a new key pair and delivering it by
+hand to every lab that already has one.
+
+**Back it up off this disk, in at least two independent places, and restore from one of them
+once** — a backup nobody has restored is a guess. A password-manager entry plus an encrypted
+archive on separate media is the usual pair.
+
+**Never commit it, never email it, never put it in a pack.**
+`scripts/check_release_secrets.py` exists to keep these values out of customer packs, and its
+own comment calls a leak of `DOCKING_PRO_UPDATE_PRIVATE_KEY` *the single worst thing that
+could travel in a customer pack*. **That guard is about leaking. Nothing in this repository
+guards against losing it, which is the failure this section is about** — and the two want
+opposite things, since the safe answer to leaking is fewer copies and the safe answer to
+losing is more.
