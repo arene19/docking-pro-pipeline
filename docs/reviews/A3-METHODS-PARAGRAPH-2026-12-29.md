@@ -34,16 +34,24 @@
 > **Corrected 2026-12-29 by MASTER 6 — the key is not the blocker, and it is not owner-only.**
 > `vendor.env` **is on this machine**, at
 > `C:/Users/Admin/AppData/Local/DockingProBuild/repo/vendor.env` — 330 bytes, untracked,
-> `.gitignore:57` — setting `DOCKING_PRO_LICENSE_PRIVATE_KEY` to a non-empty 44-character value.
+> `.gitignore` 13/14/57 — setting `DOCKING_PRO_LICENSE_PRIVATE_KEY` to a non-empty 44-character value.
 > Three chats concluded it was absent because **it is gitignored, so it exists only in the main
 > checkout and in no worktree**, and `git worktree add` copies no untracked file: looking for it
 > from your own tree returns nothing *correctly* while the machine still has it. Verified by
 > variable name and value **length** only, so **nobody has shown that key mints a valid
-> licence** — do not read this as "paid-tier packs build here". What actually stops a mint is
-> that `scripts/update-customer.sh` sources it by relative path (`if [[ -f vendor.env ]]`), so
-> from a worktree the source is skipped **in silence** and the `-z` guard then errors naming the
-> variable, which reads as *your vendor.env is incomplete* rather than *there is no vendor.env
-> here*. The same correction applies to the sentence further down this file beginning *"there is
+> licence** — do not read this as "paid-tier packs build here".
+> **What stops a mint from a worktree is which COPY of the script runs — not the relative path,
+> and not your shell's directory.** Corrected 2026-12-29, after MASTER 4 caught the first version
+> of this block: all three licence scripts anchor with `cd "$(dirname "$0")/.."` as their first
+> real statement (`update-customer.sh:8`, `release.sh:17`, `generate-customer-license.sh:5`), so
+> the bare `vendor.env` resolves against the **script's own tree root**, deterministically. A
+> worktree's copy lands in the worktree, the `-f` test is false, the source is skipped **in
+> silence**, and the `-z` guard errors naming the variable — which reads as *your vendor.env is
+> incomplete* rather than *this script's tree has no vendor.env*. **The symptom is unchanged and
+> only the reason is**, which is why every observation made from a worktree confirmed the wrong
+> mechanism. A `SCRIPT_DIR=` patch aimed at the old reading would be a **no-op**: it resolves to
+> the directory the `cd` has already produced.
+> The same correction applies to the sentence further down this file beginning *"there is
 > no licence key installed on this machine"*. `CLAUDE.md`'s Git section carries the guard and
 > the probe with its controls. **What this does not change:** a run against a key a real
 > customer holds is still unperformed, and a pack assembled with a vendor-signed paid-tier key
