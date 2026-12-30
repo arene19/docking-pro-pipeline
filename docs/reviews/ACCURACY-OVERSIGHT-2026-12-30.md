@@ -5,7 +5,10 @@ figure below was recomputed by this session from **committed files**, never from
 another chat's message. Where something could not be checked, it says so under
 its own heading rather than being left out — "could not look" is not a pass.
 
-Oversight session `local_1372727b`. Checked against `origin/main` at `78506e8`.
+Oversight session `local_1372727b`. Checked against `origin/main` at `78506e8`. The
+session that commissioned this work archived itself on 2026-12-30; verification
+questions now come here, while product choices, money and any run of the 58
+held-out complexes go to the owner directly, from whichever session raises them.
 
 ---
 
@@ -100,6 +103,40 @@ metric catches mis-*orientation* (1F8D, 1H23 and 1Q8T sit within ~1 Å of the
 crystal centroid and are wrong by rotation), and `4TMN`, the old set's worst
 pose, genuinely improved.
 
+## 3a. What the decomposition does *not* establish
+
+Two limits, both measured:
+
+**The metric premise is sound, and wider than it was checked.** By AST over all
+**215** `.py` files under `src/` on `origin/main` — not just `analysis.py` —
+there are **zero** executable `GetBestRMS` references and exactly **two** live
+`rdMolAlign.CalcRMS` calls (`analysis.py:1182` and `:1195`). Every other
+occurrence in the tree is a comment, a docstring or prose. Zero files failed to
+parse, counted as its own outcome rather than folded into the clean result. All
+**four** real `calculate_docking_rmsd` call sites now pass `ref_smiles`:
+`orchestrator.py:1724` (fixed by #293), `receptor_validation.py:1043` and
+`:1336`, and `pose_levers.py:285`. #293's PR body contrasts two of those four;
+the other two were already correct, so the simplification changed no conclusion.
+
+**"The bond-order template moves nothing" is a fact about 19 complexes, not
+about the metric.** C == D was demonstrated on the 19 published rows. The tuning
+set has 36. **17 of them carry no equivalence evidence at all** — 1F8B 1F8C
+1LOQ 1LOR 1OS0 1Q8U 2D1O 2G70 2OBF 2XDL 2YKI 3AG9 3D4Z 3EJR 3FCQ 3JVS 3UTU. On
+those, a silently absent template could move an RMSD. Quoting C == D for the
+full 36 would overreach, and both worker chats have been told so.
+
+**A latent hazard in the levers harness, reported to its owner.** On
+`origin/main`, `pose_levers.py:513` discards the chemistry resolver's 5-valued
+source (`ccd`, `library`, `pdb_guess`, `ccd_mismatch`, `none`) into `_source`;
+lines 517-518 collapse a raised resolver into the same `None` as "resolved to
+nothing" via a bare `except`; and line 489 records a source taken from a
+*different* resolution than the one feeding `per_mode_rmsds`. So a row can
+report `ccd` while its per-mode RMSDs were computed with no template, and the
+output cannot distinguish the two. **I have not shown this fires** — the claim
+is only that the current output could not tell us if it did. It lands on
+per-mode RMSDs, which is exactly the quantity both levers are measured on.
+`selection-levers` holds that file and has the detail.
+
 ## 4. Checks, and which direction each was shown able to go
 
 A green check is evidence only once it has been shown able to go red.
@@ -111,6 +148,7 @@ A green check is evidence only once it has been shown able to go red.
 | gate's own test suite | 47 tests pass, and they assert both directions incl. "a blank verdict is not a pass" and "a dead API is cannot-run and never a pass" | yes | me, re-run |
 | `B ≤ C` nesting control | a violation would be a harness bug; 0 on 19 rows | yes | #294, re-derived by me |
 | `D` reproduces the published run | would disagree row-wise; agrees on all 19 | yes | #294, re-derived by me |
+| live `GetBestRMS` anywhere in `src/` | control: the walk sees 26 849 Call and 19 069 Attribute nodes over 215 files, and finds the sibling symbol `CalcRMS` twice | yes — **0** executable `GetBestRMS`, 0 files unreadable | me |
 | withdrawn-figure sweep | control phrase `52.6 %` returns 32 hits across 10 files, so the sweep can find something | yes | me |
 | `mappings_perceived` probe | **disagreed with the primary measurement on 1SLN** | — | #294 — correctly demoted to "used for nothing" |
 
