@@ -2,9 +2,22 @@
 
 A review of the professor's-first-hour walk: for every step a walk records as
 passing, re-run it and say whether it reproduces, with the command and what came
-back. Written by session `local_75358e6e` on 2026-12-30, from
-`origin/main` **78506e8**. This session reviews and **merges nothing** of anyone
-else's; the only thing it merges is this page.
+back. Written by session `local_75358e6e` on 2026-12-30. This session reviews
+and **merges nothing** of anyone else's; the only thing it merges is this page.
+
+**Two commits, and which claim rests on which.** The baseline below was
+pre-registered against `origin/main` **78506e8** and the reading in §1.1 was done
+there. While it queued for the suite lock, `main` moved to **2a01b2f** (PR #302,
+the walk's own record plus its step-2 fix, and PR #299's levers work), so the
+build was restarted at 2a01b2f before it had done anything. Everything in §1.2
+onwards therefore describes **2a01b2f**, and the step-2 behaviour it exercises is
+the fixed one. The reason for the restart is the whole point of §2: a pack built
+from 78506e8 could not re-run what the walk records as passing, because the file
+the walk's passes depend on, `web/src/pages/FirstRunPage.tsx`, changed between
+the two commits. What did *not* change is the pack build chain —
+`git diff --name-only 78506e8 2a01b2f -- scripts/ Dockerfile docker-compose.customer.yml open.bat launch-silent.vbs`
+names only `scripts/run_pose_levers.py`, a validation runner no pack step calls —
+so §1.1's prediction is about a chain that is byte-identical at both commits.
 
 **Why this exists.** A written walk is a claim about software, and the claim and
 the software drift apart silently. The one earlier walk,
@@ -33,8 +46,10 @@ driven.
   `src/docking_pro/validation/release_floors.json` (settled by the owner); the
   licence and tier gates; `CLAUDE.md`; anything under `docs/validation/<date>/`.
 - The 58 held-out benchmark complexes: not run.
-- Any other chat's pull request. #288, #296, #297, #298 and #299 were open while
-  this was written and none of them is reviewed here.
+- Any other chat's pull request. #288, #296, #297, #299, #300 and #301 were open
+  while this was written and none of them is reviewed here. #298 and #302 merged
+  during it; #302 is the walk's own, and this page re-runs it rather than
+  reviewing its diff.
 
 ---
 
@@ -192,7 +207,44 @@ two rows are it declining to, not an instrument that never acts. The regex is
 
 ## 2. The walk's steps, re-run
 
-*(filled in once the walk's record exists on its branch)*
+The record under review is `docs/reviews/FIRST-HOUR-2026-12-30.md`, written by
+`local_21886eba` and merged as PR #302 into `main` at **2a01b2f**. It records
+three pack builds: pack A at `78506e8`, which it calls a diagnostic and not a
+pass, and packs B and C at `4956d9f`, which it calls pass 1 and pass 2.
+
+### 2.0 The steps this review undertakes to re-run, listed before any of them ran
+
+Registered here first so that a step quietly dropped later is visible as a gap
+rather than as a step that was never promised. Each row names the claim as the
+record makes it and the command that decides it. Results follow in §2.1 onwards.
+
+| # | What the record says passed | How it is decided here |
+|---|---|---|
+| B1 | `./scripts/update-customer.sh 1.0.4 --tier=academic` exits 0 from a fresh clone, with `[smoke-test-image] PASS`, `[assert-customer-pack] PASS`, `[check-release-secrets] OK` | the same command, in a fresh clone of 2a01b2f on ext4, three arms: with nothing staged, with the untracked exe staged as the record staged it, and `--browser-only` |
+| B2 | the pack is 43 files / ~1.3 GB, its `.env` has `DOCKING_PRO_TIER=academic` and **0** `DOCKING_PRO_LICENSE_KEY=` lines | `ls`, `du`, `grep -c '^DOCKING_PRO_LICENSE_KEY=' .env` on my own pack |
+| B3 | the build leaves nine **mode-only** `desktop/` changes, `100644`→`100755`, no content change | `git status --porcelain` and `git diff --stat` in the clone afterwards |
+| I1 | a zip of the pack extracts 43 files and **43 of 43** carry the mark of the web, `open.bat` included | zip, write `[ZoneTransfer] ZoneId=3`, extract with Explorer's own extractor, count `:Zone.Identifier` streams |
+| I2 | with the tag deleted from the daemon, `open.bat` loads the pack's own tar, and build id = tar `index.json` digest = running container's image | `docker image rm`, `.\open.bat`, `docker image inspect --format '{{.Id}}'`, `tar -xOf docking-pro-image.tar index.json` |
+| I3 | a non-version tag costs exactly one `[set-env-image] WARNING` line and nothing else | read `launch.log` after the install (the script's own three arms are already in §1.6) |
+| I4 | the owner's unrelated `docking-pro-api` on `:8010` is untouched throughout | `docker ps` with the container's id and start time before and after |
+| S1 | the login card appears and the key is the install's own `.env` value | drive the screen |
+| S2 | the draft agreement appears, accept stays disabled until the Privacy tab is opened, and the app then says *"No license key is installed, so this is the Academic edition."* | drive the screen |
+| S3 | step 2 on arrival: Continue **disabled**, titled *"Find a binding site first"*, while the Site line already names SWF | drive the screen |
+| S4 | after *Find the binding area*: `Found 3 candidate site(s)`, Continue **enabled**, and the co-crystal explanation shown | drive the screen — this is the fix the walk's two passes rest on |
+| S5 | step 3 reads `Library: 2 active compound(s).` | drive the screen |
+| S6 | step 4 reads `vina · exhaustiveness 4 · 5 poses · PLIP off` with the SWF box as the site | drive the screen |
+| S7 | *Dock now* finishes in well under a minute and step 5 ranks `warfarin_S -10.822` above `aspirin -6.378` | drive the screen; the scores are quoted to three decimals in the record and are checked as stated |
+| S8 | the CSV is 18,569 bytes, 48 comment lines, 32 columns, 2 rows, `Pose_Valid=True` both, strain 28.81 / 19.37; the PDF is 14,052 bytes, `%PDF-1.3`, 4 page objects | fetch both endpoints and read the bytes, not the screen |
+| T1 | `npx vitest run src/pages/FirstRunPage.step2.test.tsx` is **4 passed** on the fixed source and **1 failed, 3 passed** on `78506e8`'s page source | run both legs, with the record's own `fix_phrase` / `refresh_calls` controls |
+| G1 | `scripts/merge-check.sh` printed PASS on all five steps for the tree that landed | an independent full run of the same gate on current `main`, via `/verify-change` for this page's own PR |
+| F11 | the gate's `first-hour` step docks with flexible docking ON and reports `Pose_Valid=True` for both compounds | `scripts/first-hour-check.sh`, with the red control prepared in §1.5 |
+
+Two of the record's own statements are **not** re-run, and say so here rather
+than in a footnote: `./start.sh` (F12 — it would force-remove the owner's live
+container, and the record declines it for the same reason), and the Windows
+desktop app and `launch-silent.vbs`, which no step of the Academic browser route
+launches. The record does not claim either passes, so there is nothing of its to
+reproduce; §3 says what that leaves unknown.
 
 ---
 
