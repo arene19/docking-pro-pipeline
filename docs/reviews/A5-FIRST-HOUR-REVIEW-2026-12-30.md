@@ -163,6 +163,31 @@ side-chains); the second carries both. So the gate run against `…-pre-f11` is
 expected to **fail at its step 3** and the gate against a current image to pass,
 and if the first one passes, the gate is decorative.
 
+### 1.6 The one deviation a non-default image tag creates, bounded
+
+Both this review and the walk build with a non-default image tag
+(`docking-pro:fhr-review` here, `docking-pro:fhwalk` there), because
+`update-customer.sh` otherwise writes `docking-pro:1.0.4`, which is the image
+`merge-check.sh` runs its whole suite step against (`MERGE_CHECK_DEV_IMAGE`) —
+a pack build on the default tag silently replaces what every other chat's gate
+tests against. The tag is therefore a deliberate deviation from what a customer
+receives, and this is what it costs, measured rather than argued:
+
+`scripts/set-env-image.ps1`, which `open.bat` runs on every start, against three
+`.env` files in a folder whose `VERSION` is `1.0.4`:
+
+| `.env` says | what the script printed | `.env` afterwards |
+|---|---|---|
+| `docking-pro:1.0.4` (a customer's) | `matches VERSION 1.0.4; unchanged` | unchanged |
+| `docking-pro:fhr-review` (this review's) | `WARNING: … is not a docking-pro:<version> tag; left unchanged` | unchanged |
+| `docking-pro:1.0.3` (a stale install) | `docking-pro:1.0.3 -> docking-pro:1.0.4 (backup: .env.pre-upgrade…)` | **rewritten** |
+
+The third row is the control: the script can and does edit `.env`, so the first
+two rows are it declining to, not an instrument that never acts. The regex is
+`^(docking-pro|docking-pro-gpu):([0-9]+(\.[0-9]+)*)$` at
+`scripts/set-env-image.ps1:137`. So the deviation is exactly one line of
+`launch.log` and no difference in the install path.
+
 ---
 
 ## 2. The walk's steps, re-run
