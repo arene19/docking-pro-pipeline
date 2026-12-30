@@ -10,6 +10,9 @@ at an isolated workspace so a lever run never touches a user's projects.
     # one generation arm (docks, keeps every pose)
     python scripts/run_pose_levers.py dock --arm baseline
 
+    # bring an arm's RMSD column up to the metric in force now: no re-docking
+    python scripts/run_pose_levers.py remeasure --arm baseline
+
     # re-selection levers over an arm's poses: no re-docking
     python scripts/run_pose_levers.py rescore --arm baseline
     python scripts/run_pose_levers.py validity --arm baseline
@@ -89,6 +92,44 @@ def cmd_dock(args: argparse.Namespace) -> int:
     )
     atomic_write_text(path, json.dumps(payload, indent=1) + "\n")
     print(f"\nwrote {path}")
+    return 0
+
+
+def cmd_remeasure(args: argparse.Namespace) -> int:
+    _workspace(args)
+    from docking_pro.validation.pose_levers import (
+        atomic_write_text,
+        remeasure_arm,
+        rmsd_metric_identity,
+    )
+
+    path = _arm_path(args, args.arm)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    print(f"metric now: {json.dumps(rmsd_metric_identity())}")
+    print(f"metric before: {json.dumps(payload.get('rmsd_metric') or 'unrecorded')}")
+    payload = remeasure_arm(
+        payload,
+        repair_receptors=not args.no_repair_receptors,
+        progress=lambda message: print(message, flush=True),
+        checkpoint_path=path,
+    )
+    atomic_write_text(path, json.dumps(payload, indent=1) + "\n")
+    last = payload["remeasurements"][-1]
+    print(f"re-measured {len(payload['runs'])} complexes -> {path}")
+    print(f"  poses whose RMSD changed : {last['poses_whose_value_changed']}")
+    print(f"  receptor paths repaired  : {last['receptors_repaired']}")
+    failed = payload.get("remeasure_complexes_failed") or []
+    if failed:
+        reasons = sorted({r.get("remeasure_skipped", "?") for r in payload["runs"]
+                          if r.get("remeasure_skipped")})
+        print(f"  NOT RE-MEASURED {len(failed)}: {', '.join(failed)}")
+        print(f"  reason(s): {'; '.join(reasons)}")
+    if last["poses_whose_value_changed"] == 0:
+        # Zero is a legitimate answer only when the metric did not change.  Said
+        # out loud, because "nothing changed" and "nothing ran" print the same.
+        print("  no pose's RMSD changed - either the metric is the one this arm "
+              "was measured with, or nothing was re-measured. Check the counts "
+              "above before reporting this arm as re-measured.")
     return 0
 
 
@@ -195,6 +236,15 @@ def main() -> int:
     dock.add_argument("--no-fail-fast", action="store_true",
                       help="Keep going when the first complex produces no pose")
     dock.set_defaults(func=cmd_dock)
+
+    remeasure = sub.add_parser(
+        "remeasure", parents=[common],
+        help="Re-measure an arm's stored poses with the RMSD metric in force now "
+             "- no re-docking")
+    remeasure.add_argument("--arm", required=True)
+    remeasure.add_argument("--no-repair-receptors", action="store_true",
+                           help="Leave receptor_pdbqt as the arm recorded it")
+    remeasure.set_defaults(func=cmd_remeasure)
 
     rescore = sub.add_parser("rescore", parents=[common], help="Rescore an arm's stored poses - no re-docking")
     rescore.add_argument("--arm", required=True)

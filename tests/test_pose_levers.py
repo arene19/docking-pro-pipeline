@@ -1319,3 +1319,240 @@ def test_the_arm_payload_records_where_it_ran() -> None:
     import socket
 
     assert socket.gethostname() not in json.dumps(payload["run_location"])
+
+
+# ---------------------------------------------------------------------------
+# Re-measuring an arm under a different RMSD metric
+#
+# These exist because the 2026-12-28 baseline arm was measured with a metric
+# that has since been withdrawn, and its poses - the expensive part - are still
+# on disk. Re-measuring them is only honest if the re-measurement can say which
+# metric it used, keeps what it replaced, and refuses rather than guesses when
+# it cannot identify the reference ligand.
+# ---------------------------------------------------------------------------
+
+
+def _remeasurable_arm(tmp_path: Path, *, rmsds: list[float]) -> dict:
+    """An arm payload whose one complex has a real docked PDBQT on disk."""
+    docked = tmp_path / "docked.pdbqt"
+    docked.write_text(MULTI_MODEL, encoding="utf-8")
+    return {
+        "arm": "fixture",
+        "set": "casf2013_pose_v1",
+        "pdb_ids": ["10GS"],
+        "runs": [{
+            "pdb_id": "10GS",
+            "status": "pass",
+            "detail": "",
+            "raw_pdb": str(tmp_path / "10GS.pdb"),
+            "docked_pdbqt": str(docked),
+            "receptor_pdbqt": None,
+            "native_ligand_resname": "VWW",
+            "native_ligand_chain": "A",
+            "native_ligand_resnum": 4,
+            "native_smiles": "CCO",
+            "top_rmsd_angstrom": rmsds[0],
+            "poses": [
+                {"mode_index": i + 1, "vina_affinity": a, "rmsd_angstrom": v,
+                 "rescores": {}}
+                for i, (a, v) in enumerate(zip([-9.1, -8.4, -7.2], rmsds))
+            ],
+        }],
+    }
+
+
+def test_rmsd_metric_identity_names_the_call_the_shipped_function_makes() -> None:
+    from docking_pro.pipeline import analysis
+
+    identity = pose_levers.rmsd_metric_identity()
+    assert identity["function"].endswith("calculate_docking_rmsd")
+    # The claim this probe is used to support: the metric in force is CalcRMS,
+    # and GetBestRMS - which superimposes, and produced the withdrawn figure -
+    # is not reachable in it.
+    assert "CalcRMS" in identity["rdkit_rmsd_calls"]
+    assert "GetBestRMS" not in identity["rdkit_rmsd_calls"]
+    assert len(identity["source_sha256_12"]) == 12
+    assert identity == pose_levers.rmsd_metric_identity_of(analysis.calculate_docking_rmsd)
+
+
+def test_rmsd_metric_identity_reports_nothing_for_a_function_with_no_rmsd_call() -> None:
+    """The control: an empty answer has to be reachable, or a wrong-name probe
+    that always returns empty would read exactly like this one returning a true
+    'no RMSD call here'."""
+
+    def not_an_rmsd_function(a: int, b: int) -> int:
+        return a + b
+
+    identity = pose_levers.rmsd_metric_identity_of(not_an_rmsd_function)
+    assert identity["rdkit_rmsd_calls"] == ["none found in source"]
+    assert identity["function"].endswith("not_an_rmsd_function")
+
+
+def test_rmsd_metric_identity_sees_a_superimposing_call_when_there_is_one() -> None:
+    """And the other control: it must be able to *find* the withdrawn metric,
+    or 'GetBestRMS not in the calls' above would be a fact about the probe."""
+
+    def superimposing(probe, ref):  # pragma: no cover - never executed
+        return AllChem.GetBestRMS(probe, ref)  # noqa: F821
+
+    calls = pose_levers.rmsd_metric_identity_of(superimposing)["rdkit_rmsd_calls"]
+    assert calls == ["GetBestRMS"]
+
+
+def test_recover_resnum_prefers_what_the_run_recorded() -> None:
+    value, source = pose_levers.recover_native_ligand_resnum(
+        {"native_ligand_resnum": 7, "raw_pdb": "/nonexistent.pdb"}
+    )
+    assert (value, source) == (7, "recorded by the run")
+
+
+def test_recover_resnum_reports_an_absent_raw_pdb_rather_than_defaulting() -> None:
+    value, source = pose_levers.recover_native_ligand_resnum(
+        {"raw_pdb": "/nonexistent.pdb"}
+    )
+    assert value is None
+    assert source.startswith("not recoverable")
+
+
+def test_recover_resnum_refuses_when_the_rederived_ligand_disagrees(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recovery that quietly accepts a different ligand would re-measure the
+    poses against the wrong crystal reference and report it in the same column."""
+    raw = tmp_path / "10GS.pdb"
+    raw.write_text("END\n", encoding="utf-8")
+    import docking_pro.validation.benchmark_redocking as br
+
+    monkeypatch.setattr(
+        br, "discover_native_ligand",
+        lambda path: {"resname": "OTHER", "chain": "A", "resnum": 9, "n_heavy": 30},
+    )
+    value, source = pose_levers.recover_native_ligand_resnum(
+        {"raw_pdb": str(raw), "native_ligand_resname": "VWW", "native_ligand_chain": "A"}
+    )
+    assert value is None
+    assert "run says 'VWW'" in source and "re-derived 'OTHER'" in source
+
+
+def test_recover_resnum_accepts_a_rederived_ligand_that_agrees(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The control for the test above: the agreement path has to work, or the
+    refusal would be unconditional."""
+    raw = tmp_path / "10GS.pdb"
+    raw.write_text("END\n", encoding="utf-8")
+    import docking_pro.validation.benchmark_redocking as br
+
+    monkeypatch.setattr(
+        br, "discover_native_ligand",
+        lambda path: {"resname": "VWW", "chain": "A", "resnum": 9, "n_heavy": 30},
+    )
+    value, source = pose_levers.recover_native_ligand_resnum(
+        {"raw_pdb": str(raw), "native_ligand_resname": "VWW", "native_ligand_chain": "A"}
+    )
+    assert value == 9
+    assert source.startswith("re-derived")
+
+
+def test_remeasure_replaces_the_rmsd_column_and_keeps_what_it_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = _remeasurable_arm(tmp_path, rmsds=[0.07, 1.20, 3.40])
+    monkeypatch.setattr(pose_levers, "per_mode_rmsds",
+                        lambda *a, **k: [28.11, 1.20, 3.41])
+    out = pose_levers.remeasure_arm(payload, repair_receptors=False)
+    poses = out["runs"][0]["poses"]
+    assert [p["rmsd_angstrom"] for p in poses] == [28.11, 1.20, 3.41]
+    assert [p["rmsd_angstrom_before_remeasure"] for p in poses] == [0.07, 1.20, 3.40]
+    assert out["runs"][0]["top_rmsd_angstrom"] == 28.11
+    assert out["runs"][0]["top_rmsd_angstrom_before_remeasure"] == 0.07
+    # Two of three changed; the one that did not is not counted as if it had.
+    assert out["remeasurements"][-1]["poses_whose_value_changed"] == 2
+    assert out["rmsd_metric_before_remeasure"] == "unrecorded"
+
+
+def test_remeasure_twice_does_not_shift_the_original_out_of_reach(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hazard this guards: a second re-measurement overwriting the kept
+    column with the first re-measurement's output, after which the arm no longer
+    records what it originally measured and nothing says so."""
+    payload = _remeasurable_arm(tmp_path, rmsds=[0.07, 1.20, 3.40])
+    monkeypatch.setattr(pose_levers, "per_mode_rmsds", lambda *a, **k: [28.11, 1.20, 3.41])
+    payload = pose_levers.remeasure_arm(payload, repair_receptors=False)
+    monkeypatch.setattr(pose_levers, "per_mode_rmsds", lambda *a, **k: [9.99, 9.99, 9.99])
+    payload = pose_levers.remeasure_arm(payload, repair_receptors=False)
+    poses = payload["runs"][0]["poses"]
+    assert [p["rmsd_angstrom"] for p in poses] == [9.99, 9.99, 9.99]
+    assert [p["rmsd_angstrom_before_remeasure"] for p in poses] == [0.07, 1.20, 3.40]
+    assert len(payload["remeasurements"]) == 2
+    assert payload["remeasurements"][-1]["poses_whose_prior_value_was_kept"] == 0
+
+
+def test_remeasure_refuses_when_the_file_has_a_different_number_of_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = _remeasurable_arm(tmp_path, rmsds=[0.07, 1.20, 3.40])
+    monkeypatch.setattr(pose_levers, "per_mode_rmsds", lambda *a, **k: [1.0, 2.0])
+    out = pose_levers.remeasure_arm(payload, repair_receptors=False)
+    assert out["remeasure_complexes_failed"] == ["10GS"]
+    assert "2 models on disk vs 3 recorded" in out["runs"][0]["remeasure_skipped"]
+    # And it left the column alone rather than half-writing it.
+    assert [p["rmsd_angstrom"] for p in out["runs"][0]["poses"]] == [0.07, 1.20, 3.40]
+    assert "rmsd_angstrom_before_remeasure" not in out["runs"][0]["poses"][0]
+
+
+def test_remeasure_refuses_a_complex_whose_reference_ligand_is_unidentifiable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = _remeasurable_arm(tmp_path, rmsds=[0.07, 1.20, 3.40])
+    payload["runs"][0].pop("native_ligand_resnum")
+    called: list[int] = []
+    monkeypatch.setattr(pose_levers, "per_mode_rmsds",
+                        lambda *a, **k: called.append(1) or [1.0, 2.0, 3.0])
+    out = pose_levers.remeasure_arm(payload, repair_receptors=False)
+    assert out["remeasure_complexes_failed"] == ["10GS"]
+    assert called == [], "it must not measure against a ligand it could not identify"
+
+
+def test_remeasure_repairs_a_receptor_path_and_marks_it_as_repaired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = _remeasurable_arm(tmp_path, rmsds=[0.07, 1.20, 3.40])
+    monkeypatch.setattr(pose_levers, "per_mode_rmsds", lambda *a, **k: [1.0, 2.0, 3.0])
+    monkeypatch.setattr(pose_levers, "_find_receptor_pdbqt",
+                        lambda name: f"/prepared/{name}.pdbqt")
+    monkeypatch.setattr(pose_levers, "read_prep_tool", lambda path: "meeko")
+    out = pose_levers.remeasure_arm(payload)
+    run = out["runs"][0]
+    assert run["receptor_pdbqt"] == "/prepared/lever_fixture_10GS.pdbqt"
+    assert run["receptor_pdbqt_repaired"] is True
+    assert run["receptor_prep_tool"] == "meeko"
+    assert out["remeasurements"][-1]["receptors_repaired"] == 1
+
+
+def test_remeasure_leaves_a_receptor_the_run_recorded_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The control for the repair: a field recorded at docking time must not be
+    relabelled as repaired, or the arm loses the distinction the mark exists for."""
+    payload = _remeasurable_arm(tmp_path, rmsds=[0.07, 1.20, 3.40])
+    payload["runs"][0]["receptor_pdbqt"] = "/recorded/at/dock/time.pdbqt"
+    monkeypatch.setattr(pose_levers, "per_mode_rmsds", lambda *a, **k: [1.0, 2.0, 3.0])
+    monkeypatch.setattr(pose_levers, "_find_receptor_pdbqt",
+                        lambda name: "/should/not/be/used.pdbqt")
+    out = pose_levers.remeasure_arm(payload)
+    assert out["runs"][0]["receptor_pdbqt"] == "/recorded/at/dock/time.pdbqt"
+    assert "receptor_pdbqt_repaired" not in out["runs"][0]
+    assert out["remeasurements"][-1]["receptors_repaired"] == 0
+
+
+def test_run_arm_records_the_resnum_so_later_arms_need_no_recovery() -> None:
+    """The recording gap the recovery exists for, closed at the source: a new
+    arm stores which copy of the ligand it measured against."""
+    from dataclasses import fields
+
+    names = {f.name for f in fields(pose_levers.ComplexRun)}
+    assert "native_ligand_resnum" in names
+    source = Path(pose_levers.__file__).read_text(encoding="utf-8")
+    assert 'native_ligand_resnum=ligand.get("resnum")' in source
