@@ -300,7 +300,10 @@ EOF
   # build's closing note tell the customer to open pack-root START_HERE.md, so a
   # tier that ships neither file sends them to a file that is not there --
   # Academic did, through the whole 2026-12-30 first-hour walk. Enterprise still
-  # has none and so is still named in neither of those places.
+  # ships no START_HERE.md: the closing note below is gated on the file, so it
+  # stays quiet for that tier, and BETA_SUPPORT.md now names CUSTOMER_INSTALL.md
+  # beside it, which every pack has. Give Enterprise its own entry point here
+  # rather than copying Pro's, which is titled and badged for Pro.
   if [[ "${tier}" == "pro" && -f docs/START_HERE_PRO.md ]]; then
     cp docs/START_HERE_PRO.md "${release_dir}/START_HERE.md"
   elif [[ "${tier}" == "academic" && -f docs/START_HERE_ACADEMIC.md ]]; then

@@ -460,11 +460,13 @@ def test_assert_only_warns_where_permissions_cannot_be_stored() -> None:
 def test_academic_pack_ships_the_start_page_its_docs_point_at() -> None:
     """Academic packs must contain the pack-root START_HERE.md they advertise.
 
-    `docs/BETA_SUPPORT.md` tells customers to open pack-root `START_HERE.md`
-    first, and `update-customer.sh` prints the same instruction at the end of a
-    build. Until 2026-12-30 that file was written for `pro` only, so an Academic
-    pack -- the tier the professor beta ships -- sent its reader to a file it did
-    not contain. The 2026-12-30 first-hour walk hit this.
+    `docs/BETA_SUPPORT.md` and `docs/FIRST_PAID_HOUR.md` both send customers to
+    pack-root `START_HERE.md`, and `update-customer.sh` printed the same
+    instruction at the end of every build. Until 2026-12-30 that file was written
+    for `pro` only, so an Academic pack -- the tier the professor beta ships --
+    sent its reader to a file it did not contain. The 2026-12-30 first-hour walk
+    hit this. Both documents now name `CUSTOMER_INSTALL.md` as the fallback,
+    because Enterprise still ships no `START_HERE.md` of its own.
     """
     text = (REPO_ROOT / "scripts" / "update-customer.sh").read_text(encoding="utf-8")
     assert 'cp docs/START_HERE_ACADEMIC.md "${release_dir}/START_HERE.md"' in text
