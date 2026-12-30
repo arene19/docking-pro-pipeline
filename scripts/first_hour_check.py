@@ -37,6 +37,7 @@ not run (which is a failure too: say why, never report a skip as a pass).
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import sys
@@ -289,8 +290,13 @@ def main() -> int:
     step(8, "the CSV a lab downloads carries the same verdict")
     csv_text = call("GET", f"/stations/{sid}/exports/screening.csv", raw=True)
     header = str(csv_text).splitlines()[0] if csv_text else ""
+    # Compare column NAMES, never substrings: Pose_Valid is a prefix of
+    # Pose_Validity_Checks, so `column in header` passed a CSV with no
+    # Pose_Valid at all. Exact and case-sensitive; only a leading BOM and the
+    # whitespace around each name are forgiven. An empty header yields no row.
+    header_names = [n.strip() for n in next(csv.reader([header.lstrip("\ufeff")]), [])]
     for column in ("Pose_Valid", "Pose_Validity_Checks"):
-        if column not in header:
+        if column not in header_names:
             raise Fail(f"the downloaded CSV's header has no {column}: {header[:200]}")
     print("    downloaded CSV header carries the pose-validity columns")
     return 0
