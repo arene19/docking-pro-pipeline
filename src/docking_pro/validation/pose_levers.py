@@ -1527,6 +1527,13 @@ def summarize_arm(payload: dict[str, Any], policies: Sequence[str] = POLICIES) -
 #: What each arm changed, in the words a reader needs, keyed by arm name.
 ARM_LABELS: dict[str, str] = {
     "baseline": "shipped defaults (6.0 A padding, exhaustiveness 16, 9 modes, 20 conformers)",
+    # Not a lever. A pure repeat of `baseline` - same settings, same seed - run
+    # to find out whether a lever's net effect is bigger than the run-to-run
+    # variance section 4.3 of POSE_ACCURACY_LEVERS.md measured. On 2026-12-30 it
+    # reproduced `baseline` byte for byte, which is a fact about reproducibility
+    # rather than about any lever.
+    "repeat": "a pure repeat of the shipped defaults - nothing changed, including the seed",
+    "seed7": "shipped defaults with random_seed 7 - a different search trajectory, nothing else",
     "pad4": "box padding 4.0 A",
     "pad10": "box padding 10.0 A",
     "offset4": "box centre displaced 4 A off the co-crystal ligand",

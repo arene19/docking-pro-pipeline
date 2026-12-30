@@ -1,0 +1,3560 @@
+[
+ {
+  "arm": "baseline",
+  "set": "casf2013_pose_v1",
+  "subset": "tuning",
+  "complete": true,
+  "n_done": 36,
+  "settings": {
+   "padding_angstrom": 6.0,
+   "box_offset_angstrom": 0.0,
+   "box_offset_axis": "x",
+   "force_cubic_size": null,
+   "docking_params": {
+    "docking_mode": "standard",
+    "exhaustiveness": 16,
+    "num_modes": 9,
+    "energy_range": 3.0,
+    "min_rmsd": 1.0,
+    "num_conformers": 20,
+    "random_seed": 42,
+    "n_cpu": null,
+    "dock_timeout_s": 900,
+    "scoring_engine": "vina",
+    "cnn_scoring": "rescore",
+    "cnn_model": "default"
+   },
+   "receptor_prep_overrides": {},
+   "workflow_overrides": {},
+   "default_workflow": {
+    "results_policy": "additive",
+    "physiological_protonation": true,
+    "physiological_ph": 7.4,
+    "prep_waters": "remove",
+    "prep_ions": "remove",
+    "prep_cofactors": "remove",
+    "prep_rebuild_missing_loops": true,
+    "prep_complete_side_chains": true,
+    "max_protonation_states": 2,
+    "protonation_dominant_only": false,
+    "tautomer_enum": false,
+    "max_tautomers": 3,
+    "stereo_enum": false,
+    "max_stereoisomers": 8,
+    "stereo_only_undefined": true,
+    "cloud_backend": "local",
+    "pre_dock_filter_pains": true,
+    "pre_dock_filter_sa": true,
+    "pre_dock_max_sa": 6.0,
+    "required_hbond_residues": [],
+    "post_dock_enforce_hbond": false,
+    "allow_flexible_rigid_fallback": false,
+    "run_enable_flexible": true,
+    "run_enable_plip": false,
+    "run_force_reprotonation": false,
+    "run_report_current_only": true
+   },
+   "success_rmsd_angstrom": 2.0
+  },
+  "cost": {
+   "dock_seconds_total": 1870.6,
+   "dock_seconds_median_per_complex": 23.8,
+   "rescore_seconds_total": 93.1,
+   "validity_seconds_total": 594.1,
+   "wall_clock_seconds": 1930.4,
+   "monotonic_seconds": 1930.5,
+   "median_poses_per_complex": 9.0
+  },
+  "policies": {
+   "vina_top": {
+    "policy": "vina_top",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 17,
+    "success_rate_pct": 48.6,
+    "median_rmsd_angstrom": 2.81,
+    "mean_rmsd_angstrom": 3.26,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 9.26,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 2.924,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.502,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.768,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 4.749,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.757,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 0.352,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 4.521,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 1.287,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 2.812,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 5.339,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 1.338,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.459,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.818,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 7.643,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 7.815,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 5.656,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 3.017,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.155,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 0.941,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 9.26,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 7.14,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 8.104,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 0.754,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 3.958,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     33.0,
+     64.4
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   },
+   "vinardo_top": {
+    "policy": "vinardo_top",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 15,
+    "success_rate_pct": 42.9,
+    "median_rmsd_angstrom": 3.15,
+    "mean_rmsd_angstrom": 3.66,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 9.68,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 6.297,
+      "mode_index": 3,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.502,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.916,
+      "mode_index": 5,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 5.332,
+      "mode_index": 6,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.715,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 3.599,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 1.359,
+      "mode_index": 6,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 1.287,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 2.812,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 3.185,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 1.338,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.459,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.818,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 7.643,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 7.815,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 5.677,
+      "mode_index": 3,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 5.308,
+      "mode_index": 3,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.155,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 2.305,
+      "mode_index": 3,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 9.26,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 7.14,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 5.553,
+      "mode_index": 3,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 6.026,
+      "mode_index": 4,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 9.68,
+      "mode_index": 2,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     28.0,
+     59.1
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     26.3,
+     60.6
+    ],
+    "success_rate_ci95_pct": [
+     26.3,
+     60.6
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   },
+   "consensus": {
+    "policy": "consensus",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 17,
+    "success_rate_pct": 48.6,
+    "median_rmsd_angstrom": 2.31,
+    "mean_rmsd_angstrom": 3.28,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 9.68,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 2.924,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.502,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.693,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 4.749,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.715,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 0.352,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 1.359,
+      "mode_index": 6,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 1.287,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 2.812,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 5.339,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 1.338,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.459,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.818,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 7.643,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 7.815,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 5.656,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 3.017,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.155,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 2.305,
+      "mode_index": 3,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 9.26,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 7.14,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 5.154,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 0.754,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 9.68,
+      "mode_index": 2,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     33.0,
+     64.4
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   },
+   "valid_vina_top": {
+    "policy": "valid_vina_top",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 17,
+    "success_rate_pct": 48.6,
+    "median_rmsd_angstrom": 2.81,
+    "mean_rmsd_angstrom": 3.26,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 9.26,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 2.924,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.502,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.768,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 4.749,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.757,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 0.352,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 4.521,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 1.287,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 2.812,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 5.339,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 1.338,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.459,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.818,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 7.643,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 7.815,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 5.656,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 3.017,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.155,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 0.941,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 9.26,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 7.14,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 8.104,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 0.754,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 3.958,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     33.0,
+     64.4
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   },
+   "valid_consensus": {
+    "policy": "valid_consensus",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 17,
+    "success_rate_pct": 48.6,
+    "median_rmsd_angstrom": 2.31,
+    "mean_rmsd_angstrom": 3.28,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 9.68,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 2.924,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.502,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.693,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 4.749,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.715,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 0.352,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 1.359,
+      "mode_index": 6,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 1.287,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 2.812,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 5.339,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 1.338,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.459,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.818,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 7.643,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 7.815,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 5.656,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 3.017,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.155,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 2.305,
+      "mode_index": 3,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 9.26,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 7.14,
+      "mode_index": 1,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 5.154,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 0.754,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 9.68,
+      "mode_index": 2,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     33.0,
+     64.4
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   },
+   "oracle": {
+    "policy": "oracle",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 25,
+    "success_rate_pct": 71.4,
+    "median_rmsd_angstrom": 1.28,
+    "mean_rmsd_angstrom": 2.08,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 8.93,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 1.289,
+      "mode_index": 9,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.486,
+      "mode_index": 2,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.091,
+      "mode_index": 3,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 2.664,
+      "mode_index": 5,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.096,
+      "mode_index": 3,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 0.352,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 1.276,
+      "mode_index": 9,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 0.831,
+      "mode_index": 4,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 1.567,
+      "mode_index": 4,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 1.992,
+      "mode_index": 7,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 0.509,
+      "mode_index": 2,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.063,
+      "mode_index": 5,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.222,
+      "mode_index": 7,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 1.105,
+      "mode_index": 6,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 1.591,
+      "mode_index": 7,
+      "success": true,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 1.185,
+      "mode_index": 2,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 1.188,
+      "mode_index": 9,
+      "success": true,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.042,
+      "mode_index": 5,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 0.941,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 8.929,
+      "mode_index": 7,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 4.686,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 5.154,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 0.754,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 2.749,
+      "mode_index": 4,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     54.9,
+     83.7
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     53.7,
+     85.4
+    ],
+    "success_rate_ci95_pct": [
+     53.7,
+     85.4
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   }
+  }
+ },
+ {
+  "arm": "repeat",
+  "set": "casf2013_pose_v1",
+  "subset": "tuning",
+  "complete": true,
+  "n_done": 36,
+  "settings": {
+   "padding_angstrom": 6.0,
+   "box_offset_angstrom": 0.0,
+   "box_offset_axis": "x",
+   "force_cubic_size": null,
+   "docking_params": {
+    "docking_mode": "standard",
+    "exhaustiveness": 16,
+    "num_modes": 9,
+    "energy_range": 3.0,
+    "min_rmsd": 1.0,
+    "num_conformers": 20,
+    "random_seed": 42,
+    "n_cpu": null,
+    "dock_timeout_s": 900,
+    "scoring_engine": "vina",
+    "cnn_scoring": "rescore",
+    "cnn_model": "default"
+   },
+   "receptor_prep_overrides": {},
+   "workflow_overrides": {},
+   "default_workflow": {
+    "results_policy": "additive",
+    "physiological_protonation": true,
+    "physiological_ph": 7.4,
+    "prep_waters": "remove",
+    "prep_ions": "remove",
+    "prep_cofactors": "remove",
+    "prep_rebuild_missing_loops": true,
+    "prep_complete_side_chains": true,
+    "max_protonation_states": 2,
+    "protonation_dominant_only": false,
+    "tautomer_enum": false,
+    "max_tautomers": 3,
+    "stereo_enum": false,
+    "max_stereoisomers": 8,
+    "stereo_only_undefined": true,
+    "cloud_backend": "local",
+    "pre_dock_filter_pains": true,
+    "pre_dock_filter_sa": true,
+    "pre_dock_max_sa": 6.0,
+    "required_hbond_residues": [],
+    "post_dock_enforce_hbond": false,
+    "allow_flexible_rigid_fallback": false,
+    "run_enable_flexible": true,
+    "run_enable_plip": false,
+    "run_force_reprotonation": false,
+    "run_report_current_only": true
+   },
+   "success_rmsd_angstrom": 2.0
+  },
+  "cost": {
+   "dock_seconds_total": 1624.4,
+   "dock_seconds_median_per_complex": 20.6,
+   "rescore_seconds_total": 90.3,
+   "validity_seconds_total": 570.0,
+   "wall_clock_seconds": 1654.3,
+   "monotonic_seconds": 1654.4,
+   "median_poses_per_complex": 9.0
+  },
+  "policies": {
+   "vina_top": {
+    "policy": "vina_top",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 17,
+    "success_rate_pct": 48.6,
+    "median_rmsd_angstrom": 2.81,
+    "mean_rmsd_angstrom": 3.26,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 9.26,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 2.924,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.502,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.768,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 4.749,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.757,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 0.352,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 4.521,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 1.287,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 2.812,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 5.339,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 1.338,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.459,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.818,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 7.643,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 7.815,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 5.656,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 3.017,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.155,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 0.941,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 9.26,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 7.14,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 8.104,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 0.754,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 3.958,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     33.0,
+     64.4
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   },
+   "vinardo_top": {
+    "policy": "vinardo_top",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 15,
+    "success_rate_pct": 42.9,
+    "median_rmsd_angstrom": 3.15,
+    "mean_rmsd_angstrom": 3.66,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 9.68,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 6.297,
+      "mode_index": 3,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.502,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.916,
+      "mode_index": 5,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 5.332,
+      "mode_index": 6,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.715,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 3.599,
+      "mode_index": 2,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 1.359,
+      "mode_index": 6,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 1.287,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 2.812,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 3.185,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 1.338,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.459,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.818,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 7.643,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 7.815,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 5.677,
+      "mode_index": 3,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 5.308,
+      "mode_index": 3,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.155,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 2.305,
+      "mode_index": 3,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 9.26,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 7.14,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 5.553,
+      "mode_index": 3,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 6.026,
+      "mode_index": 4,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 9.68,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     28.0,
+     59.1
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     26.3,
+     60.6
+    ],
+    "success_rate_ci95_pct": [
+     26.3,
+     60.6
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   },
+   "consensus": {
+    "policy": "consensus",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 17,
+    "success_rate_pct": 48.6,
+    "median_rmsd_angstrom": 2.31,
+    "mean_rmsd_angstrom": 3.28,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 9.68,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 2.924,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.502,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.693,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 4.749,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.715,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 0.352,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 1.359,
+      "mode_index": 6,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 1.287,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 2.812,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 5.339,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 1.338,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.459,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.818,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 7.643,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 7.815,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 5.656,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 3.017,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.155,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 2.305,
+      "mode_index": 3,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 9.26,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 7.14,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 5.154,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 0.754,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 9.68,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     33.0,
+     64.4
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   },
+   "valid_vina_top": {
+    "policy": "valid_vina_top",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 17,
+    "success_rate_pct": 48.6,
+    "median_rmsd_angstrom": 2.81,
+    "mean_rmsd_angstrom": 3.26,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 9.26,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 2.924,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.502,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.768,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 4.749,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.757,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 0.352,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 4.521,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 1.287,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 2.812,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 5.339,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 1.338,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.459,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.818,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 7.643,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 7.815,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 5.656,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 3.017,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.155,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 0.941,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 9.26,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 7.14,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 8.104,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 0.754,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 3.958,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     33.0,
+     64.4
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   },
+   "valid_consensus": {
+    "policy": "valid_consensus",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 17,
+    "success_rate_pct": 48.6,
+    "median_rmsd_angstrom": 2.31,
+    "mean_rmsd_angstrom": 3.28,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 9.68,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 2.924,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.502,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.693,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 4.749,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.715,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 0.352,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 1.359,
+      "mode_index": 6,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 1.287,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 2.812,
+      "mode_index": 1,
+      "success": false,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 5.339,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 1.338,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.459,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.818,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 7.643,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 7.815,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 5.656,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 3.017,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.155,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 2.305,
+      "mode_index": 3,
+      "success": false,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 9.26,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 7.14,
+      "mode_index": 1,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 5.154,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 0.754,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 9.68,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     33.0,
+     64.4
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_pct": [
+     31.4,
+     66.0
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   },
+   "oracle": {
+    "policy": "oracle",
+    "n_complexes": 36,
+    "n_evaluated": 35,
+    "n_protein_systems": 13,
+    "n_pass": 25,
+    "success_rate_pct": 71.4,
+    "median_rmsd_angstrom": 1.28,
+    "mean_rmsd_angstrom": 2.08,
+    "best_rmsd_angstrom": 0.23,
+    "worst_rmsd_angstrom": 8.93,
+    "n_errors": 1,
+    "errors": [
+     "1Q8U"
+    ],
+    "n_no_ligand": 0,
+    "no_ligand": [],
+    "per_complex": [
+     {
+      "pdb_id": "10GS",
+      "rmsd_angstrom": 1.289,
+      "mode_index": 9,
+      "success": true,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1BCU",
+      "rmsd_angstrom": 0.486,
+      "mode_index": 2,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1E66",
+      "rmsd_angstrom": 0.565,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1F8B",
+      "rmsd_angstrom": 4.091,
+      "mode_index": 3,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8C",
+      "rmsd_angstrom": 2.664,
+      "mode_index": 5,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1F8D",
+      "rmsd_angstrom": 4.096,
+      "mode_index": 3,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1GPK",
+      "rmsd_angstrom": 0.352,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1H23",
+      "rmsd_angstrom": 1.276,
+      "mode_index": 9,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1HFS",
+      "rmsd_angstrom": 0.831,
+      "mode_index": 4,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1HNN",
+      "rmsd_angstrom": 1.236,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1LOL",
+      "rmsd_angstrom": 1.567,
+      "mode_index": 4,
+      "success": true,
+      "status": "marginal"
+     },
+     {
+      "pdb_id": "1LOQ",
+      "rmsd_angstrom": 1.992,
+      "mode_index": 7,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1LOR",
+      "rmsd_angstrom": 1.327,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1NVQ",
+      "rmsd_angstrom": 0.23,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1O3F",
+      "rmsd_angstrom": 0.509,
+      "mode_index": 2,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1OS0",
+      "rmsd_angstrom": 6.063,
+      "mode_index": 5,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1OYT",
+      "rmsd_angstrom": 1.654,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "1PS3",
+      "rmsd_angstrom": 5.222,
+      "mode_index": 7,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8T",
+      "rmsd_angstrom": 1.105,
+      "mode_index": 6,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1Q8U",
+      "rmsd_angstrom": null,
+      "mode_index": null,
+      "status": "error",
+      "detail": "RMSD could not be computed for the redocked pose."
+     },
+     {
+      "pdb_id": "1SLN",
+      "rmsd_angstrom": 1.591,
+      "mode_index": 7,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "1YC1",
+      "rmsd_angstrom": 0.484,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2BRB",
+      "rmsd_angstrom": 1.185,
+      "mode_index": 2,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2D1O",
+      "rmsd_angstrom": 1.188,
+      "mode_index": 9,
+      "success": true,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2G70",
+      "rmsd_angstrom": 1.072,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2GSS",
+      "rmsd_angstrom": 3.042,
+      "mode_index": 5,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "2OBF",
+      "rmsd_angstrom": 1.516,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2XDL",
+      "rmsd_angstrom": 0.941,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "2YKI",
+      "rmsd_angstrom": 0.948,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3AG9",
+      "rmsd_angstrom": 8.929,
+      "mode_index": 7,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3D4Z",
+      "rmsd_angstrom": 4.686,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3EJR",
+      "rmsd_angstrom": 5.154,
+      "mode_index": 2,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3FCQ",
+      "rmsd_angstrom": 0.754,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "3JVS",
+      "rmsd_angstrom": 2.749,
+      "mode_index": 4,
+      "success": false,
+      "status": "fail"
+     },
+     {
+      "pdb_id": "3UTU",
+      "rmsd_angstrom": 1.081,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     },
+     {
+      "pdb_id": "4TMN",
+      "rmsd_angstrom": 0.813,
+      "mode_index": 1,
+      "success": true,
+      "status": "pass"
+     }
+    ],
+    "success_rate_ci95_wilson_pct": [
+     54.9,
+     83.7
+    ],
+    "success_rate_ci95_clopper_pearson_pct": [
+     53.7,
+     85.4
+    ],
+    "success_rate_ci95_pct": [
+     53.7,
+     85.4
+    ],
+    "success_rate_ci95_estimator": "Clopper-Pearson"
+   }
+  }
+ }
+]
