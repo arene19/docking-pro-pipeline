@@ -727,7 +727,7 @@ command ran here, from a named tree, and the output said what the record says.
 |---|---|---|
 | B1 | one command builds and gates an Academic pack | **does not reproduce as stated** — exit 1 from a clean clone, exit 0 only with the main checkout's untracked Windows exe staged in, or with `--browser-only`. §1.2 |
 | B2 | pack `.env` is Academic, no licence key | **reproduces** — `grep -c '^DOCKING_PRO_LICENSE_KEY=' .env` → 0, mode 600 |
-| B3 | the build leaves mode-only `desktop/` changes | **not separately checked** — the clone's post-build state was not read; nothing here contradicts it |
+| B3 | the build leaves mode-only `desktop/` changes | **reproduces** — `git status --porcelain` in the clone afterwards: nine files, all `desktop/start*.sh`, `git diff --summary` showing `mode change 100644 => 100755` on each and `9 files changed, 0 insertions(+), 0 deletions(-)` |
 | I1 | 43 of 43 extracted files carry the mark of the web | **could not run** — this install used no zip and no Explorer extractor; §3 |
 | I2 | build id = tar digest = running image | **reproduces** — all `sha256:0eb0e469…` |
 | I3 | a non-version tag costs one WARNING line | **reproduces** |
