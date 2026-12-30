@@ -30,21 +30,34 @@ vi.mock("../api", async (importOriginal) => {
   };
 });
 
+/**
+ * One object, not a fresh one per render.
+ *
+ * `useAppState` is a context read in the real app, so its value is stable
+ * between renders. A mock that builds a new object each call gives
+ * `reportMissingStation` a new identity every render, and the effect that
+ * holds it in its dependency array — the one that calls `refresh()` on mount
+ * — then re-runs on every render. That turns the first-run status into
+ * something the page re-reads continuously, which the real page does not do,
+ * and it hides any bug whose symptom is a status that goes stale.
+ */
+const appState = vi.hoisted(() => ({
+  stationId: "demo",
+  setStationId: vi.fn(),
+  tierHint: "academic",
+  startTrackedJob: vi.fn(),
+  settleJob: vi.fn(),
+  jobRun: null,
+  savedStationUnlisted: false,
+  stationReady: true,
+  reportMissingStation: vi.fn(),
+}));
+
 vi.mock("../state", async (importOriginal) => {
   const real = await importOriginal<typeof import("../state")>();
   return {
     ...real,
-    useAppState: () => ({
-      stationId: "demo",
-      setStationId: vi.fn(),
-      tierHint: "academic",
-      startTrackedJob: vi.fn(),
-      settleJob: vi.fn(),
-      jobRun: null,
-      savedStationUnlisted: false,
-      stationReady: true,
-      reportMissingStation: vi.fn(),
-    }),
+    useAppState: () => appState,
   };
 });
 
@@ -185,7 +198,14 @@ describe("guided wizard, step 2", () => {
     // Nothing is downloaded yet, so refusing to continue is correct here.
     expect(continueButton()).toBeDisabled();
 
+    const readsBefore = vi.mocked(api.firstRunStatus).mock.calls.length;
     await userEvent.click(screen.getByRole("button", { name: "Find the binding area" }));
+
+    // The fix itself: the download changed what the server can answer, so the
+    // page has to ask again. Asserted on the call count as well as the button,
+    // because a page that happens to re-render for some other reason can enable
+    // the button without this having been true.
+    expect(vi.mocked(api.firstRunStatus).mock.calls.length).toBeGreaterThan(readsBefore);
 
     // Every pocket 6WV3 yields is larger than the 28 A limit, so applying one is
     // not a way out. If this button stays disabled the guided path is a dead end
