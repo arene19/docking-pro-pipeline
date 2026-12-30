@@ -37,7 +37,8 @@ retracted as unmeetable under `.gitignore:17` and then, once met, found to prese
 (F11).
 
 - The split is sound. Every structural claim it makes re-derives exactly, so the per-complex
-  binomial interval the held-out figure will carry is justified — subject to F1, which costs
+  binomial interval the held-out
+  figure carries is justified — subject to F1, which costs
   at most one unit of n and should be disclosed rather than fixed.
 - Every pose-accuracy aggregate this project publishes today reproduces from the committed
   rows through independent code: the 52.6 % figure with its 28.9–75.6 % interval, and all
@@ -67,9 +68,10 @@ retracted as unmeetable under `.gitignore:17` and then, once met, found to prese
   get *through*; the defect was the right token failing to open it. On a one-shot set that is
   the direction with no remedy, and I tested one side of a two-sided guard.
 
-**Still owed when the run lands:** Part 2d — the held-out aggregates re-derived from
-`heldout-run`'s committed rows, plus the discovered-versus-`expected_native_ligand` check for
-all 58. The tooling for both is in place and proven able to fail.
+**Done since, on 2026-12-30:** Part 2d — every published held-out aggregate re-derived
+from `heldout-run`'s committed rows, and the discovered-versus-`expected_native_ligand`
+check for all 58, which was reported to me as vacuous and is not (2d′). Four further
+findings, F9 to F12.
 
 ---
 
@@ -522,7 +524,8 @@ python -I docs/reviews/heldout-58-oversight/verify_split_claims.py /tmp/set.json
 carrying two; 36 tuning complexes over 13 systems; no id and no system in both halves; both
 of the split's own system lists agreeing with the set file; all 19 `in_published_19` entries
 in tuning; and all six `stratification_check` counts recomputing exactly (9, 8, 25, 21, 1.9,
-1.85). So the per-complex binomial that the held-out figure will carry is justified by the
+1.85). So the per-complex binomial the held-out figure carries is
+justified by the
 set as built, subject to F1.
 
 ### 2d — The held-out 58: every published aggregate reproduces
