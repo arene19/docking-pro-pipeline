@@ -118,12 +118,23 @@ parse, counted as its own outcome rather than folded into the clean result. All
 `:1336`, and `pose_levers.py:285`. #293's PR body contrasts two of those four;
 the other two were already correct, so the simplification changed no conclusion.
 
-**"The bond-order template moves nothing" is a fact about 19 complexes, not
-about the metric.** C == D was demonstrated on the 19 published rows. The tuning
-set has 36. **17 of them carry no equivalence evidence at all** — 1F8B 1F8C
-1LOQ 1LOR 1OS0 1Q8U 2D1O 2G70 2OBF 2XDL 2YKI 3AG9 3D4Z 3EJR 3FCQ 3JVS 3UTU. On
-those, a silently absent template could move an RMSD. Quoting C == D for the
-full 36 would overreach, and both worker chats have been told so.
+**"The bond-order template moves nothing" now covers the whole tuning subset,
+and still rests on one unexamined premise.** The 17-complex bound I set here has
+been closed by measurement, not by argument: in #299, C equals D on all **287**
+poses that carry a value across all 35 scored complexes, which I recomputed from
+its per-pose file rather than from its summary. What no run has established is
+that the template branch *ran*. `calculate_docking_rmsd` enters it whenever
+`ref_smiles` is truthy — it is, for all 36 — but on any exception from
+`AssignBondOrdersFromTemplate` it logs a warning and falls back to the perceived
+path, **which is column C by construction**. So C == D is equally consistent
+with "the template changes nothing" and "the template was never applied", and
+the warning that separates them goes to the logger, which neither run captured.
+**No published figure moves either way:** column D calls the code the product
+calls, so it reports what the product reports whichever branch wins. Only the
+narrow claim about the template is at risk. The control that would settle it is
+one line in the probe — show the assigned pair differs in bond orders from the
+perceived pair on at least one complex, or count the warnings — and
+`headroom-recount` has been told so.
 
 **A latent hazard in the levers harness, reported to its owner.** On
 `origin/main`, `pose_levers.py:513` discards the chemistry resolver's 5-valued
@@ -151,12 +162,20 @@ A green check is evidence only once it has been shown able to go red.
 | live `GetBestRMS` anywhere in `src/` | control: the walk sees 26 849 Call and 19 069 Attribute nodes over 215 files, and finds the sibling symbol `CalcRMS` twice | yes — **0** executable `GetBestRMS`, 0 files unreadable | me |
 | withdrawn-figure sweep | control phrase `52.6 %` returns 32 hits across 10 files, so the sweep can find something | yes | me |
 | `mappings_perceived` probe | **disagreed with the primary measurement on 1SLN** | — | #294 — correctly demoted to "used for nothing" |
+| #299's authenticity control (stored RMSD == recomputed `GetBestRMS`) | yes — the same comparator flags every one of the 287 pairs when run as B against C or D | yes — 0 mismatches on 287 pairs | #299, re-derived by me |
+| #299's rate and interval checks in `check_page_figures.py` | yes — I mutated the rate, mutated a CI bound, and hand-edited the page; each went red | yes | me |
+| #299's four classification checks in the same script | **no — swapping two complexes between `selection_miss` and `search_failure` passes green**; only an id absent from the whole section goes red | yes | me |
+| the bond-order template branch actually running | **not shown in either direction** — a silent fallback to the perceived path is column C by construction, so C == D cannot separate the two | — | nobody yet |
 
 That last row is the one I would point at as evidence the work is being done
 honestly: the probe that disagreed with its own primary measurement was
 recorded and explicitly not relied on, rather than quietly dropped.
 
-**Could not look:** nothing in this section. CI is excluded by standing rule
+**Could not look:** whether the template branch ran. It is decidable only from
+the probe's container log, which was not kept, or from a control nobody has run
+yet; I could not reach the 2026-12-28 pose workspace from here to run one, and
+re-docking would answer a different question. It is listed as its own outcome
+above rather than folded into either column. CI is excluded by standing rule
 (Actions billing off until 2027-01-01), so red checks on these PRs never ran any
 code and are not evidence either way.
 
@@ -210,14 +229,81 @@ value, `floor_currently_met: false` and a dated history entry, and it keeps
 "does not meet" apart from "excludes" — 70 % still sits inside 28.9–75.6 %, near
 its top.
 
-## 8. Pending
+## 8. The lever measurements
 
-The two lever measurements were still running when this was written:
+### `headroom-recount` — #299, pose-selection headroom under `CalcRMS`
 
-- `headroom-recount` — pose-selection headroom under `CalcRMS`.
-- `selection-levers` — consensus rescoring and validity filtering on the
-  36-complex tuning subset.
+Branch `claude/levers-headroom-recount-603df6` at `a6473ed`, eight files, all
+documentation, **open and not merged** at the time of writing, so there is no
+merge of its own to audit yet. Artefacts in
+`docs/validation/2026-12-30-levers-metric/`.
 
-Neither had pushed a branch at the time of writing. **No figure from either is
-verified yet.** Both have been sent the reproduced base above and the tuning-set
-bound in section 2. This section is updated when they publish.
+**Every figure reproduces**, recomputed by me from the per-pose file
+`metric_separation_tuning36.json` with my own scorer, my own classifier and an
+independent Clopper-Pearson (SciPy's inverse beta, not the project's own
+`clopper_pearson_interval` that the page uses):
+
+| Published | My recomputation | |
+|---|---|---|
+| top-1 48.6 % (17/35) | 17/35 = 48.5714 % | reproduces |
+| oracle 71.4 % (25/35) | 25/35 = 71.4286 % | reproduces |
+| CP95 top-1 31.4–66.0 % | 31.3829–66.0109 % | reproduces |
+| CP95 oracle 53.7–85.4 % | 53.6955–85.3645 % | reproduces |
+| medians 2.81 / 1.28 Å | 2.8120 / 1.2760 | reproduces |
+| withdrawn metric 82.9 / 94.3 % | 29/35, 33/35 | reproduces |
+| misses 6 → 18, search failures 2 → 10 | same | reproduces |
+
+The two classifications match as **exact sets**, not merely in count: pass 17,
+selection miss 8, search failure 10 under D, and 29 / 4 / 2 under B. So do the
+individual prose numbers — 3JVS's best pose at 2.749 Å, all sixteen cells of the
+centroid table, the exact set of eight misses with a top-1 centroid gap under
+1.5 Å, the ten displaced with 3D4Z at 5.759 Å the furthest, and mode 1 being the
+best pose on 14 of 35.
+
+Three of its own controls hold as it states them. The authenticity control is
+the load-bearing one and it passes: recomputed `GetBestRMS` reproduces the
+2026-12-28 arm's stored RMSD on every pose that carries a value, which is what
+makes these the published pose files rather than some other ensemble. `B <= C`
+has zero violations. The threshold is the product's own strict `< 2.0`
+(`benchmark_redocking.py:163`, `pose_levers.py:1151`), so the comparison with
+the 52.6 % headline is like for like; no pose sits at exactly 2.000, so the
+strict-versus-inclusive choice could not have bitten here either. Its correction
+of its own draft sentence is right: over all 21 complexes where mode 1 is not
+the best pose, seven sit in the top three and seven in modes 7–9, and the
+back-loading holds only among the eight selection misses (five at the back
+against one at the front).
+
+**One of its checks passes on a wrong answer, demonstrated.** In
+`check_page_figures.py`, a figure that is not found as an exact string falls
+back to testing that each comma-separated part appears *anywhere* in section
+4.6. Every one of the 35 complex ids appears somewhere in that section, so for
+the four classification checks the fallback is satisfied by any partition of
+them. I mutated the committed JSON four ways against the committed page: a wrong
+rate goes red, a wrong confidence bound goes red, a hand-edit to the page itself
+goes red — but **swapping 2BRB and 1PS3 between `selection_miss` and
+`search_failure` passes green with zero mismatches**, and so does dropping a
+complex from a list. Its control still prints that the matcher discriminates. A
+bogus id goes red, which is the one failure mode those four checks do detect and
+the control showing the instrument is not inert. Nothing published is wrong — I
+re-derived both classifications as exact sets — but the guard protecting them is
+weaker than the page's description of it.
+
+**A count of its own inflates by nine.** "296 of 296 poses" for the authenticity
+control, and "all 296" for `B <= C`, count 1Q8U's nine null slots as
+reproductions; 287 pose pairs carry values. The page states the 287 correctly
+for C == D in the next bullet, so this is wording, not method. 1Q8U is excluded
+from every rate without the page saying so or saying why. The reason is on
+record, but in a different file: the committed 2026-12-28 arm has
+`status: "error"` and `detail: "RMSD could not be computed for the redocked
+pose."` for it, so the exclusion is inherited from that arm rather than
+introduced here — which is the exculpating fact and is checkable.
+
+### `selection-levers` — consensus rescoring and validity filtering
+
+Had not published at the time of writing. `headroom-recount` reports that it
+has not verified that chat's byte-identical re-dock claim and that nothing in
+#299 rests on it; I have verified neither, and record it as that chat's
+attribution rather than as a fact. The two chats also disagree about whether
+`receptor_clash` was decided on 107 poses in one workspace. **Both of those are
+for the two of them to settle from the artefacts, not for the owner**, and no
+figure in this report depends on either.
