@@ -57,6 +57,11 @@ written, and nothing here is a statement about held-out accuracy.**
 - One defect in my own instruments was found and fixed mid-review; it is written up in Part 2
   rather than quietly corrected, because it is the project's signature failure and I walked
   into it.
+- **A correction to this review's own sign-off**, added after `heldout-run`'s second reviewer
+  found what mine did not: the seal could refuse the authorised arm its own figure at exit 0,
+  unrecoverably. Every question I had asked of that gate was whether something wrong could
+  get *through*; the defect was the right token failing to open it. On a one-shot set that is
+  the direction with no remedy, and I tested one side of a two-sided guard.
 
 **Still owed when the run lands:** Part 2d — the held-out aggregates re-derived from
 `heldout-run`'s committed rows, plus the discovered-versus-`expected_native_ligand` check for
@@ -95,6 +100,40 @@ Derived from `origin/main` at `d773c1d`.
   `AllChem.GetBestRMS`, and the `receptor_validation.validate_target_redocking` path the
   benchmark drives passes `ref_smiles=native_smiles`, so the SMILES bond-order template
   reaches the call.
+
+### Correction to this sign-off: the seal had an unrecoverable failure at exit 0, and I checked it in one direction only
+
+Added 2026-12-30 after `heldout-run`'s second reviewer found it. I had assessed the
+authorisation gate and reported the phrase match sound. It was sound against the thing I
+tested it against, and the defect was on the axis I did not test.
+
+Verified here at `389add9`, the state my assessment covered, rather than taken from the
+report. `scripts/seal_held_out.py:82` built the status with `held_out_status_text(args.token,
+…)` — the token **unstripped**; the sealer's only `.strip()` (line 60) is on the *existing*
+status, not on the token. `pose_levers._authorise_held_out:170` did `token =
+str(authorisation).strip()` — **stripped**. So one trailing space on
+`--held-out-authorisation`, which `cmd_dock` passes through unstripped, writes `…by arm
+<token>␣␣at commit <sha>`, and the gate then searches for the single-spaced phrase, does not
+find it, and **refuses the authorised arm its own figure** while the docking gate stays
+correctly shut. Figure unre-derivable, set unmeasurable, exit 0. The sealer's own docstring
+names that failure while the code committed it.
+
+**What I missed, and it generalises.** Every check I ran on that gate asked whether something
+*wrong* could get through: the bare-substring hole, the proper prefixes and suffixes of the
+real token, the delimiter-bearing token. All false-positive questions. The defect is a
+false *negative* — the right token failing to open the gate — and on a one-shot set that is
+the direction that cannot be repaired, because the thing you would need in order to retry is
+the measurement you have already spent. A two-sided guard needs both questions asked, and I
+asked one. The same shape appears twice more in this note (`#F2`, and the checker defect in
+Part 2) and I did not carry it across.
+
+Fixed at `69f2d85` by rejecting rather than repairing, at dock time rather than seal time:
+`validate_held_out_token` refuses leading, trailing and inner whitespace, and any token
+containing `by arm` or `at commit` — the last of which closes a re-entry into the prefix
+attack I *had* analysed, since a token `run at commit zz` yields a status in which the bare
+token `run` matches. Their own exit 6 was separately found to be a check that could only
+pass, comparing the gate's phrase against the template it was built from, which is a
+substring of it by construction.
 
 ### The six conditions
 
@@ -430,6 +469,36 @@ published interval is computed over the set size. So if any of the 58 errors, `l
 publishes an interval on n < 58 while every sentence around it says *the held-out 58*. This
 is condition C2 again, in the one place where it reaches a reader automatically.
 
+**Strengthened 2026-12-30: it is two places, not one, and the second is upstream of the
+first.** `heldout-run` reported the same hardcoding inside the measuring harness, and it
+checks out on `origin/main` — every call site of either estimator, enumerated rather than
+sampled:
+
+```
+src/docking_pro/validation/pose_levers.py:1390  def wilson_interval(passed, total, ...)
+src/docking_pro/validation/pose_levers.py:1425  def clopper_pearson_interval(...)
+src/docking_pro/validation/pose_levers.py:1483    wilson_interval(scored["n_pass"], scored["n_evaluated"])
+src/docking_pro/validation/pose_levers.py:1486    clopper_pearson_interval(scored["n_pass"], scored["n_evaluated"])
+```
+
+So `summary.json`'s stored `success_rate_ci95_pct` is already the `n_evaluated` interval
+before the publication script is reached, and a reader quoting that field beside a
+denominator of 58 is quoting two different n's in one sentence. The size of the discrepancy,
+computed with this review's own Clopper-Pearson rather than theirs, at 28 passes with one
+complex errored:
+
+```
+cp(28, 58) = (35.0, 61.8)      <- what "the interval on n = 58" means
+cp(28, 57) = (35.6, 62.7)      <- what the stored field would contain
+control cp(29, 58) = (36.6, 63.4)   (differs, so the instrument can disagree)
+```
+
+Both reproduce their figures exactly. Six tenths of a point at each end is not large, and
+that is the hazard: it is small enough to be quoted without anyone noticing which n produced
+it, in a figure whose whole claim is that the denominator is 58 independent systems. For
+Part 2d I will compute the headline from `clopper_pearson_interval(n_pass, 58)` directly and
+report the stored field separately, named as a different quantity.
+
 **F2b — `set_breadth` would be omitted entirely.** `_set_breadth` begins
 `receptors = RECEPTOR_UNIPROT.get(set_name or ""); if receptors is None: return None`, and
 `RECEPTOR_UNIPROT` has exactly one key. Read by AST parse rather than by grep, because a
@@ -564,6 +633,26 @@ recorded; `visible_cpu_count()` returns 8, matching their `effective_n_cpu.effec
 all three arms carry metric sha `57aaeae3016f`. Probed through
 `snapshot_environment_versions()`, which `prep_path_versions()` is a documented view over,
 rather than through a second derivation of the same three facts.
+
+**That verification is point-in-time, and two of the three values are not pinned.** Raised by
+`heldout-run` and confirmed against the tracked requirements:
+
+```
+requirements-docker.txt:23  posebusters==0.6.5
+requirements-docker.txt:26  pdbfixer          <- no specifier
+requirements-docker.txt:27  openmm            <- no specifier
+requirements.txt:19         pdbfixer          <- no specifier
+requirements.txt:20         openmm            <- no specifier
+```
+
+So `1.12.0` and `8.6.1` are whatever pip resolved at image build time, sitting directly under
+a pinned `posebusters` line that shows the file knows how to pin. `prepare_receptor` is the
+one of the three the image guarantees, by symlink with a build-time check. Two consequences:
+the match I verified above is a fact about *this* image and not about the recipe, and a
+rebuild can trip the toolchain assert's exit 9 on a cosmetic version bump that changes no
+pose. The right response to that exit is to re-derive the constant from the arms, never to
+edit it to match whatever the new image reports — editing it would turn a tripwire into a
+rubber stamp, which is this project's signature failure in one keystroke.
 
 **Incidental, and a trap worth recording.** The image's own
 `/app/src/docking_pro/validation/pose_levers.py` is 1453 lines against `origin/main`'s 1669
