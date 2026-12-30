@@ -26,6 +26,20 @@ held-out complexes go to the owner directly, from whichever session raises them.
 4. **The 19 complexes behind 52.6 % are a subset of the 36-complex tuning
    set.** Any lever measured on the tuning set and then shown lifting 52.6 % is
    partly scoring itself. This is measured below, not asserted.
+5. **Both lever measurements (#298, #299) reproduce in full** from their
+   committed per-pose artefacts, recomputed here with independent scorers,
+   classifiers, intervals and significance tests — rates, medians, confidence
+   intervals, paired deltas and the gained and lost complexes as exact sets.
+   Neither is merged yet, so neither has a merge of its own to audit.
+6. **Nothing either chat published is wrong, and two of their checks are weaker
+   than they read.** One of #299's passes green on a swapped classification,
+   demonstrated by mutation. And no run yet distinguishes "the bond-order
+   template changes nothing" from "the template never ran", because a silent
+   fallback lands on the column it is being compared against. **No figure moves
+   either way**; only the narrow claim about the template is unfounded.
+7. **The one lever result is negative.** Neither consensus rescoring nor
+   validity filtering raises top-1 accuracy on the tuning subset. Nothing is
+   adopted, so nothing here needs the owner's say-so.
 5. Two release floors remain unmet and unchanged, **by the owner's decision of
    2026-12-30**. Nothing here reopens that.
 
@@ -298,12 +312,83 @@ record, but in a different file: the committed 2026-12-28 arm has
 pose."` for it, so the exclusion is inherited from that arm rather than
 introduced here — which is the exculpating fact and is checkable.
 
-### `selection-levers` — consensus rescoring and validity filtering
+### `selection-levers` — #298, consensus rescoring and validity filtering
 
-Had not published at the time of writing. `headroom-recount` reports that it
-has not verified that chat's byte-identical re-dock claim and that nothing in
-#299 rests on it; I have verified neither, and record it as that chat's
-attribution rather than as a fact. The two chats also disagree about whether
-`receptor_clash` was decided on 107 poses in one workspace. **Both of those are
-for the two of them to settle from the artefacts, not for the owner**, and no
-figure in this report depends on either.
+Branch `claude/selection-levers-measured-bf425e` at `0f71d76`, seven files,
+**open and not merged**, and the only one of the three that touches shipped code
+(`pose_levers.py` +216, `tests/test_pose_levers.py` +237). Its headline is
+negative: neither lever raises top-1 accuracy, nothing is adopted, no default
+changes.
+
+**Every figure reproduces**, recomputed from the two arm files with my own
+selection policies written from the page's prose rather than from its code, my
+own Clopper-Pearson and my own exact McNemar:
+
+| Published | My recomputation | |
+|---|---|---|
+| `vina_top` 17/35, 48.6 %, median 2.81 | 17/35, 48.5714 %, 2.8120 | reproduces |
+| `vinardo_top` 15/35, 42.9 %, median 3.15 | 15/35, 42.857 %, 3.1550 | reproduces |
+| `consensus` 17/35, 48.6 %, median 2.31 | 17/35, 48.5714 %, 2.3050 | reproduces |
+| `oracle` 25/35, 71.4 %, median 1.28 | 25/35, 71.4286 %, 1.2760 | reproduces |
+| every CI in the policy table | matches to 0.1 point | reproduces |
+| paired deltas −2 / +0 / +0 / +0 / +8 | same, with the gained and lost sets matching as **exact sets** | reproduces |
+| McNemar p = 0.625 / 1.000 / 1.000 / 0.008 | 0.625 / 1.000 / 1.000 / 0.0078 | reproduces |
+| per-complex cells and invalid-pose lists | every one I spot-checked | reproduces |
+
+Both arms give identical figures, and I confirmed why: all 296 poses match in
+RMSD and in Vina affinity across the two arms, with zero differences.
+
+**The repeat arm is a genuine second run, not a copied workspace** — which is
+the objection `headroom-recount` raised, and it is answered from the artefacts
+rather than from the page. The two arms are two days apart (2026-12-28T12:54:51
+against 2026-12-30T13:36:43) with different wall clocks, 1930.4 s against
+1654.3 s. The page's "1,624 s against the original 1,871 s" is the sum of the
+per-complex times, which I get as 1624.4 and 1870.6 — the right field, quoted
+consistently, not an error. So the discriminator #294 needed is present here.
+
+**A coverage gap that changes no verdict.** The Vinardo rescore covers **290 of
+296 poses**, not 296: six poses across five complexes carry
+`rescores: {"vinardo": null}` (1BCU mode 7, 1HNN modes 6 and 7, 2G70 mode 6,
+3EJR mode 6, 3JVS mode 7). The page says "scored **36/36 complexes**", true at
+that granularity, and the arm's own bookkeeping says
+`rescore_complexes_skipped: []`, so a reader has nothing pointing at the
+per-pose number, while both Vinardo policies silently rank over the reduced set.
+It is sound anyway, and I checked rather than assumed: **all six unscored poses
+sit between 3.36 and 10.64 Å**, so no verdict could have flipped whichever way
+the gap were handled, and none of the five complexes appears in any gained or
+lost set. The nulls are at least recorded per pose rather than absent, which is
+how I could check it at all.
+
+**One number I could not reproduce, and it is the one the two chats dispute.**
+The page says `receptor_clash` went from "189 of 296 poses undecided" to zero.
+That 189 is internally consistent with this chat's other claim — 296 − 107
+decided — but both rest on an **uncommitted workspace copy** that
+`headroom-recount` reports reading as 296 undecided, and I cannot reach it:
+nothing under `DockingProBuild` holds an `arms/baseline.json` (control: the same
+search finds `suite.lock`). What I can settle is the committed snapshot, and
+both chats agree about it — `receptor_clash` is `None` on all 296 poses and
+explicitly listed as skipped on all 296, with the note "no receptor structure
+available". The control that makes that reading meaningful: the sibling check
+`internal_clash` reads 295 true and 1 false through the same accessor, so the
+296 nulls are real values and not a reader missing the field. **No rate depends
+on any of it**, because validity was re-run in full on every pose of both arms,
+and I confirmed `receptor_clash` is decided on 296 of 296 in each. This is for
+the two chats to settle from the artefacts; it is not an owner question.
+
+### What the agreement between the two PRs is, and is not
+
+#298's `vina_top` and `oracle` equal #299's column D exactly — 17/35 and 25/35,
+medians 2.81 and 1.28, both intervals. That is **consistency, not
+corroboration**: the two rest on the same stored pose ensemble and the same
+`calculate_docking_rmsd`, so a fault in either would move both together. It is
+worth having as a wiring check between two harnesses and worth nothing as
+independent evidence about the figure. The template-branch gap in section 3a
+applies to both: #298 records `rmsd_metric` as `["CalcRMS"]` with a source
+hash, which is a genuine improvement on a hand-written label, but it is read off
+the function's **source text** and so says which calls are present, not which
+branch ran.
+
+**Not checked by me:** #298's 237 new lines of tests. A host pytest leg is heavy
+by this project's rule and `selection-levers` holds the suite lock until about
+16:55 UTC; its own `merge-check` run covers them, and the verdict belongs in its
+merge commit.
