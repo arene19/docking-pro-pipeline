@@ -804,3 +804,29 @@ swallow: `invocation-1-aborted.txt` (the log, byte-for-byte) and
 `invocation-1-checkpoint.json` (the one-row arm file). Invocation 2 writes
 `invocation-2.txt` for the same reason. The gitignore rule itself is left alone: it is right
 about logs in general, and this directory is the exception, not the rule.
+
+### Added after the abort: the miss rate must be decomposed before it is published
+
+Registered now, before any result is seen, because the abort made it obvious and
+because deciding it afterwards is how a reporting choice becomes a flattering one.
+
+`n_pass / 58` is the headline and stays the headline. But 1IGJ already shows that a
+miss on this half can be of two different kinds, and a reader cannot tell them apart
+from the rate alone:
+
+* **could not prepare** — the product never produced a pose (`status: error`), as with
+  DGX in 1IGJ. For *a professor installs this and docks*, that is a miss, which is why
+  it is in the denominator. It is not a statement about pose accuracy.
+* **docked and landed wrong** — a pose exists and sits at or beyond 2 Å.
+
+So the README must print, beside the headline, the split of the misses into those two
+kinds, taken from `score_policy`'s own `n_errors` / `errors` and the per-complex table.
+If the error count turns out to be material, the honest sentence is *"the product
+placed a ligand within 2 Å in k of 58 held-out complexes; of the 58 − k that it did
+not, e produced no pose at all"* — not a bare percentage. A reviewer who asks "is this
+a docking accuracy figure or a format-coverage figure?" is asking a fair question, and
+the answer has to be in the README rather than in whoever ran it.
+
+This changes no setting and no denominator. It is a constraint on what gets written
+once the rows exist, pre-registered so that it cannot be quietly dropped if the
+decomposition turns out to be unflattering.
