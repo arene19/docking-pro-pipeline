@@ -298,7 +298,7 @@ than a whole target.
 
 Command: `./scripts/run-validation-benchmark.sh --engines vina`, in a clean
 workspace. The complete records behind every number on this page — settings,
-environment, and one row per attempt — are committed alongside it in
+environment, and one row per attempt — are committed in the vendor's repository under
 `docs/validation/2026-12-30/`:
 `default_results.json` and `default_repeat_results.json` (the reproducibility
 re-run), each with a `.csv` and a `summary.md`. The superseded 2026-12-06
@@ -665,7 +665,8 @@ Command: `./scripts/run-validation-benchmark.sh --screening`, in a clean
 workspace. Complete records in
 `docs/validation/2026-12-26/`:
 `screening_results.json`, `screening_results.csv`, `screening_summary.md`.
-Machine-readable: `docs/validation/latest.json`.
+Machine-readable: `docs/validation/latest.json`, in the vendor's repository
+rather than this pack.
 Environment: Vina 1.2.7, Meeko 0.7.1, RDKit 2025.09.6, Open Babel 3.2.1,
 Python 3.11.18, Linux x86_64 (WSL2), CPU only. 1 416 compounds across 3
 targets, 23.9 hours of VM-active time.
