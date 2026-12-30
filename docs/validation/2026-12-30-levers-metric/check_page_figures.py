@@ -52,9 +52,14 @@ def main() -> int:
         lo, hi = d[policy]["ci95_clopper_pearson_pct"]
         checks.append((f"D {policy} CI", f"{lo} - {hi} %"))
         checks.append((f"D {policy} median", f"{d[policy]['median']} A"))
-    # The B lists are named in prose; normalising the serial "and" lets the exact
-    # comma-joined string be required, so a changed membership cannot slip past.
-    flat_and = flat.replace(" and ", ", ")
+    # The B lists are short enough to be written as one comma-joined run, so the
+    # exact string is required.  No text normalisation is applied: an earlier
+    # version normalised the serial "and" on the theory that it was what stopped
+    # D's eight from matching, and that was wrong -- raw and normalised give
+    # identical results on all four lists.  D's eight never match as a string
+    # because 4.6 never writes them as one list; it gives three carried over from
+    # 4.2 and five that are new, which is the better exposition and is why the
+    # partition is parsed from the table instead.
     for group in ("selection_miss", "search_failure"):
         ids = sc["classification_under_B"][group]
         assert ids, f"classification_under_B/{group} is empty; an empty string matches anything"
@@ -62,7 +67,7 @@ def main() -> int:
 
     bad = 0
     for name, expected in checks:
-        present = expected in flat_and
+        present = expected in flat
         print(f"{'OK  ' if present else 'MISS'} {name}: {expected}")
         bad += 0 if present else 1
 
@@ -87,16 +92,27 @@ def main() -> int:
     else:
         print(f"control OK: the wrong figure {wrong} is absent, so the matcher discriminates")
 
-    moved = dict(sorted(page_groups.items()))
-    a = sorted(moved["selection_miss"])[0]
-    probe = {"selection_miss": moved["selection_miss"] - {a},
-             "search_failure": moved["search_failure"] | {a}}
-    if probe["selection_miss"] == set(sc["classification_under_D"]["selection_miss"]):
-        print("CONTROL FAILED: moving a complex between the groups was not noticed")
+    # Control for the partition check.  An earlier version of this control took the
+    # parse, removed one id and compared it to the JSON -- but the check above has
+    # already asserted page == JSON, so a seven-element set could never equal an
+    # eight-element one and it printed OK even on a tree whose partition check had
+    # just failed.  This one edits the PAGE instead, so the parser and the
+    # comparison both have to work for it to pass.
+    victim = sorted(page_groups["selection_miss"])[0]
+    mutated = re.sub(rf"(\| `{victim}` \|(?:[^|]*\|){{8}}\s*)selection miss(\s*\|)",
+                     r"\1search failure\2", flat, count=1)
+    if mutated == flat:
+        print(f"CONTROL FAILED: could not edit {victim}'s class cell, so the "
+              f"control did not exercise the parser")
         bad += 1
     else:
-        print(f"control OK: moving {a} across is rejected, so the partition is "
-              f"checked as a set and not by membership")
+        reparsed = parse_table_classes(mutated)
+        if reparsed["selection_miss"] == set(sc["classification_under_D"]["selection_miss"]):
+            print(f"CONTROL FAILED: reclassifying {victim} in the table was not noticed")
+            bad += 1
+        else:
+            print(f"control OK: reclassifying {victim} in the table itself is "
+                  f"detected, so the parse and the set comparison both work")
 
     print(f"mismatches: {bad}")
     return 1 if bad else 0

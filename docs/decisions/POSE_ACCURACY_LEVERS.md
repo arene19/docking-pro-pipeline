@@ -984,9 +984,24 @@ What is established is that the branch **does** execute: the probe run's capture
 output carries 510 RDKit *"More than one matching pattern found - picking one"*
 messages, which RDKit emits from inside `AssignBondOrdersFromTemplate` itself.
 That is a lower bound, not a call count - the message fires only where the
-template matches more than one way.
+template matches more than one way, so a call whose direct match succeeds emits
+nothing. 510 is out of at most 574, being 287 poses times the native and the
+docked molecule.
 
-What is **not** established is that the assignment then completed for every pose.
+**For those 510 calls the assignment did complete.** The message is emitted past
+the substructure match, inside the branch where a match was found, and the path
+from it to `return mol2` contains no `raise` - the function's only `raise` is the
+sibling `else` that fires when no match is found at all. Read on host rdkit
+2026.09.1 (`Chem/AllChem.py`, the warning at line 457, the `raise ValueError("No
+matching found")` at 477, `return mol2` at 478); the container's 2025.09.6 was not
+read, so treat the structure as host-verified. One thing those 510 do say that is
+not reassuring: each is an **ambiguous** assignment, where RDKit picks one mapping
+of several arbitrarily. Whether it can pick differently for the native and the
+docked molecule of the same pose is an open question raised in review, not a
+finding - nothing shows it moves any RMSD here.
+
+What is **not** established is that the assignment completed for the poses that
+logged nothing.
 No `docking_pro` logger output reached that capture at all, so the run cannot
 report a template failure either way: on this question the log is a probe that
 cannot fail. The control that would close it is to re-run the probe with

@@ -67,9 +67,16 @@ selection reaches 44 % of the misses where it reached 67 %.
   `None`, so a dead template branch produces the same agreement. The branch does
   execute: the run's captured output carries 510 RDKit "More than one matching
   pattern found" messages, which come from inside `AssignBondOrdersFromTemplate`
-  (a lower bound, not a call count). Whether the assignment then completed for
-  every pose is **not** established - no `docking_pro` logger output reached the
-  capture, so the log cannot report a template failure either way. No figure
+  (a lower bound, not a call count: a direct match emits nothing, and 510 is out of
+  at most 574 = 287 poses x native and docked). For those 510 the assignment did
+  complete - the message is emitted past the match and the path from it to
+  `return mol2` holds no `raise`, the only one being the sibling `else` for no
+  match at all (host rdkit 2026.09.1; the container's 2025.09.6 was not read).
+  Whether it completed for the poses that logged nothing is **not** established -
+  no `docking_pro` logger output reached the capture, so the log cannot report a
+  template failure either way. Each of the 510 is also an *ambiguous* assignment
+  where RDKit picks one mapping arbitrarily; whether it can pick differently for
+  the native and the docked molecule of a pose is an open question, not a finding. No figure
   moves either way, since column D calls what the product calls. The other 9 of
   the 296 are 1Q8U's, null in all three
   columns, and are counted rather than folded into the agreement.
