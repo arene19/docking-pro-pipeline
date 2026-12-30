@@ -62,8 +62,14 @@ re-rank, so it was measured rather than noted:
 * **The assignment executed, and it altered the molecules.**
   `AssignBondOrdersFromTemplate` emits *"More than one matching pattern found -
   picking one"* once per ambiguous call — control: one isolated call to it emits
-  exactly one such line — and the with-template pass emitted **510**, so at least
-  510 assignments ran. On 10GS the native ligand's 68 bonds go from **all
+  exactly one such line — and the with-template pass emitted **510** of a possible
+  **574**, so at least 510 assignments ran and at most 64 were unambiguous. The
+  ceiling is 574 rather than 592 because `1Q8U`'s nine poses make no assignment
+  call at all: `calculate_docking_rmsd` returns at
+  `if native_mol is None or docked_mol is None` — immediately *before* the
+  template branch — and 1Q8U is the complex whose `Chem.MolFromPDBFile` fails with
+  `Element 'Cg' not found`. It is the only complex with no RMSD under either
+  metric, so 287 measured poses x 2 molecules = 574. On 10GS the native ligand's 68 bonds go from **all
   `SINGLE`** before the call to **4 `DOUBLE`, 52 `SINGLE`, 12 `AROMATIC`** after
   it, so the template is not a no-op on the molecule. (#299 reports the same 510
   from a container run on a different RDKit build; that is its measurement, not
