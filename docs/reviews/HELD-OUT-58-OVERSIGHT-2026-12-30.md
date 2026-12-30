@@ -560,7 +560,31 @@ negative control - the comparison can see a difference (15/19):
 So no published interval is wrong from this today, including at both edges, where a naive
 implementation usually breaks. The finding is drift: three implementations of one definition
 are one measurement until something asserts they agree, and this check lives in a review note
-rather than in the suite, so it expires the moment any of the three is touched. The size of the discrepancy,
+rather than in the suite, so it expires the moment any of the three is touched.
+
+**Wilson swept too, after `heldout-run` noted that the sweep above covered it at one point
+and not across the range.** Correct, and it was a gap rather than an overstatement — nothing
+here claimed Wilson agreement — but there are three copies of Wilson as well, so the gap was
+worth closing: 173 pairs, same grid, three implementations, **0 disagreements**, with
+`(0,58)`, `(1,58)`, `(57,58)` and `(58,58)` among them. Control: the same sweep separates
+Wilson from Clopper-Pearson at `(28,58)`, 35.9–60.8 against 35.0–61.8.
+
+**And a near-miss in my own control selection, which is the part worth keeping.** The
+negative control for the Clopper-Pearson sweep was *"CP must differ from Wilson"*, evaluated
+at 15/19. Asked where in `n = 58` that control would have held:
+
+```
+k values in 0..58 where CP and Wilson agree to one decimal: [0, 58]
+   k=0  : both (0.0, 6.2)
+   k=58 : both (93.8, 100.0)
+```
+
+At exactly the two edges the estimators coincide to the printed precision. So a control put
+at a boundary — which is where one is taught to put it, and where this very note praises
+checking — would have reported *no difference* and been unable to fail, and I would have read
+that as the comparison being broken or, worse, as agreement. The control worked because of
+the point it happened to be evaluated at, not because it was well chosen. A control is an
+instrument and needs its own control: *at which inputs can this control fail?* The size of the discrepancy,
 computed with this review's own Clopper-Pearson rather than theirs, at 28 passes with one
 complex errored:
 
