@@ -502,7 +502,34 @@ src/docking_pro/validation/pose_levers.py:1486    clopper_pearson_interval(score
 
 So `summary.json`'s stored `success_rate_ci95_pct` is already the `n_evaluated` interval
 before the publication script is reached, and a reader quoting that field beside a
-denominator of 58 is quoting two different n's in one sentence. The size of the discrepancy,
+denominator of 58 is quoting two different n's in one sentence.
+
+**Correction to the scope of that enumeration, which is narrower than the sentence it was
+supporting.** `heldout-run` pointed out that `publish_validation_results.py` calls neither
+house function: it imports neither and defines `clopper_pearson_pct` (line 198) and
+`wilson_pct` (218) of its own. Confirmed. So "every call site of either estimator" is true
+and covers the measuring harness only, while the sentence it sat under was about the
+publication surface — the exact "sound, and narrower than the sentence it supports" failure
+this note cites against others twice. There are **three** implementations of Clopper-Pearson
+in play, counting this review's own, and nothing in the tree tests that any two agree.
+
+Tested here, since a disagreement would mean a published number is wrong rather than merely
+fragile — 173 `(k, n)` pairs across all three, every k for n = 58, 57, 35 and 19:
+
+```
+(k,n) pairs compared across three implementations : 173
+disagreements                                     : 0
+  ( 0,58): house=(0.0, 6.2)     publish=(0.0, 6.2)     mine=(0.0, 6.2)
+  (58,58): house=(93.8, 100.0)  publish=(93.8, 100.0)  mine=(93.8, 100.0)
+  (28,58): house=(35.0, 61.8)   publish=(35.0, 61.8)   mine=(35.0, 61.8)
+negative control - the comparison can see a difference (15/19):
+  CP = (54.4, 93.9)  vs  Wilson = (56.7, 91.5)
+```
+
+So no published interval is wrong from this today, including at both edges, where a naive
+implementation usually breaks. The finding is drift: three implementations of one definition
+are one measurement until something asserts they agree, and this check lives in a review note
+rather than in the suite, so it expires the moment any of the three is touched. The size of the discrepancy,
 computed with this review's own Clopper-Pearson rather than theirs, at 28 passes with one
 complex errored:
 
