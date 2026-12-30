@@ -629,6 +629,147 @@ built.
 
 ---
 
+### 2.8 N1 — the guide contradicts itself, and this install settles which half is wrong
+
+The record lists this as a smaller finding. It reproduces, and the walk through
+§2.4 turns it from an inference into an observation. Both passages are on
+`origin/main` in `CUSTOMER_INSTALL.md`, fifty lines apart:
+
+> **If the app asks for an API key**, open `.env` in the install folder and copy
+> the value of `DOCKING_PRO_API_KEY` into the box. … on Docker Desktop (Windows
+> and Mac) a browser on the host arrives over Docker's own network instead, so
+> the login card appears.
+
+and, under the heading **`### Academic React API key`**:
+
+> The desktop/SPA on loopback receives the key automatically via
+> `/ui/client-config` — you do not paste it by hand.
+
+**The first is what happens.** §2.4's S1 is that observation: Docker Desktop,
+browser on the host, login card, key pasted from the install's own `.env`. So
+the sentence in the section named for the tier the beta ships is the wrong one,
+and it is the section a professor on Academic would read first.
+
+---
+
 ## 3. What could not be checked, and why
 
-*(filled in at the end — "could not run" is an outcome, never a silent gap)*
+Each of these is an outcome, not a gap. Where the reason is "it would have
+damaged something", that is said; where it is "I ran out of window", that is
+said too.
+
+**Not run, with the reason.**
+
+- **I1 — the mark of the web on an extracted pack. Not run.** The record zips
+  the pack, writes `[ZoneTransfer] ZoneId=3` on the zip, extracts with
+  Explorer's own extractor and counts 43 of 43 files marked. This review
+  installed from a folder staged directly out of WSL with `cp -a`, so **no zip
+  and no Explorer extractor were involved, and nothing here carries the mark of
+  the web at all.** That is a real difference from a professor's download, it is
+  declared here rather than in a footnote, and the record's measurement stands
+  unchecked by me. It needs the suite lock to repeat (a 1.3 GB zip and extract
+  loads the box), and the window was handed back to the walk session at
+  18:30:47Z rather than spent on it.
+- **`./start.sh`. Deliberately not run,** for the record's own reason: F12 is
+  live at `start.sh:307,310` and it force-removes containers by name, including
+  `docking-pro-api`, which is the owner's live container on this machine. Both
+  records decline it; neither is evidence about it.
+- **The Windows desktop app and `launch-silent.vbs`. Not launched.** `open.bat`
+  is browser mode and that is the Academic route. §1.3 says what is known about
+  the shipped binary and what is not.
+- **The pack-A dead end itself. Not reproduced here, and it cannot be.** This
+  review's packs are built from 2a01b2f, which contains the fix. §1.5's red arm
+  reproduces F10's *server-side* half — `has_binding_site: false` after the
+  structure is on disk — which is a control for "the gate can go red", not for
+  "the wizard stops". **The walk's pack A is the only account of the dead end on
+  a screen, and nothing here corroborates it.**
+- **The record's own gate run on `2ca5346`. Not re-runnable.** A gate run is
+  about the tree it ran on, and that tree is now `main`'s history rather than
+  its tip. §2.9 runs the same gate on the tree this page lands in, which is a
+  different question with the same command.
+- **`update-from-pack.bat`.** Ships, is checked for existence by
+  `assert-customer-pack`, not exercised by either record.
+- **A real customer licence key, a second machine, a second user, SSO, GPU, Pro
+  or Enterprise.** None is in an Academic pack.
+- **Any accuracy claim.** Two ligands on the shipped demo is a plausibility
+  check and nothing more. The redocking figure and the two unmet release floors
+  are the owner's settled decision and are untouched here.
+- **CI.** Off until 2027-01-01. Every check on this page ran on this machine,
+  and the pull request carrying it will show a wall of red that no diff here can
+  reach.
+
+**Ran, but worth less than it looks.**
+
+- **Every timing on this page.** Another session's container, `mc-ee3aa55c-suite`,
+  was on the box through the build and the walk. The 14m10s build, the 39 s
+  docking run and the 60 s tar load are therefore not measurements, and the
+  walk's record has since said the same of its own 23-minute gate figure.
+- **The three Linux desktop artefacts in arm 1** (§1.2). "A clean clone" on this
+  machine still finds a populated `~/.cache/docking-pro/desktop-target`.
+
+**Mine, not the product's.** Two harness faults cost time and are recorded so
+that nobody reads them as findings: `wsl.exe -d Ubuntu -- bash /mnt/c/…` from
+Git Bash had its path rewritten to `C:/Program Files/Git/mnt/c/…` and died at
+exit 127 (fixed with `MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'`, controlled
+both ways); and `cmd //c "open.bat"` with conversion suppressed started an
+interactive `cmd` that read EOF and exited **0** without running the launcher —
+nothing listened on 8000 and no `launch.log` was written, so an exit code of 0
+meant nothing had happened.
+
+---
+
+## 4. The eighteen claims, in one place
+
+Every row was registered in §2.0 before it was run. "Reproduces" means the
+command ran here, from a named tree, and the output said what the record says.
+
+| # | claim | outcome |
+|---|---|---|
+| B1 | one command builds and gates an Academic pack | **does not reproduce as stated** — exit 1 from a clean clone, exit 0 only with the main checkout's untracked Windows exe staged in, or with `--browser-only`. §1.2 |
+| B2 | pack `.env` is Academic, no licence key | **reproduces** — `grep -c '^DOCKING_PRO_LICENSE_KEY=' .env` → 0, mode 600 |
+| B3 | the build leaves mode-only `desktop/` changes | **not separately checked** — the clone's post-build state was not read; nothing here contradicts it |
+| I1 | 43 of 43 extracted files carry the mark of the web | **could not run** — this install used no zip and no Explorer extractor; §3 |
+| I2 | build id = tar digest = running image | **reproduces** — all `sha256:0eb0e469…` |
+| I3 | a non-version tag costs one WARNING line | **reproduces** |
+| I4 | the owner's container is untouched | **reproduces**, with the mechanism in §2.3 |
+| S1 | login card, key from the install's `.env` | **reproduces** |
+| S2 | draft agreement, accept gated on the Privacy tab, tier line | **reproduces**, with a two-state control on the button |
+| S3 | step 2 arrives with Continue disabled | **reproduces** |
+| S4 | the button enables Continue, with the co-crystal line | **reproduces** — the claim the record's two passes rest on |
+| S5 | `Library: 2 active compound(s).` | **reproduces** |
+| S6 | `vina · exhaustiveness 4 · 5 poses · PLIP off` | **reproduces** |
+| S7 | warfarin_S −10.822 above aspirin −6.378 | **reproduces** to three decimals |
+| S8 | CSV 18,569 B / 48 / 32 / 2 rows; PDF 14,052 B, 4 pages | **reproduces** to the byte |
+| T1 | the step-2 test is green on the fix and red without it | **reproduces**, both legs |
+| F11 | the gate docks flexible and reports `Pose_Valid=True` | **reproduces**, with the red arm beside it |
+| G1 | the gate printed PASS on the tree that landed | **not re-runnable on that commit**; §2.9 runs it on the tree this page lands in |
+
+**What the record got right and what it did not.** Every screen it calls a pass
+is a pass here, on a pack this session built, from a clone that had never seen
+its branch. The one claim that does not survive contact is B1, and the record
+contains the fact that undoes it: its own second deviation says it staged
+`bin/Arene Docking.exe` from the main checkout, and this review is the
+experiment that deviation implies. **The professor's first hour works. The
+release process that puts it in a professor's hands does not yet work from a
+clean checkout**, and `--browser-only`, the documented way past, ships a pack
+whose desktop shortcut reports the app missing.
+
+## 5. Suggested order, for whoever acts on this
+
+Offered, not decided. Nothing here is fixed by this page.
+
+1. **B1** — either build the Windows desktop app as part of the release, or make
+   `--browser-only` the Academic default and stop shipping `launch-silent.vbs`
+   with it. Today a lab's first pack depends on one untracked file on one
+   machine.
+2. **N1 and §1.4a** — three sentences in two shipped documents, all of them on
+   the first screen an Academic professor reads: the API-key contradiction, the
+   `START_HERE.md` that is not in the pack, and the **Pro** badge an Academic
+   install cannot show.
+3. **F9** — the draft agreement with counsel placeholders. Owner and counsel,
+   not engineering.
+4. **§1.4's five bare `docker compose` lines**, including the two that describe
+   the desktop app's quit button as running `down` when it runs `stop`.
+5. **F12** — `start.sh` force-removing containers it does not own. Not on the
+   Windows route, so it blocks no professor, but it is the one destructive thing
+   in the pack.
