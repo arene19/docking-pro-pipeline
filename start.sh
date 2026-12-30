@@ -112,7 +112,13 @@ read_env_key() {
       gsub(/[ \t]+$/, "", k)
       if (k != key) next
       v = substr(line, eq + 1)
+      # Inline comment, as `source` and compose read it: a `#` after whitespace,
+      # outside quotes. A `#` glued to the value (URL fragment, token) stays.
+      if (v ~ /^[ \t]+#/) v = ""
       sub(/^[ \t]+/, "", v)
+      if (match(v, /^"[^"]*"/) || match(v, /^\047[^\047]*\047/)) {
+        if (substr(v, RLENGTH + 1) ~ /^[ \t]*(#.*)?$/) v = substr(v, 1, RLENGTH)
+      } else sub(/[ \t]+#.*$/, "", v)
       if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
       else sub(/[ \t]+$/, "", v)
       last = v
