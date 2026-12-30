@@ -867,8 +867,15 @@ rotated into agreement.
 | Median RMSD on D | 2.81 A | 1.28 A | |
 | Best / worst on D | 0.23 / 9.26 A | 0.23 / 8.93 A | |
 
-C is identical to D on every aggregate and on all 296 poses; see *The
-bond-order template* below.
+Every rate above is out of **35, not the subset's 36**. 1Q8U is excluded: its
+nine poses carry no RMSD in any column. The exclusion is inherited rather than
+introduced here - the 2026-12-28 arm already records it as
+`status: "error"`, `detail: "RMSD could not be computed for the redocked pose."`
+- but a reader of this page alone could not tell 35 from 36, so it is stated
+here.
+
+C is identical to D on every aggregate and on all 287 poses that carry a value;
+see *The bond-order template* below.
 
 **So the selection headroom the old numbers implied survives the metric change,
 and in complexes it is twice the size: eight, not four.** Twice as many
@@ -961,9 +968,37 @@ value.** The remaining 9 of the 296 are 1Q8U's and are null in all three columns
 so they are counted and not quietly folded into the agreement. Every complex had
 a resolved `native_smiles`, so none fell through to the perceived path for want
 of a template - shown able to report a gap, since a doctored copy with two
-entries nulled flags exactly those two. On this set the bond-order fix changes no
-number, and that is now measured across the whole tuning subset rather than
-inferred from 19 of it.
+entries nulled flags exactly those two.
+
+**But agreement alone cannot establish that the template changes nothing.**
+`calculate_docking_rmsd` reaches `CalcRMS(docked_mol, native_mol)` - column C by
+construction - on two paths other than success: it catches any exception from
+`AssignBondOrdersFromTemplate`, logs *template-assigned path failed*, and falls
+through; and when `Chem.MolFromSmiles(ref_smiles)` returns `None` the guarded
+`if template is not None` has no `else`, so it falls through **with nothing
+logged at all**. A wholly dead template branch would therefore produce exactly
+the 287/287 agreement reported above, and the B-vs-C/D comparator does not
+separate the two, because B differs for the metric reason whichever branch ran.
+
+What is established is that the branch **does** execute: the probe run's captured
+output carries 510 RDKit *"More than one matching pattern found - picking one"*
+messages, which RDKit emits from inside `AssignBondOrdersFromTemplate` itself.
+That is a lower bound, not a call count - the message fires only where the
+template matches more than one way.
+
+What is **not** established is that the assignment then completed for every pose.
+No `docking_pro` logger output reached that capture at all, so the run cannot
+report a template failure either way: on this question the log is a probe that
+cannot fail. The control that would close it is to re-run the probe with
+`docking_pro`'s logger at WARNING and count *template-assigned path failed*, or
+to assert that the assigned and perceived molecules differ in bond orders on at
+least one complex. It has not been run.
+
+**No figure on this page moves either way.** Column D calls the function the
+product calls, so it reports what the product reports whichever branch wins. It
+is the narrower sentence - that the bond-order fix is what changes nothing -
+that is unfounded, and the heading above should be read as a claim about
+coverage of the subset, not about the template's effect.
 
 #### Controls, and which direction each was shown to go
 
@@ -973,7 +1008,9 @@ demonstrated in.
 
 * **These are the published pose files.** The arm predates PR #281, so the RMSD
   it stored *is* column B. Recomputing B from the pose files reproduces every
-  stored value to three decimals: **296 of 296**. *Able to fail:* the same
+  stored value to three decimals: **287 of 287 that carry a value**; 1Q8U's 9 are
+  null in the arm and in the recomputation alike, so they are excluded rather
+  than counted as agreements. *Able to fail:* the same
   comparator flags 287 of the 296 when run as B against C or B against D, and a
   re-docked or hand-edited workspace is exactly what a mismatch would look like.
 * **The scorer reproduces the published claim before being asked anything new.**
@@ -981,7 +1018,7 @@ demonstrated in.
   0.07/5.57 and 0.07/5.00, a four-complex gap, selection misses exactly
   {1H23, 1SLN, 2D1O, 3JVS} and search failures exactly {1OS0, 3AG9} - 4.1 and
   4.2 as printed, from the pose files rather than from the stored summary.
-* **`B <= C` holds on all 296 poses**, zero violations. It is forced for a fixed
+* **`B <= C` holds on all 287 poses that carry a value**, zero violations. It is forced for a fixed
   molecule pair, so a violation would have been a bug in this harness. It does
   **not** police B against D, whose molecules differ.
 * **The interval is the house estimator itself**, `pose_levers.clopper_pearson_interval`,

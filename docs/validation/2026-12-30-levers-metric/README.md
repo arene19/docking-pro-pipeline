@@ -49,17 +49,29 @@ selection reaches 44 % of the misses where it reached 67 %.
 
 ## Controls, with the direction each was shown to go
 
-* Recomputed **B reproduces the arm's stored RMSD on 296 of 296 poses** to three
+* Recomputed **B reproduces the arm's stored RMSD on 287 of 287 poses that carry
+  a value** (1Q8U's 9 are null in the arm and in the recomputation alike, so they
+  are excluded rather than counted as agreements) to three
   decimals, which is what authenticates these as the published pose files. The
   same comparator flags 287 of 296 when run as B against C or D, so it can fail.
 * Scoring column B reproduces 4.1 and 4.2 as printed - 82.9 %, 94.3 %, medians
   1.08 / 0.78, best/worst 0.07/5.57 and 0.07/5.00, selection misses exactly
   {1H23, 1SLN, 2D1O, 3JVS}, search failures exactly {1OS0, 3AG9}.
-* **`B <= C` on all 296 poses**, zero violations; forced for a fixed molecule
+* **`B <= C` on all 287 poses that carry a value**, zero violations; forced for a fixed molecule
   pair, so a violation would be a harness bug. It does not police B against D.
-* **C equals D on every one of the 287 poses that carry a value**, so the
-  bond-order template changes nothing on the whole tuning subset, not only on the
-  19 where #294 measured it. The other 9 of the 296 are 1Q8U's, null in all three
+* **C equals D on every one of the 287 poses that carry a value.** This does
+  **not** establish that the bond-order template changes nothing:
+  `calculate_docking_rmsd` falls back to `CalcRMS(docked_mol, native_mol)` - column
+  C by construction - both on any exception from `AssignBondOrdersFromTemplate`
+  and, with nothing logged at all, when `Chem.MolFromSmiles(ref_smiles)` returns
+  `None`, so a dead template branch produces the same agreement. The branch does
+  execute: the run's captured output carries 510 RDKit "More than one matching
+  pattern found" messages, which come from inside `AssignBondOrdersFromTemplate`
+  (a lower bound, not a call count). Whether the assignment then completed for
+  every pose is **not** established - no `docking_pro` logger output reached the
+  capture, so the log cannot report a template failure either way. No figure
+  moves either way, since column D calls what the product calls. The other 9 of
+  the 296 are 1Q8U's, null in all three
   columns, and are counted rather than folded into the agreement.
 * The interval is `pose_levers.clopper_pearson_interval` itself, not a second
   implementation; cross-checked on nine counts including 15/19, 29/35 and 33/35.
@@ -79,7 +91,11 @@ selection reaches 44 % of the misses where it reached 67 %.
 * `gen_table.py` - emits 4.6's markdown rows from the two JSON files, so the
   document's table is generated rather than typed.
 * `check_page_figures.py` - asserts that every aggregate printed in 4.6 is the
-  one in `scored_tuning36.json`, and ends with a control that a deliberately
+  one in `scored_tuning36.json`. D's partition is compared as an exact set
+  against the per-complex table's own class cells, because an earlier version
+  tested each id anywhere in the section - which every id satisfies - and so
+  passed a partition with two complexes swapped. It ends with a control that a
+  deliberately
   wrong figure is **not** matched. Run it from the repository root after any edit
   to that section; a document and its JSON drift the moment either is touched by
   hand, and a drifted number reads exactly like a measured one.
