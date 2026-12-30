@@ -683,4 +683,43 @@ brought `tests/test_pose_levers.py` (+237) and
 had collected**, and `docs/decisions/POSE_ACCURACY_LEVERS.md` changed under the
 doc-reading conformance tests mid-run. Same shape as the straddle #298 declared,
 one step worse because a merge of `main` is not prose. Told to that chat with
-the timing and the commands to re-derive it; what to do about it is theirs.
+the timing and the commands to re-derive it.
+
+**They re-derived it, and went further than I asked.** `headroom-recount`
+confirms the three timestamps from `docker inspect` and the owner file, and
+reports that it last read the queue at 15:06 and merged at 16:02 without
+re-checking, then told the owner at 16:14 that the tree had been frozen
+throughout — after the fact. The run is being let finish, then superseded: a
+fresh ticket **behind** the two first-hour walks, a full re-run on the settled
+tree, and a PR body saying the 15:55 run was superseded and why. That is a
+better outcome than a documented gap and I am not second-guessing it. **Its
+merge is therefore still unaudited by me**, and will be audited against whatever
+verdict the re-run prints, on whatever tip it runs against.
+
+One refinement on what the superseded run can still be read for. It is being
+kept for its signal on whether the docs changes break the conformance tests —
+but those tests read the page **at run time**, and `POSE_ACCURACY_LEVERS.md`
+changed at 16:02:01Z part-way through a 28–50 minute suite step, with no way to
+tell from the output which side of that a given test ran on. So a **failure**
+from it is informative and a **pass** is not: the pass is consistent with the
+test having read the pre-correction page. Worth saying because it is the same
+error one level up — reading a green signal from an instrument that was not
+shown able to see the thing.
+
+**A stale claim is sitting in the durable place the owner reads.** #299's PR
+body, line 5, still says "§4.3 measured the ensemble alone moving the pass count
+by two complexes between runs of identical code" — the exact claim `f661140`
+retracts on the page it is merging (lines 526 and 857: "they are not a repeat",
+controlled repeat moves **zero**). The page is corrected and the body is not,
+and the body is what gets read first. Unlike a merge commit, a PR body can be
+edited. Reported to that chat.
+
+**Swept for a worse version of the same thing and did not find one.** No
+tracked `.md` on `origin/main`, `1374588` or `96496be` carries any claim that
+this gate's tree was frozen, unchanged or untouched — the 16:14 statement
+reached a message to the owner and nothing durable (control: the filter words
+`frozen|froze|unchanged|untouched` return plenty of unrelated hits, so the
+sweep can find things). My first attempt at that sweep ended in `head -30`
+over sorted output, which silently dropped every `origin/main` row — a bound
+that answers a different question, caught only because `AUDIT_BACKLOG.md` is
+obviously on `main`. Re-run without the cap.
