@@ -1,0 +1,1352 @@
+{
+  "question": "does the SMILES-template branch change any RMSD on this subset",
+  "arm": "baseline",
+  "source_pdb_for_bond_census": "10GS",
+  "rdkit_version": "2026.09.1",
+  "ran_on": "host",
+  "n_complexes_measured": 36,
+  "n_poses_measured": 296,
+  "poses_whose_rmsd_the_template_changes": 0,
+  "complexes_reproducing_the_stored_column": 36,
+  "complexes_where_MolFromSmiles_returns_None": [],
+  "fallback_warnings_captured": 0,
+  "bond_order_census_before_assignment": {
+    "SINGLE": 68
+  },
+  "bond_order_census_after_assignment": {
+    "SINGLE": 52,
+    "DOUBLE": 4,
+    "AROMATIC": 12
+  },
+  "assignment_alters_the_molecule": true,
+  "controls": {
+    "handler_can_see_a_fallback_warning": true,
+    "equality_test_reports_false_on_a_0.001_perturbation": true,
+    "change_counter_reports_a_shifted_pass": 9,
+    "cross_complex_columns_compare_unequal": true,
+    "MolFromSmiles_returns_None_for_an_invalid_smiles": true,
+    "MolFromSmiles_returns_a_mol_for_a_valid_one": true
+  },
+  "per_complex": [
+    {
+      "pdb_id": "10GS",
+      "status": "measured",
+      "with_template": [
+        2.924,
+        3.004,
+        6.297,
+        6.807,
+        5.927,
+        4.997,
+        5.961,
+        4.364,
+        1.289
+      ],
+      "without_template": [
+        2.924,
+        3.004,
+        6.297,
+        6.807,
+        5.927,
+        4.997,
+        5.961,
+        4.364,
+        1.289
+      ],
+      "stored": [
+        2.924,
+        3.004,
+        6.297,
+        6.807,
+        5.927,
+        4.997,
+        5.961,
+        4.364,
+        1.289
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1BCU",
+      "status": "measured",
+      "with_template": [
+        0.502,
+        0.486,
+        2.648,
+        2.687,
+        1.995,
+        3.177,
+        4.66,
+        4.729,
+        4.5
+      ],
+      "without_template": [
+        0.502,
+        0.486,
+        2.648,
+        2.687,
+        1.995,
+        3.177,
+        4.66,
+        4.729,
+        4.5
+      ],
+      "stored": [
+        0.502,
+        0.486,
+        2.648,
+        2.687,
+        1.995,
+        3.177,
+        4.66,
+        4.729,
+        4.5
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1E66",
+      "status": "measured",
+      "with_template": [
+        0.565
+      ],
+      "without_template": [
+        0.565
+      ],
+      "stored": [
+        0.565
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1F8B",
+      "status": "measured",
+      "with_template": [
+        4.768,
+        4.693,
+        4.091,
+        4.614,
+        4.916,
+        4.585,
+        5.683,
+        5.471,
+        4.814
+      ],
+      "without_template": [
+        4.768,
+        4.693,
+        4.091,
+        4.614,
+        4.916,
+        4.585,
+        5.683,
+        5.471,
+        4.814
+      ],
+      "stored": [
+        4.768,
+        4.693,
+        4.091,
+        4.614,
+        4.916,
+        4.585,
+        5.683,
+        5.471,
+        4.814
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1F8C",
+      "status": "measured",
+      "with_template": [
+        4.749,
+        4.47,
+        4.196,
+        4.552,
+        2.664,
+        5.332,
+        4.727,
+        5.906,
+        4.994
+      ],
+      "without_template": [
+        4.749,
+        4.47,
+        4.196,
+        4.552,
+        2.664,
+        5.332,
+        4.727,
+        5.906,
+        4.994
+      ],
+      "stored": [
+        4.749,
+        4.47,
+        4.196,
+        4.552,
+        2.664,
+        5.332,
+        4.727,
+        5.906,
+        4.994
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1F8D",
+      "status": "measured",
+      "with_template": [
+        4.757,
+        4.715,
+        4.096,
+        4.243,
+        4.571,
+        5.979,
+        4.96,
+        4.625,
+        4.557
+      ],
+      "without_template": [
+        4.757,
+        4.715,
+        4.096,
+        4.243,
+        4.571,
+        5.979,
+        4.96,
+        4.625,
+        4.557
+      ],
+      "stored": [
+        4.757,
+        4.715,
+        4.096,
+        4.243,
+        4.571,
+        5.979,
+        4.96,
+        4.625,
+        4.557
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1GPK",
+      "status": "measured",
+      "with_template": [
+        0.352,
+        3.599,
+        4.867,
+        3.676,
+        4.707,
+        4.646,
+        4.724,
+        4.572
+      ],
+      "without_template": [
+        0.352,
+        3.599,
+        4.867,
+        3.676,
+        4.707,
+        4.646,
+        4.724,
+        4.572
+      ],
+      "stored": [
+        0.352,
+        3.599,
+        4.867,
+        3.676,
+        4.707,
+        4.646,
+        4.724,
+        4.572
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1H23",
+      "status": "measured",
+      "with_template": [
+        4.521,
+        4.53,
+        4.372,
+        3.639,
+        3.27,
+        1.359,
+        2.731,
+        4.01,
+        1.276
+      ],
+      "without_template": [
+        4.521,
+        4.53,
+        4.372,
+        3.639,
+        3.27,
+        1.359,
+        2.731,
+        4.01,
+        1.276
+      ],
+      "stored": [
+        4.521,
+        4.53,
+        4.372,
+        3.639,
+        3.27,
+        1.359,
+        2.731,
+        4.01,
+        1.276
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1HFS",
+      "status": "measured",
+      "with_template": [
+        1.287,
+        1.671,
+        2.289,
+        0.831,
+        3.858,
+        12.411,
+        9.066,
+        9.224,
+        10.02
+      ],
+      "without_template": [
+        1.287,
+        1.671,
+        2.289,
+        0.831,
+        3.858,
+        12.411,
+        9.066,
+        9.224,
+        10.02
+      ],
+      "stored": [
+        1.287,
+        1.671,
+        2.289,
+        0.831,
+        3.858,
+        12.411,
+        9.066,
+        9.224,
+        10.02
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1HNN",
+      "status": "measured",
+      "with_template": [
+        1.236,
+        8.698,
+        10.298,
+        1.902,
+        4.137,
+        3.361,
+        3.794,
+        7.749
+      ],
+      "without_template": [
+        1.236,
+        8.698,
+        10.298,
+        1.902,
+        4.137,
+        3.361,
+        3.794,
+        7.749
+      ],
+      "stored": [
+        1.236,
+        8.698,
+        10.298,
+        1.902,
+        4.137,
+        3.361,
+        3.794,
+        7.749
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1LOL",
+      "status": "measured",
+      "with_template": [
+        2.812,
+        3.746,
+        6.288,
+        1.567,
+        3.046,
+        5.908,
+        6.518,
+        5.139,
+        6.323
+      ],
+      "without_template": [
+        2.812,
+        3.746,
+        6.288,
+        1.567,
+        3.046,
+        5.908,
+        6.518,
+        5.139,
+        6.323
+      ],
+      "stored": [
+        2.812,
+        3.746,
+        6.288,
+        1.567,
+        3.046,
+        5.908,
+        6.518,
+        5.139,
+        6.323
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1LOQ",
+      "status": "measured",
+      "with_template": [
+        5.339,
+        3.185,
+        5.902,
+        4.953,
+        6.142,
+        6.172,
+        1.992,
+        2.803,
+        3.689
+      ],
+      "without_template": [
+        5.339,
+        3.185,
+        5.902,
+        4.953,
+        6.142,
+        6.172,
+        1.992,
+        2.803,
+        3.689
+      ],
+      "stored": [
+        5.339,
+        3.185,
+        5.902,
+        4.953,
+        6.142,
+        6.172,
+        1.992,
+        2.803,
+        3.689
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1LOR",
+      "status": "measured",
+      "with_template": [
+        1.327,
+        3.428,
+        6.282,
+        5.55,
+        2.036,
+        3.901,
+        3.885,
+        6.148,
+        5.676
+      ],
+      "without_template": [
+        1.327,
+        3.428,
+        6.282,
+        5.55,
+        2.036,
+        3.901,
+        3.885,
+        6.148,
+        5.676
+      ],
+      "stored": [
+        1.327,
+        3.428,
+        6.282,
+        5.55,
+        2.036,
+        3.901,
+        3.885,
+        6.148,
+        5.676
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1NVQ",
+      "status": "measured",
+      "with_template": [
+        0.23,
+        0.979,
+        3.359
+      ],
+      "without_template": [
+        0.23,
+        0.979,
+        3.359
+      ],
+      "stored": [
+        0.23,
+        0.979,
+        3.359
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1O3F",
+      "status": "measured",
+      "with_template": [
+        1.338,
+        0.509,
+        1.469,
+        2.172,
+        8.487,
+        4.081,
+        4.23,
+        8.662,
+        5.346
+      ],
+      "without_template": [
+        1.338,
+        0.509,
+        1.469,
+        2.172,
+        8.487,
+        4.081,
+        4.23,
+        8.662,
+        5.346
+      ],
+      "stored": [
+        1.338,
+        0.509,
+        1.469,
+        2.172,
+        8.487,
+        4.081,
+        4.23,
+        8.662,
+        5.346
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1OS0",
+      "status": "measured",
+      "with_template": [
+        6.459,
+        6.538,
+        7.396,
+        6.51,
+        6.063,
+        8.747,
+        9.529,
+        10.142,
+        7.485
+      ],
+      "without_template": [
+        6.459,
+        6.538,
+        7.396,
+        6.51,
+        6.063,
+        8.747,
+        9.529,
+        10.142,
+        7.485
+      ],
+      "stored": [
+        6.459,
+        6.538,
+        7.396,
+        6.51,
+        6.063,
+        8.747,
+        9.529,
+        10.142,
+        7.485
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1OYT",
+      "status": "measured",
+      "with_template": [
+        1.654,
+        7.845,
+        2.637,
+        7.34,
+        6.253,
+        5.822,
+        6.147,
+        5.011,
+        8.05
+      ],
+      "without_template": [
+        1.654,
+        7.845,
+        2.637,
+        7.34,
+        6.253,
+        5.822,
+        6.147,
+        5.011,
+        8.05
+      ],
+      "stored": [
+        1.654,
+        7.845,
+        2.637,
+        7.34,
+        6.253,
+        5.822,
+        6.147,
+        5.011,
+        8.05
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1PS3",
+      "status": "measured",
+      "with_template": [
+        5.818,
+        5.395,
+        5.914,
+        6.255,
+        7.354,
+        6.123,
+        5.222,
+        6.954,
+        5.663
+      ],
+      "without_template": [
+        5.818,
+        5.395,
+        5.914,
+        6.255,
+        7.354,
+        6.123,
+        5.222,
+        6.954,
+        5.663
+      ],
+      "stored": [
+        5.818,
+        5.395,
+        5.914,
+        6.255,
+        7.354,
+        6.123,
+        5.222,
+        6.954,
+        5.663
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1Q8T",
+      "status": "measured",
+      "with_template": [
+        7.643,
+        7.535,
+        7.626,
+        7.469,
+        1.96,
+        1.105,
+        1.748,
+        2.267,
+        7.717
+      ],
+      "without_template": [
+        7.643,
+        7.535,
+        7.626,
+        7.469,
+        1.96,
+        1.105,
+        1.748,
+        2.267,
+        7.717
+      ],
+      "stored": [
+        7.643,
+        7.535,
+        7.626,
+        7.469,
+        1.96,
+        1.105,
+        1.748,
+        2.267,
+        7.717
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1Q8U",
+      "status": "measured",
+      "with_template": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "without_template": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "stored": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1SLN",
+      "status": "measured",
+      "with_template": [
+        7.815,
+        7.105,
+        8.429,
+        10.867,
+        7.824,
+        8.012,
+        1.591,
+        7.859,
+        7.074
+      ],
+      "without_template": [
+        7.815,
+        7.105,
+        8.429,
+        10.867,
+        7.824,
+        8.012,
+        1.591,
+        7.859,
+        7.074
+      ],
+      "stored": [
+        7.815,
+        7.105,
+        8.429,
+        10.867,
+        7.824,
+        8.012,
+        1.591,
+        7.859,
+        7.074
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "1YC1",
+      "status": "measured",
+      "with_template": [
+        0.484,
+        5.606,
+        5.417,
+        3.691,
+        4.505,
+        4.781,
+        5.319,
+        4.472,
+        5.642
+      ],
+      "without_template": [
+        0.484,
+        5.606,
+        5.417,
+        3.691,
+        4.505,
+        4.781,
+        5.319,
+        4.472,
+        5.642
+      ],
+      "stored": [
+        0.484,
+        5.606,
+        5.417,
+        3.691,
+        4.505,
+        4.781,
+        5.319,
+        4.472,
+        5.642
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "2BRB",
+      "status": "measured",
+      "with_template": [
+        5.656,
+        1.185,
+        5.677,
+        6.16,
+        6.717,
+        3.823,
+        1.411,
+        6.848
+      ],
+      "without_template": [
+        5.656,
+        1.185,
+        5.677,
+        6.16,
+        6.717,
+        3.823,
+        1.411,
+        6.848
+      ],
+      "stored": [
+        5.656,
+        1.185,
+        5.677,
+        6.16,
+        6.717,
+        3.823,
+        1.411,
+        6.848
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "2D1O",
+      "status": "measured",
+      "with_template": [
+        3.017,
+        4.877,
+        5.308,
+        3.013,
+        2.873,
+        4.165,
+        11.631,
+        2.085,
+        1.188
+      ],
+      "without_template": [
+        3.017,
+        4.877,
+        5.308,
+        3.013,
+        2.873,
+        4.165,
+        11.631,
+        2.085,
+        1.188
+      ],
+      "stored": [
+        3.017,
+        4.877,
+        5.308,
+        3.013,
+        2.873,
+        4.165,
+        11.631,
+        2.085,
+        1.188
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "2G70",
+      "status": "measured",
+      "with_template": [
+        1.072,
+        9.177,
+        3.242,
+        4.61,
+        2.039,
+        10.641,
+        10.093,
+        7.935,
+        2.557
+      ],
+      "without_template": [
+        1.072,
+        9.177,
+        3.242,
+        4.61,
+        2.039,
+        10.641,
+        10.093,
+        7.935,
+        2.557
+      ],
+      "stored": [
+        1.072,
+        9.177,
+        3.242,
+        4.61,
+        2.039,
+        10.641,
+        10.093,
+        7.935,
+        2.557
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "2GSS",
+      "status": "measured",
+      "with_template": [
+        3.155,
+        3.096,
+        4.735,
+        6.974,
+        3.042,
+        6.486,
+        7.362,
+        7.328,
+        6.813
+      ],
+      "without_template": [
+        3.155,
+        3.096,
+        4.735,
+        6.974,
+        3.042,
+        6.486,
+        7.362,
+        7.328,
+        6.813
+      ],
+      "stored": [
+        3.155,
+        3.096,
+        4.735,
+        6.974,
+        3.042,
+        6.486,
+        7.362,
+        7.328,
+        6.813
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "2OBF",
+      "status": "measured",
+      "with_template": [
+        1.516,
+        2.221,
+        8.671,
+        10.051,
+        3.266,
+        9.195
+      ],
+      "without_template": [
+        1.516,
+        2.221,
+        8.671,
+        10.051,
+        3.266,
+        9.195
+      ],
+      "stored": [
+        1.516,
+        2.221,
+        8.671,
+        10.051,
+        3.266,
+        9.195
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "2XDL",
+      "status": "measured",
+      "with_template": [
+        0.941,
+        5.18,
+        2.305,
+        5.487,
+        5.349,
+        5.348,
+        2.469,
+        4.631,
+        2.002
+      ],
+      "without_template": [
+        0.941,
+        5.18,
+        2.305,
+        5.487,
+        5.349,
+        5.348,
+        2.469,
+        4.631,
+        2.002
+      ],
+      "stored": [
+        0.941,
+        5.18,
+        2.305,
+        5.487,
+        5.349,
+        5.348,
+        2.469,
+        4.631,
+        2.002
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "2YKI",
+      "status": "measured",
+      "with_template": [
+        0.948,
+        2.185
+      ],
+      "without_template": [
+        0.948,
+        2.185
+      ],
+      "stored": [
+        0.948,
+        2.185
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "3AG9",
+      "status": "measured",
+      "with_template": [
+        9.26,
+        9.0,
+        9.159,
+        11.625,
+        9.357,
+        9.078,
+        8.929,
+        9.115,
+        11.881
+      ],
+      "without_template": [
+        9.26,
+        9.0,
+        9.159,
+        11.625,
+        9.357,
+        9.078,
+        8.929,
+        9.115,
+        11.881
+      ],
+      "stored": [
+        9.26,
+        9.0,
+        9.159,
+        11.625,
+        9.357,
+        9.078,
+        8.929,
+        9.115,
+        11.881
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "3D4Z",
+      "status": "measured",
+      "with_template": [
+        7.14,
+        4.686,
+        6.032,
+        5.841,
+        6.92,
+        6.17,
+        5.482,
+        6.504,
+        5.988
+      ],
+      "without_template": [
+        7.14,
+        4.686,
+        6.032,
+        5.841,
+        6.92,
+        6.17,
+        5.482,
+        6.504,
+        5.988
+      ],
+      "stored": [
+        7.14,
+        4.686,
+        6.032,
+        5.841,
+        6.92,
+        6.17,
+        5.482,
+        6.504,
+        5.988
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "3EJR",
+      "status": "measured",
+      "with_template": [
+        8.104,
+        5.154,
+        5.553,
+        7.039,
+        7.441,
+        6.291,
+        7.547,
+        6.907,
+        7.49
+      ],
+      "without_template": [
+        8.104,
+        5.154,
+        5.553,
+        7.039,
+        7.441,
+        6.291,
+        7.547,
+        6.907,
+        7.49
+      ],
+      "stored": [
+        8.104,
+        5.154,
+        5.553,
+        7.039,
+        7.441,
+        6.291,
+        7.547,
+        6.907,
+        7.49
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "3FCQ",
+      "status": "measured",
+      "with_template": [
+        0.754,
+        3.489,
+        1.645,
+        6.026,
+        3.524,
+        8.312,
+        3.223,
+        7.154,
+        3.452
+      ],
+      "without_template": [
+        0.754,
+        3.489,
+        1.645,
+        6.026,
+        3.524,
+        8.312,
+        3.223,
+        7.154,
+        3.452
+      ],
+      "stored": [
+        0.754,
+        3.489,
+        1.645,
+        6.026,
+        3.524,
+        8.312,
+        3.223,
+        7.154,
+        3.452
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "3JVS",
+      "status": "measured",
+      "with_template": [
+        3.958,
+        9.68,
+        9.449,
+        2.749,
+        10.802,
+        10.892,
+        10.516,
+        4.653,
+        11.125
+      ],
+      "without_template": [
+        3.958,
+        9.68,
+        9.449,
+        2.749,
+        10.802,
+        10.892,
+        10.516,
+        4.653,
+        11.125
+      ],
+      "stored": [
+        3.958,
+        9.68,
+        9.449,
+        2.749,
+        10.802,
+        10.892,
+        10.516,
+        4.653,
+        11.125
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "3UTU",
+      "status": "measured",
+      "with_template": [
+        1.081,
+        7.75,
+        4.391,
+        3.424,
+        4.003,
+        6.303,
+        3.009,
+        4.861
+      ],
+      "without_template": [
+        1.081,
+        7.75,
+        4.391,
+        3.424,
+        4.003,
+        6.303,
+        3.009,
+        4.861
+      ],
+      "stored": [
+        1.081,
+        7.75,
+        4.391,
+        3.424,
+        4.003,
+        6.303,
+        3.009,
+        4.861
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    },
+    {
+      "pdb_id": "4TMN",
+      "status": "measured",
+      "with_template": [
+        0.813,
+        3.324,
+        4.48,
+        9.221,
+        4.443,
+        9.18,
+        6.561,
+        10.055,
+        7.602
+      ],
+      "without_template": [
+        0.813,
+        3.324,
+        4.48,
+        9.221,
+        4.443,
+        9.18,
+        6.561,
+        10.055,
+        7.602
+      ],
+      "stored": [
+        0.813,
+        3.324,
+        4.48,
+        9.221,
+        4.443,
+        9.18,
+        6.561,
+        10.055,
+        7.602
+      ],
+      "reproduces_stored": true,
+      "poses_template_changes": 0
+    }
+  ]
+}

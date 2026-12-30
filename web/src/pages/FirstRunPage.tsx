@@ -762,6 +762,13 @@ export function FirstRunPage() {
       const list = res.pockets || [];
       if (stationRef.current !== stationId) return;
       setDetected({ key, pockets: list });
+      // `download_if_missing` above may have just put the structure on disk. Until
+      // then the server cannot see the co-crystal ligand, so `binding_site_targets`
+      // came back empty and `entryHasBindingSite` reads false — Continue stays
+      // disabled while `siteSummary` already names the bound molecule from config.
+      // Re-read the status here, as `applyDetectedPocket` does, or the only way out
+      // of step 2 is reloading the page, which nothing on screen suggests.
+      await refresh();
       const recommended = list.find((p) => p.pocket_id === res.recommended_pocket_id);
       if (!list.length) {
         setExpertPocketId(null);
