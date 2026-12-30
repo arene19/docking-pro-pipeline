@@ -136,10 +136,12 @@ def test_ligand_prep_summary_resolves_variant_lineage(tmp_path: Path, monkeypatc
         # test_the_outcome_arguments_are_required_not_defaulted.
         protonation_requested=False,
         protonation_skipped=(),
-        # One structure was offered to the (absent) protonation step. This is a
-        # structure count, not a compound count -- the one parent expands to
-        # ``lig_R``/``lig_S`` and only ``lig_R_prot_1`` was docked.
-        protonation_n_inputs=1,
+        # TWO structures were offered to the (absent) protonation step --
+        # ``lig_R`` and ``lig_S``, per ``stereo_base_map`` above -- of which only
+        # ``lig_R_prot_1`` ended up docked. This is a count of what protonation
+        # was handed, which is not the compound count (1) and not the docked
+        # count (1) either; conflating the three is the defect #162 fixed.
+        protonation_n_inputs=2,
     )
 
     assert summary["policy"]["stereoisomers"] is True

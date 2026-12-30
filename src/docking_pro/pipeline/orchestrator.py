@@ -1606,9 +1606,24 @@ def _run_pipeline_locked(
                                 max_poses=plip_max_poses,
                                 plip_weights=plip_weights,
                             )
-                            if (
-                                plip_result is not None
-                                and str(plip_result.get("PLIP_Status")) == "ok"
+                            # ``isinstance`` rather than ``is not None``: the
+                            # subprocess path returns ``json.loads`` of the
+                            # child's last stdout line, and PLIP and OpenBabel
+                            # both write to that stream from C/C++, so a
+                            # trailing line that is valid JSON but not an object
+                            # (``0``, ``true``) would reach ``.get`` and raise
+                            # AttributeError. Neither I nor the overseer could
+                            # show that line is reachable, but the cost of being
+                            # wrong is asymmetric: this loop runs inside the
+                            # per-target ``try`` whose ``except Exception``
+                            # logs "Target ... failed", sets ``pipeline_error``
+                            # and continues, and PLIP runs before
+                            # ``annotate_screening_frame`` and the frame write,
+                            # so the raise would discard that target's finished
+                            # DOCKING, not merely its profile. Before this
+                            # commit a non-dict only inflated a count.
+                            if isinstance(plip_result, dict) and (
+                                str(plip_result.get("PLIP_Status")) == "ok"
                             ):
                                 plip_produced += 1
                 # Pose validity: every tier, every row, before the frame is
