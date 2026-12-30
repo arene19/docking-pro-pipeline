@@ -63,10 +63,38 @@ one. The 24 are not one thing:
 
 The middle row is the one that needs saying plainly. Those four complexes **did dock**:
 they carry 4 to 9 poses each with real Vina affinities (2XYS's best is −9.567). Every
-pose has `rmsd_angstrom: null`, so the metric, not the docking, is what failed. Their
-`ligand_chemistry_source` field is the empty string, where all 53 scorable complexes read
-`ccd` and 1IGJ reads `ccd_mismatch` — so that field discriminates the three groups
-exactly, and these four never resolved a reference chemistry to measure against.
+pose has `rmsd_angstrom: null`. **That null, on every pose, is what establishes that the
+metric failed rather than the docking**, and it establishes it on its own.
+
+**What failed is the measurement, and here is the branch.**
+`calculate_docking_rmsd` in `src/docking_pro/pipeline/analysis.py` has four give-up
+points. Three log — *"template-assigned path failed"*, *"symmetry-aware path failed"*,
+*"no path could measure this pose"* — as does the outer *"RMSD calculation failed"*. The
+fourth is `if native_mol is None or docked_mol is None: return None`, immediately after
+the two `Chem.MolFromPDBFile` calls, with **no logger call at all**. Each of those four
+wordings occurs **0** times in `invocation-2.txt`, a file carrying 2729 `WARNING` lines
+and 109 lines containing `RMSD` — so the search finds plenty in that file and the zero is
+about its content. **The silent branch is the one that fired, four times.**
+
+What that does *not* establish: which of `native_mol` and `docked_mol` was `None`. The
+branch tests both and reports neither, so separating them needs a re-run of those four —
+which is not a held-out question now that the figure is pinned, and can be done on the
+tuning half. **The fix is a log line on that branch, not a change to the measurement.**
+
+> **Retracted, and the retraction matters more than the error.** This README first said
+> these four *"never resolved a reference chemistry to measure against"*, and that
+> `ligand_chemistry_source` *"discriminates the three groups exactly"*. **Both are
+> false.** `native_smiles` is populated on all four (2IWX 40 characters through 3SU3's
+> 122), each discovered exactly the ligand the set expects, and `receptor_prep_tool`
+> still reads `meeko` or `adfr` beside the blank chemistry source. The blank is a
+> **return-path artefact**: the `rmsd is None` branch in `receptor_validation.py` calls
+> `_error(detail, native_ligand_resname=…, native_ligand_chain=…)`, and `_error`
+> `setdefault`s `receptor_prep_tool` and `protonation_engine` but **not**
+> `ligand_chemistry_source`, so the dataclass default `""` survives. It is blank for *any*
+> failure reaching that branch, on any arm — nothing to do with chemistry resolution. The
+> conclusion the sentence supported was right, which is exactly what made it hard to
+> catch: everything a fabricated mechanism predicts is true. Do not reach for that field
+> as a discriminator on the next arm.
 
 **So 58.6 % is a lower bound on pose accuracy, and deliberately so.** Four of 58 (6.9 %)
 are counted against the product for a measurement failure that is the harness's. The
@@ -104,7 +132,12 @@ Three honest limits on that comparison, none of which it survives being read wit
 
 * **The intervals overlap heavily** (49.8 – 76.9 vs 31.4 – 66.0). This is not a
   statistically established difference in either direction, and it is not being claimed
-  as one.
+  as one. **And the tuning interval printed above is narrower than the truth**: 31.4 –
+  66.0 is Clopper-Pearson on 35 *independent* trials, but those 35 complexes cover only
+  13 protein systems, so the effective sample is smaller and the real interval is wider.
+  That widens the overlap, which weakens the comparison in this section's own direction —
+  the held-out half's interval is the only one of the two that does not need this
+  correction, because 58 systems for 58 complexes is one trial each.
 * **The halves are not matched for difficulty.** The tuning half packs 36 complexes into
   13 protein systems; the held-out half is 58 systems, one complex each. Different
   composition can make one half easier for reasons that have nothing to do with tuning.
@@ -160,6 +193,29 @@ policy's own score moving 48.6 % → 34.3 % across seeds on the tuning half, so 
 sensitivity on this product is real and this figure does not bound it. Re-running the 58
 at another seed would spend the set and is not permitted.
 
+## Every complex was measured against the ligand the set expects
+
+Checked, and it is a pass rather than an empty result. Each complex in
+`src/docking_pro/validation/benchmark_sets/casf2013_pose_v1.json` carries an
+`expected_native_ligand` — populated on all 94 — and every one of the 58 held-out rows
+discovered exactly that residue: **58 compared, 0 mismatches, 0 without an expectation.**
+
+The control that makes the zero mean something: corrupting 3GNW's expectation to `ZZZ`
+makes the same check report exactly that one complex and nothing else. So the instrument
+can report a mismatch, and did not.
+
+This is worth having rather than assumed. Had the discovery rule picked a different
+residue for any complex, every RMSD for it would have been measured against a different
+reference molecule, and **nothing else in these artefacts would have said so** — the row
+would look entirely normal.
+
+> *Corrected:* this README's author first reported the check as **vacuous**, on the
+> ground that `expected_native_ligand` is `None` on all 58 arm rows. That is true of the
+> rows and irrelevant: the field lives in the **set** file, not in the arm or the split.
+> Reporting "no mismatches" from the rows alone would have been a zero for the wrong
+> reason; reporting it as vacuous was the opposite error, and both came from reading one
+> artefact and concluding about another.
+
 ## The run history, in full
 
 This is recorded because the one-shot property is the whole value of the figure, and a
@@ -212,8 +268,16 @@ destroyed the figure's provenance with no error anywhere.
 
 * **Not replicated.** One run, one seed, by design. Nothing here establishes run-to-run
   or machine-to-machine reproducibility of these 58 numbers.
-* **The 4 unscorable complexes are not diagnosed.** They dock and cannot be measured;
-  why `ligand_chemistry_source` is empty for exactly those four is not established here.
+* **The 4 unscorable complexes are diagnosed only to the branch.** The silent
+  `native_mol is None or docked_mol is None` give-up in `calculate_docking_rmsd` is what
+  fired, but it tests both molecules and reports neither, so **which of the two failed to
+  parse is not established** and cannot be recovered from these artefacts. Separating
+  them needs a re-run of those four; the figure is pinned, so that is now safe to do on
+  the tuning half or on a fresh workspace.
+* **Which of the three RMSD paths produced each of the 53 numbers is unrecoverable.**
+  Committing the log — which this protocol was specifically reviewed for — did not buy
+  it, because the paths that log did not fire and the path that fired does not log. The
+  remedy is a log line in `analysis.py`, which is outside this change.
 * **Not compared across machines.** Single workstation, WSL2, `root_fingerprint`
   `e7de74356211`.
 * **The selection policies other than `vina_top`** in `summary.json` are reported for
