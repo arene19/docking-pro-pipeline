@@ -19,8 +19,14 @@ scripts\docking-pro-run.bat --config workspaces/my_station/config.yaml
 These invoke:
 
 ```bash
-docker compose run --rm docking-pro python -m docking_pro.pipeline.orchestrator "$@"
+docker compose -f "${COMPOSE_FILE}" run --rm docking-pro python -m docking_pro.pipeline.orchestrator "$@"
 ```
+
+The wrapper resolves `COMPOSE_FILE` itself. **`-f` is not optional:** an installed
+pack ships `docker-compose.customer.yml` and no `docker-compose.yml`, so a bare
+`docker compose …` there answers `no configuration file provided: not found`. Use
+`-f docker-compose.customer.yml` in a pack, `-f docker-compose.yml` (or no `-f`) in a
+developer checkout — the table at the end of this page says which you have.
 
 ---
 
@@ -39,7 +45,7 @@ Config paths are relative to the container `/app` root (same layout as `workspac
 ### Batch queue (checkpoint resume)
 
 ```bash
-docker compose run --rm docking-pro \
+docker compose -f docker-compose.customer.yml run --rm docking-pro \
   python -m docking_pro.batch.queue_runner \
   --ligands-csv workspaces/my_station/batch.csv \
   --receptor-name TARGET
@@ -48,7 +54,7 @@ docker compose run --rm docking-pro \
 ### Receptor validation
 
 ```bash
-docker compose run --rm docking-pro \
+docker compose -f docker-compose.customer.yml run --rm docking-pro \
   python -m docking_pro.validation.receptor_validation \
   --config workspaces/my_station/config.yaml \
   --target TARGET_NAME

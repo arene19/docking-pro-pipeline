@@ -296,9 +296,18 @@ EOF
   if [[ -f THIRD_PARTY_NOTICES.txt ]]; then
     cp THIRD_PARTY_NOTICES.txt "${release_dir}/"
   fi
-  # Pro pack entry point (customer-facing). Academic/Enterprise can add later.
+  # Pack entry point (customer-facing), one per tier. Both BETA_SUPPORT.md and the
+  # build's closing note tell the customer to open pack-root START_HERE.md, so a
+  # tier that ships neither file sends them to a file that is not there --
+  # Academic did, through the whole 2026-12-30 first-hour walk. Enterprise still
+  # ships no START_HERE.md: the closing note below is gated on the file, so it
+  # stays quiet for that tier, and BETA_SUPPORT.md now names CUSTOMER_INSTALL.md
+  # beside it, which every pack has. Give Enterprise its own entry point here
+  # rather than copying Pro's, which is titled and badged for Pro.
   if [[ "${tier}" == "pro" && -f docs/START_HERE_PRO.md ]]; then
     cp docs/START_HERE_PRO.md "${release_dir}/START_HERE.md"
+  elif [[ "${tier}" == "academic" && -f docs/START_HERE_ACADEMIC.md ]]; then
+    cp docs/START_HERE_ACADEMIC.md "${release_dir}/START_HERE.md"
   fi
   # Linux launchers (start.sh includes fail-closed "DOCKING PRO FAILED TO START").
   cp start-desktop.sh start.sh stop-desktop.sh "${release_dir}/"
@@ -358,6 +367,11 @@ EOF
     cp scripts/docking-pro-run.sh "${release_dir}/scripts/"
     chmod +x "${release_dir}/scripts/docking-pro-run.sh"
   fi
+  # docs/CLI_QUICKSTART.md tells a Windows reader to run scripts\docking-pro-run.bat.
+  # It used to ship only the .sh, so that instruction named a file no pack held.
+  if [[ -f scripts/docking-pro-run.bat ]]; then
+    cp scripts/docking-pro-run.bat "${release_dir}/scripts/"
+  fi
   if [[ -f scripts/assert-customer-pack.sh ]]; then
     cp scripts/assert-customer-pack.sh "${release_dir}/scripts/"
     chmod +x "${release_dir}/scripts/assert-customer-pack.sh"
@@ -390,10 +404,11 @@ EOF
     VALIDATION_CHECKLIST.md
     TIER_COMPARISON.md
   )
-  if [[ "${tier}" == "academic" ]]; then
-    # Academic gets the short first-hour guide; omit Enterprise SSO test matrix.
-    docs+=(FIRST_PAID_HOUR.md)
-  fi
+  # Academic's first-hour guide is pack-root START_HERE.md, copied above.
+  # FIRST_PAID_HOUR.md is NOT it: that file is titled "First paid hour - Pro guided
+  # docking" and its own opening says Academic gets a different route and "not this
+  # Pro guided wizard", so shipping it here handed Academic a guide that tells the
+  # reader it does not apply to them, and sent them to a Pro badge they cannot have.
   if [[ "${tier}" == "pro" || "${tier}" == "enterprise" ]]; then
     docs+=(
       DESKTOP_TEST_MATRIX.md
@@ -519,8 +534,9 @@ GPU offline tar: docking-pro-gpu-image.tar is included (built with --with-gpu).
 Load it and use docker-compose.customer.gpu.yml / start.sh --gpu — see CUSTOMER_INSTALL.md."
   fi
 
+  # Only name START_HERE.md for a tier that ships one, or the note is a dead pointer.
   local start_here_note=""
-  if [[ "${tier}" == "pro" ]]; then
+  if [[ -f "${release_dir}/START_HERE.md" ]]; then
     start_here_note="
 Start here: open START_HERE.md in this folder.
 Windows: install Docker Desktop, then double-click open.bat. It loads the

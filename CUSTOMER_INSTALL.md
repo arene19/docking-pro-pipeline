@@ -65,7 +65,7 @@ The desktop app (Windows/Linux) starts Docker, waits for the UI at
 `http://127.0.0.1:8000/app`, and opens a native window — you do not need to
 open Chrome manually. On Windows, failures are written to `launch.log`.
 
-**On quit:** choose **Stop services** to run `docker compose down`, or **Leave running** to keep containers up for a faster next launch. (This prompt only appears when running your own local Docker stack — it's automatically skipped for thin-client installs connected to a central server; see [Thin-client deployment](#thin-client-deployment-one-central-server-many-desktops) below.)
+**On quit:** choose **Stop services** to stop the containers (`docker compose -f docker-compose.customer.yml stop` — they are stopped, not deleted), or **Leave running** to keep them up for a faster next launch. (This prompt only appears when running your own local Docker stack — it's automatically skipped for thin-client installs connected to a central server; see [Thin-client deployment](#thin-client-deployment-one-central-server-many-desktops) below.)
 
 ### Alternative: Browser mode
 
@@ -130,7 +130,9 @@ Pro/Enterprise stacks start the REST API by default (`docking-pro-api` on port *
 
 ### Academic React API key
 
-Academic packs use React by default and therefore ship `DOCKING_PRO_API_REQUIRE_KEY=1` plus a generated `DOCKING_PRO_API_KEY`. The desktop/SPA on loopback receives the key automatically via `/ui/client-config` — you do not paste it by hand. Keep `.env` mode `600` and do not commit it.
+Academic packs use React by default and therefore ship `DOCKING_PRO_API_REQUIRE_KEY=1` plus a generated `DOCKING_PRO_API_KEY`. Keep `.env` mode `600` and do not commit it.
+
+**In a pack install you do paste the key once**, as the login step above describes. The app hands the key to the page automatically only when the browser's own TCP connection comes from loopback. A pack runs the API in a Docker container and publishes the port, so every browser — including the one on the same PC — reaches it from the Docker bridge address instead, and the key is withheld on purpose: the server cannot tell your browser from anyone else who can reach that published port, and the key is shared. Automatic hand-off therefore applies to a direct, non-container run of the API on the same machine, not to the Windows or Linux packs. This is not a fault to report, and pasting it once per browser is the expected path.
 ---
 
 ## Enterprise tier (team workspace, audit trail, SSO)

@@ -2,7 +2,7 @@
 
 Post-beta rollout and support playbook for the first customer cohort.
 
-**Customers:** open pack-root `START_HERE.md` first, then use **Download diagnostics** below.  
+**Customers:** start with pack-root `START_HERE.md`, or `CUSTOMER_INSTALL.md` if your pack has no `START_HERE.md`, then use **Download diagnostics** below.  
 **Vendors (repo):** Pro invite email [`BETA_PRO_INVITE.md`](BETA_PRO_INVITE.md) · pre-send smoke [`BETA_PRO_SMOKE.md`](BETA_PRO_SMOKE.md) · ship checklist `release/docking-pro-pro-v1.0.2/SHIP_CHECKLIST.md`.
 
 ## Rollout order
@@ -29,7 +29,7 @@ Post-beta rollout and support playbook for the first customer cohort.
 |---|---|---|
 | Desktop says Docker not running | Docker Desktop / WSL integration off | Screenshot + OS version |
 | `docker load` / “No such image” | Image tar not loaded | Output of `docker images \| grep docking-pro` |
-| Port 8000 in use | Another stack still up | `docker compose ps` |
+| Port 8000 in use | Another stack still up | `docker compose -f docker-compose.customer.yml ps` |
 | Academic wants a short path before dense Setup | Prefer the Academic quick start at `/first-run` | Open Stations → Academic quick start / First-run, then Export CSV |
 | License / tier wrong | Need vendor-signed `DOCKING_PRO_LICENSE_KEY` only (no customer signing secret); image must embed Ed25519 verify | Redacted `.env` (keys masked) + image tag |
 
@@ -46,10 +46,10 @@ When a customer reports an issue, ask for:
 
 ```bash
 # React / default path (API serves /app)
-docker compose logs docking-pro-api --tail 100
+docker compose -f docker-compose.customer.yml logs docking-pro-api --tail 100
 
 # Optional Streamlit rollback only
-docker compose --profile streamlit logs docking-pro --tail 100
+docker compose -f docker-compose.customer.yml --profile streamlit logs docking-pro --tail 100
 ```
 
 Also collect: tier (`DOCKING_PRO_TIER`), image tag (`DOCKING_PRO_IMAGE`), OS (Windows/WSL/Mac/Linux), and whether they use desktop or browser.
