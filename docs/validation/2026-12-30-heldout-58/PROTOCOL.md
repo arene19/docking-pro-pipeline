@@ -724,3 +724,83 @@ false while that was open.
 * **`cnn_scoring: "rescore"` is inert on this path** — it is read only inside
   the GNINA branch, and `scoring_engine` is `vina` — so it cannot reorder modes
   and does not make the figure a CNN-rescored one.
+
+---
+
+## Invocation 1 aborted at complex 1 of 58. What it produced, and what it did not
+
+Written before anything was decided about a second invocation, because a one-shot run
+loses whatever it does not write down, and the thing most worth writing down is a failure.
+
+**Facts, from `run.log` beside this file.**
+
+* Started `2026-12-30T19:14:49Z` on `docking-pro:1.0.4-dev`, head `6cc6f1a`, authorisation
+  `heldout58-2026-12-30`, overrides `dock={} prep={} workflow={}`.
+* Exited 1 at `19:14:56Z`, seven seconds in, at `[1/58] 1IGJ`.
+* Cause, quoted: `1IGJ produced no pose (status=error). CCD chemistry for DGX does not match
+  the crystal residue (atom count / bond assignment failed). Refusing PDB bond-guessing
+  because it saturates aromatic rings.`
+* Raised by `run_arm`'s own `fail_fast`, which trips **only** when `index == 1` and the
+  complex produced no pose.
+* The checkpoint `workspaces/_heldout58/arms/heldout58.json` holds **one row** — `1IGJ`,
+  `status: error` — and **no RMSD for any complex**, `complete: false`.
+* `held_out_status` in the split is untouched: still `UNMEASURED`.
+
+**What it reveals and what it does not.** It reveals that the product cannot prepare DGX in
+1IGJ. It reveals nothing about where any pose lands relative to any crystal pose, for 1IGJ or
+for the other 57: no RMSD was computed, for anything.
+
+**The protocol contradicted itself, and the ordering exposed it.** Registered above: *an
+`error` row is a pipeline failure … it is a miss, not an exclusion*, with the headline
+`n_pass / 58`. But `fail_fast` trips at `index == 1` alone. Had 1IGJ sorted thirtieth, the arm
+would have recorded it as an error row and carried on — which is precisely what the
+denominator rule says must happen. 1IGJ sorts first (`held_out[0]`, registered order), so a
+stopping rule silently overrode a denominator rule that the pre-run review had confirmed.
+The default suits a *tuning* arm, where an un-dockable first complex means a broken harness.
+On this half an un-dockable complex is a finding, and the set exists to produce findings.
+
+**The amendment put to review: add `--no-fail-fast`, change nothing else.**
+
+* It is a shipped flag of the harness (`scripts/run_pose_levers.py`, `--no-fail-fast`), not a
+  tuned setting, and `cmd_dock`'s held-out branch does not refuse it — it refuses `--limit`
+  and `--only` only.
+* **It cannot flatter the headline.** The denominator is fixed at 58 and an error is a miss,
+  so every row it adds is a pass or a miss, and 1IGJ stays a miss either way. There is no
+  lever here to select on. Against any denominator that excluded errors it could only lower
+  the figure; that denominator is pre-registered as a false sentence.
+* It changes no docking, prep or workflow setting.
+* The docking gate still opens for it: the gate requires `held_out_status == UNMEASURED`,
+  which it still is.
+
+**What is deliberately not being done.** The DGX chemistry is not being fixed. Pipeline
+science is out of scope for this task, and repairing a preparation failure after watching it
+fail on a held-out complex is the exact tuning this half exists to prevent. **1IGJ counts as
+a miss.** Nor is any setting being changed after seeing a result: the one outcome seen is
+already pinned at *miss* by the pre-registered denominator rule, whatever any later
+invocation does.
+
+**Answered here so no reviewer has to ask it: was the set run more than once?** The harness
+was invoked twice. Invocation 1 aborted at complex 1 of 58 and computed no RMSD for any
+complex; its log and its one-row checkpoint are committed beside this file, unedited.
+Invocation 2 added `--no-fail-fast` and changed nothing else. No complex was excluded from
+the denominator in either, and nothing was selectable between them. Both logs ship.
+
+### A second latent defect the abort exposed: the promised run log was gitignored
+
+This protocol registered "the committed run log" as one of the things the pre-run review
+confirmed. It would never have been committed. The waiter wrote `run.log`, and `.gitignore`
+carries `*.log` at line 17, so `git add -A` over the output directory stages it silently and
+adds nothing — `git check-ignore -v` names the rule for `run.log` and prints nothing at all
+for `PROTOCOL.md` in the same invocation, which is the discriminator (the exit status is not,
+once a pipe has replaced it).
+
+Nobody would have noticed on the happy path: the run would have finished, the figure would
+have published, and the log a reviewer needs to check the figure against would have been
+absent from the tree with no error anywhere. **A promise to commit an artefact is not a
+mechanism for committing it**, and `git add -A` reports success either way.
+
+Both of invocation 1's artefacts are therefore committed here under names `*.log` cannot
+swallow: `invocation-1-aborted.txt` (the log, byte-for-byte) and
+`invocation-1-checkpoint.json` (the one-row arm file). Invocation 2 writes
+`invocation-2.txt` for the same reason. The gitignore rule itself is left alone: it is right
+about logs in general, and this directory is the exception, not the rule.
