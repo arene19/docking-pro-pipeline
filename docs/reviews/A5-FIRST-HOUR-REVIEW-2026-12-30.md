@@ -583,11 +583,37 @@ is named `…__report_pdf__comparable__…` and mine `…__report_pdf__run_20261
 because it exported the comparable view and I exported the selected run. Same
 endpoint, same size, different scope parameter.
 
-**Counting the PDF's pages needs saying.** `grep -ao '/Type /Page'` counts
-**5**, because `/Type /Pages`, the node that holds them, matches the same
-pattern. The number of pages is the `/Count 4` in that node, which is what
-agrees with the record. A probe that counts a container as one of the things it
-contains is the kind that reads as a near-miss and is simply wrong.
+**Counting the PDF's pages took three instruments and gave three answers**, on
+one file, and it is worth the paragraph because only one of them is safe:
+
+| probe over my exported PDF | reads |
+|---|---|
+| `grep -ao '/Type /Page'` | **5** |
+| `grep -ao '/Type /Page[^s]'` | **0** |
+| `grep -ac '/Type /Page$'` | **4** |
+| `/Count` inside the single `/Type /Pages` node | **4** |
+
+The bare pattern counts **5** because `/Type /Pages`, the node that *holds* the
+pages, matches it — a probe counting the container as one of the things it
+contains. The obvious repair, excluding a trailing `s`, reads **0** here, and
+that is the more interesting failure: in this file each page object's line
+*ends* at `/Type /Page`, so there is no character after it for `[^s]` to match.
+It is `CLAUDE.md`'s rule about a probe with a required terminator, in a file
+that happens to end its lines there.
+
+The walk session reports that the same `[^s]` form reads **4** on both of its
+exported PDFs. I cannot read its files, so that is its measurement, not mine —
+but the two results are reconcilable and the reconciliation is the lesson:
+`[^s]` returns 4 only where the regex engine lets `[^s]` match the newline, as a
+.NET regex over whole file contents does and line-based `grep` does not. **So
+that probe's answer depends on which tool runs it, not on how many pages the
+document has.** `/Count`, inside the one `/Type /Pages` node, needs no
+terminator and no exclusion, and it is the number both records should be read as
+claiming.
+
+Three routes now agree on 4. That agreement is two readings of two files by one
+session plus one export by another — **not four measurements**, and it is worth
+saying so in the place where it would otherwise read as corroboration.
 
 ### 2.6 The record's own F11 caveat, confirmed independently
 
