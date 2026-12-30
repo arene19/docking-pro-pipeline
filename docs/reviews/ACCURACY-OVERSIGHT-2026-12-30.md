@@ -253,9 +253,13 @@ its top.
 
 ### `headroom-recount` — #299, pose-selection headroom under `CalcRMS`
 
-Branch `claude/levers-headroom-recount-603df6` at `a6473ed`, eight files, all
-documentation, **open and not merged** at the time of writing, so there is no
-merge of its own to audit yet. Artefacts in
+Branch `claude/levers-headroom-recount-603df6`, eight files, all documentation,
+**pushed and open throughout, never merged** — head `a6473ed` when the figures
+below were reproduced, then `b22434c`, now `e5c388e`. There is no merge of its
+own to audit yet. The SHAs are given because a stale description of this PR's
+state has been circulating: `headroom-recount` reports that a third chat told
+the owner the recount was "unpushed to main". I have not seen that message and
+record it only as that chat's account of it; what is checkable is above. Artefacts in
 `docs/validation/2026-12-30-levers-metric/`.
 
 **Every figure reproduces**, recomputed by me from the per-pose file
@@ -303,7 +307,12 @@ blob-identical between `a6473ed` and `b22434c`
 through the same comparison as the control. So every figure in the table above
 still stands at the new head and needed no recomputation.
 
-Two things about the repair, neither of which unfixes it.
+Both of the following were then fixed at **`e5c388e`**, which is the head the
+gate will run on. I verified that too, by running rather than reading, and
+**the JSONs are still blob-identical to `a6473ed`** (control: the script reads
+CHANGED through the same comparison), so no figure has moved across three
+commits. Two things about the intermediate repair, neither of which unfixed
+it:
 
 *The stated cause of the original defect is wrong, and the fix is more
 necessary than that cause implies.* The commit attributes the failure of an
@@ -328,6 +337,27 @@ not by membership`**. The partition check itself is genuinely set-based — my
 mutations show that — and a broken parser fails loudly through it, so nothing
 is wrong. The control beside it is decorative, which is the family being fixed
 appearing inside its own repair.
+
+*Both are closed at `e5c388e`, and the new control is shown able to fail on the
+exact defect it exists for.* It now edits the **page** — flips one row's class
+cell, re-parses, and requires the result to differ from the JSON — so the parser
+and the set comparison must both work for it to pass. I reproduced the two
+directions myself rather than taking the report. Replacing
+`parse_table_classes` with one that ignores the page and returns the JSON's own
+partition: the main partition checks **still print OK for both groups**, and the
+control fires `CONTROL FAILED: reclassifying 10GS in the table was not noticed`,
+exit 1 — so it catches precisely what the main check cannot see. Flipping
+2BRB's class cell in the real page instead: the main check goes red naming both
+groups, and the control correctly stays green, because there the parser is
+working. True tree: 0 mismatches. The `" and "` normalisation and the comment
+claiming it worked are both gone, and the commit body carries the correction,
+since a commit message cannot be amended.
+
+The two caveats I attached to the 510 are on the page in the form I gave them
+— 510 of at most 574, each an ambiguous assignment where RDKit picks one
+mapping arbitrarily, the flow reading marked host-2026.09.1 only, and the
+native-versus-docked mapping question recorded as a question attributed to
+review rather than as a finding.
 
 **The original defect, for the record — one of its checks passed on a wrong
 answer, demonstrated.** In
