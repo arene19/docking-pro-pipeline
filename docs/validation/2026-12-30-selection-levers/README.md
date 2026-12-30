@@ -482,9 +482,24 @@ argument against this lever that the measurement produced.
   of 35 is a large number and it is measured here, on this tuning subset with
   this harness. The published 19-complex figure has *not* been re-run across
   seeds, so nothing on this page says what its spread is.
-* **The `oracle` figure here is the same quantity the headroom recount is
-  re-deriving.** Where both rest on this same stored ensemble they are one
-  measurement read twice, not two agreeing measurements.
+* **The `oracle` figure here is the same quantity the headroom recount
+  re-derived, and the two agree to the digit.** PR #299's section 4.6, written
+  independently and run as a separate 50-second pass over the same stored poses,
+  reports top-1 **48.6 % (17/35)**, oracle **71.4 % (25/35)**, the same two
+  Clopper-Pearson intervals, the same medians (2.81 and 1.28 Å) and the same
+  best/worst (0.23 / 9.26 Å). That agreement is worth what it is worth: two
+  implementations over **one** pose ensemble rule out an arithmetic or
+  symmetry-perception error in either, and they are still one measurement read
+  twice rather than two measurements of the world.
+* **One framing differs between the two pages, and this one is the newer
+  measurement.** PR #299's 4.6 repeats 4.3's reading that the pose ensemble
+  alone moves the pass count by two complexes between runs of the same code on
+  the same inputs. The `repeat` arm here contradicts that for this harness: two
+  runs at a fixed seed move it by **zero**, and it is the seed that moves it, by
+  five. Both pages rest on real measurements; the difference is that 4.3 and
+  4.6 compare runs that were weeks and a harness apart, and this page compares
+  runs that were not. Treat the number as attributed to whichever comparison
+  produced it, never as a property of "the pipeline".
 * **1GPK's stereochemistry failure is reported, not explained**, and neither is
   the `Element 'Cg' not found` RDKit failure that leaves all nine of 1Q8U's
   poses without an RMSD under either metric.
