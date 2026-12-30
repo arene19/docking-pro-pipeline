@@ -2,7 +2,7 @@
 
 Post-beta rollout and support playbook for the first customer cohort.
 
-**Customers:** open pack-root `START_HERE.md` first, then use **Download diagnostics** below.  
+**Customers:** start with pack-root `START_HERE.md`, or `CUSTOMER_INSTALL.md` if your pack has no `START_HERE.md`, then use **Download diagnostics** below.  
 **Vendors (repo):** Pro invite email [`BETA_PRO_INVITE.md`](BETA_PRO_INVITE.md) · pre-send smoke [`BETA_PRO_SMOKE.md`](BETA_PRO_SMOKE.md) · ship checklist `release/docking-pro-pro-v1.0.2/SHIP_CHECKLIST.md`.
 
 ## Rollout order

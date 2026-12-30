@@ -353,7 +353,11 @@ def test_professor_handoff_docs_have_one_windows_launcher() -> None:
     # One way to *start* the app: open.bat. Pack utilities that never start it
     # (patching from a new pack, backing up projects) may be named in the docs.
     utilities = {"update-from-pack.bat", "backup-projects.bat"}
-    for path in (ROOT / "docs" / "START_HERE_PRO.md", ROOT / "CUSTOMER_INSTALL.md"):
+    for path in (
+        ROOT / "docs" / "START_HERE_PRO.md",
+        ROOT / "docs" / "START_HERE_ACADEMIC.md",
+        ROOT / "CUSTOMER_INSTALL.md",
+    ):
         text = path.read_text(encoding="utf-8")
         windows_bats = set(re.findall(r"[A-Za-z0-9_-]+\.bat", text))
         launchers = windows_bats - utilities
