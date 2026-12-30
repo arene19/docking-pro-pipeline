@@ -179,17 +179,23 @@ A green check is evidence only once it has been shown able to go red.
 | #299's authenticity control (stored RMSD == recomputed `GetBestRMS`) | yes — the same comparator flags every one of the 287 pairs when run as B against C or D | yes — 0 mismatches on 287 pairs | #299, re-derived by me |
 | #299's rate and interval checks in `check_page_figures.py` | yes — I mutated the rate, mutated a CI bound, and hand-edited the page; each went red | yes | me |
 | #299's four classification checks in the same script | **no — swapping two complexes between `selection_miss` and `search_failure` passes green**; only an id absent from the whole section goes red | yes | me |
-| the bond-order template branch actually running | **not shown in either direction** — a silent fallback to the perceived path is column C by construction, so C == D cannot separate the two | — | nobody yet |
+| the bond-order template branch actually running | partly closed since — 510 RDKit "picking one" messages in #299's captured probe output, traced by me to `AssignBondOrdersFromTemplate` and to a path with no `raise` before its return | yes, for those 510 ambiguous assignments; silent on the rest, and a second route needs no exception at all | #299's snapshot, inference checked by me |
+| #299's partition check, after `b22434c` | yes — my four mutations: the swap, a dropped complex, a swap inside the B partition, a wrong rate | yes — true tree, 0 mismatches | me |
+| #299's new partition *control* | **no — it printed `control OK` on a tree whose partition check had just reported two mismatches**; a set of seven cannot equal a set of eight | — | me |
 
 That last row is the one I would point at as evidence the work is being done
 honestly: the probe that disagreed with its own primary measurement was
 recorded and explicitly not relied on, rather than quietly dropped.
 
-**Could not look:** whether the template branch ran. It is decidable only from
-the probe's container log, which was not kept, or from a control nobody has run
-yet; I could not reach the 2026-12-28 pose workspace from here to run one, and
-re-docking would answer a different question. It is listed as its own outcome
-above rather than folded into either column. CI is excluded by standing rule
+**Could not look:** whether the template *assignment* completed on the poses
+that emitted no RDKit message, and whether `Chem.MolFromSmiles` ever returned
+`None` on this set — the second route logs nothing at all, so for it the log is
+a probe that cannot fail. No `docking_pro` logger output reached #299's capture,
+which is why the warning-count control I proposed is not the instrument for
+either question. I could not reach the pose workspace myself; `headroom-recount`
+holds the only snapshot. Listed as its own outcome rather than folded into
+either column. The container's RDKit 2025.09.6 is also unverified: the message
+was traced in host 2026.09.1. CI is excluded by standing rule
 (Actions billing off until 2027-01-01), so red checks on these PRs never ran any
 code and are not evidence either way.
 
@@ -287,7 +293,44 @@ the best pose, seven sit in the top three and seven in modes 7–9, and the
 back-loading holds only among the eight selection misses (five at the back
 against one at the front).
 
-**One of its checks passes on a wrong answer, demonstrated.** In
+**Fixed at `b22434c`, and I re-ran my own mutations against the fix rather
+than taking the report of it.** The swap that passed green now reports two
+mismatches and exits 1, dropping a complex from a list reports one, a swap
+inside the *B* partition reports two, and the rate mutation still goes red, so
+nothing regressed. **No measured artefact changed**: both JSONs are
+blob-identical between `a6473ed` and `b22434c`
+(`d6541ad53d8c` and `acc22abd19`), with `check_page_figures.py` reading CHANGED
+through the same comparison as the control. So every figure in the table above
+still stands at the new head and needed no recomputation.
+
+Two things about the repair, neither of which unfixes it.
+
+*The stated cause of the original defect is wrong, and the fix is more
+necessary than that cause implies.* The commit attributes the failure of an
+exact-string check to the page naming the eight in prose with a serial "and",
+and adds a `" and "` → `", "` normalisation. But with that normalisation the D
+selection-miss list still does not match, because **those eight are never
+written as one list anywhere in 4.6**: the page presents them as three that
+survive from 4.2 (1H23, 1SLN, 2D1O) plus five that are new (10GS, 1LOL, 1LOQ,
+1Q8T, 2BRB), which is the clearer exposition and the reason no comma-joined
+string of all eight exists. All four string checks read the same with and
+without the normalisation, so it fixed nothing; the table parsing did. This
+matters only because the next chat reading that cause would believe textual
+normalisation is a general remedy for this class, and it is not.
+
+*The new control cannot fail.* It takes the partition parsed from the page,
+moves one complex, and checks the result differs from the JSON — but the check
+above it has already asserted the two are equal, so a set of seven can never
+equal a set of eight. I ran the mutated tree to be sure rather than arguing it
+from the code: the script reported **two mismatches and still printed `control
+OK: moving 10GS across is rejected, so the partition is checked as a set and
+not by membership`**. The partition check itself is genuinely set-based — my
+mutations show that — and a broken parser fails loudly through it, so nothing
+is wrong. The control beside it is decorative, which is the family being fixed
+appearing inside its own repair.
+
+**The original defect, for the record — one of its checks passed on a wrong
+answer, demonstrated.** In
 `check_page_figures.py`, a figure that is not found as an exact string falls
 back to testing that each comma-separated part appears *anywhere* in section
 4.6. Every one of the 35 complex ids appears somewhere in that section, so for
@@ -387,6 +430,37 @@ applies to both: #298 records `rmsd_metric` as `["CalcRMS"]` with a source
 hash, which is a genuine improvement on a hand-written label, but it is read off
 the function's **source text** and so says which calls are present, not which
 branch ran.
+
+**Since then the template branch has been shown to execute, and a second silent
+route to the same fallback has been found.** `headroom-recount` kept a snapshot
+of the 2026-12-28 workspace, which is why I could not find one, and its probe
+run's captured output carries **510** RDKit "More than one matching pattern
+found - picking one" messages. I checked the inference rather than relaying it:
+that string occurs exactly once in RDKit's Python sources, at
+`Chem/AllChem.py:457`, inside `def AssignBondOrdersFromTemplate` (host rdkit
+2026.09.1; control: a bogus needle returns 0 occurrences through the same
+search). The container's 2025.09.6 is unverified by either of us, and that is
+the right strength to publish it at.
+
+Reading the enclosing control flow **tightens it in their favour and adds a
+caveat they do not have**. The warning sits inside the `if not matching:`
+fallback, past the direct substructure match, and the path from line 457 to
+`return mol2` contains no `raise` — the only `raise` is in the sibling `else`.
+So for those 510 calls the assignment did complete, which the published page
+leaves open. But 510 is not a count of entries: a call whose direct match
+succeeds emits nothing, so this counts specifically the **ambiguous** fallback
+assignments where RDKit picks one mapping of several arbitrarily, 510 of at most
+574 (287 poses × the native and docked molecule). Whether "picking one" can
+pick differently for the native and the docked molecule of the same pose is a
+question I am raising, not a finding; I have not shown it moves any RMSD.
+
+**And the second route is real.** I read `analysis.py` at `origin/main` rather
+than taking it: `if template is not None:` has **no `else`**, so a
+`Chem.MolFromSmiles(ref_smiles)` returning `None` skips the body, raises
+nothing, logs nothing, and falls through to `CalcRMS(docked_mol, native_mol)`
+— column C. It is the worse of the two routes exactly as they say, because the
+warning-count control I proposed cannot see it. That is their finding, not mine,
+and it is correct.
 
 **Not checked by me:** #298's 237 new lines of tests. A host pytest leg is heavy
 by this project's rule and `selection-levers` holds the suite lock until about
