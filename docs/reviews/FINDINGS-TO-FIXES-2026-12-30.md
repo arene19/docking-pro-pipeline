@@ -28,7 +28,7 @@ commit that shows it, and was left alone.
 |---|---|---|---|
 | F1 | `main` could not build a customer pack | fixed before today | Two Academic packs built from a worktree in the 2026-12-30 walk |
 | F2 | The pack ships two verification scripts that cannot run from a pack | **live** | **Fixed in this PR** — `scripts/verify-release-offline.sh` now refuses with a reason |
-| F3/F4 | No `START_HERE.md` in an Academic pack; two shipped pages send the reader to it, and `FIRST_PAID_HOUR.md` is titled for Pro | **live** | **Carried** by `first-hour-walk` (`b8e35f3` "Give the Academic pack the start page its own docs send people to", `206944f`, plus uncommitted edits to `docs/BETA_SUPPORT.md` and `docs/FIRST_PAID_HOUR.md`) |
+| F3/F4 | No `START_HERE.md` in an Academic pack; two shipped pages send the reader to it, and `FIRST_PAID_HOUR.md` is titled for Pro | live at `2a01b2f`, **fixed on `main` at `408283e`** | **Landed as PR #307** while this PR was queued — §6 |
 | F5 | `BETA_SUPPORT.md` is an internal rollout playbook and `DUAL_TRACK.md` carries a maintainers section; both ship to customers | **live** | **Not carried.** Deferred — §4 |
 | F6 | 19 links in shipped docs do not resolve inside a pack | **live** | **Not carried.** Deferred — §4 |
 | F7 | Six scripts named by the pack's own files are not in it | **live, partly** | **Partly fixed in this PR**: `start.sh` no longer offers `./run_local.sh` when it is absent, and `scripts/docking-pro-run.bat` now ships. The rest are named only by the vendor sections of shipped docs — that is F5 |
@@ -47,7 +47,7 @@ commit that shows it, and was left alone.
 
 | # | What it is | State | Where it is now |
 |---|---|---|---|
-| N1 | The install guide contradicts its own API-key fix in the Academic section | **live on main** | **Carried** by `first-hour-walk` — its working tree rewrites that paragraph (`git -C .claude/worktrees/first-hour-walk-95451b diff 2a01b2f..HEAD -- CUSTOMER_INSTALL.md`) |
+| N1 | The install guide contradicts its own API-key fix in the Academic section | live at `2a01b2f`, **fixed on `main` at `408283e`** | **Landed as PR #307** — §6 |
 | N2 | `open.bat` uses `timeout /t` for its retry delay, which fails under redirected stdin | **live** | **Fixed in this PR** — §3 |
 | N3 | The mark of the web lands on all 43 extracted files, while the guide names only the `.exe` | live, measured | Deferred — §4. A measurement, not yet a defect: the dialog itself has never been observed |
 
@@ -104,12 +104,56 @@ own artefacts and are the run's to disclose.
   `headroom-recount` and `selection-levers`. Nothing for this list.
 - **#296, #288** — prompt text only; no findings.
 
+## 6. What landed on `main` while this PR was queued, and what it did not
+
+PR #307 merged at 19:17Z, and #299 and #300 with it; `main` is `408283e`. This branch was
+then merged with current `main` (`a2016e1`) so the gate runs on the tree that lands rather
+than on a base that moved underneath it.
+
+**F3/F4 and N1 are now fixed on `main`, not carried.** Re-derived at `408283e`:
+
+```
+git show origin/main:scripts/update-customer.sh | grep -n 'START_HERE\|FIRST_PAID_HOUR'
+git cat-file -e origin/main:docs/START_HERE_ACADEMIC.md
+git show origin/main:CUSTOMER_INSTALL.md | grep -n -A3 'Academic React API key'
+```
+
+`docs/START_HERE_ACADEMIC.md` exists and is copied to pack-root `START_HERE.md` for
+`academic`; `FIRST_PAID_HOUR.md` is out of the Academic docs array and stays in the paid
+branch; both pointer pages now name `CUSTOMER_INSTALL.md` as the fallback; the build's
+closing note is gated on the file rather than the tier. The Academic API-key paragraph no
+longer says the key arrives automatically.
+
+**The conflict that was predicted did not happen.** Three files are shared with #307 —
+`CUSTOMER_INSTALL.md`, `docs/BETA_SUPPORT.md`, `scripts/update-customer.sh` — and
+`git merge-tree --write-tree origin/main HEAD` returned 0, then the merge itself was clean.
+The two changes are in different regions of each file, which is what disjointness by *hunk*
+rather than by filename means. **Nothing in this PR duplicates #307**: against `408283e`
+this branch's entire overlap is the Stop-services sentence, three `docker compose` commands
+in the vendor triage block, and the `docking-pro-run.bat` copy — read it with
+`git diff origin/main...HEAD -- CUSTOMER_INSTALL.md docs/BETA_SUPPORT.md scripts/update-customer.sh`.
+So there was nothing to drop, and no second fix for one sentence.
+
+**The shipped set changed, so the sweep was re-run on it.** Academic now ships a pack-root
+`START_HERE.md` and no longer ships `FIRST_PAID_HOUR.md`. `docs/START_HERE_ACADEMIC.md`
+gives no `docker compose` command at all — it names `open.bat` and
+`update-from-pack.bat`, both of which the pack contains — so there is nothing of §2's kind
+in it. After this PR's fixes, three bare `docker compose` strings remain in the Academic
+set and each is accounted for rather than counted as clean:
+
+| where | why it stays |
+|---|---|
+| `CUSTOMER_INSTALL.md:99` | the F13 explanation, quoting the form that fails on purpose |
+| `docs/CLI_QUICKSTART.md` (§2's own paragraph) | the same, added by this PR |
+| `docs/UPDATES.md:162` | inside *For vendors (release checklist)*, which is F5's territory, deferred below and now carried by #306 |
+
 ## Deferred, each with its reason
 
-- **F5, F6 (tier-scoped doc content and 19 dead links).** Real, and nobody is carrying them.
-  Not folded in here: both are a sweep over every shipped page with a decision per page
-  about what an Academic reader should see, and this PR is already five shipped pages wide.
-  Neither stops a pass.
+- **F5, F6 (tier-scoped doc content and 19 dead links).** Real, and nobody was carrying them
+  when this list was written. Not folded in here: both are a sweep over every shipped page
+  with a decision per page about what an Academic reader should see, and this PR is already
+  five shipped pages wide. Neither stops a pass. **Now carried by PR #306**, which reports 44
+  unresolved references rather than 19 — a link-only scan cannot see a page named in prose.
 - **The stale desktop binary.** A provenance check needs a build-provenance record that
   nothing writes today, and releases are not cut on this box. Nothing in
   `update-customer.sh` or `assert-customer-pack.sh` asks how the binary was built; adding a
@@ -124,7 +168,8 @@ own artefacts and are the run's to disclose.
   handles the absence and is what the two passing walks relied on: left exactly as it is.
 - **#301 F2/F3/F7 and #297's unpinned PASS line.** Not first-hour. Each is a change to a
   publication surface or to the gate's own tests, with a reader who is a lab rather than the
-  professor installing the pack.
+  professor installing the pack. **F2 and F3 now have an owner**: PR #305, opened after this
+  list was written. #297's unpinned PASS line and #301's F7 still have none.
 - **F9 (the draft agreement).** Owner and counsel.
 
 ---
