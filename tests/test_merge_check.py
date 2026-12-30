@@ -501,6 +501,45 @@ def test_a_blank_verdict_is_not_a_pass(monkeypatch) -> None:
     assert "Blank is not pass" in message
 
 
+@pytest.mark.parametrize("blank", [None, "None", "nan", float("nan"), "null"])
+def test_a_null_verdict_is_not_a_pass(monkeypatch, capsys, blank) -> None:
+    """The real export serves a pose nobody checked as JSON null, not as "".
+
+    ``str(None)`` is the truthy text "None", which read as a verdict: the step
+    PASSED a run in which validity never ran. Every token ``cell_text`` treats
+    as blank is pinned here, and the line the step prints must say so too.
+    """
+    message = drive_expecting_failure(
+        monkeypatch,
+        export_rows=[{"ligand_name": "aspirin", "Pose_Valid": blank,
+                      "Pose_Validity_Failures": blank}],
+    )
+    assert "Blank is not pass" in message
+    lines = [line.strip() for line in capsys.readouterr().out.splitlines()
+             if line.strip().startswith("aspirin: Pose_Valid=")]
+    assert lines == ["aspirin: Pose_Valid=(blank)"], lines
+
+
+def test_a_real_json_true_is_still_a_pass(monkeypatch) -> None:
+    """Guard on the fix's other side: a verdict of True must keep passing."""
+    export_rows = [{"ligand_name": "aspirin", "Pose_Valid": True, "Pose_Validity_Failures": ""}]
+    assert drive(monkeypatch, export_rows=export_rows) == 0
+
+
+def test_a_real_json_false_is_f11_not_blank(monkeypatch) -> None:
+    """The API serves real booleans. A falsy-check fix (``str(x or "")``) would
+    blank False and report "Blank is not pass" instead of the implausible-pose
+    failure; this and the True test pass on the unfixed driver too, and exist
+    to fail that lazy fix."""
+    message = drive_expecting_failure(
+        monkeypatch,
+        export_rows=[{"ligand_name": "aspirin", "Pose_Valid": False,
+                      "Pose_Validity_Failures": "failed: ligand geometry"}],
+    )
+    assert "F11" in message
+    assert "Blank is not pass" not in message
+
+
 def test_it_fails_when_the_job_does(monkeypatch) -> None:
     assert "failed" in drive_expecting_failure(monkeypatch, job="failed")
 
