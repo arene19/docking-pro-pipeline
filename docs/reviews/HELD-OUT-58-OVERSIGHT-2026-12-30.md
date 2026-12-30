@@ -17,6 +17,8 @@ demonstrated finding's reproduction belongs next to the finding:
 |---|---|---|
 | `verify_split_claims.py` | every structural claim in `casf2013_pose_v1_split.json` | yes — three mutations, below |
 | `independent_scorer.py` | success rate, both denominators, Clopper-Pearson and Wilson intervals, from per-complex rows | yes — value mutation and boundary tests, below |
+| `score_arm_policies.py` | all six selection policies of a lever arm, against a committed summary | yes — three mutations, below |
+| `paired_arm_comparison.py` | two arms as paired data: discordant pairs, direction, exact McNemar | yes — two identical arms return no difference |
 
 Neither imports `docking_pro`. That is the point: a figure that reproduces through them
 reproduces against different code, not against the same code run twice. Two readings of one
@@ -41,7 +43,13 @@ written, and nothing here is a statement about held-out accuracy.**
   measurement 14.3 points on the tuning half, and a Clopper-Pearson interval contains none of
   that. Condition C1 is that the seed sentence sit beside the figure. If the CI is presented
   as the uncertainty, the figure is not publishable, however the run goes.
-- Four findings follow, two of them about code that will attach the wrong framing to a
+- Treated as the paired data it is (2b′), that swing is **5 complexes changing verdict and all
+  5 going the same way**, with 19 of 35 RMSDs moving — at an exact McNemar p of 0.0625, which
+  is the floor for five discordant pairs. So it is not a significant difference and must not be
+  called one, and it is also not noise at the threshold. Both clauses, or the caveat misleads.
+  The asymmetry's awkward question — is seed 42 lucky? — is settled by provenance: the value
+  has been 42 since the first commit of this history and no commit has ever changed it.
+- Five findings follow, two of them about code that will attach the wrong framing to a
   held-out figure by default (F2) and about a disclosure that a lab-facing page does not make
   (F3).
 - One defect in my own instruments was found and fixed mid-review; it is written up in Part 2
@@ -229,6 +237,54 @@ All three arms record `rmsd_metric.rdkit_rmsd_calls: ["CalcRMS"]`, so none of th
 `GetBestRMS` artefact. `baseline_arm.json`'s missing `effective_n_cpu` is F4's evidence,
 read by the same tool rather than asserted.
 
+### 2b′ — The seed effect as paired data, which is what it is
+
+Added after `heldout-run` accepted C1 and raised a qualifier worth testing: that two arms over
+the same 35 complexes are paired, so 14.3 points is "five complexes flipping" with an
+uncertainty of its own. Half right, and the other half runs the opposite way.
+
+```
+python -I docs/reviews/heldout-58-oversight/paired_arm_comparison.py /tmp/baseline.json /tmp/seed7.json
+```
+
+| `vina_top`, baseline vs seed7 | |
+|---|---|
+| paired complexes | 35 |
+| pass → fail | **5** — 1GPK, 1LOR, 2G70, 3UTU, 4TMN |
+| fail → pass | **0** |
+| concordant | 30 |
+| exact McNemar p | **0.0625**, which is the floor for 5 discordant pairs (2 × 0.5⁵) |
+| RMSD moved > 0.05 Å | **19 of 35** |
+
+Same pair, `oracle`: 3 pass→fail, 2 fail→pass, p = 1.0000 against the same 0.0625 floor, 24 of
+35 RMSDs moved. Control that the instrument can report *no* difference: baseline against
+repeat is 0 discordant and 0 RMSDs moved, on both policies.
+
+So the qualifier is right that this is not a statistically significant difference — with five
+discordant pairs it *cannot* reach 0.05 however one-sided it is, and it must not be reported
+as significant. But "five complexes flipping" reads as noise around the 2.0 Å threshold, and
+a 5–0 split with more than half the set's RMSDs moving is not that. The caveat needs both
+clauses or it misleads in one direction or the other. The oracle's 3–2 at p = 1.0 is the
+other half of the same picture: search quality is statistically unmoved while the ranking is
+not.
+
+**And the question the 5–0 asymmetry raises, with the fact that disposes of it.** The shipped
+seed beat the only alternative ever tested, 5–0. The first thing asked of a good held-out
+figure at seed 42 will be whether 42 flatters the pipeline. Motive arguments do not answer
+that; provenance does:
+
+```
+git log -S'"random_seed": 42' -- src/docking_pro/pipeline/run_defaults.py
+6ecc16e 2026-12-06 01:51:19 +0300 Initial commit: Arene Docking source
+```
+
+`git log -L '/"random_seed"/,+1:src/docking_pro/pipeline/run_defaults.py'` returns the same
+single commit, so the value has been 42 since the first commit of this history and no commit
+has ever changed it. It predates every lever measurement and cannot have been selected on any
+result. Stated with its own limit: this repository was re-rooted, so *the first commit of this
+history* means 2026-12-06 and not necessarily the project's start — which is still earlier
+than the 2026-12-28 and 2026-12-30 arms, and so still settles the question.
+
 ### 2c — The split's structural claims: reproduce to the digit
 
 ```
@@ -266,6 +322,7 @@ A check is evidence only once it has been seen to go the other way.
 | `score_arm_policies.py` | pose order reversed | `vina_top` 48.6 → 11.4 % MISMATCH; **oracle unchanged**, as it must be |
 | `score_arm_policies.py` | the summary's `policies` key renamed | refuses to report agreement, rc 1 |
 | `independent_scorer.py` | RMSD value changed vs `success` flag changed | value moves the rate, flag does not |
+| `paired_arm_comparison.py` | two arms known identical (baseline vs repeat) | 0 discordant, 0 RMSDs moved, p = 1.0 — it can report *no* difference |
 
 **And the one that could not fail, found by running these mutations rather than by reading
 the code.** The first version of `score_arm_policies.py` read the committed summary with
@@ -392,7 +449,31 @@ unmeasured thing that bears on how the headline figure should be read is not amo
 That is the gap: not a false statement anywhere, but an omission in the field built to hold
 exactly this kind of omission.
 
-### F4 — `benchmark_redocking` records no thread count, and the thread count moves poses
+### F4 — `baseline_arm.json`'s provenance keys are absent, not null, and the difference decides what a check is for
+
+`heldout-run`, reviewing the same file, reported those keys as *"present and null"*. They are
+absent. Tested with `k not in d` rather than `.get()`:
+
+```
+baseline  effective_n_cpu  KEY ABSENT        repeat / seed7  present, value set
+baseline  run_location     KEY ABSENT        repeat / seed7  present, value set
+baseline  prep_path_versions KEY ABSENT      repeat / seed7  present, value set
+baseline  prep_tool_tally  KEY ABSENT        repeat / seed7  present, value set
+```
+
+Control: no top-level key in any of the three arm files is present-with-null, so
+"present and null" describes nothing in them. And the mechanism, shown rather than asserted —
+on that file `d.get("effective_n_cpu")` and `d.get("a_key_that_never_existed")` both return
+`None`. Identical answers, different facts. My own first reading of the lever summary made
+the same mistake and only the mutation testing caught it.
+
+The difference is not pedantry. *Present and null* would mean `_arm_payload` ran and
+`effective_n_cpu()` produced nothing — a live defect, and the dry-pass check from condition C4
+would be verifying a fix. *Absent* means the arm predates the recording code, so the function
+has no history of returning nothing and the dry pass is confirming that new code populates.
+Same check, different thing being established, and only one of the two readings is true.
+
+### F5 — `benchmark_redocking` records no thread count, and the thread count moves poses
 
 Not a finding about the held-out run, which took the other path, but about the harness that
 produced every *other* published figure on this project. `DEFAULT_DOCKING_PARAMS` ships
