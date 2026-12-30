@@ -16,10 +16,12 @@ held-out complexes go to the owner directly, from whichever session raises them.
 
 1. **The published 52.6 % reproduces exactly** from the committed per-complex
    rows, as do the median, the interval and the four-way metric decomposition.
-2. **All three merges in this workstream (#293, #294, #295) carried a full
+2. **All four merges in this workstream (#293, #294, #295, #298) carried a full
    `merge-check` PASS on the exact tree that merged**, with the base verified
-   unmoved immediately before each merge. I re-derived this from the gate logs
-   and the merge commits, not from the PR bodies.
+   unmoved immediately before each merge. I re-derived the trees and the bases
+   mechanically from git, not from the PR bodies. The verdicts themselves are
+   each merger's own transcript of its own run, and #298's was reflowed by hand
+   before posting — see section 5.
 3. **No withdrawn figure survives anywhere as a live claim.** Every remaining
    occurrence of 78.9 % / 15/19 / 1.07 Å is a dated archive, a historical
    framing, an estimator worked example, or a test enforcing the correction.
@@ -30,7 +32,9 @@ held-out complexes go to the owner directly, from whichever session raises them.
    committed per-pose artefacts, recomputed here with independent scorers,
    classifiers, intervals and significance tests — rates, medians, confidence
    intervals, paired deltas and the gained and lost complexes as exact sets.
-   Neither is merged yet, so neither has a merge of its own to audit.
+   #298 merged at 15:58:34Z and its merge is audited in section 5; #299 and
+   #300 are open. #300's corrections reproduce too, except one count, which is
+   the same miscount a second time — section 8.
 6. **Nothing either chat published is wrong, and two of their checks are weaker
    than they read.** One of #299's passes green on a swapped classification,
    demonstrated by mutation. And no run yet distinguishes "the bond-order
@@ -40,7 +44,16 @@ held-out complexes go to the owner directly, from whichever session raises them.
 7. **The one lever result is negative.** Neither consensus rescoring nor
    validity filtering raises top-1 accuracy on the tuning subset. Nothing is
    adopted, so nothing here needs the owner's say-so.
-5. Two release floors remain unmet and unchanged, **by the owner's decision of
+8. **A published count is wrong in the same way twice.** #300 corrects "seven
+   unscored poses" above a list of six, and leaves "rejects **20**" above a
+   table of 19. Enumerated from the committed arm: 19, with zero undecided.
+   Reported to `selection-levers` with the enumeration before it reached me in
+   a document; no rate depends on it.
+9. **The strongest new claim on #300's page is the one a reader cannot check.**
+   The template branch is now closed by measurement rather than by caveat — but
+   the measurement is committed nowhere. Recorded as "could not look", not as
+   agreement.
+10. Two release floors remain unmet and unchanged, **by the owner's decision of
    2026-12-30**. Nothing here reopens that.
 
 ---
@@ -182,6 +195,13 @@ A green check is evidence only once it has been shown able to go red.
 | the bond-order template branch actually running | partly closed since — 510 RDKit "picking one" messages in #299's captured probe output, traced by me to `AssignBondOrdersFromTemplate` and to a path with no `raise` before its return | yes, for those 510 ambiguous assignments; silent on the rest, and a second route needs no exception at all | #299's snapshot, inference checked by me |
 | #299's partition check, after `b22434c` | yes — my four mutations: the swap, a dropped complex, a swap inside the B partition, a wrong rate | yes — true tree, 0 mismatches | me |
 | #299's new partition *control* | **no — it printed `control OK` on a tree whose partition check had just reported two mismatches**; a set of seven cannot equal a set of eight | — | me |
+| #299's partition control, after `e5c388e` | yes — stubbing `parse_table_classes` to return the JSON's own partition leaves the main checks green and fires `CONTROL FAILED`, exit 1 | yes — true tree 0 mismatches, and a page-side edit of 2BRB's class cell turns the main check red while the control stays green | me |
+| #300's unscored-pose, chemistry and clash counts | yes — nulling 10GS mode 1's Vinardo takes 6 → 7, its `native_smiles` 36 → 35, its `receptor_clash` undecided 0 → 1 | yes — each count reproduces as an exact set | me |
+| #300's "rejects **20**" | **there is no instrument** — the count lives only in prose, `summary.json` records none, and the table printed beneath it is its only check: it lists **19** | — | me |
+| #300's template measurement (0 of 296 RMSDs change) | — | — | **could not look — no artefact committed** |
+| the claim that RDKit's warning bypasses Python logging | yes — control: `logging.getLogger("x")` *is* a `logging.Logger` | yes — `AllChem.logger` is an `rdkit.RDLogger.logger`; and the product's own fallback warning *does* go through `logging.getLogger` | me |
+| #298's posted verdict is the gate's own output | **no — the block is column-aligned and drops the header; the script pads nothing**, so it was reflowed by hand | the strings, step set and order are the script's own | me |
+| the gate stub cannot impersonate a pass | yes — exit 3 and "THIS WAS A FAKE RUN", never "Safe to merge" | — | me, re-run today (control: the live lock's owner file was untouched) |
 
 That last row is the one I would point at as evidence the work is being done
 honestly: the probe that disagreed with its own primary measurement was
@@ -195,7 +215,15 @@ which is why the warning-count control I proposed is not the instrument for
 either question. I could not reach the pose workspace myself; `headroom-recount`
 holds the only snapshot. Listed as its own outcome rather than folded into
 either column. The container's RDKit 2025.09.6 is also unverified: the message
-was traced in host 2026.09.1. CI is excluded by standing rule
+was traced in host 2026.09.1. Added since: **#300's twice-measured 296 RMSDs**,
+which would close that question for all 36 complexes, are committed nowhere —
+prose only, controls in a scratchpad. **#298's gate steps and its 394-passed
+host re-check** likewise have no artefact behind them; `merge-check.sh` writes no
+log, and re-running a host leg needs a lock another gate has held all afternoon.
+**The mid-write mechanism** behind #300's retracted 107 is unreachable from this
+worktree (control: a `find` for a known file succeeds), so it is recorded as
+`selection-levers`' account; the committed half, which is what the retraction
+rests on, I did confirm. CI is excluded by standing rule
 (Actions billing off until 2027-01-01), so red checks on these PRs never ran any
 code and are not evidence either way.
 
@@ -206,21 +234,72 @@ code and are not evidence either way.
 | #294 | 11:15:05Z | PASS, all 5 steps | `99a39e3` = the head that merged | `f83e400`, re-checked 23 s before merging |
 | #293 | 11:54:57Z | PASS, all 5 steps | `c52a2dd` = the head that merged | `563bf5e`, confirmed unmoved |
 | #295 | 12:24:33Z | PASS, all 5 steps | `79cc2e0` = the head that merged | `c5cc7a6`, confirmed unmoved |
+| #298 | 15:58:34Z | PASS, all 5 steps (PR comment, not the merge commit) | `91faa7f` — merge tree `e6bb776` is **identical** to the head's | `78506e8` = the merge's first parent |
 
-Each merge commit records its own verdict with the SHA and base it ran against —
-the one message git will not let anyone amend. #293's suite count (4890) is
-4889 plus exactly the one test it adds, which I verified by counting the test
-functions in its diff (1, no `parametrize`).
+For #293, #294 and #295 each merge commit records its own verdict with the SHA
+and base it ran against — the one message git will not let anyone amend. #293's
+suite count (4890) is 4889 plus exactly the one test it adds, which I verified by
+counting the test functions in its diff (1, no `parametrize`).
+
+### #298, audited the same way
+
+What I verified mechanically, independent of anything either chat wrote:
+
+* **The tree that merged is the branch head, exactly.** `tree(d773c1d)` and
+  `tree(91faa7f)` are both `e6bb776eb0e7`, so the merge introduced nothing;
+  `tree(78506e8)` differs, which is the control that the comparison is not
+  vacuous.
+* **The base was unmoved.** `78506e8` is the merge's first parent and was
+  `origin/main` beforehand. `git rev-list --merges 78506e8..91faa7f` is empty
+  and `78506e8` is an ancestor of the head (control: the reverse ancestry test
+  returns false), so the branch sat directly on that base — `merge-base` alone
+  could not have told a merge from a forbidden rebase.
+* **The declared straddle is real and its scope is as declared.** The suite step
+  ran 15:17:41–15:45:21 and `91faa7f` landed inside it, touching one file,
+  `docs/validation/2026-12-30-selection-levers/README.md`, +18/−3 — no code, no
+  test, no JSON, exactly as the PR comment says. Its commit stamps 15:21:02Z
+  rather than the "about 15:28" written there; seven minutes earlier, still
+  inside the window, so the caveat stands.
+* **The lock handover corroborates the window**, and it is the one piece of
+  timing evidence written by a different session: the owner file, read now, says
+  `merge-check 6fc55f5f` took the lock at 15:55:43Z, 25 s after the verdict's
+  own arithmetic ends (15:17:34 + 7s + 27m40s + 29s + 8m20s + 1m8s = 15:55:18Z).
+  All five step times chain exactly.
+
+**One finding about the record, not about the gate.** The verdict block posted
+on #298 is **column-aligned** (`PASS rules      (from …`) and omits the
+`======== merge-check ========` header. The script builds those lines as
+`"PASS $s (from $started, took $took)"` and prints them with `printf '%s\n'`,
+with no padding — I ran it under `MERGE_CHECK_FAKE=1` to capture the real
+formatting (it skips the lock by design, line 117; control: the lock's owner
+file was untouched, still `6fc55f5f` at 18:55:43 +0300 afterwards). So the block
+was retyped or reflowed rather than copied. Every string in it is one the script
+can emit and the step set and order are the script's own, so nothing in it is
+impossible — but a transcription cannot be compared byte-for-byte with the
+gate's output, and a mistyped step name, time or verdict would not be caught.
+The fix is one line of habit: redirect the gate to a file and quote the file.
+
+**Not established either way:** that the gate's five steps did what the block
+says. `merge-check.sh` contains no `tee`, no log path and no `.log` anywhere, so
+there is no artefact to check against (section 6, gap 1). The 394-passed host
+re-check of the eleven doc-reading test files is likewise the chat's own report:
+re-running it is a host pytest leg, which is heavy by this project's rule, and
+`6fc55f5f` has held the suite lock since 15:55:43Z. Recorded as "could not
+look", not as confirmed.
 
 ## 6. Record-keeping gaps
 
 None of these makes any number above wrong. All four are about whether the next
 chat can *tell*.
 
-1. **`merge-check` writes no durable artefact** — stdout only. Whether the
+1. **`merge-check` writes no durable artefact** — stdout only, confirmed by
+   grepping the script for `tee`, `LOG` and `.log` (nothing). Whether the
    mandated gate ran is unanswerable from the repository; it survives only
-   because all three mergers wrote the verdict into the merge commit by hand.
-   Three for three here, but nothing enforces it.
+   because each merger wrote the verdict down by hand. Four for four here, in
+   two different places — #293, #294 and #295 in the merge commit, which cannot
+   be amended, #298 in a PR comment, which can — and #298's was reflowed on the
+   way. Nothing enforces any of it, and the weakest link is that the gate's
+   output has to be retyped at all.
 2. **The PASS string is pinned by no test.** `tests/test_merge_check.py`
    asserts the *absence* of "Safe to merge" and asserts exit codes, but nothing
    pins `PASS: every step ran and passed`. The rule tells every chat to read the
@@ -493,6 +572,115 @@ warning-count control I proposed cannot see it. That is their finding, not mine,
 and it is correct.
 
 **Not checked by me:** #298's 237 new lines of tests. A host pytest leg is heavy
-by this project's rule and `selection-levers` holds the suite lock until about
-16:55 UTC; its own `merge-check` run covers them, and the verdict belongs in its
-merge commit.
+by this project's rule and the suite lock has been held continuously by one gate
+or another; #298's own gate reports covering them, in the PR comment audited in
+section 5.
+
+---
+
+### `selection-levers` — #300, four corrections to the page
+
+One commit, `1374588`, one file: the README gains 86 lines and loses 12. **It
+commits no artefact.** Everything it adds is prose, so what can be reproduced is
+what can be computed from #298's arm files, now on `main`.
+
+| Published in #300 | My recomputation from the committed arms | |
+|---|---|---|
+| Vinardo covers 290 of 296 poses (`baseline`, `repeat`) | 290 of 296 | reproduces |
+| 295 of 301 on `seed7` | 295 of 301 | reproduces |
+| six unscored poses, five complexes, both arms | exact set: 1BCU m7, 1HNN m6 and m7, 2G70 m6, 3EJR m6, 3JVS m7 | reproduces |
+| `seed7`'s six | exact set: 1BCU m7 and m9, 1HNN m4, 1O3F m8, 2OBF m3, 3UTU m1 | reproduces |
+| `native_smiles` non-None on 36 of 36 | 36 of 36; `1Q8U` the only blank `ligand_chemistry_source` | reproduces |
+| `receptor_clash` 0 undecided now | decided on 296 of 296, and 301 of 301 on `seed7` | reproduces |
+| picks moved 13 / 6 / 6 / 0 | same, as exact complex sets, on `baseline` and `repeat` | reproduces |
+| `seed7` 13 / 5 / 5 / 0 | same, as exact complex sets | reproduces |
+| verdicts flipped 4 (6 on `seed7`) / 2 / 2 / 0 | same | reproduces |
+| `valid_vina_top` without the fallback → 16/34 = 47.1 % | 16/34 = 47.06 %, `1GPK` the only complex dropped | reproduces |
+| excluding unscored poses changes exactly one pick | `3UTU` on `seed7` only, flipping no verdict | reproduces |
+| 301 poses on `seed7`, five more than the other arms | 301 | reproduces |
+| **"rejects 20 of the `baseline` arm's"** | **19** | **does not reproduce** |
+
+**The one that does not reproduce is the same miscount a second time.** #300's
+headline correction is that the page wrote "seven poses across five complexes"
+directly above a list of six. In the same diff, "the filter … rejects **20** of
+the `baseline` arm's" sits directly above a four-row table listing 19: `1GPK`
+modes 1–8, `1Q8U` modes 1–9, `1HNN` mode 7, `4TMN` mode 5. I kept the two
+predicates apart — `valid == False` on 19 poses, `valid is None` on **0** — so
+no reading of the field gives 20. `repeat` is 19; `seed7` is 23. The count now
+appears **twice** at `1374588` and once on `origin/main`, and `summary.json`
+records no rejection count at all, so prose is the only place this number lives
+and that table is its only refutation. A hypothesis for the cause, offered as
+one: the pose-count histogram is {1: 1, 2: 1, 3: 1, 6: 1, 8: 4, 9: 28}, so
+nine-per-complex is wrong for eight of the 36 and `1GPK` has eight poses, not
+nine. The merged #298 body carries the same 20, and a merge body cannot be
+amended.
+
+Each count was mutation-tested on a deep copy before I believed it: nulling
+10GS mode 1's Vinardo score takes the unscored count 6 → 7, nulling its
+`native_smiles` takes 36 of 36 → 35 of 36, and nulling its `receptor_clash`
+takes undecided 0 → 1. A counter that cannot move is not a measurement.
+
+**The positive control for a null is the right instrument and it works.** "The
+lever had no effect" and "the harness never applied the lever" produce the same
+table, and #300 closes that by showing each lever moves picks it is supposed to
+move. The hardest case is the one they treat as hardest: `valid_vina_top` moves
+**0** picks, which is also what an unapplied filter looks like, and scoring it
+without `select_pose`'s all-invalid fallback moves the figure to 16/34 off the
+same filter data. Both halves reproduce.
+
+**Two things I could not look at, recorded as that rather than as agreement:**
+
+1. **The mechanism behind the retracted 107.** #300 retracts it in place and
+   explains it as a mid-write read of this run's own output file. I can confirm
+   the committed half — the December snapshot has `receptor_clash` `None` on all
+   296 poses and skipped on all 296, note *"no receptor structure available"* —
+   and that is enough for the retraction, which does not depend on the
+   mechanism. The workspace is not reachable from this worktree (control: a
+   `find` for a known file succeeds, so the probe can find things). The
+   mechanism is recorded as theirs.
+2. **The template measurement, which is the page's strongest new claim.** "Every
+   pose re-measured twice on the host … the template changes **0 of 296**
+   RMSDs" would close section 3a's gap for all 36 complexes. Nothing in the diff
+   carries it: no per-pose table, no script, no output, and the three controls
+   exist only in their scratchpad, which is cleared on reboot. I asked them to
+   commit it the way #299 committed its JSONs. I cannot re-run it meanwhile —
+   the poses are in the unreachable workspace and a host leg needs the lock.
+   **So section 3a's bound stands as written** until an artefact lands.
+
+**Their exclusion of the warning count is right, and now verified for the stated
+reason.** `AllChem.logger` is an `rdkit.RDLogger.logger`, not a
+`logging.Logger` (control: `logging.getLogger("x")` is one), so a Python handler
+cannot see `Chem/AllChem.py:457`. One refinement in their favour, from reading
+`logging_config.py` rather than assuming: `calculate_docking_rmsd` logs its own
+fallback through `get_logger` → `logging.getLogger`, so zero captured warnings
+**does** rule out the `except` branch firing. The route silence can never cover
+is `if template is not None` with no `else`, which logs nothing at all; that one
+is ruled out only by the RMSD equality they measured and did not commit.
+
+---
+
+### #299's head moved after I verified it, and reverifies
+
+`e5c388e` → `f661140` → `96496be`, the last being a merge of `origin/main` after
+#298 landed. Re-checked at the new head rather than assumed: both JSONs are
+still blob-identical to `a6473ed` (`d6541ad53d8c…`, `acc22abd19…`) with the
+README reading CHANGED through the same comparison as the control, so no figure
+moved; `check_page_figures.py` is byte-identical to `e5c388e`'s and prints 0
+mismatches with both controls OK on a tree I built at `96496be`; and the
+combined diff against the merged main is **docs-only**, eight files, nothing in
+`src/` or `tests/`. Every number `f661140` adds reproduces from #298's arms with
+my own scorer: `baseline` and `repeat` both 17/35 with **0 of 36** complexes
+differing in top-1 RMSD, and seed 7 taking it 17/35 → 12/35, flipping the exact
+set {1GPK, 1LOR, 2G70, 3UTU, 4TMN}, with 35 of 36 getting a different top-1.
+
+**An open problem on #299's own gate, which is not mine to close.** The gate
+running on it now took the suite lock at 15:55:43Z and created
+`mc-6fc55f5f-suite` at 15:55:48Z; `f661140` is authored 16:02:01Z and the merge
+`96496be` 16:02:48Z, both about six minutes into the suite step, in the worktree
+that branch is checked out at. The gate mounts the tree live. So the merge
+brought `tests/test_pose_levers.py` (+237) and
+`src/docking_pro/validation/pose_levers.py` (+216) into the tree **after pytest
+had collected**, and `docs/decisions/POSE_ACCURACY_LEVERS.md` changed under the
+doc-reading conformance tests mid-run. Same shape as the straddle #298 declared,
+one step worse because a merge of `main` is not prose. Told to that chat with
+the timing and the commands to re-derive it; what to do about it is theirs.
