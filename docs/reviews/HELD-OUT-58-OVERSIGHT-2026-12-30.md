@@ -29,10 +29,12 @@ artefact are one measurement.
 ## Verdict
 
 **The protocol was reviewed before the first dock and conditionally signed off, with six
-conditions. The held-out 58 are still UNMEASURED: invocation 1 aborted at complex 1 of 58 with
-no RMSD recorded for any complex, and nothing here is a statement about held-out accuracy.**
-One of the six conditions, C5, has since been retracted as unmeetable — see the correction in
-Part 1, which is a defect in this sign-off and not in the run.
+conditions. The held-out 58 were then measured once, on 2026-12-30: 34/58 = 58.6 %, exact
+Clopper-Pearson 44.9–71.4 %. Every published aggregate reproduces here from the committed rows
+through independent code — see Part 2d for the table, the command, and the mutation that makes
+the check able to fail.** Two of this review's own conditions came out badly: C5 was first
+retracted as unmeetable under `.gitignore:17` and then, once met, found to preserve nothing
+(F11).
 
 - The split is sound. Every structural claim it makes re-derives exactly, so the per-complex
   binomial interval the held-out figure will carry is justified — subject to F1, which costs
@@ -523,14 +525,64 @@ in tuning; and all six `stratification_check` counts recomputing exactly (9, 8, 
 1.85). So the per-complex binomial that the held-out figure will carry is justified by the
 set as built, subject to F1.
 
-### 2d — The held-out 58 themselves
+### 2d — The held-out 58: every published aggregate reproduces
 
-**Not measured, and therefore not re-derived.** `held_out_status` in the committed split file
-reads `UNMEASURED` at `origin/main` and on the runner's branch at `ea4322b`. One invocation has
-been attempted and aborted at complex 1 of 58, recording no RMSD for any complex; Part 1 covers
-it and the amendment that followed. Nothing in Part 2 is a statement about the held-out
-subset's accuracy, and this note must not be cited as though it were: the figure does not exist
-yet.
+**Measured once, on 2026-12-30. Results at `6152a03`, sealed at `dd11ee1` on
+`claude/heldout-58-benchmark-f0a94c`. Every figure below was re-derived here from the
+committed per-complex rows through this review's own code and its own interval
+implementation, importing nothing from `docking_pro`.**
+
+    python -I docs/reviews/heldout-58-oversight/score_arm_policies.py \
+      --expect-summary summary.json heldout58-arm.json      # rc 0
+
+| Published figure | Where | Re-derived here | |
+|---|---|---|---|
+| **34/58 = 58.6 %, Clopper-Pearson 44.9–71.4 %** | README headline | 34/58 = 58.6 %, [44.9, 71.4] | reproduces |
+| Wilson 45.8–70.4 %, quoted for contrast | README | (45.8, 70.4) | reproduces |
+| 34/53 = 64.2 %, CP 49.8–76.9 % | `summary.json` `success_rate_ci95_pct` | 34/53 = 64.2 %, [49.8, 76.9] | reproduces |
+| Median RMSD 1.39 Å | README, summary | 1.39 Å | reproduces |
+| All six policy rates and their CIs | `summary.json` `policies` | `COMPARISONS MADE: 6, MISMATCHES: 0` | reproduces |
+| Miss decomposition 19 / 4 / 1 | README | 19 docked-and-wrong, 4 unscorable, 1 unpreparable | reproduces |
+| Status tally 34 pass / 14 fail / 5 marginal / 5 error | rows | identical | reproduces |
+| Tuning row 17/35 = 48.6 % (31.4–66.0) | README comparison | [31.4, 66.0] | reproduces |
+
+**Nothing in the set sits near the threshold.** The closest any evaluated RMSD comes to 2.0 Å
+is **0.117 Å** (3PWW); the five marginals are 2.118–2.836 Å. So no rounding convention moves
+the pass count, and the `< 2.0` strict comparison this review uses matches the house
+`SUCCESS_RMSD_ANGSTROM` test at `pose_levers.py:1551`.
+
+**The instrument can fail.** Pushing one passing top pose's `rmsd_angstrom` from 1.388 to 9.99
+— a mutated **value**, not a reordering — makes the same command print five MISMATCH lines and
+exit **1**. `oracle` correctly does not move, because it reselects. Without that, "reproduces"
+would be a statement about the script rather than about the rows.
+
+**Verified rather than taken from the runner's report:** the amendment's five conditions.
+`git diff --stat 6cc6f1a 01de73a -- src scripts` is empty with a live all-paths control (4
+files, 437 insertions), so invocation 2's pipeline is the one that ran invocation 1. The argv
+is at the top of `invocation-2.txt`, the `subset='tuning'` provenance line is annotated there
+(F8), `release_floors.json` is untouched across the whole branch with a live control, and the
+seal commit changed **only** `held_out_status` — compared as parsed JSON, not as a 189/189-line
+textual diff, with `held_out`, `tuning` and `stratification_check` identical. The test that
+pinned `UNMEASURED` was strengthened rather than deleted, and now asserts the status wording and
+that the docking gate refuses even the authorising token.
+
+### 2d′ — The discovered-vs-expected ligand check runs, and passes 58/58
+
+**Reported to me as vacuous. It is not.** `heldout-run` looked for `expected_native_ligand` on
+the arm rows and in `casf2013_pose_v1_split.json`, found nothing, and correctly declined to
+report a zero as a pass. The field is in the **set** file, `casf2013_pose_v1.json`, where
+`git grep -c` counts 95 occurrences — 94 complexes plus the key's own description — and all
+**94 of 94** are populated.
+
+Run against the right file, every one of the 58 held-out rows discovered exactly the ligand the
+set expects: **58 compared, 0 mismatches, 0 without an expectation.** The control corrupts one
+expectation to `ZZZ` and the check reports exactly that one, so a zero here is evidence.
+
+This matters beyond bookkeeping: had the harness's discovery rule picked a different residue
+from the one the set was built around, every RMSD for that complex would be measured against a
+different reference, and nothing else in the artefacts would have said so. It did not, for any
+of the 58.
+
 
 ### Can these checks fail? Shown, including one that could not
 
@@ -1050,6 +1102,90 @@ them nothing to correct it with.
 **Annotate it in `PROTOCOL.md`, beside the file, rather than editing the record** — the
 record's value is that it is unedited. Flagged, not fixed: it is the runner's artefact and
 their branch.
+
+### F9 — the README states a false mechanism for the four unscorable complexes
+
+**The conclusion is right and the stated reason is wrong, which is the harder shape to
+catch.** `docs/validation/2026-12-30-heldout-58/README.md` says of 2IWX, 2XYS, 3GNW and 3SU3
+that their `ligand_chemistry_source` "field discriminates the three groups exactly, and these
+four never resolved a reference chemistry to measure against."
+
+They did resolve one. Every one of the four carries a populated `native_smiles` in its row —
+2IWX `O=C1CCCCCC=CCCOC(=O)c2c(O)cc(O)c(Cl)c2C1`, 2XYS a bridged alkaloid cage, 3GNW 44 heavy
+atoms, 3SU3 a 53-atom macrocycle — and each discovered the ligand the set expects (2d′). The
+blank field is an artefact of the return path: at `receptor_validation.py`, the
+`rmsd is None` branch calls `_error("RMSD could not be computed for the redocked pose.", ...)`
+passing **only** `native_ligand_resname` and `native_ligand_chain`, and `_error` itself
+`setdefault`s `receptor_prep_tool` and `protonation_engine` but **not**
+`ligand_chemistry_source`, so the dataclass default `""` survives. That is also why 2IWX's row
+still reads `receptor_prep_tool: 'meeko'` while its chemistry source is blank — two fields on
+one error row, one defaulted in and one not.
+
+So the field does separate the three groups on this arm, and it separates them for a reason
+that has nothing to do with chemistry resolution: it is blank for **any** failure reaching
+that branch. It cannot be used to diagnose why, and a reader told that it can will reach for
+it on the next arm and be misled. The sentence to keep is the one beside it — *the metric, not
+the docking, is what failed* — which the null `rmsd_angstrom` on every pose establishes on its
+own.
+
+### F10 — the one RMSD path that returns no number also writes no log line, and it is the path that fired
+
+`calculate_docking_rmsd` (`src/docking_pro/pipeline/analysis.py`) has four places that give up,
+and three of them log:
+
+* template-assigned `CalcRMS` fails → `"RMSD %s: template-assigned path failed ..."`
+* symmetry-aware `CalcRMS` fails → `"RMSD %s: symmetry-aware path failed ..."`
+* the coordinate fallback returns nothing → `"RMSD %s: no path could measure this pose ..."`
+* the outer handler → `"RMSD calculation failed: %s"`
+
+and one does not: `if native_mol is None or docked_mol is None: return None`, immediately after
+the two `Chem.MolFromPDBFile` calls. No logger call, no detail, nothing.
+
+**That silent branch is the one that fired, four times.** Over the committed
+`invocation-2.txt`, each of those four wordings returns **0**, against a file carrying **2729**
+`WARNING` lines and **110** lines containing `RMSD` — so the grep is demonstrably able to find
+things in this file, and the zero is about the log's content, not the instrument. The only
+route to a null RMSD that leaves no trace is the unlogged one.
+
+**What this does not establish:** which of `native_mol` and `docked_mol` was `None`. The branch
+tests both and reports neither. Separating them needs a re-run of those four complexes, which
+is out of scope here and is not a held-out question — it can be done on tuning, or on these four
+after the figure is published, since the figure is already pinned.
+
+The fix is a log line on that branch, not a change to the measurement. All four molecules are
+the kind RDKit's PDB perception struggles with (two macrocycles and a bridged cage), and 2IWX's
+own PoseBusters note independently reports "the pose is not the same constitution as the input
+SMILES" — consistent with the branch, but that is corroboration, not the derivation.
+
+### F11 — C5 was met, and bought nothing: a postscript to its retraction
+
+Part 1 retracts C5 ("commit the run log") as unmeetable under `.gitignore:17`. The runner met it
+anyway, under a name `*.log` cannot swallow. **The log is committed and the thing C5 existed to
+preserve is still unrecoverable**: which of `calculate_docking_rmsd`'s three paths produced each
+of the 53 numbers is not in it, because the paths that log did not fire and the path that fired
+does not log (F10).
+
+So the retraction and the condition were both aimed at the wrong place. C5 was written as a
+requirement on the *runner*; what it needed was a line of code in `analysis.py`. **A condition
+that asks someone to preserve a diagnostic the program never emits is not a weak condition, it
+is a condition about nothing** — and it passed review here, and was then satisfied, without
+anyone checking that the diagnostic exists. Filed against this review's own instrument design,
+not against the run.
+
+### F12 — the tuning interval in the comparison table is too narrow, in the conservative direction
+
+The README's comparison quotes the tuning half as 17/35 = 48.6 % **(31.4 – 66.0)**. That
+reproduces exactly as a Clopper-Pearson interval on 35 trials, which is how it was computed, and
+35 complexes over **13** protein systems are not 35 independent trials. The true interval is
+wider than printed.
+
+The README names the composition difference, but as a *difficulty* caveat — "different
+composition can make one half easier" — not as a statement about the interval beside the number.
+Both belong: the first of its three stated limits is that the intervals overlap heavily, and the
+correction makes the overlap **wider still**, so it runs against the comparison's own
+conclusion rather than for it. That is the direction a caveat should run, and it is why this is
+a one-sentence fix rather than a reason to cut the comparison, which is otherwise stated more
+carefully than it needed to be.
 
 ## What this review did not check
 

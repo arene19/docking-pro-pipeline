@@ -151,7 +151,11 @@ def main() -> int:
 
     expected = {}
     if a.expect_summary:
-        for entry in json.loads(Path(a.expect_summary).read_text(encoding="utf-8")):
+        _doc = json.loads(Path(a.expect_summary).read_text(encoding="utf-8"))
+        # Two committed shapes: the lever sweep writes a list of arm entries,
+        # the held-out run writes one object. Accept both rather than index a
+        # dict by integer and get a KeyError that reads like missing data.
+        for entry in (_doc if isinstance(_doc, list) else [_doc]):
             # The key is "policies". An earlier version of this script guessed
             # "results", found nothing, compared nothing, and printed
             # "MISMATCHES: 0" — a check that could only pass, on a guessed key
