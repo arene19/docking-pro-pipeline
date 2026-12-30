@@ -19,8 +19,9 @@ are sure you want to run `open.bat`, that is the mark, not a virus warning.
 
 ## The first screen asks for a key
 
-Paste the value of `DOCKING_PRO_API_KEY` from the `.env` file in this folder. You do this
-once per browser; the app remembers it until you log out.
+Paste the value of `DOCKING_PRO_API_KEY` from the `.env` file in this folder. Tick
+**Remember this device** first if you want this browser to keep the key until you log out.
+Left unticked, the app asks for the key again after you close the browser tab or window.
 
 It is your install's own key, generated when the pack was built. Keep it to yourself and
 do not put it in an email.
