@@ -320,6 +320,42 @@ desktop app and `launch-silent.vbs`, which no step of the Academic browser route
 launches. The record does not claim either passes, so there is nothing of its to
 reproduce; §3 says what that leaves unknown.
 
+### 2.1 T1 — the step-2 regression test: **reproduces**, both legs
+
+The record says its test is **4 passed** on the fixed page source and
+**1 failed, 3 passed** on `78506e8`'s. Run here at 18:15 UTC, in this worktree
+after `npm ci`, with the page source swapped under the same test file and
+restored afterwards (`git hash-object` on the restored file equals
+`origin/main:web/src/pages/FirstRunPage.tsx`, and `git status --porcelain` is
+empty):
+
+| leg | page source blob | `above may have just put` | lines with `refresh()` | `npx vitest run src/pages/FirstRunPage.step2.test.tsx` | rc |
+|---|---|---|---|---|---|
+| green | `e76a443` (= `origin/main`) | 1 | 13 | **4 passed** | 0 |
+| red | `31ee54e` (= `78506e8`) | 0 | 12 | **1 failed, 3 passed** | 1 |
+
+The failure is at the assertion the record quotes,
+`FirstRunPage.step2.test.tsx:208`,
+`expect(vi.mocked(api.firstRunStatus).mock.calls.length).toBeGreaterThan(readsBefore)`
+— the status-read count, not the button, which is the whole point of the
+record's own correction about its first test.
+
+One number differs and it is the instrument, not the software: the record's
+in-run control read `refresh_calls` 11 → 12 and mine reads 12 → 13. The delta is
++1 in both, which is the fix's single `await refresh()`; the absolute counts
+differ because we counted with different patterns (mine is lines containing
+`refresh()` in that file). Nothing follows from it, and it is recorded because a
+number that nearly matches is the kind that gets quietly rounded into agreement.
+
+**What this leg does not establish.** It is a test of the page's behaviour under
+a mocked API, not of the product: it never boots the image or downloads 6WV3.
+The record is explicit that its first version of this test passed on the unfixed
+source because the file's `useAppState` mock returned a fresh object per render,
+so the mount effect re-read the status continuously and hid the staleness. The
+red leg above is the evidence that the hoisted version no longer has that hole —
+a test that cannot fail on the unfixed source would have printed the same green
+in the green leg.
+
 ---
 
 ## 3. What could not be checked, and why
