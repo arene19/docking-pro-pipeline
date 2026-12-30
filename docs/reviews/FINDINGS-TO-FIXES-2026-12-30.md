@@ -48,7 +48,7 @@ commit that shows it, and was left alone.
 | # | What it is | State | Where it is now |
 |---|---|---|---|
 | N1 | The install guide contradicts its own API-key fix in the Academic section | live at `2a01b2f`, **fixed on `main` at `408283e`** | **Landed as PR #307** — §6 |
-| N2 | `open.bat` uses `timeout /t` for its retry delay, which fails under redirected stdin | **live** | **Fixed in this PR** — §3 |
+| N2 | `open.bat` uses `timeout /t` for its retry delay, which fails under redirected stdin | **live** | **Fixed in this PR** — §3, with one leg that cannot be closed from a session: the *interactive* branch needs a real console, which means the owner double-clicking the file |
 | N3 | The mark of the web lands on all 43 extracted files, while the guide names only the `.exe` | live, measured | Deferred — §4. A measurement, not yet a defect: the dialog itself has never been observed |
 
 ## 3. The review of that walk — `first-hour-review`, 2026-12-30 (unpushed branch)
@@ -308,3 +308,14 @@ git -C .claude/worktrees/first-hour-walk-95451b status --porcelain
 Those commits were unpushed when this was written, so a `gh pr list` or a branch sweep
 cannot see them, and a list built from either would have reported F3/F4 and N1 as unowned
 and had two sessions fix them twice.
+
+**And the limit of that evidence, which the session holding those commits pointed out and
+which is worth more than the method it defends.** Part of what those two rows rested on was
+that session's *uncommitted working tree* — `docs/BETA_SUPPORT.md` and
+`docs/FIRST_PAID_HOUR.md`, modified and not committed. It resolved true: the edits landed in
+#307. But a working tree is not a commitment. Had they been abandoned, this list would have
+recorded a finding as owned by work that no longer existed, and no reader could have told,
+because the artefact it cited would be gone. The committed shas beside them were the sound
+half. The form a status like that should take is *claimed by X, not landed* — a claim about
+a peer, attributed — followed by a re-derivation from `origin/main` once it lands, which is
+what §6 is.
