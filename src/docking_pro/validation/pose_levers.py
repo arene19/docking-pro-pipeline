@@ -104,6 +104,30 @@ def load_split(name: str = "casf2013_pose_v1_split") -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+HELD_OUT_MEASURED_PREFIX = "MEASURED"
+
+
+def held_out_status_text(token: str, date: str, commit: str) -> str:
+    """The one sentence that closes the docking gate, built in one place.
+
+    The rate gate matches the ``by arm <token> at commit `` phrase out of this,
+    so the format is not decoration: a status written by hand in some other
+    wording leaves the authorised arm unable to summarise its own figure, which
+    is the failure that looks like the seal working.
+    """
+    return (f"{HELD_OUT_MEASURED_PREFIX} {date} by arm {token} at commit {commit}")
+
+
+def _held_out_authorisation_phrase(token: str) -> str:
+    """What the rate gate looks for: the token in its delimited context.
+
+    A bare ``token in status`` substring test was the first version of this and
+    it was far too loose - ``e``, ``2026`` and ``MEASURED`` all satisfied it, so
+    almost any status string opened the gate for almost any claimed token.
+    """
+    return f"by arm {token} at commit "
+
+
 def _authorise_held_out(
     authorisation: str,
     split: dict[str, Any],
@@ -127,14 +151,20 @@ def _authorise_held_out(
     faith.
 
     ``require_unmeasured=False`` is the **rate** gate, in
-    :func:`summarize_arm`.  Recomputing the published figure from the
-    committed arm file has to stay possible forever - a number nobody can
-    re-derive is worse than one nobody checked - so after the flip this gate
-    asks a different question: does the payload carry the authorisation the
-    committed status actually names?  The one published arm does; an arm from
-    another machine, an older harness or a hand edit does not, and a payload
-    with no ``held_out_authorisation`` key at all is refused by the caller
-    before it reaches here.
+    :func:`score_policy` and :func:`summarize_arm`.  Recomputing the published
+    figure from the committed arm file has to stay possible forever - a number
+    nobody can re-derive is worse than one nobody checked - so after the flip
+    this gate asks a different question: does the payload name itself the way
+    the committed status names the authorised arm?
+
+    Be precise about what that is worth, because the first version of this
+    docstring was not.  It is a **phrase match on the committed status**, so it
+    stops a payload that claims a *different* arm and it stops one that carries
+    no authorisation at all.  It does **not** authenticate anything: whoever can
+    write ``held_out_authorisation`` into a payload can write the authorised
+    arm's own token.  What protects the set is the docking gate above, which no
+    token re-opens; this gate protects the *published figure's* provenance, and
+    only that.
     """
     status = str(split.get("held_out_status") or "").strip()
     token = str(authorisation).strip()
@@ -157,13 +187,15 @@ def _authorise_held_out(
             "string re-opens this gate, including the one that opened it. "
             "Measure a lever on the tuning subset instead."
         )
-    if token not in status:
+    if _held_out_authorisation_phrase(token) not in status:
         raise ValueError(
             "Refusing to compute a rate over the HELD-OUT subset: "
-            f"{named}. This payload carries authorisation {token!r}, which "
-            f"held_out_status ({status!r}) does not name. The committed status "
-            "names the one arm that was authorised to measure this set; a "
-            "payload claiming any other authorisation did not come from it."
+            f"{named}. This payload carries authorisation {token!r}, and the "
+            f"committed held_out_status ({status!r}) does not name that arm in "
+            "the form this gate matches "
+            f"({_held_out_authorisation_phrase(token)!r} - see "
+            "held_out_status_text). The committed status names the one arm "
+            "authorised to measure this set."
         )
 
 
@@ -1436,6 +1468,16 @@ def score_policy(payload: dict[str, Any], policy: str) -> dict[str, Any]:
     on the same base as the published one.  Complexes that errored or had no
     usable ligand are counted and named separately, never dropped.
     """
+    # Gated here as well as in summarize_arm, because this function is public
+    # and is the EARLIER point: render_per_complex_table and any caller with a
+    # payload reach a success rate through score_policy without going anywhere
+    # near summarize_arm.  Saying "summarize_arm is the last point before a
+    # published-looking number" was simply false while this was open.
+    refuse_held_out(
+        [str(run.get("pdb_id", "")) for run in payload.get("runs", [])
+         if run.get("pdb_id")],
+        authorisation=payload.get("held_out_authorisation"),
+    )
     rmsds: list[float] = []
     per_complex: list[dict[str, Any]] = []
     errors: list[str] = []
@@ -1570,10 +1612,8 @@ def summarize_arm(payload: dict[str, Any], policies: Sequence[str] = POLICIES) -
     hand edit - and the guard at docking time cannot see it.  This is the last
     point before a held-out complex would become a published-looking number.
     """
-    # A payload with no authorisation key passes None and is refused exactly as
-    # before.  The one authorised arm carries the token, and keeps being
-    # summarizable after the status flip - a published rate nobody can
-    # re-derive from the committed file is worse than one nobody checked.
+    # Kept here as well as in score_policy: this stays the gate on a payload
+    # that reaches summarize_arm with no runs score_policy would look at.
     refuse_held_out(
         [str(run.get("pdb_id", "")) for run in payload.get("runs", [])
          if run.get("pdb_id")],

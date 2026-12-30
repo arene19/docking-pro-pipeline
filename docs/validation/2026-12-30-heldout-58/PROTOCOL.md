@@ -203,16 +203,53 @@ product rather than about a configuration.
 | `seed7` (tuning, 2026-12-30) | 36 | 1836.5 s (30.6 min) | 51.0 s |
 
 Read off the three committed arm files, not from memory. At 46–54 s/complex,
-58 complexes is **44–52 minutes** — but the honest estimate is **higher**, and
-the ticket says 75 minutes, for a reason worth stating: the tuning half's 36
-complexes span only **13 protein systems**, so receptor preparation is reused
-across the three-ish structures of each system, while the held-out half is **58
-systems, one complex each** — 58 distinct receptors, 58 preparations, no reuse.
-The held-out ligands are smaller (median 21 heavy atoms against 25), which cuts
-the other way. Net: expect 50–75 min, and the ticket will be corrected in place
-if it runs long rather than left to look like a death.
+58 complexes is **44–52 minutes**, trending to the lower end because the
+held-out ligands are smaller (median 21 heavy atoms against 25). The ticket
+says 80 minutes as schedule padding, not as a prediction, and will be corrected
+in place if it runs long rather than left to look like a death.
 
-**One tuning complex first, inside the same window.** Before the 58, the arm
+> **Retracted, 2026-12-30, before the run.** This section first argued the
+> estimate should be *higher* than the extrapolation, because the tuning half's
+> 36 complexes span only 13 protein systems and so reuse receptor preparation,
+> while 58 systems cannot. **That mechanism does not exist**, and the claim is
+> withdrawn. The prepared-receptor cache is keyed on
+> `target_name = f"lever_{arm}_{pdb_id}"`, which is unique per complex per arm,
+> so no prepared receptor is ever reused between two complexes — and two
+> structures of one protein system share a UniProt accession, not a crystal
+> structure, so there would be nothing to reuse even without that key. It is
+> also refuted empirically: grouping `baseline`'s per-complex `seconds` by
+> occurrence index *within* its own protein system gives mean 34.3 s (#1),
+> 24.0 s (#2), 103.3 s (#3) — no speedup, with the third occurrence by far the
+> slowest. It is recorded rather than deleted because the conclusion it
+> supported (pad the window) was roughly right while the reason given for it
+> was invented, and that is the harder error to catch: every check of the
+> padding confirms the padding.
+
+**Step 0, before any complex: assert the toolchain, and abort if it is not the
+one the tuning arms used.** This is the hazard `fail_fast` cannot see. On the
+Windows host `prep_path_versions()` reports `pdbfixer: "not importable"`,
+`openmm: "not importable"` and `prepare_receptor: "not on the prep PATH"`;
+`protein_prep.py` catches that `ImportError` and protonates with OpenBabel
+instead, rebuilding no missing residues or side chains. **That run still
+produces poses**, and `fail_fast` only trips when the first complex produces
+*none* — so a one-shot benchmark launched in the wrong shell would silently
+measure a different pipeline while its settings block still read
+`prep_rebuild_missing_loops: true`. The run therefore asserts, inside the
+container and before the first complex:
+
+```
+prep_path_versions() == {"pdbfixer": "1.12.0", "openmm": "8.6.1",
+                         "prepare_receptor": "/usr/local/bin/prepare_receptor"}
+rmsd_metric_identity()["source_sha256_12"] == "57aaeae3016f"
+```
+
+Both values are taken from what the `repeat` and `seed7` arms recorded, so the
+assertion is "the same toolchain and the same metric as the arms this will be
+compared with", not a guess. (`baseline` recorded `prep_path_versions: null` —
+it predates the field — and all three agree on the metric sha.) Anything else
+aborts with the 58 untouched.
+
+**One tuning complex next, inside the same window.** Before the 58, the arm
 runs once over a single *tuning* id to confirm by eye that the provenance
 fields populate: `effective_n_cpu.effective` an integer, `run_location`
 populated, `prep_tool_tally` filled. This is not ceremony —
@@ -365,3 +402,74 @@ which would buy reproducibility by measuring a configuration no user runs; no
 run under shipped defaults — PLIP, tautomer and stereo enumeration, GNINA and
 consensus are the tier-gated paths and all are off or unreachable here — and
 the report says so rather than leaving a reader to work it out.
+
+## 9. Closing the seal: a command, not a hand edit
+
+**Found by the pre-run review and fixed before the run.** The protocol said the
+docking gate "shuts permanently once this run's date and commit land in the
+split file". Nothing wrote them. `build_pose_benchmark_set.py` writes
+`held_out_status` once, as the literal `UNMEASURED`, and no other writer exists
+in the tree (probe over `*.py` on `origin/main` finds that line and the test
+asserting it, and nothing else). So the permanence rested on a hand edit nobody
+had specified, and **both ways of getting it wrong were live**: forget it and
+the subset stays dockable by any token; write it in different words and the
+rate gate stops recognising the authorised arm, locking the published figure
+out of its own provenance while looking exactly like the seal working.
+
+The flip is now `scripts/seal_held_out.py`, and the status text is built by
+`pose_levers.held_out_status_text` — the same function the gate's matcher is
+derived from, so the two cannot drift:
+
+```
+python scripts/seal_held_out.py --token heldout58-2026-12-30 \
+    --date 2026-12-30 --commit <sha of the run> \
+    --arm-file docs/validation/2026-12-30-heldout-58/heldout58_arm.json
+```
+
+It refuses an already-sealed subset (exit 3; re-sealing is how a second run
+would be laundered into looking like the first), refuses an arm file whose
+`held_out_authorisation` is not the token or whose `subset` is not `held_out`
+(exit 4, 5), and refuses to write a status its own gate would not match
+(exit 6). Verified able to fail and to pass: exit 3 on a sealed fixture, exit 0
+writing an unsealed one, both on copies — the committed file still reads
+`UNMEASURED` and will until the run lands.
+
+**The rate gate was also too loose and is now tightened.** It asked
+`token in status`, a bare substring test on free text, so against a real status
+the tokens `e`, `2026`, `MEASURED`, `arm` and `heldout58` all opened it. It now
+matches the token in its delimited context (`by arm <token> at commit `), and
+`test_the_rate_gate_is_not_a_bare_substring_test` pins all five of those as
+refused and the real token as accepted. Said plainly, because the first
+docstring overstated it: this gate is **not** authentication — anyone who can
+write `held_out_authorisation` into a payload can write the authorised arm's
+token. What protects the set is the docking gate, which no token re-opens; this
+one protects the published figure's provenance, and only that.
+
+**`score_policy` is now gated too.** It is public, and it is the *earlier*
+point: `render_per_complex_table` reaches a success rate through it without
+going near `summarize_arm`, so the claim that `summarize_arm` is "the last
+point before a held-out complex would become a published-looking number" was
+false while that was open.
+
+## 10. Limits to state beside the figure
+
+* **The interval is about this benchmark, not about a lab's own target.**
+  CASF-2013 is a curated set of well-behaved co-crystal structures, and
+  redocking a ligand into its own crystal receptor is the easiest honest form
+  of the task. "What a professor's own install does" invites the reading that
+  this is what they will get on a new target; it is not, and the report says so.
+* **`n_protein_systems` is computed over evaluated **plus** errored complexes,**
+  so it can print a number below 58 beside a denominator of 58. If it does,
+  that gap gets a sentence rather than being left to look like a discrepancy.
+* **All four arms dock rigid.** `flex_res_list` resolves to `[]` because
+  nothing sets `flexible_residues`, while the workflow block lists
+  `run_enable_flexible: true`. Identical across all arms, so it costs the
+  comparison nothing, but a reader comparing the settings block to the
+  behaviour deserves the sentence.
+* **`host_fingerprint` is not a same-machine signal.** It differs between
+  `repeat` (`a89e299c98d4`) and `seed7` (`e73e868d3464`) because container
+  hostnames are per-run. `root_fingerprint` (`c73b0cc1a559`),
+  `prep_path_versions` and the metric sha are the comparability evidence.
+* **`cnn_scoring: "rescore"` is inert on this path** — it is read only inside
+  the GNINA branch, and `scoring_engine` is `vina` — so it cannot reorder modes
+  and does not make the figure a CNN-rescored one.

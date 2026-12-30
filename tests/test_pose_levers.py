@@ -1028,6 +1028,60 @@ def test_the_rate_gate_stays_open_for_the_arm_the_status_names(split: dict) -> N
         refuse_held_out([first], measured, authorisation="some-other-arm")
 
 
+def test_the_rate_gate_is_not_a_bare_substring_test(split: dict) -> None:
+    """Regression: it was, and almost anything opened it.
+
+    The first version asked ``token in status``. Against a status reading
+    "MEASURED 2026-12-30 by arm heldout58-2026-12-30 at commit deadbee", the
+    tokens below are all substrings, so a payload claiming any of them got a
+    held-out rate out of the harness. The gate now matches the token in its
+    delimited context instead.
+    """
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    measured = _split_measured(split)
+    for loose in ("e", "2026", "MEASURED", "arm", "heldout58"):
+        with pytest.raises(ValueError, match="HELD-OUT"):
+            refuse_held_out([split["held_out"][0]], measured, authorisation=loose)
+    # ... and the real one still passes, so the tightening did not close it
+    # against the arm it exists for.
+    assert refuse_held_out([split["held_out"][0]], measured, authorisation=AUTH) \
+        == [split["held_out"][0].upper()]
+
+
+def test_the_status_text_and_the_gate_agree(split: dict) -> None:
+    """The format is load-bearing: a status in any other wording would lock the
+    authorised arm out of its own figure."""
+    from docking_pro.validation.pose_levers import (
+        held_out_status_text, refuse_held_out)
+
+    status = held_out_status_text(AUTH, "2026-12-30", "abc1234")
+    measured = {**split, "held_out_status": status}
+    assert refuse_held_out([split["held_out"][0]], measured, authorisation=AUTH) \
+        == [split["held_out"][0].upper()]
+    # A hand-written status that merely mentions the arm does not satisfy it,
+    # which is the failure the sealing script exists to make impossible.
+    hand = {**split, "held_out_status": f"measured 2026-12-30, arm {AUTH}"}
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        refuse_held_out([split["held_out"][0]], hand, authorisation=AUTH)
+
+
+def test_score_policy_is_gated_not_just_summarize_arm(split: dict) -> None:
+    """score_policy is public and is the EARLIER point: render_per_complex_table
+    reaches a success rate through it without touching summarize_arm."""
+    from docking_pro.validation.pose_levers import score_policy
+
+    payload = {
+        "arm": "smuggled", "set": "casf2013_pose_v1",
+        "pdb_ids": [split["held_out"][0]],
+        "runs": [{"pdb_id": split["held_out"][0], "status": "pass",
+                  "poses": [{"mode_index": 1, "vina_affinity": -9.0,
+                             "rmsd_angstrom": 0.5}]}],
+    }
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        score_policy(payload, "vina_top")
+
+
 def test_an_empty_authorisation_is_not_an_authorisation(split: dict) -> None:
     from docking_pro.validation.pose_levers import refuse_held_out
 

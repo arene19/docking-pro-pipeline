@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Close the held-out subset after its one authorised run.
+
+This exists because the seal's permanence depended on a hand edit nobody had
+specified.  ``build_pose_benchmark_set.py`` writes ``held_out_status`` once, as
+the literal ``UNMEASURED``, and nothing else ever wrote it - so "the gate shuts
+once the run's commit lands there" was a sentence, not a mechanism, and both
+ways of getting it wrong were live:
+
+* forget the edit, and the subset stays dockable by any token;
+* write it in some other wording, and the rate gate stops recognising the
+  authorised arm, which locks the published figure out of its own provenance
+  while looking exactly like the seal working.
+
+So the status text is built by ``pose_levers.held_out_status_text`` - the same
+function the gate matches against - and written here, atomically, once.
+
+    python scripts/seal_held_out.py --token heldout58-2026-12-30 \\
+        --date 2026-12-30 --commit <sha> [--arm-file <path>]
+
+Refuses if the subset is already sealed, unless ``--force`` is given, because
+re-sealing is how a second run would be laundered into looking like the first.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "src"))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--token", required=True,
+                        help="The authorisation token the run recorded in its arm file.")
+    parser.add_argument("--date", required=True, help="ISO date of the run, e.g. 2026-12-30.")
+    parser.add_argument("--commit", required=True, help="The commit the run was made at.")
+    parser.add_argument("--arm-file", default=None,
+                        help="The arm file, checked to carry this exact token.")
+    parser.add_argument("--split", default=None, help="Path to the split file.")
+    parser.add_argument("--force", action="store_true",
+                        help="Re-seal an already-sealed subset. Almost never right.")
+    args = parser.parse_args()
+
+    from docking_pro.validation.pose_levers import (
+        BENCHMARK_SETS_DIR,
+        atomic_write_text,
+        held_out_status_text,
+        _held_out_authorisation_phrase,
+    )
+
+    split_path = Path(args.split) if args.split else (
+        BENCHMARK_SETS_DIR / "casf2013_pose_v1_split.json")
+    split = json.loads(split_path.read_text(encoding="utf-8"))
+    current = str(split.get("held_out_status") or "").strip()
+
+    if current.upper() != "UNMEASURED" and not args.force:
+        print(f"Refusing: held_out_status already reads {current!r}. The subset "
+              "has had its one authorised run; sealing it again is how a second "
+              "run gets laundered into looking like the first.", file=sys.stderr)
+        return 3
+
+    # The arm file must carry the token this status is about to name, or the
+    # two artefacts disagree and the figure loses its provenance.
+    if args.arm_file:
+        arm = json.loads(Path(args.arm_file).read_text(encoding="utf-8"))
+        got = str(arm.get("held_out_authorisation") or "")
+        if got != args.token:
+            print(f"Refusing: {args.arm_file} carries held_out_authorisation "
+                  f"{got!r}, not {args.token!r}.", file=sys.stderr)
+            return 4
+        if arm.get("subset") != "held_out":
+            print(f"Refusing: {args.arm_file} is labelled subset "
+                  f"{arm.get('subset')!r}, not 'held_out'.", file=sys.stderr)
+            return 5
+
+    status = held_out_status_text(args.token, args.date, args.commit)
+
+    # The gate's own matcher, run against the text about to be written: if this
+    # fails, the status would shut the authorised arm out of its own rate.
+    phrase = _held_out_authorisation_phrase(args.token)
+    if phrase not in status:
+        print(f"Refusing: the status text {status!r} does not contain the phrase "
+              f"the rate gate matches ({phrase!r}). That would lock the "
+              "authorised arm out of its own figure.", file=sys.stderr)
+        return 6
+
+    split["held_out_status"] = status
+    atomic_write_text(split_path, json.dumps(split, indent=1) + "\n")
+    print(f"held_out_status := {status}")
+    print(f"wrote {split_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
