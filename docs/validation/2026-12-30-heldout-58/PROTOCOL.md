@@ -1,6 +1,6 @@
 # Held-out 58: the protocol, registered before the run
 
-**Status: registered, not yet run.** This file exists so the configuration is
+**Status: registered and corrected once, not yet run.** This file exists so the configuration is
 frozen in advance and in the tracked tree, which is the condition the split file
 itself attaches to the run: *"The benchmark itself, run ONCE, after the levers
 are chosen."* Written before the window opens, so a mistake in it is visible
@@ -31,10 +31,33 @@ python scripts/run_pose_levers.py rescore   --arm heldout58 --engines vinardo --
 python scripts/run_pose_levers.py validity  --arm heldout58 --workspace workspaces/_heldout58 --out-dir workspaces/_heldout58/arms
 ```
 
-On WSL (`wsl.exe -d Ubuntu`), where the three tuning arms ran and where the
-toolchain is. A separate `--workspace` and `--out-dir` from the lever arms on
-purpose: `report` globs its out-dir, and a held-out arm sitting beside the
-tuning arms would be summarised into the same table as though it were a lever.
+**Corrected 2026-12-30, before the run: in the container, not on bare WSL.**
+This file first said the run goes through `wsl.exe -d Ubuntu`, which was wrong.
+The three tuning arms record `in_container: "True"` in their `run_location`
+key, and their README says each leg "runs in `docking-pro:1.0.4-dev` with the
+tree mounted at `/app`". So this run goes in the same image, the same way, or
+the comparison to the tuning arms is a comparison of two toolchains:
+
+```
+docker run --rm --name heldout58-a868e5c6-dock \
+  -v "$(cygpath -w "$PWD")":/app -w /app \
+  docking-pro:1.0.4-dev \
+  sh -c 'python scripts/run_pose_levers.py dock --arm heldout58 --subset held-out \
+         --held-out-authorisation heldout58-2026-12-30 \
+         --workspace workspaces/_heldout58 --out-dir workspaces/_heldout58/arms'
+```
+
+Mounted at `/app` because anywhere else splits the code from the project-root
+files and `tests/conftest.py` refuses to start. From Git Bash both
+`MSYS_NO_PATHCONV=1` and `MSYS2_ARG_CONV_EXCL='*'` are needed, which is why the
+host side of `-v` converts itself with `cygpath -w`. The container will read
+`(unhealthy)`: every image here probes `http://127.0.0.1:8000/health` and a
+container running the benchmark serves nothing, so that status is decorative by
+construction and says nothing about the leg.
+
+A separate `--workspace` and `--out-dir` from the lever arms on purpose:
+`report` globs its out-dir, and a held-out arm sitting beside the tuning arms
+would be summarised into the same table as though it were a lever.
 
 **No `--limit`, no `--only`, no second arm, no repeat.** The CLI now refuses
 both flags on this subset rather than honouring them, because a partial run
@@ -130,6 +153,20 @@ if it runs long rather than left to look like a death.
 `fail_fast` stays on (the default): a harness that cannot dock the first
 complex will not dock 58, and the checkpoint is rewritten after **every**
 complex, so an interrupted window leaves usable results instead of nothing.
+
+**What an interrupted window would mean, decided in advance.** Re-docking a
+complex this arm already docked is not a second measurement of it, provided
+nothing changes: the `repeat` arm on the tuning half re-ran `baseline` at seed
+42 and its poses came out **byte-identical**, which is why that arm is kept.
+The qualifier matters and is part of this protocol: identical settings,
+identical seed, and the same `effective_n_cpu` — 8 in that container — because
+Vina seeds its random stream per thread, so a different core count is a
+different ensemble even with every version string equal. So if the window dies
+mid-run, the arm is restarted **under this same protocol, in the same image,
+before the status flip**, and the result is the same measurement rather than a
+second one. What is forbidden is re-running it with anything changed, or after
+seeing a result — and the docking gate enforces the second of those once the
+status records this run.
 
 ## 5. The seal, and why opening it this way keeps the property
 
