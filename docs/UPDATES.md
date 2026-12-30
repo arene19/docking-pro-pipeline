@@ -41,7 +41,7 @@ carried either name.
 | Desktop Linux (.deb/AppImage) + Windows `.exe` rebuilt to 1.0.4 | Yes | Yes | Yes |
 | Upgrades run the new image: `update-from-pack.bat` (fixed) and the new `update-from-pack.sh` set `DOCKING_PRO_IMAGE` in `.env` to the pack's version (backup kept, keys untouched). `open.bat`, `start.sh` and `start-desktop.sh` do the same on start and replace a still-running older container. `DOCKING_PRO_IMAGE_PIN=1` keeps a rolled-back install pinned. | Yes | Yes | Yes |
 
-Enterprise upgrade note: on an install whose stations existed before SSO was enabled, Managers and Chemists see no stations after the update until an Admin grants access in **User Management → Station access**. Images 1.0.2 and 1.0.3 instead showed every station to approved users until the first grant existed. See `SSO_SETUP.md` §9.
+Enterprise upgrade note: on an install whose stations existed before SSO was enabled, Managers and Chemists see no stations after the update until an Admin grants access in **User Management → Station access**. Images 1.0.2 and 1.0.3 instead showed every station to approved users until the first grant existed. See the SSO setup guide included with the Enterprise pack, §9.
 
 Customer upgrade: from your existing install, run `update-from-pack.bat <new pack folder>` (Windows: drag the folder onto it) or `./update-from-pack.sh <new pack folder>` (Linux; from 1.0.3 run the new pack's copy from inside your install, see below), then open the app. It loads `docking-pro:1.0.4`, keeps `.env`, and sets `DOCKING_PRO_IMAGE=docking-pro:1.0.4` for you. Do **not** overwrite `.env`. The 1.0.4 launchers (`open.bat`, `start.sh`, `start-desktop.sh`) also update an older `DOCKING_PRO_IMAGE` tag and replace a still-running 1.0.3 container. Academic and Pro installs gain nothing functional from 1.0.4 and may stay on 1.0.3.
 
@@ -105,17 +105,17 @@ GPU: `docker load -i docking-pro-gpu-image.tar` then `./start.sh --gpu` (auto-sw
 The Benchmark / enrichment pack (Pro+) adds a Results wizard for ROC-AUC /
 enrichment-factor reports from labeled actives/decoys or a built-in demo set,
 with optional redock summary and Markdown/PDF export — see
-[BENCHMARK_PACK.md](BENCHMARK_PACK.md). Academic shows an upgrade teaser only.
+the Benchmark / enrichment pack guide included with the Pro and Enterprise packs. Academic shows an upgrade teaser only.
 
 The **Medchem / investor pack** (Pro+) is a separate Results download: one ZIP
 with a landscape PDF + PNGs (top poses, methods line, interaction maps when
 present) for PowerPoint / Google Slides — see
-[MEDCHEM_PACK.md](MEDCHEM_PACK.md). Not Benchmark AUC/EF and not ELN push.
+the Medchem pack guide included with the Pro and Enterprise packs. Not Benchmark AUC/EF and not ELN push.
 Academic shows a teaser only.
 
 Library screening presets (Pro+) add **Ligands → Load screening preset** for
 tiny demo mini-libraries (fragment-like, drug-like, diversity POC) — see
-[LIBRARY_PRESETS.md](LIBRARY_PRESETS.md). Academic shows an upgrade teaser only.
+the Library screening presets guide included with the Pro and Enterprise packs. Academic shows an upgrade teaser only.
 
 Pro **guided first docking** (first paid hour) walks structure → binding site →
 test compounds → Review (Pro: GNINA CNN + PLIP so ranking plots and contact
@@ -129,7 +129,7 @@ ADMET UI/export copy now stresses early triage only (not experimental DMPK);
 
 Enterprise Admins can prove Benchling wiring via **Admin → ELN → Benchling
 dry-run wizard** (ping + optional confirmed live sample push) — see
-[ELN_CONNECTORS.md](ELN_CONNECTORS.md).
+the ELN connectors guide included with the Enterprise pack.
 
 The receptor prep badge (🟢 Meeko / 🟡 ADFR / 🟠 OpenBabel) shows which toolchain
 actually produced each receptor's PDBQT, with heterogen-stripped warnings inline —
@@ -154,28 +154,6 @@ Vendor rebuild (all tiers from one image):
 ```
 
 Dev installs with `./start.sh` (bind-mounted `src/`) already include these fixes for every tier — restart the container after pulling code.
-
----
-
-## For vendors (release checklist)
-
-1. Run full tests: `docker compose up -d docking-pro && docker exec docking-pro python -m pytest tests/ -q`
-2. Run desktop smoke: `bash scripts/verify_desktop_launch.sh`
-3. Build all tier bundles: `./scripts/rebuild-all-tiers.sh`
-4. Verify Windows desktop binary exists in each `release/docking-pro-*-v<VERSION>/bin/`
-5. Verify `.env.example` documents `DOCKING_PRO_API_KEY`, `DOCKING_PRO_LICENSE_SECRET`, `DOCKING_PRO_LICENSE_KEY`, and tier notes
-6. Run `./scripts/generate-customer-license.sh pro 2027-12-31` when assembling Pro bundles (`./scripts/update-customer.sh VERSION --tier=pro --maintenance-end=2027-12-31`) — the update-window date is required, with no default, and must be a real future calendar date
-7. Customer smoke (optional): `docker compose -f docker-compose.customer.yml up -d` then `curl -s http://localhost:8000/health`
-8. Bump [`VERSION`](../VERSION), publish image, zip each `release/docking-pro-{tier}-v{VERSION}/`, ship to customer
-
-`update-customer.sh` / `rebuild-all-tiers.sh` assemble per tier:
-
-- `docking-pro-image.tar` (same image for all tiers)
-- `docker-compose.customer.yml`, `.env`, `.env.example`, `CUSTOMER_INSTALL.md`
-- `start-desktop.*`, `docs/`
-- Optional `bin/` desktop artifacts if built locally
-
----
 
 ## For customers (upgrade)
 

@@ -28,7 +28,7 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 - **What consensus does not buy you.** Rank aggregation across scoring functions improves enrichment *on average over many targets* in the literature. That average has **not** been measured for this app, and on the single target this app has probed it did **not** improve on Vina alone (AUC 1.000 for Vina, 0.980 for Vinardo, 1.000 for the consensus; Spearman ρ between the two orderings 0.956). It does not calibrate affinity: a consensus rank of 1 is not a Kd, and the consensus of two bad rankings is still a bad ranking.
 - **`Rank_Disagreement` is the honest output.** It is the spread of a ligand's per-engine ranks. A ligand both functions place 3rd is a different proposition from one they rank 1st and 40th, even when both land near the top of the consensus. Read it next to the rank, not after it.
 - A ligand scored by only one engine (prep failure, timeout) is aggregated over the engines that did score it; `Consensus_Engines` names them per ligand, and `Rank_Disagreement` is **empty, not 0** — one engine cannot agree with itself.
-- **Where the consensus columns live:** `Consensus_Rank`, `Consensus_Engines`, `Rank_Disagreement`, `Consensus_Score` and `Consensus_Method` are written to the run's `results/docked_poses/<target>/<target>_screening_results.csv` and are reachable through the Python API (`docking_pro.pipeline.consensus`). They are **not** in the exported CSV, the Excel workbook, the PDF report, the `/results/export` payload or the results table. Every exported column is filled on every row, blank where the run produced no value, and consensus is **off by default** - exporting these would ship five permanently-empty columns to nearly every run. They will be promoted once consensus has earned a customer surface; see [decisions/DERIVED_COLUMN_SURFACES.md](decisions/DERIVED_COLUMN_SURFACES.md).
+- **Where the consensus columns live:** `Consensus_Rank`, `Consensus_Engines`, `Rank_Disagreement`, `Consensus_Score` and `Consensus_Method` are written to the run's `results/docked_poses/<target>/<target>_screening_results.csv` and are reachable through the Python API (`docking_pro.pipeline.consensus`). They are **not** in the exported CSV, the Excel workbook, the PDF report, the `/results/export` payload or the results table. Every exported column is filled on every row, blank where the run produced no value, and consensus is **off by default** - exporting these would ship five permanently-empty columns to nearly every run. They will be promoted once consensus has earned a customer surface; see the derived-column-surfaces decision note in the vendor's repository.
 - Consensus is **off by default** and doubles the number of docking tasks; the measured wall-clock cost was higher still (Vinardo ran 1.8× slower than Vina on the probe above, so a consensus run cost ~2.8× a Vina-only run). The pre-run complexity estimate reports the task multiplier, which is a task count and not wall clock.
 - **Covalent docking does not support Vinardo** (and therefore not consensus). Vinardo's weights were fitted on non-covalent complexes, and the covalent path scores a receptor-ligand conjugate, which is already a different quantity. The run is refused rather than scored with an unvalidated function.
 - **AutoDock4 scoring (`ad4`) is not offered.** The module instantiates it, but AD4 scoring needs precomputed affinity maps rather than the on-the-fly `compute_vina_maps` path this app uses, so it is not a free third engine.
@@ -57,7 +57,7 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 
 ## Library screening presets (Pro+)
 
-- **Ligands → Load screening preset** offers tiny built-in mini-libraries (fragment-like, drug-like mini, diversity POC) so demos and first screens can start without hunting for a CSV. See [LIBRARY_PRESETS.md](LIBRARY_PRESETS.md).
+- **Ligands → Load screening preset** offers tiny built-in mini-libraries (fragment-like, drug-like mini, diversity POC) so demos and first screens can start without hunting for a CSV. See the Library screening presets guide included with the Pro and Enterprise packs.
 - These sets are **example / demo compounds for workflow setup** only. They are **not** validated screening collections, **not** DUD-E or LIT-PCBA downloads, **not** customer assay libraries, and carry **no therapeutic claims**.
 - Ligand IDs use synthetic prefixes (`PRESET_FRAG_*`, `PRESET_DRUG_*`, `PRESET_DIV_*`) so they are not confused with real project compounds. Replace them with your own library for real triage work.
 
@@ -234,7 +234,7 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
   Deane, *Chem. Sci.* 2024); the receptor-clash, search-box and stereochemistry
   checks are this app's own, because none of the three is knowable without the
   app's receptor prep, box parameters and input SMILES. See
-  `docs/decisions/POSE_VALIDITY_POSEBUSTERS.md`.
+  the pose-validity decision note in the vendor's repository.
 - **A physically valid pose can still be the wrong pose.** These checks say the
   geometry is possible, not that the binding mode is right, not that the ligand
   binds at all, and not that it binds in this site. `Pose_Valid` is a floor, not
@@ -295,4 +295,4 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
 
 For a one-page "trust it / re-prep it / assay it" decision guide, see
 [VALIDATION_CHECKLIST.md](VALIDATION_CHECKLIST.md). For installation and tier
-capabilities, see [README.md](../README.md) and [CUSTOMER_INSTALL.md](../CUSTOMER_INSTALL.md).
+capabilities, see [CUSTOMER_INSTALL.md](../CUSTOMER_INSTALL.md).

@@ -86,7 +86,7 @@ It is your install's key — keep it to yourself, and never paste it into an ema
 `DOCKING_PRO_UI=streamlit ./start.sh` which **overrides** `.env` for that launch →
 **http://localhost:8501**. The API container still runs on **:8000** (dual-stack).
 Enterprise SSO: also register the Streamlit redirect URI `:8501/oauth2callback` — see
-`docs/SSO_SETUP.md`.)
+the SSO setup guide included with the Enterprise pack.)
 
 **To stop Arene Docking:** use the desktop app's quit dialog (**Stop services**), or run
 this from the install folder — `./stop-desktop.sh` on Mac/Linux/WSL does the same thing:
@@ -114,7 +114,7 @@ Vendors mint keys with `./scripts/generate-customer-license.sh pro <update-windo
 
 Do **not** set `DOCKING_PRO_LICENSE_SECRET` or `DOCKING_PRO_LICENSE_PRIVATE_KEY` in a customer `.env` — production startups reject them.
 
-Pro unlocks GNINA AI rescoring (GPU edition only), tautomer enumeration, P2Rank pocket detection, stereoisomer tools, run comparison, the REST API, the Benchmark / enrichment pack (ROC-AUC, EF, optional redock summary — see `docs/BENCHMARK_PACK.md`), the Medchem / investor pack (slide-ready PDF+ZIP from Results — see `docs/MEDCHEM_PACK.md`), and Library screening presets (demo mini-libraries — see `docs/LIBRARY_PRESETS.md`). The sidebar shows a **Pro** badge when active.
+Pro unlocks GNINA AI rescoring (GPU edition only), tautomer enumeration, P2Rank pocket detection, stereoisomer tools, run comparison, the REST API, the Benchmark / enrichment pack (ROC-AUC, EF, optional redock summary — guide included with the Pro and Enterprise packs), the Medchem / investor pack (slide-ready PDF+ZIP from Results — guide included with the Pro and Enterprise packs), and Library screening presets (demo mini-libraries — guide included with the Pro and Enterprise packs). The sidebar shows a **Pro** badge when active.
 
 If Pro features appear locked, confirm `.env` contains a valid `DOCKING_PRO_LICENSE_KEY` and restart Arene Docking (stop it as above, then `./start.sh` or `open.bat` again).
 
@@ -126,7 +126,7 @@ Pro/Enterprise stacks start the REST API by default (`docking-pro-api` on port *
 - **UI:** `http://localhost:8000/app` (React SPA served by the API).
 - **Inside the container**, `DOCKING_PRO_API_BIND=0.0.0.0` lets Docker forward host port `8000`; compose maps **host** `127.0.0.1:8000` by default.
 - **Production:** the API serves **plain HTTP only**. Do not expose it on a public interface without a **TLS-terminating reverse proxy** (nginx, Caddy, or your ingress) on HTTPS `:443`. See commented `tls` profile snippets in `docker-compose.customer.yml`.
-- Details: `docs/API_QUICKSTART.md`.
+- Details: the API quick start included with the Pro and Enterprise packs.
 
 ### Academic React API key
 
@@ -135,7 +135,7 @@ Academic packs use React by default and therefore ship `DOCKING_PRO_API_REQUIRE_
 
 ## Enterprise tier (team workspace, audit trail, SSO)
 
-Enterprise installations include team workspaces, tamper-evident audit certificates, and run history across users. These features support GLP and 21 CFR Part 11 workflows; validating the system for regulated use is the customer's responsibility. Enterprise installations optionally support single sign-on (Okta, Azure AD, Google). See `docs/SSO_SETUP.md` for configuration. For the Compliance & validation pack (e-sign, legal hold, IQ/OQ), see `docs/COMPLIANCE_PACK.md` and `docs/IQOQ_RUNBOOK.md`. For Identity & metering (SAML→OIDC bridge readiness, SCIM, seat/job quotas), see `docs/IDENTITY_METERING.md`.
+Enterprise installations include team workspaces, tamper-evident audit certificates, and run history across users. These features support GLP and 21 CFR Part 11 workflows; validating the system for regulated use is the customer's responsibility. Enterprise installations optionally support single sign-on (Okta, Azure AD, Google). The SSO configuration guide is included with the Enterprise pack. For the Compliance & validation pack (e-sign, legal hold, IQ/OQ), the compliance pack guide and the IQ/OQ runbook are included with the Enterprise pack. The Identity & metering guide (SAML→OIDC bridge readiness, SCIM, seat/job quotas) is included with the Enterprise pack too.
 
 Production Enterprise `.env` should include (your vendor may pre-fill these in `.env.customer.enterprise`):
 
@@ -147,7 +147,7 @@ DOCKING_PRO_API_REDACT_JOBS=1       # strip SMILES from REST job responses
 DOCKING_PRO_STATION_ZIP_MAX_MB=500  # max station zip import size (default 500 MB)
 ```
 
-When **`DOCKING_PRO_SSO_ENABLED=1`**, do **not** use the shared `DOCKING_PRO_API_KEY` — the API rejects it. Mint per-user keys in **Admin → API Keys** (see `docs/API_QUICKSTART.md`).
+When **`DOCKING_PRO_SSO_ENABLED=1`**, do **not** use the shared `DOCKING_PRO_API_KEY` — the API rejects it. Mint per-user keys in **Admin → API Keys** (see the API quick start included with the Pro and Enterprise packs).
 
 ### Enterprise without SSO (single shared user)
 
@@ -155,9 +155,9 @@ If SSO is **not** enabled, the install runs in **single-shared-user mode**: ever
 
 **Beta guidance:** multi-chemist / shared-lab Enterprise installs **must enable SSO** (`DOCKING_PRO_SSO_ENABLED=1`) before treating audit trails or station RBAC as authoritative. Without SSO, the shared `DOCKING_PRO_API_KEY` grants full API access to anyone who can read it (including via loopback `/ui/client-config` on the same machine).
 
-**Enterprise shared-lab checklist** (Enterprise pack / vendor docs only — not shipped in Academic/Pro packs): `ENTERPRISE_SHARED_LAB_CHECKLIST.md` — cold pack → SSO shared lab (IdP redirects, thin-client HTTPS, per-user keys, audit non-claims).
+**Enterprise shared-lab checklist** (Enterprise pack / vendor docs only — not shipped in Academic/Pro packs): cold pack → SSO shared lab (IdP redirects, thin-client HTTPS, per-user keys, audit non-claims).
 
-For multi-user teams with accountable audit trails, enable SSO per `docs/SSO_SETUP.md` or use the central lab server pattern below so one authenticated server backs all desktops.
+For multi-user teams with accountable audit trails, enable SSO per the setup guide included with the Enterprise pack or use the central lab server pattern below so one authenticated server backs all desktops.
 
 ### Shared filesystem (`workspaces/` and `_team.db`)
 
@@ -167,7 +167,7 @@ Enterprise stores team run history, users, station grants, and audit events in *
 - Do **not** mount `./workspaces` or `_team.db` on **SMB/NFS** (or similar network shares) accessed for **writes from multiple hosts** — SQLite corruption and lost audit integrity are likely.
 - For many users, use the **thin-client** pattern: one central server with local disk storage; desktops connect without mounting the shared data folder.
 
-See also `docs/SSO_SETUP.md` §10 (team database).
+See also §10 (team database) of the SSO setup guide included with the Enterprise pack.
 
 ### Thin-client deployment (one central server, many desktops)
 
@@ -175,7 +175,7 @@ For IT-managed rollouts, you don't have to run a local Docker stack on every
 user's machine. Point every desktop install at one shared central server
 instead:
 
-1. Run Arene Docking (Enterprise tier, with SSO configured per `docs/SSO_SETUP.md`) on one central machine — this is the only machine that needs Docker.
+1. Run Arene Docking (Enterprise tier, with SSO configured per the setup guide included with the Enterprise pack) on one central machine — this is the only machine that needs Docker.
 2. On every user's desktop install, set the central server's URL once, either:
    - **In-app:** open the **Arene Docking → Server Settings…** menu in the desktop app, enter the central server's **HTTPS** URL (e.g. `https://arene.lab.yourcompany.com:8000/app`), click **Save**, and restart the app; or
    - **Pre-configured `.env`:** set `DOCKING_PRO_DESKTOP_SERVER_URL=https://arene.lab.yourcompany.com:8000/app` in the `.env` you ship with each install (no per-user setup needed).
@@ -185,7 +185,7 @@ Remote thin-client URLs **must** use `https://`. Plain `http://` is rejected exc
 
 The desktop app detects this automatically at launch: if a server URL is
 configured it skips Docker entirely and connects straight to that server. See
-`docs/DEV_DESKTOP.md` (Thin-client mode section) for how this is implemented.
+the developer desktop guide in the vendor's repository (Thin-client mode section) for how this is implemented.
 
 ---
 
@@ -301,7 +301,7 @@ Publication-quality renders and session files are generated from the **Results**
 
 ## Support
 
-**Beta contact:** [arene.docking.support@gmail.com](mailto:arene.docking.support@gmail.com) — best-effort reply within 1 business day (Europe/Berlin weekday hours). See `docs/BETA_SUPPORT.md`.
+**Beta contact:** [arene.docking.support@gmail.com](mailto:arene.docking.support@gmail.com) — best-effort reply within 1 business day (Europe/Berlin weekday hours).
 
 1. Prefer sidebar **Download diagnostics** (tier, version, recent logs) and attach that file.
 2. Optionally include `workspaces/{your_station}/logs/docking_pro.log` after a run.
