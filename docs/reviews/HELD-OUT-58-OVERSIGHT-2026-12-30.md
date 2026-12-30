@@ -889,6 +889,47 @@ image's copy; run in a bare `docker exec docking-pro-api` it dies with `ImportEr
 which is neither of its documented exits. Found by making that mistake: my first probe read
 the image's source believing it was reading the tree's. The image resembles the mount.
 
+### F7 — the silent-empty shape is four more times in `benchmark_redocking`, and it reaches a rendered report
+
+Raised by `heldout-run` on 2026-12-30 against this review's area, after the same shape was
+found and fixed in this review's own scorer. Enumerated rather than sampled:
+
+```
+benchmark_redocking.py:502  outcomes_to_csv          for row in payload.get("outcomes") or []:
+benchmark_redocking.py:581  render_markdown_report   count_receptor_prep_tools(payload.get("outcomes") or [])
+benchmark_redocking.py:594  render_markdown_report   count_protonation_engines(payload.get("outcomes") or [])
+benchmark_redocking.py:639  render_markdown_report   for row in payload.get("outcomes") or []:
+```
+
+So a payload missing that key yields an empty CSV and a markdown report whose receptor-prep
+and protonation tallies are zeros — not blank, *zero*, in a document whose other lines are
+findings about a run. The direction matters: a reader seeing "meeko 0, adfr 0" concludes
+something about the prep path rather than about the reader of the file.
+
+**Exposure of this review's own Part 2a figures: none, and checked rather than assumed.**
+`independent_scorer.py:134-137` computes `prep_tools`, `protonation` and `chemistry_source`
+with its own `_tally` over rows it read itself, so the published counts in Part 2a never
+passed through `render_markdown_report`. Recounted directly from the committed rows as a
+second derivation:
+
+```
+rows 20, evaluated 19
+receptor_prep_tool      {'meeko': 15, 'adfr': 4, '': 1}
+ligand_chemistry_source {'ccd': 19, '': 1}
+protonation_engine      {'pdbfixer': 19, '': 1}
+```
+
+Which is what Part 2a reports, the single blank in each being the unevaluated 1A30 row. Note
+that this scorer carried the same `or []` shape until it was fixed above — the counts are
+sound because they were taken over real rows, not because the instrument was ever careful
+about their absence.
+
+**Flagged, not fixed, and deliberately so.** This is shipped validation source rather than
+anything this review owns; patching it here would also make an oversight PR a code change,
+and this PR being docs-only is what establishes that its red CI cannot be its own. It belongs
+to whoever next touches that harness, and the fix is the same one applied to the scorer:
+refuse and name the keys present, rather than tally nothing.
+
 ---
 
 ## What this review did not check
