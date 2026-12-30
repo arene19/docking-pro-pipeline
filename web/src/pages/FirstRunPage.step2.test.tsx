@@ -25,25 +25,39 @@ vi.mock("../api", async (importOriginal) => {
       firstRunStatus: vi.fn(),
       getConfig: vi.fn(),
       tierComparison: vi.fn(),
+      detectPockets: vi.fn(),
     },
   };
 });
+
+/**
+ * One object, not a fresh one per render.
+ *
+ * `useAppState` is a context read in the real app, so its value is stable
+ * between renders. A mock that builds a new object each call gives
+ * `reportMissingStation` a new identity every render, and the effect that
+ * holds it in its dependency array — the one that calls `refresh()` on mount
+ * — then re-runs on every render. That turns the first-run status into
+ * something the page re-reads continuously, which the real page does not do,
+ * and it hides any bug whose symptom is a status that goes stale.
+ */
+const appState = vi.hoisted(() => ({
+  stationId: "demo",
+  setStationId: vi.fn(),
+  tierHint: "academic",
+  startTrackedJob: vi.fn(),
+  settleJob: vi.fn(),
+  jobRun: null,
+  savedStationUnlisted: false,
+  stationReady: true,
+  reportMissingStation: vi.fn(),
+}));
 
 vi.mock("../state", async (importOriginal) => {
   const real = await importOriginal<typeof import("../state")>();
   return {
     ...real,
-    useAppState: () => ({
-      stationId: "demo",
-      setStationId: vi.fn(),
-      tierHint: "academic",
-      startTrackedJob: vi.fn(),
-      settleJob: vi.fn(),
-      jobRun: null,
-      savedStationUnlisted: false,
-      stationReady: true,
-      reportMissingStation: vi.fn(),
-    }),
+    useAppState: () => appState,
   };
 });
 
@@ -147,6 +161,56 @@ describe("guided wizard, step 2", () => {
     );
     await screen.findByRole("heading", { name: /Review & dock/i });
     expect(screen.getByRole("button", { name: "Dock now" })).not.toBeDisabled();
+  });
+
+  it("enables Continue once the structure is on disk, with no page reload", async () => {
+    // The state above is the one a fresh demo project is NOT in. `config/default.yaml`
+    // names SWF, but the PDB is downloaded by this very button, and until it lands
+    // the server cannot confirm the residue — so the status opens with
+    // `binding_site_targets: []`. That is the screen the professor meets, and the
+    // other tests in this file skip it by starting from the populated status.
+    const beforeDownload = status({ has_binding_site: false, binding_site_targets: [] });
+    const afterDownload = status({
+      has_binding_site: true,
+      binding_site_targets: ["VKORC1_Human"],
+    });
+
+    vi.mocked(api.firstRunStatus).mockResolvedValue(beforeDownload);
+    vi.mocked(api.getConfig).mockResolvedValue({ station_id: "demo", master: DEMO_MASTER });
+    vi.mocked(api.tierComparison).mockResolvedValue({ upgrade_url: "" } as never);
+    vi.mocked(api.detectPockets).mockImplementation((async () => {
+      // `download_if_missing: true` put 6WV3 on disk; from here the server sees SWF.
+      vi.mocked(api.firstRunStatus).mockResolvedValue(afterDownload);
+      return {
+        pockets: [{ pocket_id: 1, score: 0.81, method: "fpocket" }],
+        recommended_pocket_id: 1,
+      };
+    }) as never);
+
+    render(
+      <MemoryRouter>
+        <FirstRunPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await screen.findByRole("heading", { name: /Choose the binding area/i });
+
+    // Nothing is downloaded yet, so refusing to continue is correct here.
+    expect(continueButton()).toBeDisabled();
+
+    const readsBefore = vi.mocked(api.firstRunStatus).mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Find the binding area" }));
+
+    // The fix itself: the download changed what the server can answer, so the
+    // page has to ask again. Asserted on the call count as well as the button,
+    // because a page that happens to re-render for some other reason can enable
+    // the button without this having been true.
+    expect(vi.mocked(api.firstRunStatus).mock.calls.length).toBeGreaterThan(readsBefore);
+
+    // Every pocket 6WV3 yields is larger than the 28 A limit, so applying one is
+    // not a way out. If this button stays disabled the guided path is a dead end
+    // that only a page reload escapes.
+    await waitFor(() => expect(continueButton()).not.toBeDisabled());
   });
 
   it("still blocks a target with no site at all", async () => {
