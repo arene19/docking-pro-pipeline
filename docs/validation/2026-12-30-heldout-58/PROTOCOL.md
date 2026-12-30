@@ -121,16 +121,78 @@ and is what makes this arm comparable to the three tuning arms.
 
 ## 3. The figure this publishes
 
-**`vina_top` top-1 success: RMSD < 2.0 Å against the crystal pose**, as a rate
-over the complexes that produced an RMSD at all, with an **exact
-Clopper-Pearson 95 % interval, estimator named** — computed by
+**`vina_top` top-1 success: RMSD < 2.0 Å against the crystal pose**, with an
+**exact Clopper-Pearson 95 % interval, estimator named** — computed by
 `pose_levers.clopper_pearson_interval`, the house estimator, not reimplemented.
-`oracle` is reported beside it as the ensemble ceiling and is explicitly **not a
-usable policy**: it reads the answer.
+
+**The headline policy is pre-registered here, before any number exists:
+`vina_top`**, the shipped Vina ranking. The harness scores six policies in one
+pass, and publishing "consensus does better on held-out" after seeing the
+numbers would be choosing a lever on the held-out set — the one thing this
+split exists to prevent. The other five are reported as a ceiling and as
+post-hoc scores that **choose nothing**. `oracle` is explicitly not a usable
+policy: it reads the answer.
+
+### The denominator is 58
+
+The headline is **`n_pass` / 58**. `score_policy` divides by `n_evaluated`,
+which excludes errored and no-ligand complexes, and that rate is reported
+**beside** the headline, labelled, with every excluded id and its status — but
+it is not the published sentence. "X % on the held-out 58" over a denominator
+below 58 is a false sentence, and an `error` row is a pipeline failure: for the
+claim *a professor installs this and docks*, it is a miss, not an exclusion.
+The interval is computed on n = 58.
+
+This is a change from how the tuning numbers were reported, and the change is
+deliberate: `summary.json` publishes 17/**35** (48.6 %) because `1Q8U` errored
+out of a 36-complex arm. So the README must compare like with like — both
+halves in both forms, never 58-denominated against 35-denominated.
+
+A `no_native_ligand` row on *this* set would be an **anomaly, not an
+exclusion**: `build_pose_benchmark_set.py` records `expected_native_ligand`
+for all 94 entries at build time, so a held-out complex returning no ligand
+means the set file and the harness disagree, and that is a finding to report
+rather than a row to drop.
 
 The denominator is reported next to `n_protein_systems`, which for this half is
 **58 systems for 58 complexes, one each** — the property that makes a binomial
-interval defensible here and does not hold on the tuning half.
+interval defensible here and does not hold on the tuning half. It is **not** a
+clustering correction, and neither is Clopper-Pearson: its width comes from the
+discreteness of the binomial.
+
+### The seed sentence goes beside the figure, not in a methods tail
+
+This run is **one draw at the shipped seed**, and the interval does not cover
+that. Measured on the tuning half and committed in `summary.json` (#298):
+
+| arm | `vina_top` | `oracle` |
+|---|---|---|
+| `baseline`, seed 42 | 48.6 % (17/35) | 71.4 % (25/35) |
+| `repeat`, seed 42 | 48.6 % (17/35) | 71.4 % (25/35) |
+| `seed7`, seed 7 | **34.3 % (12/35)** | 68.6 % (24/35) |
+
+`baseline` and `repeat` agree to the complex and both record
+`effective_n_cpu.effective: 8`, so the pipeline is deterministic at a fixed
+seed and thread count: the **14.3-point** move is the seed and nothing else,
+while the oracle moves **2.8**. The search finds a sub-2 Å pose about as often;
+what the seed moves is which pose gets ranked first.
+
+So the figure must carry, beside it: it is measured at the shipped seed, the
+shipped seed is the only seed a user gets, and on the tuning half a different
+seed moved this same measurement by 14.3 points — which the Clopper-Pearson
+interval **does not include**, because that interval covers sampling of
+complexes only. Presenting the interval as *the* uncertainty would make the
+number unpublishable.
+
+One qualifier of my own, so the seed caveat is not itself overstated: those two
+arms are **paired** — same 35 complexes — so 14.3 points is five complexes
+flipping, and the swing has its own wide uncertainty. It is a measured property
+of the product at the shipped seed, not an estimate of seed variance in
+general. Both of those are true at once and the report says both.
+
+`random_seed` stays at the shipped **42**. It is what the professor gets, and
+that is the only thing that makes a one-shot number a statement about the
+product rather than about a configuration.
 
 ## 4. Expected runtime, and what the number rests on
 
@@ -149,6 +211,26 @@ systems, one complex each** — 58 distinct receptors, 58 preparations, no reuse
 The held-out ligands are smaller (median 21 heavy atoms against 25), which cuts
 the other way. Net: expect 50–75 min, and the ticket will be corrected in place
 if it runs long rather than left to look like a death.
+
+**One tuning complex first, inside the same window.** Before the 58, the arm
+runs once over a single *tuning* id to confirm by eye that the provenance
+fields populate: `effective_n_cpu.effective` an integer, `run_location`
+populated, `prep_tool_tally` filled. This is not ceremony —
+`baseline_arm.json` has `run_location`, `prep_path_versions` and
+`effective_n_cpu` present and **null**, because that arm predates them, and a
+null field reads exactly like a recorded one. The levers payload is the better
+artefact for an unrepeatable run precisely because it records the thread count
+that `benchmark_redocking`'s payload does not, so it has to actually record it.
+Cost: about one minute of a 75-minute window, spent on tuning, which is what
+tuning is for.
+
+**The run log is committed.** Stdout and stderr are teed to
+`run.log` in this directory and committed with the results.
+`calculate_docking_rmsd` has three paths of materially different reliability —
+template-assigned `CalcRMS`, perceived-bond-order `CalcRMS`, and a coordinate
+fallback — and which one produced a given number survives only in a
+`logger.warning`. `ligand_chemistry_source` is a proxy, not the answer. A
+one-shot run loses whatever it does not write down.
 
 `fail_fast` stays on (the default): a harness that cannot dock the first
 complex will not dock 58, and the checkpoint is rewritten after **every**
@@ -235,3 +317,36 @@ held-out half's 13.8 %, so **tuning is the harder half**, and a held-out figure
 may read a little high for reasons that have nothing to do with any lever. The
 decision document's words: redrawing the split after seeing that would be worse
 than saying it.
+
+## 8. Where this protocol came from, and what changed it
+
+Registered at `7d0aa2d`, then corrected twice before the run. Recording the
+provenance rather than editing silently, because "the protocol said so all
+along" is the shape this project's documented errors take.
+
+* **`1a1222e`, my own correction.** I had written that the run goes through
+  `wsl.exe -d Ubuntu`; the tuning arms record `in_container: "True"` and run in
+  `docking-pro:1.0.4-dev` mounted at `/app`. Found by reading the arm files
+  instead of trusting what I had just written about them.
+* **This commit, from the pre-run review** by the held-out oversight session
+  (`heldout-58-oversight-41e8e9`): the seed framing, the 58 denominator, the
+  pre-registered headline policy, the committed run log, and the one-complex
+  provenance pass. Every checkable claim in that review was re-derived here
+  before being acted on, not relayed:
+  - The seed swing: read out of the committed `summary.json` — 17/35, 17/35,
+    12/35 and oracle 25/35, 25/35, 24/35. Correct to the digit.
+  - `baseline`'s `docking_params` is byte-identical to
+    `DEFAULT_DOCKING_PARAMS` (control: the same comparison on `seed7` returns
+    False, differing in `random_seed` alone, so the check can fail).
+  - `ARM_DESCRIPTIONS["seed7"]` reads as quoted.
+  - The tuning arms' error row is `1Q8U`, one complex, which is where the 35
+    comes from.
+
+The review also signed off, and these stay as registered: `--engines vina`
+only (GNINA is in neither the CPU image nor the Academic pack); no `--n-cpu 1`,
+which would buy reproducibility by measuring a configuration no user runs; no
+`--limit`; padding 6.0, exhaustiveness 16, 20 conformers, `prep_ions: remove`.
+`DOCKING_PRO_TIER=enterprise` in the environment does not contaminate a Vina
+run under shipped defaults — PLIP, tautomer and stereo enumeration, GNINA and
+consensus are the tier-gated paths and all are off or unreachable here — and
+the report says so rather than leaving a reader to work it out.
