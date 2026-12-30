@@ -108,6 +108,10 @@ def test_summary_records_a_run_that_protonated_nothing() -> None:
         pdbqt_dir=Path("."),
         protonation_requested=True,
         protonation_skipped=["aspirin"],
+        # One structure in, one skipped: no expansion here, so the structure
+        # count and the compound count coincide and this case reads the same
+        # either way.
+        protonation_n_inputs=1,
     )
 
     assert summary["policy"]["protonation"] is True, "the request is still recorded"
@@ -139,11 +143,71 @@ def test_summary_records_a_run_that_did_protonate() -> None:
         pdbqt_dir=Path("."),
         protonation_requested=True,
         protonation_skipped=[],
+        protonation_n_inputs=1,
     )
     record = summary["protonation"]
     assert record["applied"] is True
     assert record["engine"] == "dimorphite-dl"
     assert record["n_skipped"] == 0
+
+
+def test_a_partial_skip_across_expanded_structures_stays_in_structures() -> None:
+    """Pro+ #162: the skip list is per-structure, so the denominator must be too.
+
+    Two library compounds expanded to six stereoisomers, three of which were
+    skipped. Before the fix ``n_inputs`` was ``len(parent_smiles)`` -- the two
+    COMPOUNDS -- against a skip list of three STRUCTURES, so the record carried
+    ``3 of 2`` and, because ``applied`` is ``len(skipped) < n_inputs``, it went
+    False and the methods paragraph said protonation "did not run, so every
+    compound was docked as supplied" over a run that protonated three of the six
+    structures it docked.
+
+    This test cannot be red on ``408283e`` for that arithmetic: the parameter it
+    passes does not exist there, so the call raises ``TypeError`` instead, which
+    reads like an assertion failure in a pytest summary line and proves nothing.
+    The arithmetic is pinned by mutation instead -- see the PR body's M1/M2 --
+    and ``test_paragraph_names_the_count_on_a_partial_protonation`` is the
+    assertion that is genuinely red on main.
+    """
+    from docking_pro.pipeline.orchestrator import _build_ligand_prep_summary
+    from docking_pro.pipeline.prep_policy import LigandPrepPolicy
+
+    policy = LigandPrepPolicy.from_config(
+        workflow={"physiological_protonation": True, "physiological_ph": 7.4}
+    )
+    stereo_base_map = {
+        "a_s1": "a", "a_s2": "a", "a_s3": "a",
+        "b_s1": "b", "b_s2": "b", "b_s3": "b",
+    }
+    summary = _build_ligand_prep_summary(
+        policy=policy,
+        docked_ligands={name: "CC(=O)O" for name in stereo_base_map},
+        parent_smiles={"a": "CC(=O)O", "b": "CCC(=O)O"},
+        stereo_base_map=stereo_base_map,
+        tautomer_base_map={},
+        embed_records={},
+        pdbqt_dir=Path("."),
+        protonation_requested=True,
+        # Six structures were handed to the protonation step; three came back
+        # unchanged. Three of the six WERE protonated.
+        protonation_skipped=["a_s1", "a_s2", "b_s1"],
+        protonation_n_inputs=6,
+    )
+
+    record = summary["protonation"]
+    assert record["applied"] is True, (
+        "three of six structures were protonated, so the run did protonate; "
+        "denying it makes the paragraph claim every compound was docked as "
+        "supplied"
+    )
+    assert record["engine"] == "dimorphite-dl"
+    assert record["n_inputs"] == 6, "the denominator counts structures, not compounds"
+    assert record["n_skipped"] == 3
+    assert record["n_skipped"] <= record["n_inputs"], (
+        "a skip count above the total is the mixed-unit defect itself"
+    )
+    # The compound count is still recorded, in its own key, so nothing is lost.
+    assert summary["n_library_compounds"] == 2
 
 
 # --------------------------------------------------------------------------
@@ -274,7 +338,18 @@ def test_paragraph_still_claims_a_protonation_that_ran(station) -> None:
 
 def test_paragraph_names_the_count_on_a_partial_protonation(station) -> None:
     """"Ligands were protonated" over a run that skipped a third of them is the
-    same false claim in smaller print."""
+    same false claim in smaller print.
+
+    Both numbers are INPUT STRUCTURES -- what the protonation step was offered
+    -- not library compounds. ``protonation_skipped`` names the keys that step
+    was handed, which are post-stereoisomer structures, so the denominator has
+    to be in the same unit: a compound with one stereoisomer skipped and another
+    protonated is neither skipped nor done, and counting a per-structure skip
+    list against a compound count printed "3 of 2 compound(s)". "input" is there
+    because tautomer expansion and canonical-SMILES dedupe run after
+    protonation, so ``n_docked_structures`` in the same manifest is a different
+    number from this one.
+    """
     from docking_pro.export.methods_export import build_methods_paragraph
 
     write_run(
@@ -290,8 +365,70 @@ def test_paragraph_names_the_count_on_a_partial_protonation(station) -> None:
         warnings=["Physiological protonation skipped for a: ..."],
     )
     text = build_methods_paragraph(run_id=station.name)
-    assert "3 of 9 compound(s)" in text, f"paragraph: {text.splitlines()[0]}"
+    assert "3 of 9 input structure(s)" in text, f"paragraph: {text.splitlines()[0]}"
     assert "as supplied" in text.lower()
+    # Scoped to this clause's own phrase on purpose: the paragraph says
+    # "N compound(s) were docked against <target>" elsewhere, correctly, so a
+    # bare "compound(s) not in text" would go red for the wrong reason.
+    assert "3 of 9 compound(s)" not in text, (
+        "the skipped count is in input structures; naming them compounds is the "
+        f"defect this assertion pins.\nparagraph: {text.splitlines()[0]}"
+    )
+
+
+def test_the_builders_record_and_the_paragraph_agree_on_the_unit(station) -> None:
+    """The two halves of the #162 fix, joined.
+
+    ``_build_ligand_prep_summary`` decides the unit and
+    ``methods_export._ligand_prep_clause`` names it, in different modules. The
+    defect was exactly that they disagreed, so a test that only checks one half
+    cannot see it coming back: this one feeds the builder's own record into the
+    manifest the exporter reads and pins the delivered sentence.
+
+    Not red on ``408283e`` -- the builder call raises ``TypeError`` there, as
+    explained in ``test_a_partial_skip_across_expanded_structures_stays_in_structures``
+    -- so it is a contract, not the proof. The proof is
+    ``test_paragraph_names_the_count_on_a_partial_protonation``.
+    """
+    from docking_pro.export.methods_export import build_methods_paragraph
+    from docking_pro.pipeline.orchestrator import _build_ligand_prep_summary
+    from docking_pro.pipeline.prep_policy import LigandPrepPolicy
+
+    stereo_base_map = {
+        "a_s1": "a", "a_s2": "a", "a_s3": "a",
+        "b_s1": "b", "b_s2": "b", "b_s3": "b",
+    }
+    summary = _build_ligand_prep_summary(
+        policy=LigandPrepPolicy.from_config(
+            workflow={"physiological_protonation": True, "physiological_ph": 7.4}
+        ),
+        docked_ligands={name: "CC(=O)O" for name in stereo_base_map},
+        parent_smiles={"a": "CC(=O)O", "b": "CCC(=O)O"},
+        stereo_base_map=stereo_base_map,
+        tautomer_base_map={},
+        embed_records={},
+        pdbqt_dir=Path("."),
+        protonation_requested=True,
+        protonation_skipped=["a_s1", "a_s2", "b_s1"],
+        protonation_n_inputs=6,
+    )
+
+    write_run(
+        station,
+        protonation_block=summary["protonation"],
+        warnings=["Physiological protonation skipped for a_s1: ..."],
+    )
+    text = build_methods_paragraph(run_id=station.name)
+
+    assert "3 of 6 input structure(s)" in text, f"paragraph: {text.splitlines()[0]}"
+    assert PROTONATION_CLAIM in text.lower(), (
+        "three of six structures were protonated, so the claim belongs in the "
+        f"paragraph.\nparagraph: {text.splitlines()[0]}"
+    )
+    assert "did not run, so every" not in text, (
+        "the all-skipped sentence must not fire over a partial skip.\n"
+        f"paragraph: {text.splitlines()[0]}"
+    )
 
 
 def test_paragraph_says_unrecorded_for_a_manifest_without_the_record(station) -> None:
@@ -319,6 +456,12 @@ def test_the_outcome_arguments_are_required_not_defaulted() -> None:
     claim assembled from an absent argument, which is the defect this whole
     change exists to remove.
 
+    ``protonation_n_inputs`` is held to the same rule for the same reason. It is
+    the number of structures the protonation step was offered, and only the
+    caller knows it; defaulting it to ``len(parent_smiles)`` is precisely the
+    defect it was added to fix, because that counts library compounds against a
+    per-structure skip list.
+
     Required is loud: a caller that has not decided gets a TypeError at the
     call, not a wrong sentence in a manuscript. This test exists so that a
     future TypeError is not silenced by adding ``= False`` here.
@@ -328,7 +471,7 @@ def test_the_outcome_arguments_are_required_not_defaulted() -> None:
     from docking_pro.pipeline.orchestrator import _build_ligand_prep_summary
 
     params = inspect.signature(_build_ligand_prep_summary).parameters
-    for name in ("protonation_requested", "protonation_skipped"):
+    for name in ("protonation_requested", "protonation_skipped", "protonation_n_inputs"):
         assert name in params, f"{name} is gone from the signature"
         assert params[name].default is inspect.Parameter.empty, (
             f"{name} has acquired a default. If an older call site is failing, "

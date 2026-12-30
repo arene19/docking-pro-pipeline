@@ -187,6 +187,7 @@ def _build_ligand_prep_summary(
     pdbqt_dir: Path,
     protonation_requested: bool,
     protonation_skipped: Sequence[str],
+    protonation_n_inputs: int,
 ) -> dict[str, Any]:
     """Assemble the manifest's ``ligand_prep`` block.
 
@@ -239,10 +240,25 @@ def _build_ligand_prep_summary(
     # What protonation actually did, as opposed to ``policy.protonation``, which
     # is what the config asked for. ``engine`` is None whenever nothing was
     # protonated, so the manifest never names dimorphite-dl for a run it did not
-    # touch. ``skipped`` carries the names so a reviewer can see which compounds
-    # were docked as their input species.
+    # touch. ``skipped`` carries the names so a reviewer can see which
+    # structures were docked as their input species.
+    #
+    # Both sides of this record are STRUCTURES, as handed to the protonation
+    # step, and ``protonation_n_inputs`` is passed in because only the caller
+    # knows that count. ``parent_smiles`` is ``smiles_before_expansion``, taken
+    # before stereoisomer expansion, so it counts library COMPOUNDS, while
+    # ``protonation_skipped`` names the keys the protonation step was handed --
+    # post-expansion structures. Counting one against the other printed
+    # "except for 3 of 2 compound(s)" and, worse, flipped ``applied`` to False
+    # whenever skipped structures reached the parent count while structures
+    # were still being protonated, which made the methods paragraph say every
+    # compound was docked as supplied over a run that protonated some of them.
+    # A compound is not wholly skipped or wholly done -- one stereoisomer can be
+    # skipped while another is protonated -- so the skip list cannot be
+    # converted to compounds and the denominator joins it instead.
+    # ``n_library_compounds`` below still records the compound count.
     skipped_names = sorted({str(name) for name in protonation_skipped})
-    n_inputs = len(parent_smiles)
+    n_inputs = int(protonation_n_inputs)
     applied = protonation_requested and len(skipped_names) < n_inputs
     protonation_record = {
         "requested": bool(protonation_requested),
@@ -885,6 +901,15 @@ def _run_pipeline_locked(
     # request as a thing that happened.
     protonation_requested = bool(workflow_cfg.get("physiological_protonation", True))
     protonation_skipped: list[str] = []
+    # The denominator for ``protonation_skipped``, counted HERE: after the
+    # stereoisomer expansion above and before the call below, so it is the
+    # number of structures the protonation step was offered and is in the same
+    # unit as the names that step reports back. Unconditional, so a run that
+    # never asked still records a coherent pair. Not derived from
+    # ``stereo_base_map``, which is ``{}`` when the tier refuses stereoisomers
+    # and would tie this record to an unrelated feature gate; not
+    # ``len(smiles_before_expansion)``, which counts compounds.
+    protonation_n_inputs = len(flat_ligands)
     if protonation_requested:
         flat_ligands, protonation_skipped = expand_ligands_with_protonation_detailed(
             flat_ligands,
@@ -1148,6 +1173,7 @@ def _run_pipeline_locked(
             pdbqt_dir=ligand_pdbqt_dir,
             protonation_requested=protonation_requested,
             protonation_skipped=protonation_skipped,
+            protonation_n_inputs=protonation_n_inputs,
         )
         for name, cache_key in ligand_cache_keys.items():
             pdbqt_path = ligand_pdbqt_dir / f"{name}.pdbqt"

@@ -136,6 +136,10 @@ def test_ligand_prep_summary_resolves_variant_lineage(tmp_path: Path, monkeypatc
         # test_the_outcome_arguments_are_required_not_defaulted.
         protonation_requested=False,
         protonation_skipped=(),
+        # One structure was offered to the (absent) protonation step. This is a
+        # structure count, not a compound count -- the one parent expands to
+        # ``lig_R``/``lig_S`` and only ``lig_R_prot_1`` was docked.
+        protonation_n_inputs=1,
     )
 
     assert summary["policy"]["stereoisomers"] is True
@@ -165,6 +169,7 @@ def test_ligand_prep_summary_records_unprepared_ligand_honestly(tmp_path: Path) 
         # No protonation step in this fixture either; stated, not defaulted.
         protonation_requested=False,
         protonation_skipped=(),
+        protonation_n_inputs=1,
     )
     entry = summary["ligands"][0]
     assert entry["conformers_embedded"] == 0
