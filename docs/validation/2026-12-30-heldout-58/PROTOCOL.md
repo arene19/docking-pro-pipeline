@@ -650,12 +650,20 @@ false while that was open.
 * **The publishing surface is a second implementation, not a second
   measurement.** `scripts/publish_validation_results.py` does not call the
   house estimator; it **reimplements** it as `clopper_pearson_pct`, with its
-  own Wilson beside it. They agree today — 10 (k, n) pairs including the edges
-  `0/58` and `58/58` give byte-identical bounds, 0 disagreements — so no
+  own Wilson beside it (`clopper_pearson_pct`, `wilson_pct`). They agree today,
+  exhaustively over the n values this figure can take: **every k for n = 58, 57,
+  35 and 19 — 173 pairs — gives identical bounds from both implementations, 0
+  disagreements, for Clopper-Pearson and for Wilson alike**, edges `0/58`,
+  `1/58`, `57/58` and `58/58` included, which is where a naive implementation
+  breaks. Negative controls: the two *estimators* must and do differ at 15/19
+  (CP 54.4–93.9 vs Wilson 56.7–91.5), and a shifted denominator must and does
+  move the answer (`cp(28,58)` 35.0–61.8 vs `cp(28,57)` 35.6–62.7). So no
   published number is wrong from this. The hazard is drift: two implementations
   of one definition are one measurement, nothing tests that they agree, and the
   house rule is to use `pose_levers.clopper_pearson_interval` rather than
-  reimplement it. That script also hardcodes its interval to `n_evaluated` and
+  reimplement it, and this check lives in a protocol note rather than the suite,
+  so it expires the moment any of the three copies is touched. That script also
+  hardcodes its interval to `n_evaluated` and
   carries a caveat asserting non-independence unconditionally, which is false
   for this half and would understate the one clean figure. **Out of scope for
   this PR and left alone**, but whoever puts this figure onto
