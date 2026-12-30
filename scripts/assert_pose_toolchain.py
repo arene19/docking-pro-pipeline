@@ -54,6 +54,12 @@ def main() -> int:
     print("rmsd metric actual  :", got_sha)
     print("rmsd metric function:", identity.get("function"))
 
+    # Count the comparisons and print the count beside the mismatches. A check
+    # that compares nothing prints "0 mismatches" and reads as a pass -- the
+    # oversight review's own arm comparison did exactly that, reading a key
+    # that did not exist and reporting MISMATCHES: 0 over mutated inputs. A
+    # zero here is only meaningful next to a non-zero there.
+    comparisons = len(EXPECTED_PREP_PATHS) + 1
     problems = []
     if got_paths != EXPECTED_PREP_PATHS:
         for key, want in EXPECTED_PREP_PATHS.items():
@@ -68,6 +74,9 @@ def main() -> int:
             f"rmsd metric sha: expected {EXPECTED_METRIC_SHA!r}, got {got_sha!r}"
         )
 
+    print()
+    print(f"comparisons made: {comparisons}; mismatches: {len(problems)}")
+
     if problems:
         print()
         print("TOOLCHAIN ASSERT FAILED:")
@@ -80,7 +89,6 @@ def main() -> int:
               "to fail_fast.")
         return 9
 
-    print()
     print("TOOLCHAIN ASSERT OK")
     return 0
 
