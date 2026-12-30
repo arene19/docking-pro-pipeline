@@ -603,6 +603,30 @@ config.yaml / config_master.yaml                                     →  run_en
 So both `Pose_Valid=True` values in §2.5 say nothing about F11 either, for the
 same reason, and the caveat is the record's own and correct.
 
+### 2.7 F11 — the gate's own run, with the red arm beside it
+
+The record's F11 row says the guided walk is not evidence but the gate is, and
+cites the gate's `first-hour` step. Here is that step run twice on this host,
+same script, same driver file, two images — which is the pair §1.5 fixed in
+advance:
+
+| image | built | `scripts/first-hour-check.sh <image> <name>` | exit |
+|---|---|---|---|
+| `docking-pro:1.0.4-pre-f11` | 2026-12-29 00:33 UTC | fails at step 3: *"first-run/status says the shipped demo structure has NO binding site, so the guided wizard cannot leave step 2 … (F10)"* | **1** |
+| `docking-pro:fhr-review` | this session, from 2a01b2f | all eight steps, `warfarin_S: Pose_Valid=True`, `aspirin: Pose_Valid=True not checked: stereochemistry preserved from input`, *"downloaded CSV header carries the pose-validity columns"* | **0** |
+
+Both runs print *"Flexible docking stays ON"* and dock on the Run tab's
+defaults, which is the condition the guided path never creates. So **F11's
+symptom does not reproduce on a current image**, and the green run means
+something only because the red one exists.
+
+**Negative result, stated as the record states it.** That is one run, two
+compounds, one structure. It is not a clearance of F11, and nobody may cite it
+as one. What it does rule out is the specific failure the gate was written to
+catch — a flexible-docked pose coming back `Pose_Valid=False` because
+side-chain atoms were read as part of the ligand — on the image this session
+built.
+
 ---
 
 ## 3. What could not be checked, and why
