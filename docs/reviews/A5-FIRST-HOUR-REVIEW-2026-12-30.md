@@ -108,6 +108,41 @@ and the exe matters for the desktop shortcut. It is recorded because "the pack
 ships a desktop app built from today's tree" is a claim nothing in the build
 checks, and on this machine it is false.
 
+**The walk's record reaches the same three commits and says of them that whether
+any changes the Windows Docker launch path is "not checked". It is checked
+here, and the answer is that one of them does.** The subjects are what the
+record says — LocalWsl mode, a failed-start fix, a Linux permission schema — but
+subjects are not diffs:
+
+| commit | touches `desktop/src-tauri/src/lib.rs` | changed lines there mentioning docker/compose |
+|---|---|---|
+| `36e1cbf` | yes, 203 insertions / 30 deletions | **19** |
+| `3abab3c` | yes, 15 / 3 | 0 |
+| `6dda0d1` | no (one generated schema file) | — |
+
+`git show 36e1cbf -- desktop/src-tauri/src/lib.rs | grep -nE '^[-+].*(docker|compose|Docker)'`
+shows the moved lines are the Docker start and quit path itself, not
+LocalWsl-only code: `resolve_compose_file(&install_root)` moves into a
+match on `wsl_install()`, the quit dialog's inline
+`if let Err(err) = docker_compose_down()` becomes
+`None => docker_compose_down().map_err(...)`, `let _ = docker_compose_down();`
+leaves `exit_cleanup`, and `startup_sequence(&handle, &install_root,
+&compose_file, …)` is re-wired. The hunk headers name `exit_app`,
+`resolve_quit_choice`, `exit_cleanup`, `run()` and `startup_sequence`.
+
+Control for that filter, because a grep that matches everything proves nothing:
+over the last five commits touching `lib.rs` it counts 19, 19, 0, 0, 0 — it
+distinguishes.
+
+**What this does and does not mean.** It does **not** mean the shipped exe is
+broken: nothing here launched it, and a restructuring is not a regression. It
+means the shipped binary and the tree differ *on the Docker start and stop path
+specifically*, so "three commits behind, about something else" is not available
+as a reason to set it aside. The honest statement is the one the record's own
+"not checked" was protecting: unknown, and unexercised by the Academic browser
+route — but unknown about the path that route's sibling uses, not about an
+unrelated feature.
+
 ### 1.4 Three pages the Academic pack ships still give the command the pack cannot run
 
 This is the 2026-12-29 record's **F13** — every bare `docker compose …` in the
