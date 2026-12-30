@@ -615,7 +615,29 @@ would have been perfectly well-behaved, and the held-out denominators sit on the
 of the line. The rule is therefore sharper than either of us first wrote it — **this control
 can only fail for n < 39, and cannot be relied on to fail at or above it** — and the reason
 it matters here is that the set whose figure the control was guarding is on the wrong side,
-while the set anyone would naturally test it against is on the right one. The size of the discrepancy,
+while the set anyone would naturally test it against is on the right one.
+
+**What this finding must not be read as, because the wording above invites it.** "A control
+at the boundary could not fail" reads as *move controls away from boundaries*, and
+`heldout-run` checked whether their suite had the defect this predicts, found it absent, and
+reported the negative result for exactly that reason. Verified here from the estimators
+rather than from their report:
+
+```
+agreement assertion at 46/58, bound 1.5 : gaps 0.60 (lower) and 1.10 (upper)  -> margin, can fail
+divergence assertion at 15/19, bound 2.0: gap 2.30 (lower), 2.40 (upper)      -> margin, can fail
+the same two assertions moved to an edge (0/58 or 58/58):
+   agreement : gaps 0.00, 0.00 -> passes with no signal, unfailable
+   divergence: max gap 0.00 vs bound 2.0 -> fails outright
+```
+
+So the edge points are load-bearing in their test and stripping them on the strength of this
+finding would break the thing that makes it work. The accurate rule is not about position at
+all: **at `0/58` and `58/58` the two estimators are indistinguishable, so no assertion
+evaluated only there can distinguish them, in either direction.** The quantity that matters
+is whether the expected answer at the chosen point differs from the broken answer — margin,
+not location. My near-miss and their working test are the same two points in opposite roles,
+and only the margin tells them apart. The size of the discrepancy,
 computed with this review's own Clopper-Pearson rather than theirs, at 28 passes with one
 complex errored:
 
