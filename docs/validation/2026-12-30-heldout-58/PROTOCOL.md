@@ -184,11 +184,48 @@ interval **does not include**, because that interval covers sampling of
 complexes only. Presenting the interval as *the* uncertainty would make the
 number unpublishable.
 
-One qualifier of my own, so the seed caveat is not itself overstated: those two
-arms are **paired** — same 35 complexes — so 14.3 points is five complexes
-flipping, and the swing has its own wide uncertainty. It is a measured property
-of the product at the shipped seed, not an estimate of seed variance in
-general. Both of those are true at once and the report says both.
+The two arms are **paired** — the same 35 complexes — so the swing has its own
+uncertainty, and the paired numbers say what shape it has. Re-derived from both
+arms' per-pose rows:
+
+| pair, `vina_top` | pass→fail | fail→pass | concordant | exact McNemar p | RMSDs moved > 0.05 Å |
+|---|---|---|---|---|---|
+| baseline vs seed7 | **5** | **0** | 30 | **0.0625** | 19/35 |
+| baseline vs repeat (control) | 0 | 0 | 35 | 1.0 | 0/35 |
+
+and on `oracle`, baseline vs seed7: 3 pass→fail, 2 fail→pass, p = 1.0, 24/35
+RMSDs moved. The control shows the instrument discriminates: the same-seed
+repeat moves nothing at all, on either policy.
+
+**Both clauses go in the report, because either alone misleads.** p = 0.0625 is
+the *floor* for five discordant pairs (2 × 0.5⁵), so this difference cannot
+reach 0.05 however it is tested, and must not be reported as significant. But
+"five complexes flipped" read alone sounds like noise around the 2 Å line, and
+it is not: all five went the same way, and more than half the set's RMSDs
+moved. Meanwhile the oracle is statistically unmoved while 24 of 35 of its
+RMSDs moved — the same sentence as before, now with numbers behind it: the
+search is about as good, the ranking is what the seed moves. The wording to
+carry:
+
+> Five of thirty-five complexes changed verdict and all five went the same
+> way, while nineteen of thirty-five RMSDs moved by more than 0.05 Å. With
+> five discordant pairs the exact McNemar p is 0.0625, so this is not a
+> statistically significant difference and must not be reported as one — but
+> neither is it noise at the threshold.
+
+**And the seed itself was never chosen on a result.**
+`git log -S'"random_seed": 42' -- src/docking_pro/pipeline/run_defaults.py`
+returns exactly one commit, `6ecc16e` of 2026-12-06, the first commit of this
+history, so no commit has ever changed the value: it predates every lever
+measurement and cannot have been picked to flatter one. Two honest limits on
+that probe: this repository was **re-rooted**, so "first commit of this
+history" means 2026-12-06 and not necessarily the project's true start; and the
+control is weak, because `-S'exhaustiveness'` over the same path also returns
+only `6ecc16e`, i.e. the file has barely been edited at all, so the probe
+cannot distinguish "never changed" from "never touched". Either way the value
+has not moved, which is what the claim needs. This replaces an argument from
+motive — that `seed7` "exists precisely because the seed was questioned" is
+about intent, and a fact about the file is what disposes of the question.
 
 `random_seed` stays at the shipped **42**. It is what the professor gets, and
 that is the only thing that makes a one-shot number a statement about the
@@ -245,17 +282,27 @@ rmsd_metric_identity()["source_sha256_12"] == "57aaeae3016f"
 
 Both values are taken from what the `repeat` and `seed7` arms recorded, so the
 assertion is "the same toolchain and the same metric as the arms this will be
-compared with", not a guess. (`baseline` recorded `prep_path_versions: null` —
-it predates the field — and all three agree on the metric sha.) Anything else
+compared with", not a guess. (`baseline` has no `prep_path_versions` key at all — it
+predates the field — and all three agree on the metric sha.) Anything else
 aborts with the 58 untouched.
 
 **One tuning complex next, inside the same window.** Before the 58, the arm
 runs once over a single *tuning* id to confirm by eye that the provenance
 fields populate: `effective_n_cpu.effective` an integer, `run_location`
 populated, `prep_tool_tally` filled. This is not ceremony —
-`baseline_arm.json` has `run_location`, `prep_path_versions` and
-`effective_n_cpu` present and **null**, because that arm predates them, and a
-null field reads exactly like a recorded one. The levers payload is the better
+in `baseline_arm.json` those keys are **absent** — and I first wrote here that
+they were "present and null", which was my own `.get()` mistake: `.get()`
+answers `None` for a missing key and a null one alike, so my probe printed
+`run_location = null` for a key that is not in the file. Tested with
+`k not in d`, `effective_n_cpu`, `run_location`, `prep_path_versions` and
+`prep_tool_tally` are all absent from `baseline` and all present with values in
+`repeat` and `seed7`; the control is that **no** top-level key in any of the
+three is present-with-null, so the phrase described nothing in them.
+
+That correction changes what this pass is for. Absent means the baseline arm
+predates the recording code, so `effective_n_cpu()` has no history of returning
+nothing, and the dry pass confirms that **new code populates** — not that
+known-broken code has been fixed. The levers payload is the better
 artefact for an unrepeatable run precisely because it records the thread count
 that `benchmark_redocking`'s payload does not, so it has to actually record it.
 Cost: about one minute of a 75-minute window, spent on tuning, which is what
@@ -385,9 +432,12 @@ RMSD at identical settings"). `scripts/run_pose_levers.py dock` has no such
 flag — `--fresh` count 0 in its `--help`, against a control count of 2 for
 `--padding`, so the probe can find a flag that is there — and `grep` finds
 `--fresh` only in `scripts/run_validation_benchmark.py`. The hazard it names
-is real even though the flag is not, so freshness here is a property of the
-workspace instead: `workspaces/` does not exist in this worktree at all, so
-`workspaces/_heldout58` is created empty by the run. **Checked again at run
+is real even though the flag is not, and saying "that flag belongs to the other
+harness" reassigns the question rather than answering it. The answer:
+`workspaces/_heldout58` exists in **neither** tree — this worktree has no
+`workspaces/` directory at all, and the main checkout's holds only `A` and the
+team database — so the workspace is clean by construction on first use, and the
+run mounts this worktree in any case. **Checked again at run
 time, immediately before the dock**, because an empty-looking directory and a
 directory with one stale receptor in it read the same from a protocol. The
 one-complex provenance pass therefore uses a *separate* workspace,
@@ -469,7 +519,8 @@ false while that was open.
 * **`host_fingerprint` is not a same-machine signal.** It differs between
   `repeat` (`a89e299c98d4`) and `seed7` (`e73e868d3464`) because container
   hostnames are per-run. `root_fingerprint` (`c73b0cc1a559`),
-  `prep_path_versions` and the metric sha are the comparability evidence.
+  `prep_path_versions` and the metric sha are the comparability evidence, and
+  `baseline` carries neither of those two keys at all.
 * **`cnn_scoring: "rescore"` is inert on this path** — it is read only inside
   the GNINA branch, and `scoring_engine` is `vina` — so it cannot reorder modes
   and does not make the figure a CNN-rescored one.
