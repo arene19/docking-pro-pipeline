@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-28T14:08:14Z",
+  "generated_at": "2026-12-30T10:28:19Z",
   "product": "Arene Docking",
   "product_version": "1.0.4",
   "generated_by": "scripts/publish_validation_results.py",
   "source_of_truth": "Derived from the results.json files committed under docs/validation/ (docking_power, screening_power, reproducibility, screening_wall_clock: the newest committed copy of each, unless the publishing call named one). vinardo_consensus is the exception: that probe's raw output was never committed, so its figures are transcribed from docs/VALIDATION.md and the block says so. docs/VALIDATION.md is the prose for the same numbers.",
   "docking_power": {
-    "measured_on": "2026-12-06",
+    "measured_on": "2026-12-30",
     "set": "casf2013_core_subset20",
     "n_complexes": 20,
     "set_breadth": {
@@ -56,47 +56,57 @@
       "cnn_model": "default"
     },
     "environment": {
-      "python": "3.11.16",
+      "python": "3.11.18",
       "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.36",
       "rdkit": "2025.09.6",
       "meeko": "0.7.1",
       "vina": "1.2.7",
-      "gnina": "/usr/local/bin/gnina: error while loading shared libraries: libcudnn.so.9: cannot open shared object file: No such file ",
-      "obabel": "Open Babel 3.2.1 -- Jul 11 2026 -- 19:56:28"
+      "obabel": "Open Babel 3.2.1 -- Jul 11 2026 -- 19:56:28",
+      "meeko_mk_prepare_receptor": "/opt/venv/bin/mk_prepare_receptor.py",
+      "adfr_prepare_receptor": "/usr/local/bin/prepare_receptor",
+      "openbabel_obabel": "/opt/venv/bin/obabel",
+      "receptor_prep_preference": "meeko",
+      "pdbfixer": "1.12.0",
+      "openmm": "8.6.1"
     },
-    "wall_clock_seconds": 654.6,
+    "wall_clock_seconds": 835.2,
     "engines": {
       "vina": {
         "n_attempted": 20,
         "n_evaluated": 19,
-        "n_pass": 15,
-        "success_rate_pct": 78.9,
+        "n_pass": 10,
+        "success_rate_pct": 52.6,
         "success_rate_ci95_estimator": "Clopper-Pearson",
         "success_rate_ci95_clopper_pearson_pct": [
-          54.4,
-          93.9
+          28.9,
+          75.6
         ],
         "success_rate_ci95_wilson_pct": [
-          56.7,
-          91.5
+          31.7,
+          72.7
         ],
-        "median_rmsd_angstrom": 1.07,
-        "mean_rmsd_angstrom": 1.22,
-        "worst_rmsd_angstrom": 3.48,
+        "median_rmsd_angstrom": 1.65,
+        "mean_rmsd_angstrom": 2.82,
+        "worst_rmsd_angstrom": 7.82,
         "failed_complexes": [
           "10GS",
+          "1F8D",
           "1H23",
+          "1LOL",
+          "1PS3",
+          "1Q8T",
           "1SLN",
-          "4TMN"
+          "2BRB",
+          "2GSS"
         ],
         "errored_complexes": [],
         "no_ligand_complexes": [
           "1A30"
         ],
-        "seconds_per_complex": 31.9
+        "seconds_per_complex": 40.8
       }
     },
-    "results_dir": "docs/validation/2026-12-06/"
+    "results_dir": "docs/validation/2026-12-30/"
   },
   "screening_power": {
     "measured_on": "2026-12-26",

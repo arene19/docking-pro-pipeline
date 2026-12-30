@@ -37,11 +37,18 @@ def test_latest_json_is_well_formed_and_says_where_it_came_from(latest: dict) ->
 
 
 def test_latest_json_reports_the_published_docking_power_numbers(latest: dict) -> None:
+    """The 2026-12-30 re-measurement against the symmetry-aware RMSD metric.
+
+    Was 15/19 and 78.9 % until 2026-12-30. Every RMSD behind that figure came
+    from ``AllChem.GetBestRMS``, which superimposes the pose onto the crystal
+    ligand before measuring; PR #281 replaced it with ``rdMolAlign.CalcRMS``,
+    which moves neither molecule, and the set was re-run on the merged main.
+    """
     vina = latest["docking_power"]["engines"]["vina"]
     assert vina["n_attempted"] == 20
     assert vina["n_evaluated"] == 19
-    assert vina["n_pass"] == 15
-    assert vina["success_rate_pct"] == pytest.approx(78.9)
+    assert vina["n_pass"] == 10
+    assert vina["success_rate_pct"] == pytest.approx(52.6)
     assert latest["docking_power"]["set"] == "casf2013_core_subset20"
 
 
@@ -153,9 +160,9 @@ def test_publisher_rebuilds_latest_json_byte_for_byte_except_the_timestamp(
             "--latest-out",
             str(tmp_path / "latest.json"),
             "--from-docking-power",
-            str(DOCS / "validation" / "2026-12-06" / "default_results.json"),
+            str(DOCS / "validation" / "2026-12-30" / "default_results.json"),
             "--from-docking-power-repeat",
-            str(DOCS / "validation" / "2026-12-06" / "default_repeat_results.json"),
+            str(DOCS / "validation" / "2026-12-30" / "default_repeat_results.json"),
         ],
         capture_output=True,
         text=True,

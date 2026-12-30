@@ -290,33 +290,120 @@ than a whole target.
 
 <!-- RESULTS:BEGIN -->
 
-## Results — docking power (2026-12-06)
+## Results — docking power (2026-12-30)
 
 Command: `./scripts/run-validation-benchmark.sh --engines vina`, in a clean
 workspace. The complete records behind every number on this page — settings,
 environment, and one row per attempt — are committed alongside it in
-[`docs/validation/2026-12-06/`](validation/2026-12-06):
-`default_results.json`, `default_repeat_results.json` (the reproducibility
-re-run) and `keep_ions_results.json`, each with a `.csv` and a `summary.md`.
+[`docs/validation/2026-12-30/`](validation/2026-12-30):
+`default_results.json` and `default_repeat_results.json` (the reproducibility
+re-run), each with a `.csv` and a `summary.md`. The superseded 2026-12-06
+bundle is kept in [`docs/validation/2026-12-06/`](validation/2026-12-06) and
+still includes `keep_ions_results.json`, which has **not** been re-measured.
 A fresh run of the script writes the same files to
 `workspaces/_validation_benchmark/benchmark/<set>/`.
 Environment: Vina 1.2.7, Meeko 0.7.1, RDKit 2025.09.6, Open Babel 3.2.1,
-Python 3.11.16, Linux x86_64 (WSL2), CPU only. Wall clock 11 minutes for
-20 complexes, one engine.
+Python 3.11.18, image `docking-pro:1.0.4`, Linux x86_64 under Docker Desktop
+(WSL2 backend) on a Windows 11 host, CPU only, tree bind-mounted at `/app`.
+The long-lived `docking-pro-api` service was up and idle alongside; nothing
+else was running. Wall clock 13.9 minutes for 20 complexes, one engine
+(40.8 s per complex against 32.7 s for the 2026-12-06 run).
 
 | Engine | Evaluated | Pass (< 2 Å) | **Success rate** | Median RMSD | Mean RMSD | Best | Worst | Errors | Excluded |
 |---|---|---|---|---|---|---|---|---|---|
-| AutoDock Vina | 19/20 | 15 | **78.9 %** | 1.07 Å | 1.22 Å | 0.07 Å | 3.48 Å | 0 | 1 |
+| AutoDock Vina | 19/20 | 10 | **52.6 %** | 1.65 Å | 2.82 Å | 0.23 Å | 7.82 Å | 0 | 1 |
 | GNINA | 0/20 | 0 | **not measurable** | — | — | — | — | 19 | 1 |
 
-95 % **Clopper-Pearson** interval on Vina's 15/19: **54.4–93.9 %**. The 19
-complexes come from 13 distinct proteins, so read that interval as a lower bound
-on the uncertainty — see [Where it does worse](#where-it-does-worse).
+95 % **Clopper-Pearson** interval on Vina's 10/19: **28.9–75.6 %** (Wilson
+31.7–72.7 %). The 19 complexes come from 13 distinct proteins, so read that
+interval as a lower bound on the uncertainty — see
+[Where it does worse](#where-it-does-worse).
 
-### The 2026-12-06 pair reproduced to three decimals
+> **This figure is lower than the 78.9 % this page published until 2026-12-30,
+> and the cause is a metric fix, not a regression in the pipeline.** Every RMSD
+> behind the old figure was produced by `AllChem.GetBestRMS`, which
+> *superimposes* the pose onto the crystal ligand before measuring, so it
+> scored conformational similarity and discarded where the pose actually sat.
+> [PR #281](https://github.com/arene19/docking-pro-pipeline/pull/281) replaced
+> it with `rdMolAlign.CalcRMS`, which is symmetry-aware and moves neither
+> molecule. The section below separates that change from everything else that
+> moved in the same interval.
 
-The set was run twice on 2026-12-06, from scratch, in two separate workspaces with
-the same command. **Every one of the 19 RMSDs matched to three decimals.** That is
+### Why 52.6 % replaces 78.9 %: the change, separated
+
+Two things differed between the 2026-12-06 publication and this run: the RMSD
+metric changed, and the receptor-preparation path got stronger (ADFR's
+`prepare_receptor` is in the image now, so no receptor falls through to Open
+Babel any more). A plain before-and-after confounds them. To separate them,
+**this run's own 19 poses were re-measured under each RMSD path in turn**, which
+holds the pose fixed and varies only the measurement:
+
+| | Poses | Metric | Bond orders | Pass | **Rate** | Median | Worst |
+|---|---|---|---|---|---|---|---|
+| **A** | 2026-12-06 | `GetBestRMS` | perceived | 15/19 | **78.9 %** | 1.07 Å | 3.48 Å |
+| **B** | 2026-12-30 | `GetBestRMS` | perceived | 17/19 | **89.5 %** | 1.07 Å | 3.91 Å |
+| **C** | 2026-12-30 | `CalcRMS` | perceived | 10/19 | **52.6 %** | 1.65 Å | 7.82 Å |
+| **D** | 2026-12-30 | `CalcRMS` | template | 10/19 | **52.6 %** | 1.65 Å | 7.82 Å |
+
+Row **D** is what this page now publishes. Reading the three steps:
+
+- **A → B, the preparation path: +10.6 points.** Measured under the *old*
+  metric, this run's poses would have scored **89.5 %**, not 78.9 %. The prep
+  improvement is real and it moved the number **up**. The page's long-standing
+  caveat that 78.9 % was "a floor, measured on a weaker preparation path" was
+  therefore correct, and is now retired as measured rather than as asserted.
+- **B → C, no longer superimposing: −36.9 points.** This is the whole of the
+  drop and more. It is not a regression: it is the measurement starting to
+  count a quantity the old one threw away.
+- **C → D, assigning bond orders from the CCD template: exactly zero.** On all
+  19 complexes the template-assigned and coordinate-perceived measurements agree
+  to three decimals. PR #281 fixed two things at once — a dead template branch
+  (`Chem.AssignBondOrdersFromTemplate` does not exist; the attribute lives on
+  `AllChem`, and a bare `except Exception: pass` swallowed the `AttributeError`)
+  and the metric. **Only the metric moved any number on this set.** The dead
+  branch is still worth having fixed: every one of the 19 complexes resolves its
+  template from the CCD (`chemistry_source: ccd`), so before #281 that branch
+  could never execute for *any* published row, not merely for the one where it
+  was first noticed.
+
+**Why B ≤ C must hold, and did.** `GetBestRMS` minimises over symmetry mappings
+*and* rigid-body superposition; `CalcRMS` minimises over mappings alone. The
+first optimises over a strict superset of the second, so for a fixed pair of
+molecules `GetBestRMS ≤ CalcRMS` always. It held on all 19 rows. That is the
+check that makes this table evidence rather than arithmetic: had any row come
+back with B > C, the harness would have been wrong. Note the guarantee is only
+sound per *fixed molecule pair* — the bond-order change alters the graph and so
+the mapping set — which is exactly why the C column exists instead of comparing
+A with D directly.
+
+**What the new metric is actually catching: mis-orientation, not just
+mis-placement.** Alongside each RMSD the probe recorded the heavy-atom centroid
+separation, which no metric choice can change:
+
+| PDB | RMSD (Å) | Centroid shift (Å) | Reading |
+|---|---|---|---|
+| 1SLN | 7.82 | 3.26 | displaced *and* turned |
+| 1Q8T | 7.64 | 1.05 | nearly the right place, wrong orientation |
+| 1PS3 | 5.82 | 4.56 | genuinely displaced |
+| 2BRB | 5.66 | 3.31 | genuinely displaced |
+| 1F8D | 4.76 | 0.56 | centred almost exactly, wrong orientation |
+| 1H23 | 4.52 | 0.61 | centred almost exactly, wrong orientation |
+| 2GSS | 3.16 | 1.89 | displaced |
+| 10GS | 2.92 | 1.47 | displaced |
+| 1LOL | 2.81 | 1.76 | displaced |
+
+Three of the nine misses (1F8D, 1H23, 1Q8T) sit within ~1 Å of the crystal
+ligand's centre and are wrong by rotation. `GetBestRMS` rotated them into
+agreement and reported 1.07, 3.91 and 1.08 Å. For redocking accuracy that is
+the wrong answer: a ligand in the right pocket pointing the wrong way does not
+reproduce the crystal pose.
+
+### The 2026-12-30 pair reproduced to three decimals
+
+The set was run twice on 2026-12-30, from scratch, in two separate workspaces with
+the same command. **Every one of the 19 RMSDs matched to three decimals**, and both
+runs evaluated the same 19 complexes and failed the same 9. The 2026-12-06 pair
+cleared the same bar under the old metric. That is
 the bar a published number has to clear, and it took a fix to reach — see
 [Reproducibility](#reproducibility-and-what-had-to-be-fixed-to-get-it) below.
 
@@ -359,33 +446,47 @@ benchmark run on the GPU edition.
 
 ### Per-complex Vina results
 
-Default preparation, and the same set re-run with `--keep-ions`:
+Default preparation. The last two columns are the withdrawn 2026-12-06
+measurement and what the *same* 2026-12-30 pose scores under that withdrawn
+metric — the B column of
+[the separation above](#why-526--replaces-789--the-change-separated), which is
+how a row's move is attributed to the pose or to the metric. `prep` is the
+toolchain that typed the receptor.
 
-| PDB | Ligand | RMSD (Å) | Outcome | `--keep-ions` RMSD |
-|---|---|---|---|---|
-| 10GS | VWW | 2.93 | ❌ miss (marginal in the UI) | 2.93 |
-| 1A30 | — | — | — excluded, no HETATM ligand | — |
-| 1BCU | PRL | 0.07 | ✅ pass | 0.07 |
-| 1E66 | HUX | 0.23 | ✅ pass | 0.23 |
-| 1F8D | 9AM | 1.01 | ✅ pass | 1.02 |
-| 1GPK | HUP | 0.19 | ✅ pass | 0.19 |
-| 1H23 | E12 | 2.57 | ❌ miss (marginal in the UI) | 2.57 |
-| 1HFS | L04 | 0.88 | ✅ pass | 0.63 |
-| 1HNN | SAH | 1.13 | ✅ pass | 1.13 |
-| 1LOL | XMP | 1.17 | ✅ pass | 1.17 |
-| 1NVQ | UCN | 0.13 | ✅ pass | 0.13 |
-| 1O3F | 696 | 0.64 | ✅ pass | 0.64 |
-| 1OYT | FSN | 1.20 | ✅ pass | 1.20 |
-| 1PS3 | KIF | 1.07 | ✅ pass | 1.07 |
-| 1Q8T | Y27 | 1.06 | ✅ pass | 1.06 |
-| 1SLN | 8MI | 2.13 | ❌ miss (marginal in the UI) | 2.12 |
-| 1YC1 | 4BC | 0.37 | ✅ pass | 0.37 |
-| 2BRB | PFQ | 1.18 | ✅ pass | 1.18 |
-| 2GSS | EAA | 1.84 | ✅ pass | 1.84 |
-| 4TMN | 0PK | 3.48 | ❌ fail | 3.31 |
+| PDB | Ligand | RMSD (Å) | Outcome | Prep | 2026-12-06 (withdrawn) | Same pose, withdrawn metric |
+|---|---|---|---|---|---|---|
+| 10GS | VWW | 2.92 | ❌ miss (marginal in the UI) | Meeko | 2.93 | 1.88 |
+| 1A30 | — | — | — excluded, no HETATM ligand | — | — | — |
+| 1BCU | PRL | 0.50 | ✅ pass | Meeko | 0.07 | 0.07 |
+| 1E66 | HUX | 0.57 | ✅ pass | ADFR | 0.23 | 0.23 |
+| 1F8D | 9AM | 4.76 | ❌ fail | Meeko | 1.01 | 1.07 |
+| 1GPK | HUP | 0.35 | ✅ pass | ADFR | 0.19 | 0.19 |
+| 1H23 | E12 | 4.52 | ❌ fail | ADFR | 2.57 | 3.91 |
+| 1HFS | L04 | 1.29 | ✅ pass | Meeko | 0.88 | 1.21 |
+| 1HNN | SAH | 1.24 | ✅ pass | ADFR | 1.13 | 1.13 |
+| 1LOL | XMP | 2.81 | ❌ miss (marginal in the UI) | Meeko | 1.17 | 1.20 |
+| 1NVQ | UCN | 0.23 | ✅ pass | Meeko | 0.13 | 0.13 |
+| 1O3F | 696 | 1.34 | ✅ pass | Meeko | 0.64 | 0.59 |
+| 1OYT | FSN | 1.65 | ✅ pass | Meeko | 1.20 | 1.20 |
+| 1PS3 | KIF | 5.82 | ❌ fail | Meeko | 1.07 | 1.06 |
+| 1Q8T | Y27 | 7.64 | ❌ fail | Meeko | 1.06 | 1.08 |
+| 1SLN | 8MI | 7.82 | ❌ fail | Meeko | 2.13 | 2.02 |
+| 1YC1 | 4BC | 0.48 | ✅ pass | Meeko | 0.37 | 0.34 |
+| 2BRB | PFQ | 5.66 | ❌ fail | Meeko | 1.18 | 0.98 |
+| 2GSS | EAA | 3.16 | ❌ fail | Meeko | 1.84 | 1.84 |
+| 4TMN | 0PK | 0.81 | ✅ pass | Meeko | 3.48 | 0.70 |
 
 "Marginal" is the app's own UI label for 2–3 Å. **This page counts marginal as
 a miss**: the criterion is < 2.0 Å and nothing else.
+
+**Six complexes crossed from pass to miss and one crossed the other way.**
+1F8D, 1LOL, 1PS3, 1Q8T, 2BRB and 2GSS were passes and are not; **4TMN was the
+set's worst pose at 3.48 Å and is now a pass at 0.81 Å**. The last column says
+which is which: 4TMN scores 0.70 Å under the *withdrawn* metric too, so its
+pose genuinely changed — a de-superimposing metric cannot lower a number — and
+the change belongs to the preparation path, not to #281. The same reading
+applies to 10GS, which barely moved (2.93 → 2.92) but whose pose did change:
+under the withdrawn metric this run's 10GS pose scores 1.88 Å, a pass.
 
 **1A30 was excluded, not failed.** Its inhibitor is a tripeptide deposited as
 a polymer chain (chain C, ATOM records), not as a HETATM residue, so the
@@ -395,9 +496,17 @@ blind spot of that heuristic.
 
 ### Keeping ions does not rescue the metalloproteins
 
-`--keep-ions` gives **the same 78.9 %** (15/19). It changed only the four
-receptors that actually contain metal (1F8D, 1HFS, 1SLN, 4TMN), and of the
-two that missed, neither crossed the line:
+**Measured on 2026-12-06 under the withdrawn metric, and NOT re-measured.**
+Everything in this subsection is a statement about the 2026-12-06 run; the
+`--keep-ions` arm has not been run again under `CalcRMS`, so no figure here
+is comparable with the 52.6 % above. It is kept because the conclusion it
+reached — that ion handling is not the explanation for the metalloprotein
+misses — was about which receptors changed at all, which the metric does not
+affect.
+
+On 2026-12-06, `--keep-ions` gave **the same 78.9 %** (15/19). It changed only
+the four receptors that actually contain metal (1F8D, 1HFS, 1SLN, 4TMN), and of
+the two that missed, neither crossed the line:
 
 - 4TMN (1 Zn + 4 Ca): 3.48 Å → 3.31 Å, still a fail
 - 1SLN (2 Zn + 3 Ca): 2.13 Å → 2.12 Å, still a miss
@@ -449,38 +558,58 @@ a published number always comes from a cleared workspace.
 
 ### Where it does worse
 
-- **Four of nineteen complexes did not recover the crystal pose**: 4TMN
-  (3.48 Å), 10GS (2.93 Å), 1H23 (2.57 Å) and 1SLN (2.13 Å). Three of the four
+- **Nine of nineteen complexes did not recover the crystal pose**: 1SLN
+  (7.82 Å), 1Q8T (7.64 Å), 1PS3 (5.82 Å), 2BRB (5.66 Å), 1F8D (4.76 Å), 1H23
+  (4.52 Å), 2GSS (3.16 Å), 10GS (2.92 Å) and 1LOL (2.81 Å). Two of the nine
   land in 2–3 Å, which the UI labels "marginal" — close enough to look
   plausible on screen and still wrong by the standard criterion. **A user
-  cannot tell a 2.6 Å pose from a 1.2 Å pose by its score.**
-- **Ion handling does not explain the two metalloprotein misses** (see above).
-  We do not have an explanation for them, or for 10GS and 1H23. 1H23 has no
-  metal at all — its heteroatoms are the ligand plus N-acetylglucosamine
-  glycosylation.
-- **Meeko receptor preparation failed on 5 of 19 receptors** (1BCU, 1E66,
-  1GPK, 1H23, 1HNN), which fell back to the lowest-fidelity OpenBabel typing
-  (the "🟠 OpenBabel" prep badge). The failures were 8 RDKit
-  `AtomValenceException`s and 2 "no template matched for residue" errors,
-  all after PDBFixer prep. One of the four pose failures (1H23) is among
-  them; with n = 1 that is an observation, not a demonstrated cause.
-- **The ADFR middle tier was not installed in the image when these numbers
-  were measured.** `prepare_receptor` exited 127 ("No such file or directory")
-  on every attempt, so there was no second-chance toolchain: each Meeko
-  failure went straight to OpenBabel. The code is written for a three-tier
-  Meeko → ADFR → OpenBabel fallback and the image of 2026-12-06 had two of the
-  three.
+  cannot tell a 2.6 Å pose from a 1.2 Å pose by its score**, and until
+  2026-12-30 this page could not tell a mis-oriented pose from a correct one
+  either.
+- **Three of the nine are in the right place and pointing the wrong way**:
+  1F8D, 1H23 and 1Q8T sit within ~1 Å of the crystal ligand's centroid (0.56,
+  0.61 and 1.05 Å) and are wrong by rotation. This class of failure was
+  invisible before #281, because superimposing the pose first removes exactly
+  the error that defines it.
+- **Ion handling does not explain the metalloprotein misses** — on the
+  2026-12-06 measurement, which is the only one that ran the `--keep-ions` arm
+  (see above). That arm has not been re-run under the current metric, and
+  2026-12-30 changes which complexes need explaining: 4TMN, a metalloprotein,
+  is now a pass, while 1SLN is now the set's worst pose at 7.82 Å. We do not
+  have an explanation for the nine. 1H23 has no metal at all — its heteroatoms
+  are the ligand plus N-acetylglucosamine glycosylation.
+- **Meeko receptor preparation failed on 4 of 19 receptors on 2026-12-30**
+  (1E66, 1GPK, 1H23, 1HNN), and every one of them was caught by ADFR's
+  `prepare_receptor` rather than falling through to Open Babel. **No receptor
+  in this run was typed by Open Babel**: the split was **15 Meeko, 4 ADFR, 0
+  Open Babel**, recorded per complex in `receptor_prep_tool`, and all 19
+  receptors were protonated by PDBFixer. On 2026-12-06 *five* receptors failed
+  Meeko (1BCU, 1E66, 1GPK, 1H23, 1HNN) and all five fell to the lowest-fidelity
+  OpenBabel typing (the "🟠 OpenBabel" prep badge), because the middle tier was
+  not installed — see the next bullet. 1BCU now succeeds with Meeko, which is
+  the one prep difference beyond the tier change. The original failures were
+  8 RDKit `AtomValenceException`s and 2 "no template matched for residue"
+  errors, all after PDBFixer prep. One of the nine pose failures (1H23) is
+  among them; with n = 1 that is an observation, not a demonstrated cause, and
+  1H23 missed under both preparation paths.
+- **The ADFR middle tier was missing when the 2026-12-06 numbers were
+  measured, and this caveat is now retired.** Back then `prepare_receptor`
+  exited 127 ("No such file or directory") on every attempt, so there was no
+  second-chance toolchain: each Meeko failure went straight to OpenBabel. The
+  code is written for a three-tier Meeko → ADFR → OpenBabel fallback and the
+  image of 2026-12-06 had two of the three.
 
-  **This has since changed.** `prepare_receptor` is present in the current
-  image and was exercised for real by the screening run of 2026-12-26, which
-  prepared carbonic anhydrase II with it after Meeko refused the mercury. So
-  the five receptors that fell back to OpenBabel above would now get ADFR
-  instead, and **the 2026-12-06 docking-power figures were measured on a
-  weaker preparation path than the product now ships.** They have not been
-  re-measured against the current image. Until they are, treat 78.9 % as a
-  floor on this set rather than as the current number — it is the one we
-  measured, and we would rather publish a stale measurement labelled as stale
-  than an estimate of what a re-run might give.
+  **This page used to say "treat 78.9 % as a floor on this set rather than as
+  the current number", because the figure was measured on a weaker preparation
+  path than the product ships. That has now been measured instead of
+  asserted, and the caveat was right:** re-measured on the current image under
+  the *old* metric, this set scores **89.5 %**, not 78.9 % — the B row of
+  [the separation above](#why-526--replaces-789--the-change-separated). The
+  preparation path was worth +10.6 points. The published figure fell anyway,
+  to 52.6 %, because the metric changed at the same time and cost more than the
+  preparation gained. **Do not read 52.6 % as a floor of the same kind.** It is
+  measured on the shipped preparation path, and the only reason to expect it to
+  move is new work on pose accuracy, not a known-stale input.
 - **No missing-residue loops were rebuilt on this set** (0 gaps), so the
   loop-modelling path is exercised by unit tests but **not** measured here.
   7 implausible terminal OXT placements were corrected.
@@ -490,9 +619,10 @@ a published number always comes from a cleared workspace.
   (cross-docking), or into a predicted pocket, is materially harder and is
   not measured here.
 - **n = 19 is small, and it is 13 proteins, not 19.** The 95 %
-  **Clopper-Pearson** ("exact") interval on 15/19 is **54.4–93.9 %**; the
-  Wilson score interval, for anyone recomputing with it, is 56.7–91.5 %. An
-  earlier version of this page printed "roughly 56–93 %", which is neither: it
+  **Clopper-Pearson** ("exact") interval on 10/19 is **28.9–75.6 %**; the
+  Wilson score interval, for anyone recomputing with it, is 31.7–72.7 %. (On
+  the withdrawn 15/19 those intervals were 54.4–93.9 % and 56.7–91.5 %.) An
+  earlier version of this page printed "roughly 56–93 %", which was neither: it
   took Wilson's lower bound and Clopper-Pearson's upper, and so was narrower
   than the exact interval at both ends. Both intervals assume 19 independent
   trials, and these are not: the 19 come from **13 distinct proteins**, five of
@@ -500,10 +630,13 @@ a published number always comes from a cleared workspace.
   Complexes of one protein share its pocket and its preparation, so the real
   uncertainty is wider than either interval says. Clopper-Pearson's extra width
   over Wilson is the discreteness of the binomial, **not** an allowance for that
-  clustering, and should not be read as one. Treat 78.9 % as "Vina self-docking
-  works on this app's pipeline, on these 13 proteins", not as a precise figure
-  and not as a rate for proteins outside the set, and do not compare it with a
-  published CASF number computed on 195 or 285 complexes.
+  clustering, and should not be read as one. Treat 52.6 % as "Vina self-docking
+  recovers the crystal pose on about half of these 13 proteins in this app's
+  pipeline", not as a precise figure and not as a rate for proteins outside the
+  set, and do not compare it with a published CASF number computed on 195 or
+  285 complexes. **The interval is wide enough to contain the 70 % release
+  floor** (see [What each gate actually checks](#what-each-gate-actually-checks)):
+  the measurement does not rule the floor out, it simply no longer meets it.
 
 
 ## Results — screening power (2026-12-26)
@@ -880,8 +1013,8 @@ be quoted as a published number.
 
 | Gate | Fails when |
 |---|---|
-| `redocking.vina.success_rate` | Below 70 % (measured 78.9 %) — full set only |
-| `redocking.vina.median_rmsd` | Above 1.6 Å (measured 1.07 Å) — full set only |
+| `redocking.vina.success_rate` | Below 70 % — **the 2026-12-30 measurement of 52.6 % does not meet this floor; see the note below** — full set only |
+| `redocking.vina.median_rmsd` | Above 1.6 Å — **the 2026-12-30 measurement of 1.65 Å does not meet this floor either** — full set only |
 | `redocking.vina.evaluated_fraction` | Fewer than 90 % of complexes produce an RMSD — full set only |
 | `redocking.vina.accuracy` | Reports *skipped* on a run of fewer than 20 complexes: on a handful the figures are too coarse to carry a floor |
 | `redocking.determinism.rmsd_drift` | **Any** complex differs between two runs at three decimals |
@@ -896,6 +1029,25 @@ be quoted as a published number.
 The gate is itself tested, including that it fails: `tests/test_release_gate.py`
 feeds it below-floor results and injected RMSD drift and asserts a non-zero
 exit. A gate nobody has seen fail is not a gate.
+
+> **Two redocking floors are currently not met, deliberately.** The 2026-12-30
+> re-measurement gives 52.6 % against a 70 % success-rate floor and a median
+> RMSD of 1.65 Å against a 1.6 Å ceiling. **Both floors are unchanged.** Lowering
+> a floor to accommodate a new measurement is a decision with a date and a
+> reason, not a number edit, and the decision taken on 2026-12-30 was to leave
+> them failing rather than to re-floor. So a full-set benchmark run through
+> `scripts/check_release_gates.py` now reports a failure, which is the intended
+> behaviour and the point at which a human sees it.
+>
+> This does **not** turn `scripts/merge-check.sh` red. `check_release_gates.py`
+> takes a run's own results as input rather than reading
+> [`latest.json`](validation/latest.json), and the suite's release-gate tests
+> exercise the gate's *logic* against synthetic payloads. The failure appears
+> only when someone runs the gate against a real full-set benchmark.
+>
+> Note the floors are not *excluded* by the measurement: 70 % sits inside the
+> 95 % Clopper-Pearson interval 28.9–75.6 %, near its top. The failure is
+> against the point estimate.
 
 ## Not yet measured
 
