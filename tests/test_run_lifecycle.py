@@ -244,6 +244,97 @@ def test_rmsd_validation_reads_the_target_it_is_looping_over(station) -> None:
     assert calls[0]["native_resnum"] == 501
 
 
+def test_product_path_passes_a_bond_order_template(station) -> None:
+    """The product path passed no ``ref_smiles``, so it could not use the template branch.
+
+    ``calculate_docking_rmsd`` takes a reference SMILES to assign bond orders
+    onto both the crystal residue and the docked pose. The validation path
+    passed one; this path did not, so it fell back to perceiving bond orders
+    from coordinates -- which fails outright on some crystal ligands. 1GPK
+    reported no RMSD at all here while the validation path measured 0.314 A.
+
+    Both directions are asserted: a resolved template must reach the call, and
+    an unresolvable one must still leave the call happening with None, so this
+    cannot pass by always handing back a SMILES.
+    """
+    station_id, tmp_path = station
+    receptors = (
+        "receptors:\n  TargetA:\n    active: true\n    pdb_id: '6WV3'\n    chain: A\n"
+        "    native_ligand_resname: LIG\n"
+        "    native_ligand_chain: B\n"
+        "    native_ligand_resnum: 501\n"
+    )
+    config_path = _seed_run_station(station_id, tmp_path, receptors=receptors)
+    root = tmp_path / "workspaces" / station_id
+    pose = root / "results" / "docked_poses" / "TargetA" / "lig_one_ref_docked.pdbqt"
+    pose.parent.mkdir(parents=True, exist_ok=True)
+    pose.write_text("REMARK pose\n", encoding="utf-8")
+    screening = pd.DataFrame(
+        [{"ligand_name": "lig_one_ref", "best_affinity": -8.0, "docked_pdbqt": str(pose)}]
+    )
+
+    def run_once(chemistry):
+        calls: list[dict] = []
+        asked: list[tuple] = []
+
+        def fake_rmsd(*args, **kwargs):
+            calls.append(kwargs)
+            return 1.25
+
+        def fake_chemistry(pdb_path, resname, chain, resnum, **kwargs):
+            asked.append((resname, chain, resnum))
+            return chemistry
+
+        with patch(
+            "docking_pro.pipeline.orchestrator.virtual_screening",
+            return_value=screening.copy(),
+        ), patch(
+            "docking_pro.pipeline.orchestrator.resolve_docking_box",
+            return_value={"center": [11.0, 10.0, 10.0], "size": [20.0, 20.0, 20.0]},
+        ), patch(
+            "docking_pro.pipeline.orchestrator._prepare_receptor_conformer",
+            return_value=(
+                root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt",
+                root / "proteins" / "raw" / "6WV3.pdb",
+                root / "proteins" / "raw" / "6WV3.pdb",
+                ReceptorPrepResult(
+                    pdbqt_path=str(root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt"),
+                    tool="openbabel",
+                ),
+            ),
+        ), patch(
+            "docking_pro.pipeline.orchestrator.calculate_docking_rmsd", side_effect=fake_rmsd
+        ), patch(
+            "docking_pro.validation.receptor_validation.resolve_native_ligand_chemistry",
+            side_effect=fake_chemistry,
+        ), patch(
+            "docking_pro.pipeline.orchestrator.compute_admet_profile",
+            return_value=pd.DataFrame(),
+        ), patch(
+            "docking_pro.pipeline.orchestrator.plot_binding_affinities"
+        ), patch(
+            "docking_pro.pipeline.orchestrator.generate_interaction_heatmap"
+        ):
+            orch.run_pipeline(config_path=config_path, enable_flexible=False)
+        return calls, asked
+
+    calls, asked = run_once(("CCO", "ccd"))
+    assert calls, "calculate_docking_rmsd was never reached"
+    assert "ref_smiles" in calls[0], (
+        "the product path passed no ref_smiles at all, so the template branch "
+        "of calculate_docking_rmsd can never run from a real docking run"
+    )
+    assert calls[0]["ref_smiles"] == "CCO"
+    assert asked == [("LIG", "B", 501)], (
+        f"the native residue was not the one looked up: {asked}"
+    )
+
+    calls, asked = run_once((None, "ccd_mismatch"))
+    assert calls, "an unresolvable template must not stop the RMSD call"
+    assert calls[0]["ref_smiles"] is None
+    assert calls[0]["native_chain"] == "B"
+
+
 def test_orchestrator_has_no_undefined_receptor_info() -> None:
     """Guard against the name coming back: `receptor_info` is not a module name."""
     source = Path(orch.__file__).read_text(encoding="utf-8")

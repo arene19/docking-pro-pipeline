@@ -684,6 +684,58 @@ def run_pipeline(
         release_lock(owner=owner)
 
 
+def _resolve_native_template(
+    raw_pdb: Path,
+    native_res: str,
+    target_info: dict,
+    library_ligands: dict | None,
+) -> str | None:
+    """Resolve the native ligand's SMILES for use as an RMSD bond-order template.
+
+    ``calculate_docking_rmsd`` takes ``ref_smiles`` to assign bond orders onto
+    both the crystal residue and the docked pose. Without it the function has to
+    perceive bond orders from coordinates alone, which fails outright on some
+    crystal ligands: 1GPK reported no RMSD at all from this path while the
+    validation path, which does pass a template, measured 0.314 A.
+
+    Returns None whenever the chemistry cannot be resolved, which leaves the
+    caller exactly where it was rather than making the RMSD worse. Resolution is
+    CCD (disk cache, then a bounded RCSB fetch that never raises) -> matching
+    library SMILES -> None.
+    """
+    chain = target_info.get("native_ligand_chain")
+    resnum = target_info.get("native_ligand_resnum")
+    if chain in (None, "") or resnum in (None, ""):
+        return None
+    try:
+        # Local import: receptor_validation imports this module inside a
+        # function, so a module-level import here would close the cycle.
+        from docking_pro.validation.receptor_validation import (
+            resolve_native_ligand_chemistry,
+        )
+
+        smiles, source = resolve_native_ligand_chemistry(
+            raw_pdb,
+            native_res,
+            str(chain),
+            int(resnum),
+            library_ligands=library_ligands,
+        )
+    except Exception as exc:
+        logger.warning(
+            "native-ligand chemistry lookup failed for %s: %s", native_res, exc
+        )
+        return None
+    if not smiles:
+        logger.warning(
+            "no bond-order template for native ligand %s (chemistry source: %s); "
+            "RMSD falls back to perceived bond orders and may be unavailable",
+            native_res,
+            source,
+        )
+    return smiles
+
+
 def _run_pipeline_locked(
     config_path: str | Path | None,
     enable_plip: bool,
@@ -1646,6 +1698,10 @@ def _run_pipeline_locked(
             df_target = screening_results.get(target_name)
             if df_target is None or df_target.empty:
                 continue
+            # Resolved at most once per target, and only if a reference ligand
+            # is actually reached, so a target with none costs no CCD lookup.
+            native_template: str | None = None
+            native_template_resolved = False
             for _, row in df_target.iterrows():
                 ligand_name = str(row.get("ligand_name", ""))
                 ligand_info = ligand_dict.get(ligand_name, {})
@@ -1660,7 +1716,12 @@ def _run_pipeline_locked(
                 docked_file = row.get("docked_pdbqt", "")
                 if docked_file and Path(docked_file).exists():
                     try:
-                        rmsd = calculate_docking_rmsd(str(docked_file), str(raw_pdb), native_res, native_chain=target_info.get("native_ligand_chain"), native_resnum=target_info.get("native_ligand_resnum"))
+                        if not native_template_resolved:
+                            native_template_resolved = True
+                            native_template = _resolve_native_template(
+                                raw_pdb, native_res, target_info, ligand_dict
+                            )
+                        rmsd = calculate_docking_rmsd(str(docked_file), str(raw_pdb), native_res, ref_smiles=native_template, native_chain=target_info.get("native_ligand_chain"), native_resnum=target_info.get("native_ligand_resnum"))
                         if rmsd is not None:
                             rmsd_results[f"{target_name}_{ligand_name}"] = rmsd
                     except PipelineCancelledError:
