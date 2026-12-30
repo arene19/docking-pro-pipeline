@@ -85,6 +85,12 @@ def main() -> int:
         n_b = sum(1 for k in common if B[k][0])
         print(f"--- {policy}: {name_a} vs {name_b} ---")
         print(f"  paired complexes   : {len(common)}")
+        if not common:
+            raise SystemExit(
+                f"{policy}: the two arms share no complex, so there is no paired "
+                f"comparison to make. Refusing rather than reporting 0 discordant "
+                f"pairs, which is what no data and perfect agreement look like alike."
+            )
         print(f"  {name_a} -> {name_b}    : {n_a}/{len(common)} -> {n_b}/{len(common)}"
               f"  ({100*n_a/len(common):.1f} % -> {100*n_b/len(common):.1f} %)")
         print(f"  pass -> fail       : {len(pass_fail)} {pass_fail}")

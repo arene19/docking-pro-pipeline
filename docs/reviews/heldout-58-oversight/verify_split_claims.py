@@ -52,6 +52,27 @@ def main() -> int:
 
     st = json.loads(Path(a.set_file).read_text(encoding="utf-8"))
     sp = json.loads(Path(a.split_file).read_text(encoding="utf-8"))
+
+    # A floor before any per-claim check runs. Without it an empty or
+    # wrong-shaped file reported some checks "ok" vacuously - "no held-out
+    # system carries two complexes: {}" is true of a set with no complexes in
+    # it - and then died on a KeyError partway through, leaving a half-written
+    # verdict on screen. Every key the checks below read is required here, by
+    # name, so a schema mismatch says so instead of being discovered one claim
+    # at a time.
+    required_set = ["complexes"]
+    required_split = ["held_out", "tuning", "held_out_systems",
+                      "tuning_systems", "stratification_check"]
+    missing = ([f"{a.set_file}:{k}" for k in required_set if not st.get(k)]
+               + [f"{a.split_file}:{k}" for k in required_split if not sp.get(k)])
+    if missing:
+        raise SystemExit(
+            "Refusing before any check runs - missing or empty: "
+            + ", ".join(missing)
+            + ". An empty collection makes several of the checks below true "
+              "vacuously, so a partial pass here would be worse than no run."
+        )
+
     by = {c["pdb_id"].upper(): c for c in st["complexes"]}
     held = [p.upper() for p in sp["held_out"]]
     tune = [p.upper() for p in sp["tuning"]]

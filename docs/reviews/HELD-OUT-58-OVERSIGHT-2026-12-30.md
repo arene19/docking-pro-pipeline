@@ -647,6 +647,42 @@ is whether the expected answer at the chosen point differs from the broken answe
 not location. My near-miss and their working test are the same two points in opposite roles,
 and only the margin tells them apart.
 
+### The same vacuous-pass defect in this review's own Part 2d instrument, found before the run
+
+`heldout-run` reported on 2026-12-30 that `seal_held_out.py` guarded both of its gate checks
+with `if probe_ids:`, so an arm file carrying no `pdb_ids` sealed the subset at rc 0 in
+silence. Confirmed structurally at the pre-fix commit: `probe_ids` comes from
+`arm.get("pdb_ids")`, both checks sit behind that guard, and the status is written
+unconditionally between them. Rather than agree, the same question was asked of this review's
+own four scripts, by feeding each a degenerate payload. One of them had it, and it was the
+one Part 2d depends on.
+
+```
+independent_scorer.py   on a payload with no rows : rc 0, printed {"_settings": null,
+                                                    "_environment": null, "_stated_summary": null}
+paired_arm_comparison.py                          : rc 1, ZeroDivisionError
+verify_split_claims.py                            : rc 1, after printing one check "ok" vacuously
+```
+
+**It was not a hypothetical, which is the part worth stating plainly.** `independent_scorer.py`
+reads rows from `payload["outcomes"]`, the shape `benchmark_redocking` writes. A `pose_levers`
+arm file keys its rows **`runs`**. The held-out arm lands as `heldout58_arm.json`, a levers
+payload — so pointing this scorer at the **correct** file, on the day the one-shot run
+completed, would have printed three nulls and exited 0. "It ran, rc 0" is what Part 2d would
+have looked like. The defect needed no mistake to fire; it needed the task to proceed as
+planned.
+
+Fixed in all three, by refusing rather than reporting: the scorer names both the key it looked
+for and the keys the file actually has, and points at `score_arm_policies.py` for arm
+payloads; `verify_split_claims.py` takes a floor naming every key its checks read, before any
+check runs, because *"no held-out system carries two complexes: {}"* is true of a set with no
+complexes in it; `paired_arm_comparison.py` refuses on zero shared complexes rather than
+dividing by zero, since no data and perfect agreement both present as nought discordant pairs.
+
+Each shown able to fail **and** able to pass, the second half being the one a repair usually
+skips — on the real inputs all three still reproduce what Part 2 reports: 52.6 % at 10 of 19,
+`FAILURES: 0`, and 35 paired complexes at p = 0.0625 for `vina_top` with 1.0000 for oracle.
+
 ### A sweep of this note for its own stale claims, including the run of it that was dead
 
 Run because `heldout-run` corrected a message on 2026-12-30 and left the false sentence

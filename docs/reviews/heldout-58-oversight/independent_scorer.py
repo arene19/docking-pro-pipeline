@@ -80,6 +80,19 @@ def wilson(passed: int, total: int, z: float = 1.959963985) -> tuple[float, floa
 def score(path: Path, restrict: set[str] | None = None) -> dict:
     payload = json.loads(path.read_text(encoding="utf-8"))
     rows = payload.get("outcomes") or []
+    if not rows:
+        # Fed a payload with no "outcomes", this used to print three nulls and
+        # exit 0 - a vacuous pass on the instrument Part 2d depends on. It is
+        # not a hypothetical: a `pose_levers` arm file keys its rows "runs",
+        # not "outcomes", so pointing this at the CORRECT held-out arm file
+        # produced a clean-looking empty report. Refuse, and name both sides.
+        raise SystemExit(
+            f"{path}: no 'outcomes' rows to score. Top-level keys present: "
+            f"{sorted(payload)}. If this is a pose_levers arm payload (rows "
+            f"under 'runs'), score it with score_arm_policies.py; this script "
+            f"reads benchmark_redocking output. Refusing to report a rate "
+            f"computed over nothing."
+        )
     out: dict = {}
     engines = sorted({str(r.get("engine")) for r in rows if r.get("engine")})
     for engine in engines:
