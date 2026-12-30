@@ -41,6 +41,35 @@ RMSD calls reachable in it (`["CalcRMS"]`, source `57aaeae3016f`). A re-measured
 arm also keeps what it replaced — every pose carries
 `rmsd_angstrom_before_remeasure` — so nothing was overwritten in place.
 
+**What `rmsd_metric` does not establish.** It is derived from the function's
+source text, so it names the RMSD calls *present and reachable*, not the branch
+that *ran*. `calculate_docking_rmsd` takes the SMILES-template branch whenever
+`ref_smiles` is truthy and, if `AssignBondOrdersFromTemplate` raises, logs a
+warning and falls back to the perceived-bond-order pair — so a template that
+silently failed and a template that changed nothing look identical in the output.
+That hazard sits on per-mode RMSDs, which is exactly the quantity both levers
+re-rank, so it was measured rather than noted:
+
+* `native_smiles` is non-None on **36 of 36** complexes, so the template branch
+  was entered for every one. The one complex with a blank
+  `ligand_chemistry_source` is `1Q8U`, which errors and contributes no RMSD to
+  any policy.
+* Every pose was re-measured twice on the host, once with the template and once
+  with `ref_smiles=None`. The template changes **0 of 296 RMSDs**, and the
+  with-template pass reproduces the stored column on **36 of 36** complexes.
+  So whether the assignment succeeded or fell back **cannot** move a figure here.
+  This extends #294's `C == D` finding from the 19 published complexes to all 36,
+  which closes it for the 17 that had no bond-order evidence either way.
+* Controls, all three failing in the right direction: perturbing one stored value
+  by 0.001 makes the equality test report False; comparing a pass against itself
+  shifted by 0.001 makes the change-counter report 9 of 9; and 10GS against
+  1BCU's column compares unequal.
+* **The warning count is not part of this evidence.** A Python logging handler
+  captured zero warnings, but RDKit's own messages do not route through Python
+  logging — the *"More than one matching pattern found"* lines appeared on stderr
+  and the handler caught none of them. A fallback is ruled out by the RMSDs being
+  identical, not by the silence.
+
 **Controls run before any of these numbers were believed:**
 
 * **The stored ensemble is the one the 2026-12-28 run measured, and it is the
@@ -57,20 +86,36 @@ arm also keeps what it replaced — every pose carries
   now) — so the comparison is not vacuous. Scoring the committed snapshot with
   the shipped `score_policy` re-derives **82.9 % (29/35)** top-1 and **94.3 %
   (33/35)** oracle, the figures section 4.1 reports.
-* **One column was inherited in a different state, and it did not survive.** The
-  committed December snapshot has `receptor_clash` undecided on **all 296**
-  poses; the workspace copy had it decided on **107**, so somebody re-ran part of
-  that pass after the snapshot was committed. Validity was re-run here in full,
-  on every pose of every complex, so neither state is carried into any number
-  below. It is recorded because the two files differ and a reader comparing them
-  would otherwise have to guess why.
+* **`receptor_clash` was undecided everywhere it was inherited from.** The
+  committed December snapshot has it `None` on **all 296** poses and lists it as
+  skipped on all 296, note *"no receptor structure available"*; the December
+  workspace this run copied its ensemble from reads the same way, **0 decided /
+  296 undecided**, with `internal_clash` decided on 296 through the same accessor
+  as the control. Validity was re-run here in full, so the inherited state enters
+  no number below either way.
+
+  **A retracted claim, kept because it was published and because the mechanism is
+  worth knowing.** An earlier version of this page reported the workspace copy as
+  having `receptor_clash` decided on **107** of 296, and inferred from the
+  difference that another session had re-run part of that pass. Both halves were
+  wrong. The 107 was read from this run's own output file *while this run's
+  validity pass was still writing it* — a partially-written intermediate, not a
+  state any session left behind. The file now reads 296 decided, the December
+  original reads 0 decided, and no reading of 107 survives anywhere. Two other
+  sessions independently failed to reproduce it, which is what prompted the
+  re-check. **A mid-run read of a file being written is not an observation about
+  the tree, and an agent inferred from one is not an agent.**
 * **The re-measurement path agrees with the production path.** Re-measuring the
   freshly-docked `repeat` arm — whose RMSDs the production path had just
   computed — must change nothing, and the count is reported in `repeat_arm.json`.
 * **The two legs that never ran in December ran now.** The Vinardo rescore
-  scored **36/36 complexes** (it scored zero in December). `receptor_clash` —
+  scored **36/36 complexes** (it scored zero in December) — but **290 of 296
+  poses**, not all of them, and **295 of 301** on `seed7`. The arm files record
+  `rescore_complexes_skipped: []`, which is true per complex and points no reader
+  at the per-pose gap; the six unscored poses per arm are listed and accounted
+  for under *Consensus rescoring* below. `receptor_clash` —
   the one validity check that needs a receptor, and the one that was silently
-  disabled — went from **189 of 296 poses undecided** to **0 undecided**.
+  disabled — went from **all 296 poses undecided** to **0 undecided**.
 * **The reference ligand is the one the run measured against.** `run_arm` passed
   `discover_native_ligand`'s residue number to the RMSD call and never stored
   it, so a re-measurement could have silently scored against a different copy of
@@ -300,6 +345,34 @@ Which complexes changed verdict:
 | `3UTU` | 9 | 5.28 (1) | 4.37 (2) | 5.28 (1) | 5.28 (1) | 5.28 (1) | 0.78 (3) | 4.50 | - |
 | `4TMN` | 9 | 9.20 (1) | 9.20 (1) | 9.20 (1) | 9.20 (1) | 9.20 (1) | 4.11 (6) | 5.09 | 4,5,7 |
 
+## Each lever is shown to move something, so the null is a null
+
+A negative result has a failure mode a positive one does not: **"the lever had no
+effect" and "the harness never applied the lever" produce the same table.** Every
+figure above would look exactly as it does if `consensus` had silently returned
+`vina_top`'s pick. So each lever is shown here to change something it is supposed
+to change, independently of whether it changed a verdict.
+
+| Lever | Picks moved vs `vina_top` | Verdicts flipped | Net |
+|---|---|---|---|
+| `vinardo_top` | **13 of 35** complexes (`baseline`, `repeat` and `seed7` alike) | 4 (6 on `seed7`) | **−2** |
+| `consensus` | **6 of 35** on `baseline`/`repeat`, **5** on `seed7` | 2 | **+0** / **−2** |
+| `valid_consensus` | same 6 / 5 | 2 | **+0** / **−2** |
+| `valid_vina_top` | **0** | 0 | **+0** |
+
+So `vinardo_top` and `consensus` are live: the Vinardo scores exist, they re-rank,
+and `consensus` is demonstrably a different policy whose net of zero is a real
+cancellation — 1H23 gained against 2XDL lost — rather than a lever that never ran.
+
+**`valid_vina_top` moving nothing needs the extra step**, because zero picks moved
+is also what an unapplied filter looks like. The filter is reaching the scorer:
+it decides on every pose, **rejects 20** of `baseline`'s, and the reason none of
+those rejections reaches a top-1 pick is `select_pose`'s all-invalid fallback.
+Scored **without** that fallback the figure moves to **16/34 = 47.1 %**, because
+1GPK then yields no pose at all — a different number from the same filter data,
+which is what shows the data is live. The filter's only contact with a top-ranked
+pose is to reject 1GPK mode 1 at 0.352 Å, and the fallback hands it straight back.
+
 ## Why each lever fails, with the mechanism rather than the null
 
 ### Consensus rescoring: Vinardo is not a better judge, and sometimes an inverted one
@@ -328,7 +401,7 @@ than fixing it.
 **Some poses have no Vinardo score at all, and that is a real defect in the
 lever as implemented.** Vina refuses them with *"The ligand is outside the grid
 box"*, because the rescore re-uses the docking box and those poses sit partly
-outside it: seven poses across five complexes on `baseline` and `repeat` (1BCU
+outside it: six poses across five complexes on `baseline` and `repeat` (1BCU
 mode 7, 1HNN modes 6 and 7, 2G70 mode 6, 3EJR mode 6, 3JVS mode 7) and six
 across five on `seed7` (1BCU modes 7 and 9, 1HNN mode 4, 1O3F mode 8, 2OBF mode
 3, **3UTU mode 1**).
@@ -350,8 +423,9 @@ where it might have mattered is not one you can measure.
 
 ### Pose-validity filtering: it rejects the second-best pose in the subset
 
-The filter decides on **296 poses per arm and rejects 20** of the `baseline`
-arm's:
+The filter decides on **every pose of every arm** — 296 on `baseline` and
+`repeat`, 301 on `seed7`, which samples five more poses because the seed changes
+the search — and rejects **20** of the `baseline` arm's:
 
 | Complex | Modes rejected | Failing check | RMSD of the rejected top pose |
 |---|---|---|---|
