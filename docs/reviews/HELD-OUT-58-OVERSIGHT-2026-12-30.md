@@ -352,6 +352,25 @@ shipped default in this file has been 42 throughout this history", not "42 is wh
 caller passes". For the arms themselves the direct evidence is better anyway: each records
 its own `settings.docking_params.random_seed`.
 
+**That limit has teeth, counted rather than assumed** (`heldout-run` went and checked it
+after accepting the correction, and the counts are larger than their report):
+
+```
+sites passing a seed of 1                     : 4   compliance/pack/evidence.py:69
+                                                    compliance/pack/iqoq.py:310, :532, :585
+sites independently defaulting to literal 42  : 9   covalent_prep.py:158, :270, ligand_prep.py:125,
+                                                    orchestrator.py:1011, prep_policy.py:481,
+                                                    ui/app.py:3412, receptor_validation.py:902, :932, :996
+of those 9, how many are in run_defaults.py   : 0
+```
+
+So a non-default seed is not hypothetical in this codebase, and nine sites across the
+pipeline, UI and validation layers would keep using 42 even if the shipped default were
+changed tomorrow. "The shipped default has been 42" and "this run used 42" are therefore
+different claims with different evidence, which is the whole content of the pathspec caveat.
+For the three arms the binding evidence is their own recorded value — 42, 42 and 7 — a fact
+about each arm rather than an inference from any default.
+
 *(A `wc -l` in the course of this returned 0 for the seed string through nested shell
 quoting, which would have supported the false statement that it never appears. Re-run
 without the nesting it returns 1. Recorded because an artefact that agrees with a
