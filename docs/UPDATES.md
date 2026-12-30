@@ -120,7 +120,8 @@ the Library screening presets guide included with the Pro and Enterprise packs. 
 Pro **guided first docking** (first paid hour) walks structure → binding site →
 test compounds → Review (Pro: GNINA CNN + PLIP so ranking plots and contact
 figures generate automatically) → download figures — see
-[FIRST_PAID_HOUR.md](FIRST_PAID_HOUR.md). Academic uses the same `/app/first-run`
+the first-paid-hour guide included with the Pro and Enterprise packs.
+Academic uses the same `/app/first-run`
 route as **Academic quick start** (Vina + CSV export path), not the Pro wizard.
 
 ADMET UI/export copy now stresses early triage only (not experimental DMPK);
