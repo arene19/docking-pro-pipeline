@@ -287,6 +287,37 @@ result. Stated with its own limit: this repository was re-rooted, so *the first 
 history* means 2026-12-06 and not necessarily the project's start — which is still earlier
 than the 2026-12-28 and 2026-12-30 arms, and so still settles the question.
 
+**Shown able to return more than one commit, which the claim above needs and the first
+writing of it did not establish.** `heldout-run` proposed on 2026-12-30 that the probe cannot
+distinguish *never changed* from *never touched*, its control being that `-S'exhaustiveness'`
+over the same path also returns only `6ecc16e`. That control does not weaken it, and the
+premise is false for this file:
+
+```
+commits touching run_defaults.py                                 : 6
+of those, commits where the seed string's count changed          : 1   (6ecc16e)
+positive control - 'random_seed' count changed across src/**/*.py: 5
+positive control - 'num_conformers' across src/**/*.py           : 4
+```
+
+The file was touched five times after the initial commit and the seed string never moved
+through any of them, so this is *never changed*, not *never touched*; and the same pickaxe
+returns 5 and 4 commits for two other values, so it is not an instrument that can only
+answer one. `-S'exhaustiveness'` returning a single commit says that a second value in the
+same file also never changed, which is a true fact and not a blind probe.
+
+**The real limit is the pathspec, and it is the one neither of us stated.** `-S` scoped to
+`run_defaults.py` cannot see a seed set anywhere else that overrides the shipped default, and
+`random_seed` does appear in five commits across `src/`. So the established claim is "the
+shipped default in this file has been 42 throughout this history", not "42 is what every
+caller passes". For the arms themselves the direct evidence is better anyway: each records
+its own `settings.docking_params.random_seed`.
+
+*(A `wc -l` in the course of this returned 0 for the seed string through nested shell
+quoting, which would have supported the false statement that it never appears. Re-run
+without the nesting it returns 1. Recorded because an artefact that agrees with a
+convenient conclusion is the failure mode this review is about.)*
+
 ### 2c — The split's structural claims: reproduce to the digit
 
 ```
