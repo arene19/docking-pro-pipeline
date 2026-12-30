@@ -7,11 +7,24 @@ checked without re-running an hour of docking.
 **Nothing in this directory is a product accuracy figure and none of it belongs
 in `docs/VALIDATION.md`.** It was measured on the 36-complex *tuning* subset of
 `casf2013_pose_v1`, which deliberately contains all 19 complexes the published
-78.9 % was measured on, because those complexes have already influenced the
-code. The held-out 58 remain unmeasured. A number measured on the tuning subset
+docking-power figure was measured on, because those complexes have already
+influenced the code. (That figure was 78.9 % when this was written; it was
+re-measured as 52.6 % on 2026-12-30 — see below.) The held-out 58 remain unmeasured. A number measured on the tuning subset
 says how well the pipeline does on complexes it has been shaped around; quoting
 it as an accuracy figure would be exactly the self-flattery the split exists to
 prevent.
+
+**Every RMSD in this directory was measured with a superimposing metric.**
+These files predate PR #281. `calculate_docking_rmsd` then used
+`AllChem.GetBestRMS`, which superimposes the pose onto the crystal ligand before
+measuring and so scores conformational similarity with position discarded; it is
+now the symmetry-aware `rdMolAlign.CalcRMS`, which moves neither molecule. On
+the published 19-complex set that change took the success rate from 89.5 % to
+52.6 % on identical poses. **Nothing here has been re-measured**, so every RMSD
+and every pass/fail verdict in these files understates how far a pose sits from
+the crystal pose, and a lever credited with a gain here may have gained in shape
+agreement rather than in placement. They are kept as the record of what the
+harness computed on 2026-12-28, not restated.
 
 Two of the arm's columns are also *unmeasured rather than null*: the Vinardo
 rescore scored zero poses and PoseBusters ran without a receptor, both because
