@@ -647,6 +647,17 @@ false while that was open.
   RMSD metric sha, the `environment` block, and
   `effective_n_cpu.visible_to_process`. `baseline` carries neither
   `prep_path_versions` nor `run_location` at all.
+* **One artefact, one shape, deliberately.** This run emits a levers payload
+  whose rows are keyed `runs` (`pose_levers.py:822`) and **no**
+  `benchmark_redocking`-shaped file, whose rows are keyed `outcomes`
+  (`benchmark_redocking.py:446`); nothing in `run_pose_levers.py` or
+  `pose_levers.py` emits that key at all. So the independent re-derivation runs
+  through `score_arm_policies.py`, not through the redocking scorer. A reviewer
+  may reasonably ask why there is only one file: **writing the same rows out in
+  the other shape would not be a second measurement**, it would be one
+  measurement reshaped, and two readings of one source agreeing is not
+  corroboration. The cross-check that is worth having is a different
+  *estimator* path over the same rows, which is what the oversight review does.
 * **The publishing surface is a second implementation, not a second
   measurement.** `scripts/publish_validation_results.py` does not call the
   house estimator; it **reimplements** it as `clopper_pearson_pct`, with its
