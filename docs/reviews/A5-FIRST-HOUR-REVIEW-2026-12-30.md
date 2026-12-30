@@ -129,6 +129,18 @@ has never built the Windows desktop app — which is every machine except this o
 — the one command does not produce a shippable Academic pack, and `--browser-only`
 is the documented way past, which is arm 3.
 
+**A second run hit the same wall, independently and for a different reason to
+be there.** While this page was being written, the walk session began a change
+to pack assembly on its own branch, built a pack from a fresh clone to prove it,
+and reported that `assert-customer-pack` refused that pack *"for shipping
+launch-silent.vbs with no bin/Arene Docking.exe"*, adding that WSL cannot build
+a `.exe` and the shared cargo cache holds only the Linux binary, so it now
+copies the file in from the main checkout as well. That is its run, not mine,
+and it is recorded as its report rather than as a fact I verified — but it is a
+second *occurrence* on a different clone for different work, which is a
+different thing from a second reading of this one. B1 is not an artefact of how
+this review built its pack.
+
 **One honest deviation in arm 1, disclosed because it is the same class of
 thing.** The clone carried nothing from the main checkout, but the build still
 found Linux desktop artefacts outside the repo, in this machine's WSL cache:
@@ -601,15 +613,31 @@ that is the more interesting failure: in this file each page object's line
 It is `CLAUDE.md`'s rule about a probe with a required terminator, in a file
 that happens to end its lines there.
 
-The walk session reports that the same `[^s]` form reads **4** on both of its
-exported PDFs. I cannot read its files, so that is its measurement, not mine —
-but the two results are reconcilable and the reconciliation is the lesson:
-`[^s]` returns 4 only where the regex engine lets `[^s]` match the newline, as a
-.NET regex over whole file contents does and line-based `grep` does not. **So
-that probe's answer depends on which tool runs it, not on how many pages the
-document has.** `/Count`, inside the one `/Type /Pages` node, needs no
-terminator and no exclusion, and it is the number both records should be read as
-claiming.
+The walk session reports that the same `[^s]` form reads **4** on its own
+exported PDFs, which looked at first like a disagreement about the files. It is
+not about the files at all. Run on **the one PDF above**, the same pattern gives
+both answers depending only on what runs it:
+
+```
+grep -ao '/Type /Page[^s]' fhr.pdf          ->  0
+python  re.findall(rb'/Type /Page[^s]', b)  ->  4      (b = the same bytes)
+```
+
+The mechanism, demonstrated rather than supposed: `re.match(rb'[^s]', b'\n')` is
+**True** — in Python's regex `[^s]` matches a newline, so it consumes the line
+break and finds the four page objects. Control, so that this is not a class that
+matches everything: `re.match(rb'[^s]', b's')` is **False**. Line-based `grep`
+never offers the pattern a newline to match, so it finds none. **A probe whose
+answer depends on which tool runs it is not measuring the document.**
+
+*(An earlier version of this paragraph attributed the other reading to a .NET
+regex, because the session had used PowerShell elsewhere. That was a guessed
+mechanism behind a correct conclusion, which is the failure `CLAUDE.md` warns is
+hardest to catch, and it is corrected here with the demonstration above. The
+engine is Python's.)*
+
+`/Count`, inside the one `/Type /Pages` node, needs no terminator and no
+exclusion, and it is the number both records should be read as claiming.
 
 Three routes now agree on 4. That agreement is two readings of two files by one
 session plus one export by another — **not four measurements**, and it is worth
