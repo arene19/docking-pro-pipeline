@@ -368,6 +368,11 @@ EOF
     cp scripts/docking-pro-run.sh "${release_dir}/scripts/"
     chmod +x "${release_dir}/scripts/docking-pro-run.sh"
   fi
+  # docs/CLI_QUICKSTART.md tells a Windows reader to run scripts\docking-pro-run.bat.
+  # It used to ship only the .sh, so that instruction named a file no pack held.
+  if [[ -f scripts/docking-pro-run.bat ]]; then
+    cp scripts/docking-pro-run.bat "${release_dir}/scripts/"
+  fi
   if [[ -f scripts/assert-customer-pack.sh ]]; then
     cp scripts/assert-customer-pack.sh "${release_dir}/scripts/"
     chmod +x "${release_dir}/scripts/assert-customer-pack.sh"
