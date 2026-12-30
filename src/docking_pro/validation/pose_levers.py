@@ -190,6 +190,10 @@ class ComplexRun:
     detail: str = ""
     native_ligand_resname: str | None = None
     native_ligand_chain: str | None = None
+    #: Which copy of the ligand the RMSD was measured against.  ``run_arm``
+    #: has always passed this to the RMSD call and never stored it, so arms
+    #: written before 2026-12-30 need :func:`recover_native_ligand_resnum`.
+    native_ligand_resnum: int | None = None
     ligand_heavy_atoms: int | None = None
     ligand_chemistry_source: str = ""
     top_rmsd_angstrom: float | None = None
@@ -485,6 +489,7 @@ def run_arm(
                 detail=result.detail,
                 native_ligand_resname=result.native_ligand_resname or ligand["resname"],
                 native_ligand_chain=result.native_ligand_chain or ligand.get("chain"),
+                native_ligand_resnum=ligand.get("resnum"),
                 ligand_heavy_atoms=ligand.get("n_heavy"),
                 ligand_chemistry_source=result.ligand_chemistry_source,
                 top_rmsd_angstrom=result.rmsd_angstrom,
@@ -679,6 +684,210 @@ def _phase_checkpoint(
         atomic_write_text(checkpoint_path, json.dumps(payload, indent=1) + "\n")
     if progress is not None:
         progress(f"[{index}/{total}] {run.get('pdb_id', '?')}/{phase}: done")
+
+
+def rmsd_metric_identity() -> dict[str, Any]:
+    """Which RMSD metric is in force, derived from the shipped source.
+
+    A re-measurement that records *"CalcRMS"* as a hand-written string records
+    the author's belief, and the metric is exactly the thing that turned out not
+    to be what everyone believed: until 2026-12-30 this project published
+    docking accuracy measured with a *superimposing* metric and nothing in any
+    artefact said so.  So the identity is read off the function that will do the
+    measuring - its source hash, and which RDKit RMSD call appears in it - and a
+    payload carries that, not a label.
+
+    The hash changes if anyone edits the function, including in ways the name
+    list cannot see, which is the point: an arm re-measured under one revision
+    and compared with one re-measured under another is detectable afterwards.
+    """
+    import hashlib
+    import inspect
+
+    from docking_pro.pipeline import analysis
+
+    return rmsd_metric_identity_of(analysis.calculate_docking_rmsd)
+
+
+def rmsd_metric_identity_of(func: Callable[..., Any]) -> dict[str, Any]:
+    """:func:`rmsd_metric_identity` over any function, so the probe is testable.
+
+    Split out for one reason: a probe that reads a function's source and reports
+    which RMSD calls it contains has to be shown able to report *nothing* for a
+    function that contains none, or an empty answer is indistinguishable from a
+    broken reader.  That control needs a second function to point it at.
+    """
+    import hashlib
+    import inspect
+
+    source = inspect.getsource(func)
+    calls = sorted(
+        name
+        for name in ("CalcRMS", "GetBestRMS", "CalcBestRMS", "AlignMol", "GetO3A")
+        if re.search(rf"\b{name}\s*\(", source)
+    )
+    return {
+        "function": f"{func.__module__}.{func.__qualname__}",
+        "source_sha256_12": hashlib.sha256(source.encode("utf-8")).hexdigest()[:12],
+        # Plural and sorted: the shipped function has three fall-back paths and
+        # a reader needs to know which calls are reachable, not just the first.
+        "rdkit_rmsd_calls": calls or ["none found in source"],
+    }
+
+
+def recover_native_ligand_resnum(run: dict[str, Any]) -> tuple[int | None, str]:
+    """The crystal ligand's residue number for a stored run, and where it came from.
+
+    ``run_arm`` passes ``discover_native_ligand``'s ``resnum`` to the RMSD call
+    but never stored it on :class:`ComplexRun`, so arms written before that was
+    fixed cannot say which copy of the ligand they measured against.  Passing
+    ``None`` instead would not fail - :func:`native_ligand_selector` would
+    simply select on resname and chain alone - so the quantity would silently
+    change in a receptor with two copies of the ligand in one chain.
+
+    It is recoverable rather than lost: ``discover_native_ligand`` is a function
+    of the raw PDB, which is still on disk, so re-deriving it reproduces what
+    the run passed rather than guessing it.  The resname and chain it returns
+    are checked against the ones the run recorded, and a disagreement is
+    reported instead of used - that is the control that this recovery is
+    looking at the same ligand the run did.
+    """
+    stored = run.get("native_ligand_resnum")
+    if stored is not None:
+        return int(stored), "recorded by the run"
+    raw = run.get("raw_pdb")
+    if not raw or not Path(raw).is_file():
+        return None, f"not recoverable: raw PDB absent ({raw})"
+    from docking_pro.validation.benchmark_redocking import discover_native_ligand
+
+    ligand = discover_native_ligand(Path(raw))
+    if not ligand:
+        return None, "not recoverable: discover_native_ligand found no ligand"
+    disagreements = [
+        f"{field}: run says {run.get(key)!r}, re-derived {ligand.get(field)!r}"
+        for field, key in (("resname", "native_ligand_resname"),
+                           ("chain", "native_ligand_chain"))
+        if run.get(key) is not None and ligand.get(field) != run.get(key)
+    ]
+    if disagreements:
+        return None, "not recoverable: " + "; ".join(disagreements)
+    value = ligand.get("resnum")
+    return (int(value) if value is not None else None), (
+        "re-derived from the raw PDB by discover_native_ligand"
+    )
+
+
+def remeasure_arm(
+    payload: dict[str, Any],
+    *,
+    repair_receptors: bool = True,
+    progress: Callable[[str], None] | None = None,
+    checkpoint_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Re-measure every stored pose's RMSD with the metric in force now.
+
+    An arm keeps its poses on disk, so the RMSD column can be recomputed
+    without re-docking.  That is what makes an arm measured under a withdrawn
+    metric salvageable: the poses are the expensive part and they are still the
+    poses the search produced, while the RMSD is a measurement *over* them and
+    can be redone for the cost of reading the files.
+
+    Three rules this follows, because a re-measurement is where a record
+    quietly becomes a different record:
+
+    * **The previous value is kept, once.**  Each pose's prior
+      ``rmsd_angstrom`` moves to ``rmsd_angstrom_before_remeasure`` the first
+      time only, so re-running this does not shift a real measurement out of
+      reach behind the one it just wrote.  The payload says what metric
+      produced the kept value only if the payload already said so; where it did
+      not, it says ``"unrecorded"`` rather than guessing.
+    * **The reference ligand is the one the run measured against**, recovered
+      by :func:`recover_native_ligand_resnum` and checked, not defaulted to
+      ``None``.  A re-measurement against a different copy of the ligand would
+      be a different quantity wearing the same column name.
+    * **It repairs ``receptor_pdbqt``, and says that it did.**  The 2026-12-28
+      arm recorded ``None`` for every complex because the finder searched the
+      wrong directory, which cost that arm both of its selection levers.  The
+      prepared receptors are still on disk, so the field can be refilled - but
+      a refilled field is not the same fact as one recorded at docking time,
+      and ``receptor_pdbqt_repaired`` marks which complexes carry which.
+    """
+    identity = rmsd_metric_identity()
+    arm = str(payload.get("arm") or "")
+    total = len(payload["runs"])
+    changed = kept = repaired = failed = 0
+
+    for index, run in enumerate(payload["runs"], start=1):
+        try:
+            if repair_receptors and not run.get("receptor_pdbqt"):
+                found = _find_receptor_pdbqt(f"lever_{arm}_{run['pdb_id']}")
+                if found:
+                    run["receptor_pdbqt"] = found
+                    run["receptor_pdbqt_repaired"] = True
+                    run["receptor_prep_tool"] = read_prep_tool(found)
+                    repaired += 1
+            poses = run.get("poses") or []
+            if not poses or not run.get("docked_pdbqt"):
+                continue
+            if not Path(run["docked_pdbqt"]).is_file():
+                run["remeasure_skipped"] = f"docked PDBQT absent: {run['docked_pdbqt']}"
+                failed += 1
+                continue
+            resnum, resnum_source = recover_native_ligand_resnum(run)
+            run["native_ligand_resnum"] = resnum
+            run["native_ligand_resnum_source"] = resnum_source
+            if resnum is None and resnum_source.startswith("not recoverable"):
+                run["remeasure_skipped"] = (
+                    f"reference ligand not identified: {resnum_source}"
+                )
+                failed += 1
+                continue
+            values = per_mode_rmsds(
+                run["docked_pdbqt"],
+                run["raw_pdb"],
+                str(run.get("native_ligand_resname") or ""),
+                ref_smiles=run.get("native_smiles"),
+                native_chain=run.get("native_ligand_chain"),
+                native_resnum=resnum,
+            )
+            if len(values) != len(poses):
+                # Not a silent truncation: the stored poses and the file have to
+                # agree about how many models there are, or neither column means
+                # what its index says.
+                run["remeasure_skipped"] = (
+                    f"{len(values)} models on disk vs {len(poses)} recorded"
+                )
+                failed += 1
+                continue
+            for pose, value in zip(poses, values):
+                if "rmsd_angstrom_before_remeasure" not in pose:
+                    pose["rmsd_angstrom_before_remeasure"] = pose.get("rmsd_angstrom")
+                    kept += 1
+                if pose.get("rmsd_angstrom") != value:
+                    changed += 1
+                pose["rmsd_angstrom"] = value
+            if "top_rmsd_angstrom_before_remeasure" not in run:
+                run["top_rmsd_angstrom_before_remeasure"] = run.get("top_rmsd_angstrom")
+            run["top_rmsd_angstrom"] = values[0] if values else None
+        finally:
+            _phase_checkpoint(payload, "remeasure", index, total, run,
+                              progress, checkpoint_path)
+
+    payload.setdefault("rmsd_metric_before_remeasure",
+                       payload.get("rmsd_metric") or "unrecorded")
+    payload["rmsd_metric"] = identity
+    payload.setdefault("remeasurements", []).append({
+        "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "metric": identity,
+        "poses_whose_value_changed": changed,
+        "poses_whose_prior_value_was_kept": kept,
+        "receptors_repaired": repaired,
+        "complexes_not_remeasured": failed,
+    })
+    payload["remeasure_complexes_failed"] = sorted(
+        run["pdb_id"] for run in payload["runs"] if run.get("remeasure_skipped")
+    )
+    return payload
 
 
 def rescore_arm(
