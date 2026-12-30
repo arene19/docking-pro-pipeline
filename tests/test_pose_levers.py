@@ -1812,6 +1812,16 @@ def test_every_gate_test_declares_which_direction_it_asserts() -> None:
 
     It asserts no ratio -- a threshold here would be invented. It asserts that
     the ratio is READABLE without opening the bodies, and prints it.
+
+    SO READ WHAT IT DOES NOT DO. This is a LABELLING test, not a balance test.
+    It cannot fail on a bad ratio: fifteen refusals and one acceptance passes it
+    exactly as 8/1/7 does, and the two bare assertions below check only that
+    each direction is represented at all, not that the balance is defensible. A
+    green suite here says "every gate test declares its direction" and says
+    nothing whatever about whether the directions are balanced -- which is a
+    judgement for a reader, from the printed counts. The name invites the wrong
+    reading, so this paragraph is the correction; the counts in the output are
+    the finding.
     """
     import ast
 
@@ -1848,6 +1858,7 @@ def test_every_gate_test_declares_which_direction_it_asserts() -> None:
         "refuses' as the first docstring line: " + ", ".join(sorted(missing))
     )
     print("gate test directions:", directions)
-    # The instrument must be able to see both, or it is not measuring anything.
+    # Floor only: the instrument must be able to SEE both directions, or it is
+    # not measuring anything. This is not a balance check -- see the docstring.
     assert directions["refuses"] > 0
     assert directions["accepts"] + directions["accepts and refuses"] > 0
