@@ -706,6 +706,73 @@ and it is the section a professor on Academic would read first.
 
 ---
 
+### 2.9 I1 — the mark lands on every file, and the guide's remedy names the one file the product already unblocks by itself
+
+The pack ships as a `.zip`, which is the project's own delivery format and not
+my assumption: `docs/SHIPPING_RUNBOOK.md` passes
+`--download-url https://<where the pack is>/docking-pro-pro-v1.0.6.zip`. A
+professor's copy therefore arrives zone-marked and is extracted by File
+Explorer.
+
+**Measured, both arms, same six files and same extractor.** Arm A's zip carries
+`[ZoneTransfer] ZoneId=3`; arm B's is identical and unmarked. Extraction goes
+through `Shell.Application`'s `CopyHere` — the COM interface Explorer's own
+*Extract All* drives, not .NET's `ZipFile`, which propagates nothing and would
+have printed a clean result for the wrong reason.
+
+| extracted file | arm A (marked zip) | arm B (unmarked, control) |
+|---|---|---|
+| `open.bat` | `ZoneId=3` | unmarked |
+| `launch-silent.vbs` | `ZoneId=3` | unmarked |
+| `start-windows.bat` | `ZoneId=3` | unmarked |
+| `scripts/unblock-desktop-exe.ps1` | `ZoneId=3` | unmarked |
+| `CUSTOMER_INSTALL.md` | `ZoneId=3` | unmarked |
+| `VERSION` | `ZoneId=3` | unmarked |
+
+Six of six marked, zero of six in the control.
+
+**What the pack does about it, read from the shipped files rather than
+supposed.** `launch-silent.vbs` calls `UnblockDesktopExe` immediately before
+`sh.Run Quote(exe)`, and that runs `scripts\unblock-desktop-exe.ps1 -ExePath
+<exe>` under `-ExecutionPolicy Bypass`, so the helper's own mark does not stop
+it and the executable is unblocked automatically on every launch. That part is
+right, and it is the part a reviewer expects to find missing.
+
+**The defect is in the sentence written to rescue the professor.** The shipped
+`CUSTOMER_INSTALL.md` says it twice, in the launch steps and again in the
+troubleshooting table:
+
+> If Windows shows **"Open File - Security Warning"** the first time, right-click
+> `bin\Arene Docking.exe` → Properties → check **Unblock**, then double-click
+> `open.bat` again.
+
+1. **It names the one file the product already unblocks for itself.** By the
+   time a professor could follow it, `UnblockDesktopExe` has done it.
+2. **It does not name the file they double-click first.** `open.bat` is marked
+   and nothing in the pack unblocks it — nor `launch-silent.vbs`, which is what
+   the desktop shortcut runs. The sentence ends *"then double-click `open.bat`
+   again"*, so it presents `open.bat` as the thing that will now work, having
+   changed a different file.
+3. **The remedy sits inside the thing it is meant to unblock.** The helper is in
+   the extracted folder, is marked like everything else, and is reached only
+   through `launch-silent.vbs`.
+
+The repo's unshipped `unblock-desktop.bat` would not have helped: it passes no
+path, so it falls back to the same two `Arene Docking.exe` candidates. **The fix
+is one line of the guide** — the folder, or `open.bat`, rather than the exe —
+with an `Unblock-File` sweep of the install root as the thorough version, which
+no shipped script currently does.
+
+**What this does not mean.** It does not mean the install is blocked: that
+dialog has a *Run* button, and a professor who clicks it reaches a correct
+launcher. **I did not drive the dialog.** That needs Explorer and a real
+double-click, so whether Windows raises it for a marked `.bat` in this
+configuration is not something I measured, and I am not claiming it. I do not
+need to for this finding: the guide asserts the dialog happens, in its own words
+above, and what I measured is which file carries the mark when it does. It is
+not the file the guide names. **Anyone closing this must say which file they
+unblocked.**
+
 ## 3. What could not be checked, and why
 
 Each of these is an outcome, not a gap. Where the reason is "it would have
@@ -714,16 +781,19 @@ said too.
 
 **Not run, with the reason.**
 
-- **I1 — the mark of the web on an extracted pack. Not run.** The record zips
-  the pack, writes `[ZoneTransfer] ZoneId=3` on the zip, extracts with
-  Explorer's own extractor and counts 43 of 43 files marked. This review
-  installed from a folder staged directly out of WSL with `cp -a`, so **no zip
-  and no Explorer extractor were involved, and nothing here carries the mark of
-  the web at all.** That is a real difference from a professor's download, it is
-  declared here rather than in a footnote, and the record's measurement stands
-  unchecked by me. It needs the suite lock to repeat (a 1.3 GB zip and extract
-  loads the box), and the window was handed back to the walk session at
-  18:30:47Z rather than spent on it.
+- **I1 — the mark of the web. Ran after all, on six files rather than 1,358, and
+  it turned into a finding about the install guide: §2.9.** The install itself
+  was staged out of WSL with `cp -a`, so **no zip and no Explorer extractor were
+  involved in it, and nothing in `C:\\AreneDocking-review` carries the mark at
+  all** — that difference from a professor's download is real, and is why this
+  had to be measured apart from the install. The separate measurement zipped the
+  six launcher and doc files, not the whole 1.3 GB pack: zone propagation is per
+  extracted file and does not depend on the archive's other members, and the
+  unmarked arm is the control for exactly that. **The full-pack arm was
+  attempted and failed on my own script** — it wrote the zip to `C:\\` root,
+  which is denied — after taking and releasing a lock window at 20:13Z for
+  nothing. So the *count* 43 of 43 remains the record's and not mine; what I
+  checked is the behaviour and what the pack does about it.
 - **`./start.sh`. Deliberately not run,** for the record's own reason: F12 is
   live at `start.sh:307,310` and it force-removes containers by name, including
   `docking-pro-api`, which is the owner's live container on this machine. Both
@@ -739,7 +809,7 @@ said too.
   a screen, and nothing here corroborates it.**
 - **The record's own gate run on `2ca5346`. Not re-runnable.** A gate run is
   about the tree it ran on, and that tree is now `main`'s history rather than
-  its tip. §2.9 runs the same gate on the tree this page lands in, which is a
+  its tip. §2.10 runs the same gate on the tree this page lands in, which is a
   different question with the same command.
 - **`update-from-pack.bat`.** Ships, is checked for existence by
   `assert-customer-pack`, not exercised by either record.
@@ -782,7 +852,7 @@ command ran here, from a named tree, and the output said what the record says.
 | B1 | one command builds and gates an Academic pack | **does not reproduce as stated** — exit 1 from a clean clone, exit 0 only with the main checkout's untracked Windows exe staged in, or with `--browser-only`. §1.2 |
 | B2 | pack `.env` is Academic, no licence key | **reproduces** — `grep -c '^DOCKING_PRO_LICENSE_KEY=' .env` → 0, mode 600 |
 | B3 | the build leaves mode-only `desktop/` changes | **reproduces** — `git status --porcelain` in the clone afterwards: nine files, all `desktop/start*.sh`, `git diff --summary` showing `mode change 100644 => 100755` on each and `9 files changed, 0 insertions(+), 0 deletions(-)` |
-| I1 | 43 of 43 extracted files carry the mark of the web | **could not run** — this install used no zip and no Explorer extractor; §3 |
+| I1 | 43 of 43 extracted files carry the mark of the web | **reproduces**, 6 of 6 rather than 43 of 43 — and the guide's remedy names the wrong file; §2.9 |
 | I2 | build id = tar digest = running image | **reproduces** — all `sha256:0eb0e469…` |
 | I3 | a non-version tag costs one WARNING line | **reproduces** |
 | I4 | the owner's container is untouched | **reproduces**, with the mechanism in §2.3 |
@@ -796,7 +866,7 @@ command ran here, from a named tree, and the output said what the record says.
 | S8 | CSV 18,569 B / 48 / 32 / 2 rows; PDF 14,052 B, 4 pages | **reproduces** to the byte |
 | T1 | the step-2 test is green on the fix and red without it | **reproduces**, both legs |
 | F11 | the gate docks flexible and reports `Pose_Valid=True` | **reproduces**, with the red arm beside it |
-| G1 | the gate printed PASS on the tree that landed | **not re-runnable on that commit**; §2.9 runs it on the tree this page lands in |
+| G1 | the gate printed PASS on the tree that landed | **not re-runnable on that commit**; §2.10 runs it on the tree this page lands in |
 
 **What the record got right and what it did not.** Every screen it calls a pass
 is a pass here, on a pack this session built, from a clone that had never seen
