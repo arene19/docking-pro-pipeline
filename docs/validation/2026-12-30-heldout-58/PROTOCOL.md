@@ -630,6 +630,19 @@ false while that was open.
   RMSD metric sha, the `environment` block, and
   `effective_n_cpu.visible_to_process`. `baseline` carries neither
   `prep_path_versions` nor `run_location` at all.
+* **The publishing surface is a second implementation, not a second
+  measurement.** `scripts/publish_validation_results.py` does not call the
+  house estimator; it **reimplements** it as `clopper_pearson_pct`, with its
+  own Wilson beside it. They agree today — 10 (k, n) pairs including the edges
+  `0/58` and `58/58` give byte-identical bounds, 0 disagreements — so no
+  published number is wrong from this. The hazard is drift: two implementations
+  of one definition are one measurement, nothing tests that they agree, and the
+  house rule is to use `pose_levers.clopper_pearson_interval` rather than
+  reimplement it. That script also hardcodes its interval to `n_evaluated` and
+  carries a caveat asserting non-independence unconditionally, which is false
+  for this half and would understate the one clean figure. **Out of scope for
+  this PR and left alone**, but whoever puts this figure onto
+  `docs/validation/latest.json` inherits all three.
 * **`cnn_scoring: "rescore"` is inert on this path** — it is read only inside
   the GNINA branch, and `scoring_engine` is `vina` — so it cannot reorder modes
   and does not make the figure a CNN-rescored one.
