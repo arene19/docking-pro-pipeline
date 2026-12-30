@@ -103,8 +103,47 @@ def test_held_out_has_one_complex_per_system(pose_set: dict, split: dict) -> Non
     assert len(systems) == len(set(systems))
 
 
-def test_held_out_is_declared_unmeasured(split: dict) -> None:
-    assert split["held_out_status"] == "UNMEASURED"
+def test_held_out_is_sealed_against_a_second_run(split: dict) -> None:
+    """GATE DIRECTION: refuses
+
+    Was ``test_held_out_is_declared_unmeasured``, asserting the literal
+    ``UNMEASURED``.  That assertion was correct for as long as the subset had
+    never been docked, and it had to change in the run's own commit: leaving it
+    would have made the authorised run red, and deleting it would have retired
+    the only mechanical statement that the half is not silently re-dockable.
+
+    So it is strengthened rather than retired, which is the stronger claim once
+    the run has happened: the status must *name* a date, an arm and a commit in
+    the exact wording ``held_out_status_text`` builds and the gate matches, and
+    the docking gate must now refuse **every** token -- including the one that
+    opened it.  A hand-written status in some other wording would pass a
+    "not UNMEASURED" test and silently lock the published figure out of its own
+    provenance, so the wording is what gets asserted.
+    """
+    status = split["held_out_status"]
+    assert status != "UNMEASURED"
+    assert status.startswith("MEASURED "), status
+    assert "by arm heldout58-2026-12-30 at commit " in status, status
+
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    # The docking gate is shut for everyone now, the authorised token included.
+    with pytest.raises(ValueError) as caught:
+        refuse_held_out(split["held_out"][:1], split,
+                        authorisation="heldout58-2026-12-30",
+                        require_unmeasured=True)
+    # The message, not just the type: a refusal that does not say which
+    # complexes and why is the thing the earlier gate tests exist to prevent.
+    assert "a second time" in str(caught.value)
+    assert split["held_out"][0] in str(caught.value)
+    # ... while the rate gate still accepts the arm the status names, so the
+    # published figure stays re-derivable from its own artefacts. This call
+    # RETURNS the held-out ids it found and does not raise; the function
+    # signals refusal by raising, never by the value, so asserting [] here
+    # would be asserting the wrong thing about a passing call.
+    assert refuse_held_out(split["held_out"][:1], split,
+                           authorisation="heldout58-2026-12-30") == [
+        split["held_out"][0].upper()]
 
 
 def test_every_exclusion_carries_a_reason(pose_set: dict) -> None:
@@ -1826,7 +1865,13 @@ def test_the_seal_refuses_when_its_own_gate_check_would_be_vacuous(
 
     def run(arm: dict) -> tuple[int, str]:
         sp = tmp_path / "split.json"
-        sp.write_text(json.dumps(split), encoding="utf-8")
+        # The real split is sealed from 2026-12-30 onwards, and this test is
+        # about the gate check the seal runs BEFORE flipping it, so the copy it
+        # operates on is forced back to UNMEASURED. Without this the script
+        # exits 3 (already sealed) and never reaches the vacuity check, which
+        # would read as the vacuity guard passing.
+        pre_seal = dict(split, held_out_status="UNMEASURED")
+        sp.write_text(json.dumps(pre_seal), encoding="utf-8")
         ap = tmp_path / "arm.json"
         ap.write_text(json.dumps(arm), encoding="utf-8")
         argv = ["seal_held_out.py",
