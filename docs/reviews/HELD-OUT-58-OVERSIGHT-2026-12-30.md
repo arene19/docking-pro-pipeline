@@ -49,9 +49,11 @@ written, and nothing here is a statement about held-out accuracy.**
   called one, and it is also not noise at the threshold. Both clauses, or the caveat misleads.
   The asymmetry's awkward question — is seed 42 lucky? — is settled by provenance: the value
   has been 42 since the first commit of this history and no commit has ever changed it.
-- Five findings follow, two of them about code that will attach the wrong framing to a
+- Six findings follow, two of them about code that will attach the wrong framing to a
   held-out figure by default (F2) and about a disclosure that a lab-facing page does not make
-  (F3).
+  (F3). F6 is the one to act on before the run rather than after: `root_fingerprint` records
+  the workspace path, so the held-out arm's will differ from the tuning arms' for a benign
+  reason, on a set where nothing can later be re-measured to settle it.
 - One defect in my own instruments was found and fixed mid-review; it is written up in Part 2
   rather than quietly corrected, because it is the project's signature failure and I walked
   into it.
@@ -486,6 +488,59 @@ stream per thread"*. So `docs/validation/2026-12-30/default_results.json` — th
 figure — is not reproducible even in principle, because one of its inputs was never written
 down. Cheap to close for future runs; nothing to do about the runs already published beyond
 saying it.
+
+### F6 — `run_location.root_fingerprint` fingerprints the workspace path, so it is not a same-machine signal and will differ for the held-out arm
+
+Raised because `heldout-run` named it, on 2026-12-30, as one of the three fields that do
+establish a same-machine run (against `host_fingerprint`, which it correctly retracted as
+per-run because container hostnames are). It does not establish that, and the error has a
+consequence for the one-shot set rather than only for a sentence.
+
+`run_location.root_fingerprint` is a sha256 prefix of `rel()`, the resolved project root,
+and `scripts/run_pose_levers.py:39-43` sets `DOCKING_PRO_ROOT` to the **workspace**:
+
+```python
+workspace = Path(args.workspace) if args.workspace else REPO_ROOT / "workspaces" / "_pose_levers"
+workspace.mkdir(parents=True, exist_ok=True)
+os.environ["DOCKING_PRO_ROOT"] = str(workspace)
+```
+
+The recorded value is reproduced exactly from that path alone:
+
+```
+sha256("/app/workspaces/_pose_levers")[:12] = c73b0cc1a559   <- recorded by repeat and seed7
+controls (must not match):
+sha256("/app")[:12]                         = f53b52ad6d21
+sha256("/app/workspaces")[:12]              = 6c27e02101f0
+sha256("/app/workspaces/_levers")[:12]      = 4cc2a4533544
+```
+
+Two consequences, in increasing order of cost. It is a constant string *inside* the
+container under the mount-at-`/app` launch pattern, so it is identical for any host tree
+mounted there and says nothing about which machine or which checkout ran — it is a
+same-mount-point signal. And the held-out protocol runs at
+`--workspace workspaces/_heldout58`, which fingerprints to `e7de74356211`, so the held-out
+arm's `run_location` **will not match the tuning arms' by construction**. On a set that
+cannot be re-run, a provenance field that differs for a benign reason reads later like
+evidence the run happened somewhere else, and there is then no way to settle it by
+repeating the measurement. One sentence in the protocol closes it.
+
+What does establish the same environment, and was verified in the live
+`docking-pro-api` container (`docking-pro:1.0.4-dev`) on 2026-12-30:
+`prep_path_versions()` returns exactly `{"openmm": "8.6.1", "pdbfixer": "1.12.0",
+"prepare_receptor": "/usr/local/bin/prepare_receptor"}`, matching what `repeat` and `seed7`
+recorded; `visible_cpu_count()` returns 8, matching their `effective_n_cpu.effective`; and
+all three arms carry metric sha `57aaeae3016f`. Probed through
+`snapshot_environment_versions()`, which `prep_path_versions()` is a documented view over,
+rather than through a second derivation of the same three facts.
+
+**Incidental, and a trap worth recording.** The image's own
+`/app/src/docking_pro/validation/pose_levers.py` is 1453 lines against `origin/main`'s 1669
+and defines no `rmsd_metric_identity`. The protocol's step-0 toolchain assert imports that
+name, so it exits 0 or 9 only under the `-v <tree>:/app -w /app` mount that shadows the
+image's copy; run in a bare `docker exec docking-pro-api` it dies with `ImportError`, rc 1,
+which is neither of its documented exits. Found by making that mistake: my first probe read
+the image's source believing it was reading the tree's. The image resembles the mount.
 
 ---
 
