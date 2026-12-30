@@ -241,7 +241,17 @@ product rather than about a configuration.
 
 Read off the three committed arm files, not from memory. At 46–54 s/complex,
 58 complexes is **44–52 minutes**, trending to the lower end because the
-held-out ligands are smaller (median 21 heavy atoms against 25). The ticket
+held-out ligands are smaller (median 21 heavy atoms against 25).
+
+Two defensible per-complex rates exist for `baseline` and they are not a
+contradiction, so both are named here before either gets quoted: its
+`wall_clock_seconds` is 1930.4 (53.6 s/complex → 51.8 min for 58), while the
+**sum of its per-complex `seconds` is 1870.6** (51.96 s/complex → 50.2 min).
+The difference is the per-complex overhead outside the timed section —
+fetching and bookkeeping. Wall clock is what a window has to budget; the sum is
+the docking itself. Both land inside the 44–52 min estimate. (Both copies of
+`baseline_arm.json`, under `2026-12-28-levers-tuning/` and
+`2026-12-30-selection-levers/`, agree on both numbers.) The ticket
 says 80 minutes as schedule padding, not as a prediction, and will be corrected
 in place if it runs long rather than left to look like a death.
 
@@ -282,7 +292,20 @@ rmsd_metric_identity()["source_sha256_12"] == "57aaeae3016f"
 
 Both values are taken from what the `repeat` and `seed7` arms recorded, so the
 assertion is "the same toolchain and the same metric as the arms this will be
-compared with", not a guess. (`baseline` has no `prep_path_versions` key at all — it
+compared with", not a guess. **It is shown able to pass as well as to fail**:
+red on the Windows host (exit 9, all three prep paths mismatched, metric sha
+matching), and green in `docking-pro:1.0.4-dev`, where `prep_path_versions()`
+returns the expected three values and `visible_cpu_count()` is 8 — the same
+thread count `repeat` and `seed7` recorded, which is what makes the comparison
+legitimate.
+
+**It must run with the tree mounted, like every other step.** The image ships
+its own older `/app/src/docking_pro/validation/pose_levers.py`, which has no
+`rmsd_metric_identity` at all; the `-v <tree>:/app -w /app` mount shadows it.
+Run this script in a bare container or a plain `docker exec` against the live
+API container and it dies with `ImportError`, exit 1 — neither the 0 nor the 9
+it documents, and for a reason that has nothing to do with the toolchain.
+Verified that step 0 of the runner carries the same mount as the dock. (`baseline` has no `prep_path_versions` key at all — it
 predates the field — and all three agree on the metric sha.) Anything else
 aborts with the 58 untouched.
 
@@ -516,11 +539,32 @@ false while that was open.
   `run_enable_flexible: true`. Identical across all arms, so it costs the
   comparison nothing, but a reader comparing the settings block to the
   behaviour deserves the sentence.
-* **`host_fingerprint` is not a same-machine signal.** It differs between
-  `repeat` (`a89e299c98d4`) and `seed7` (`e73e868d3464`) because container
-  hostnames are per-run. `root_fingerprint` (`c73b0cc1a559`),
-  `prep_path_versions` and the metric sha are the comparability evidence, and
-  `baseline` carries neither of those two keys at all.
+* **Neither half of `run_location` is a same-machine signal, and this arm's
+  will differ from the tuning arms' by construction.** `host_fingerprint`
+  differs between `repeat` (`a89e299c98d4`) and `seed7` (`e73e868d3464`)
+  simply because container hostnames are per-run. I then told the oversight
+  session that `root_fingerprint` was one of the real signals, and **that was
+  wrong**: it is `sha256` of the workspace path, which `_workspace()` sets as
+  `DOCKING_PRO_ROOT`, so inside the container it is a constant string for any
+  host tree mounted at `/app` and says nothing about machine or tree.
+  Verified: `sha256("/app/workspaces/_pose_levers")[:12]` is `c73b0cc1a559`,
+  exactly what `repeat` and `seed7` recorded (controls: `/app` →
+  `f53b52ad6d21`, `/app/workspaces` → `6c27e02101f0`).
+
+  **Recorded in advance so nobody has to wonder later:** this run uses
+  `--workspace workspaces/_heldout58`, so it will record
+  `root_fingerprint: e7de74356211`, and the provenance pass, in
+  `workspaces/_heldout58_dryrun`, will record `bfef5d3a9ad1`. Both differ from
+  the tuning arms' `c73b0cc1a559` **because the workspace was deliberately
+  given a different name**, and for no other reason. On a set that can never be
+  re-run, an unexplained fingerprint mismatch reads like evidence the run
+  happened somewhere else; it is written down here before the run so it reads
+  as what it is.
+
+  What genuinely establishes the same environment: `prep_path_versions`, the
+  RMSD metric sha, the `environment` block, and
+  `effective_n_cpu.visible_to_process`. `baseline` carries neither
+  `prep_path_versions` nor `run_location` at all.
 * **`cnn_scoring: "rescore"` is inert on this path** — it is read only inside
   the GNINA branch, and `scoring_engine` is `vina` — so it cannot reorder modes
   and does not make the figure a CNN-rescored one.
