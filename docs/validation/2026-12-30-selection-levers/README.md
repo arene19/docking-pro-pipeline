@@ -50,25 +50,47 @@ silently failed and a template that changed nothing look identical in the output
 That hazard sits on per-mode RMSDs, which is exactly the quantity both levers
 re-rank, so it was measured rather than noted:
 
-* `native_smiles` is non-None on **36 of 36** complexes, so the template branch
-  was entered for every one. The one complex with a blank
-  `ligand_chemistry_source` is `1Q8U`, which errors and contributes no RMSD to
-  any policy.
-* Every pose was re-measured twice on the host, once with the template and once
-  with `ref_smiles=None`. The template changes **0 of 296 RMSDs**, and the
-  with-template pass reproduces the stored column on **36 of 36** complexes.
-  So whether the assignment succeeded or fell back **cannot** move a figure here.
-  This extends #294's `C == D` finding from the 19 published complexes to all 36,
-  which closes it for the 17 that had no bond-order evidence either way.
-* Controls, all three failing in the right direction: perturbing one stored value
-  by 0.001 makes the equality test report False; comparing a pass against itself
-  shifted by 0.001 makes the change-counter report 9 of 9; and 10GS against
-  1BCU's column compares unequal.
-* **The warning count is not part of this evidence.** A Python logging handler
-  captured zero warnings, but RDKit's own messages do not route through Python
-  logging — the *"More than one matching pattern found"* lines appeared on stderr
-  and the handler caught none of them. A fallback is ruled out by the RMSDs being
-  identical, not by the silence.
+* **`ref_smiles` is truthy on 36 of 36**, so the outer branch was entered for
+  every complex — but on its own that is not the assignment running. Inside it,
+  `if template is not None:` has **no `else`**: a `Chem.MolFromSmiles` returning
+  `None` skips the body, raises nothing, logs nothing, and falls through to the
+  perceived pair in silence. Checked directly rather than assumed —
+  `MolFromSmiles` returns non-None for **all 36** native SMILES, so that silent
+  path is taken for none of them. Controls: an invalid SMILES returns `None`, a
+  valid one does not. The one complex with a blank `ligand_chemistry_source` is
+  `1Q8U`, which errors and contributes no RMSD to any policy.
+* **The assignment executed, and it altered the molecules.**
+  `AssignBondOrdersFromTemplate` emits *"More than one matching pattern found -
+  picking one"* once per ambiguous call — control: one isolated call to it emits
+  exactly one such line — and the with-template pass emitted **510**, so at least
+  510 assignments ran. On 10GS the native ligand's 68 bonds go from **all
+  `SINGLE`** before the call to **4 `DOUBLE`, 52 `SINGLE`, 12 `AROMATIC`** after
+  it, so the template is not a no-op on the molecule. (#299 reports the same 510
+  from a container run on a different RDKit build; that is its measurement, not
+  this page's.)
+* **And it still changes no RMSD.** Every pose was re-measured twice on the host,
+  once with the template and once with `ref_smiles=None`: the template changes
+  **0 of 296** values, while the with-template pass reproduces the stored column
+  on **36 of 36** complexes. Controls, all three failing in the right direction:
+  perturbing one stored value by 0.001 makes the equality test report False;
+  comparing a pass against itself shifted by 0.001 makes the change-counter
+  report 9 of 9; and 10GS against 1BCU's column compares unequal.
+* **What that licenses, and what it does not.** It licenses *whichever path ran,
+  no figure on this page moves*, and it extends #294's `C == D` from the 19
+  published complexes to all 36 — covering the 17 that had no bond-order
+  evidence — **in that sense only**. It does not license "the template changes
+  nothing" as a general claim about the metric. And on its own it could not rule
+  out a fallback at all: **a fallback returns `CalcRMS(docked_mol, native_mol)`,
+  which is precisely what the `ref_smiles=None` pass computes, so identical RMSDs
+  are what a fallback *predicts*.** What excludes a silent fallback here is the
+  two bullets above — the no-`else` path is unreachable on all 36 and the
+  assignment is observed running — not the RMSDs agreeing. An earlier version of
+  this page had that backwards; the correction is #299's.
+* **The captured warning count is not evidence either way.** A Python logging
+  handler on the root logger caught zero records, and it demonstrably never saw
+  RDKit's own messages, which were reaching stderr throughout the same run. So it
+  cannot tell "no fallback warning was logged" from "the handler was not watching
+  the right logger".
 
 **Controls run before any of these numbers were believed:**
 
