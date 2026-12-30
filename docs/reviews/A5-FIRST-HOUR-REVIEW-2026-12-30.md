@@ -199,6 +199,42 @@ this page's job is to say whether a record reproduces, and a shipped-docs
 correction is a change to the product that belongs in its own pull request with
 its own gate run, not folded into a review of someone else's walk.
 
+### 1.4a The first page an Academic pack tells a professor to open does not exist, and the badge it tells them to look for cannot appear
+
+This is the 2026-12-29 record's **F3/F4**, which the walk's record also lists as
+still live. Re-derived here from `origin/main` rather than from either page,
+because both halves are a claim about what one script copies:
+
+| fact | command | what it said |
+|---|---|---|
+| `START_HERE.md` is written for **pro only** | `git show origin/main:scripts/update-customer.sh \| grep -n START_HERE` | `if [[ "${tier}" == "pro" && -f docs/START_HERE_PRO.md ]]` then `cp … "${release_dir}/START_HERE.md"` — and nothing else writes that path |
+| `BETA_SUPPORT.md` ships to **every** tier | the `local docs=(…)` base array | `BETA_SUPPORT.md` is its first entry, before any tier branch |
+| `FIRST_PAID_HOUR.md` is added **for Academic** | the tier branches below it | `if [[ "${tier}" == "academic" ]]; then docs+=(FIRST_PAID_HOUR.md)` |
+| both of those name the missing file | `grep -n START_HERE` on each | `BETA_SUPPORT.md:5` *"**Customers:** open pack-root `START_HERE.md` first"*; `FIRST_PAID_HOUR.md:5` *"**Install first:** pack-root `START_HERE.md`"* |
+
+Control for the last row, because a grep that matches every doc would prove
+nothing: the same pattern over `docs/UPDATES.md`, which also ships to Academic,
+counts **0**.
+
+**The second half is new here.** `FIRST_PAID_HOUR.md:5`, the document Academic is
+given by name in its own tier branch, reads in full:
+
+> **Install first:** pack-root `START_HERE.md` (Docker load → open app with
+> **Pro** badge), then return here for the guided clicks.
+
+So the one guide written for the first hour tells an Academic professor to open
+a file their pack does not contain, and to confirm success by a **Pro** badge
+their install cannot show — the same app says *"No license key is installed, so
+this is the Academic edition"*, which §1.5's container printed on boot. Two
+instructions, both unfollowable, in the first line of the document named for the
+task.
+
+**Negative result.** Neither stops a pass: the professor's documented route is
+`CUSTOMER_INSTALL.md` → `open.bat`, and the walk's two passes went through it
+without either file. What it costs is a reader who does what the shipped page
+says first, which is the one thing a beta professor is most likely to do. Not
+fixed here, for the reason §1.4 gives.
+
 ### 1.5 A red control for the first-hour gate, prepared before using it
 
 `scripts/first-hour-check.sh` is the gate's encoding of this whole walk
