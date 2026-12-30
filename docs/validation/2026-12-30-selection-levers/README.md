@@ -69,11 +69,11 @@ re-rank, so it was measured rather than noted:
   `if native_mol is None or docked_mol is None` — immediately *before* the
   template branch — and 1Q8U is the complex whose `Chem.MolFromPDBFile` fails with
   `Element 'Cg' not found`. It is the only complex with no RMSD under either
-  metric, so 287 measured poses x 2 molecules = 574. On 10GS the native ligand's 68 bonds go from **all
-  `SINGLE`** before the call to **4 `DOUBLE`, 52 `SINGLE`, 12 `AROMATIC`** after
-  it, so the template is not a no-op on the molecule. (#299 reports the same 510
-  from a container run on a different RDKit build; that is its measurement, not
-  this page's.)
+  metric, so 287 measured poses × 2 molecules = 574. On 10GS the native ligand's
+  68 bonds go from **all `SINGLE`** before the call to **4 `DOUBLE`, 52 `SINGLE`,
+  12 `AROMATIC`** after it, so the template is not a no-op on the molecule.
+  (#299 reports the same 510 from a container run on a different RDKit build;
+  that is its measurement, not this page's.)
 * **And it still changes no RMSD.** Every pose was re-measured twice on the host,
   once with the template and once with `ref_smiles=None`: the template changes
   **0 of 296** values, while the with-template pass reproduces the stored column
