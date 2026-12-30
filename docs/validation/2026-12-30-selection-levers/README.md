@@ -4,12 +4,13 @@
 accuracy. Neither is adopted and no shipped default changes.**
 
 On the 36-complex *tuning* subset of `casf2013_pose_v1`, measured under
-`rdMolAlign.CalcRMS`, consensus rescoring trades one complex for another for a
-net of **zero**, pose-validity filtering moves **no complex at all**, and
-Vinardo rescoring on its own is **two complexes worse**. The selection headroom
-those levers were meant to capture is real and is larger than it was thought to
-be — the oracle ceiling sits **eight complexes** above the shipped policy — but
-neither of these two selectors reaches any of it.
+`rdMolAlign.CalcRMS` on **three docking arms**, consensus rescoring nets
+**0, 0 and −2** complexes against the shipped policy, pose-validity filtering
+nets **0, 0 and 0** and never moves a single complex, and Vinardo rescoring on
+its own is **−2, −2 and −2**. **Neither lever gains a complex on any arm.** The
+selection headroom they were meant to capture is real and is larger than it was
+thought to be — the oracle ceiling sits **eight to twelve complexes** above the
+shipped policy — but neither of these selectors reaches any of it.
 
 This closes the gap section 4.1 of
 [POSE_ACCURACY_LEVERS.md](../../decisions/POSE_ACCURACY_LEVERS.md) recorded:
@@ -31,7 +32,8 @@ padding, exhaustiveness 16, 9 modes, 20 conformers, `random_seed` 42):
 | Arm | Poses from | Why |
 |---|---|---|
 | `baseline` | the 2026-12-28 docking run, still on disk, **RMSD re-measured** | the poses are the expensive part and they are still the poses the search produced; the RMSD is a measurement *over* them |
-| `repeat` | docked fresh on 2026-12-30, **identical settings and seed** | section 4.3 measured run-to-run variance between two runs of the same code on the same inputs, so a repeat — not a different seed — is the arm that says whether a lever's effect is bigger than that |
+| `repeat` | docked fresh on 2026-12-30, **identical settings and seed 42** | section 4.3 measured run-to-run variance between two runs of the same code on the same inputs, so a repeat is the arm that says whether a lever's effect is bigger than that |
+| `seed7` | docked fresh on 2026-12-30, **`random_seed` 7 and nothing else changed** | `repeat` turned out to be bit-identical, so it gave reproducibility rather than a second ensemble. A different seed is a genuinely different search trajectory, and it is the only way to ask whether a lever's net is a property of the lever or of one ensemble |
 
 The metric is recorded as a fact, not a label: `rmsd_metric` in each arm file
 carries the SHA-256 prefix of `calculate_docking_rmsd`'s source and the RDKit
@@ -149,37 +151,71 @@ apply to a repeat of this harness under these conditions. On a fixed,
 reproducible ensemble the net figures below are exact rather than estimated.
 That makes the negative result sharper rather than weaker: `consensus` does not
 score zero *on average*, it scores zero, twice, on poses that are the same
-poses. The question a repeat cannot answer - whether a *differently generated*
-ensemble would behave differently - is addressed by the `seed7` arm where this
-page records one, and is open where it does not.
+poses.
+
+### The variance is in the seed, not in the repeat
+
+The question a repeat cannot answer is whether a *differently generated*
+ensemble behaves differently. `seed7` changes `random_seed` from 42 to 7 and
+nothing else, and it is a genuinely different ensemble: **285 of 295 comparable
+poses differ**, and of the 36 complexes **35 have a different top-1 RMSD, none
+has the same one**, and the 36th (1Q8U) has no RMSD under either arm.
+
+The shipped policy's own score moves a long way with it — **17/35 (48.6 %) to
+12/35 (34.3 %), five complexes** — while two runs at a fixed seed differ by
+none. So on this subset:
+
+| Varied | Change in the shipped top-1 pass count |
+|---|---|
+| Nothing (`baseline` vs `repeat`, seed 42 both) | **0 of 35** |
+| `random_seed` only (`baseline` vs `seed7`) | **5 of 35** |
+
+That is a finding about **this subset and this harness** and is reported as
+one. It is not a statement about the published 19-complex figure, which has not
+been re-run across seeds here, and it is not a reason to revisit any release
+floor. What it does mean for this page is that a lever's net had to be read on
+more than one seed before it meant anything — and read that way, neither lever
+ever gains.
 
 ## Results
 
 ### Success rate per policy
 
-| Policy | `baseline` pass/eval | `baseline` rate | `baseline` median | `repeat` pass/eval | `repeat` rate | `repeat` median |
-|---|---|---|---|---|---|---|
-| `vina_top` (shipped) | 17/35 | **48.6 %** (31.4-66.0) | 2.81 A | 17/35 | **48.6 %** (31.4-66.0) | 2.81 A |
-| `vinardo_top` | 15/35 | **42.9 %** (26.3-60.6) | 3.15 A | 15/35 | **42.9 %** (26.3-60.6) | 3.15 A |
-| `consensus` | 17/35 | **48.6 %** (31.4-66.0) | 2.31 A | 17/35 | **48.6 %** (31.4-66.0) | 2.31 A |
-| `valid_vina_top` | 17/35 | **48.6 %** (31.4-66.0) | 2.81 A | 17/35 | **48.6 %** (31.4-66.0) | 2.81 A |
-| `valid_consensus` | 17/35 | **48.6 %** (31.4-66.0) | 2.31 A | 17/35 | **48.6 %** (31.4-66.0) | 2.31 A |
-| `oracle` (not a policy) | 25/35 | **71.4 %** (53.7-85.4) | 1.28 A | 25/35 | **71.4 %** (53.7-85.4) | 1.28 A |
+| Policy | `baseline` | `repeat` | `seed7` |
+|---|---|---|---|
+| `vina_top` (shipped) | 17/35 = **48.6 %** (31.4-66.0), median 2.81 A | 17/35 = **48.6 %** (31.4-66.0), median 2.81 A | 12/35 = **34.3 %** (19.1-52.2), median 3.59 A |
+| `vinardo_top` | 15/35 = **42.9 %** (26.3-60.6), median 3.15 A | 15/35 = **42.9 %** (26.3-60.6), median 3.15 A | 10/35 = **28.6 %** (14.6-46.3), median 3.59 A |
+| `consensus` | 17/35 = **48.6 %** (31.4-66.0), median 2.31 A | 17/35 = **48.6 %** (31.4-66.0), median 2.31 A | 10/35 = **28.6 %** (14.6-46.3), median 3.59 A |
+| `valid_vina_top` | 17/35 = **48.6 %** (31.4-66.0), median 2.81 A | 17/35 = **48.6 %** (31.4-66.0), median 2.81 A | 12/35 = **34.3 %** (19.1-52.2), median 3.59 A |
+| `valid_consensus` | 17/35 = **48.6 %** (31.4-66.0), median 2.31 A | 17/35 = **48.6 %** (31.4-66.0), median 2.31 A | 10/35 = **28.6 %** (14.6-46.3), median 3.59 A |
+| `oracle` (not a policy) | 25/35 = **71.4 %** (53.7-85.4), median 1.28 A | 25/35 = **71.4 %** (53.7-85.4), median 1.28 A | 24/35 = **68.6 %** (50.7-83.1), median 1.17 A |
+
+Interval: 95 % Clopper-Pearson, the house estimator. Wilson is stored beside it in `summary.json` for either to be quoted without a re-run.
 
 ### Paired delta against the shipped policy, in complexes
 
-| Lever | `baseline` net | `baseline` gained | `baseline` lost | `baseline` McNemar p | `repeat` net | `repeat` gained | `repeat` lost | `repeat` McNemar p |
-|---|---|---|---|---|---|---|---|---|
-| `vinardo_top` | **-2** | 1H23 | 1GPK, 2XDL, 3FCQ | 0.625 | **-2** | 1H23 | 1GPK, 2XDL, 3FCQ | 0.625 |
-| `consensus` | **+0** | 1H23 | 2XDL | 1.000 | **+0** | 1H23 | 2XDL | 1.000 |
-| `valid_vina_top` | **+0** | - | - | 1.000 | **+0** | - | - | 1.000 |
-| `valid_consensus` | **+0** | 1H23 | 2XDL | 1.000 | **+0** | 1H23 | 2XDL | 1.000 |
-| `oracle` (not a policy) | **+8** | 10GS, 1H23, 1LOL, 1LOQ, 1Q8T, 1SLN, 2BRB, 2D1O | - | 0.008 | **+8** | 10GS, 1H23, 1LOL, 1LOQ, 1Q8T, 1SLN, 2BRB, 2D1O | - | 0.008 |
+| Lever | `baseline` net | `repeat` net | `seed7` net |
+|---|---|---|---|
+| `vinardo_top` | **-2** (p = 0.625) | **-2** (p = 0.625) | **-2** (p = 0.688) |
+| `consensus` | **+0** (p = 1.000) | **+0** (p = 1.000) | **-2** (p = 0.500) |
+| `valid_vina_top` | **+0** (p = 1.000) | **+0** (p = 1.000) | **+0** (p = 1.000) |
+| `valid_consensus` | **+0** (p = 1.000) | **+0** (p = 1.000) | **-2** (p = 0.500) |
+| `oracle` (not a policy) | **+8** (p = 0.008) | **+8** (p = 0.008) | **+12** (p = 0.000) |
+
+`p` is McNemar's exact two-sided test on the discordant pairs. It bounds sampling noise over the complex set; it says nothing about run-to-run or between-seed variation, which the arms themselves address.
+
+Which complexes changed verdict:
+
+* `vinardo_top`: `baseline` gained 1H23, lost 1GPK, 2XDL, 3FCQ; `repeat` gained 1H23, lost 1GPK, 2XDL, 3FCQ; `seed7` gained 1SLN, 2G70, lost 1HFS, 1HNN, 2XDL, 3FCQ.
+* `consensus`: `baseline` gained 1H23, lost 2XDL; `repeat` gained 1H23, lost 2XDL; `seed7` gained nothing, lost 1HFS, 2XDL.
+* `valid_vina_top`: `baseline` gained nothing, lost nothing; `repeat` gained nothing, lost nothing; `seed7` gained nothing, lost nothing.
+* `valid_consensus`: `baseline` gained 1H23, lost 2XDL; `repeat` gained 1H23, lost 2XDL; `seed7` gained nothing, lost 1HFS, 2XDL.
+* `oracle` (not a policy): `baseline` gained 10GS, 1H23, 1LOL, 1LOQ, 1Q8T, 1SLN, 2BRB, 2D1O, lost nothing; `repeat` gained 10GS, 1H23, 1LOL, 1LOQ, 1Q8T, 1SLN, 2BRB, 2D1O, lost nothing; `seed7` gained 10GS, 1F8D, 1GPK, 1H23, 1LOQ, 1Q8T, 1SLN, 2BRB, 2D1O, 2G70, 3EJR, 3UTU, lost nothing.
 
 ### Per complex
 
 
-### `baseline`
+#### `baseline`
 
 | PDB | Poses | vina_top RMSD (mode) | vinardo_top | consensus | valid_vina_top | valid_consensus | oracle (mode) | oracle gap | invalid poses |
 |---|---|---|---|---|---|---|---|---|---|
@@ -223,6 +259,47 @@ page records one, and is open where it does not.
 `repeat` is pose-for-pose identical to `baseline` - every mode's RMSD and Vina affinity equal, and all 36 docked PDBQT files compare byte-equal under `cmp`. Its table would be a copy of the one above, so it is not repeated.
 
 
+#### `seed7`
+
+| PDB | Poses | vina_top RMSD (mode) | vinardo_top | consensus | valid_vina_top | valid_consensus | oracle (mode) | oracle gap | invalid poses |
+|---|---|---|---|---|---|---|---|---|---|
+| `10GS` | 9 | 7.53 (1) | 7.53 (1) | 7.53 (1) | 7.53 (1) | 7.53 (1) | 1.14 (2) | 6.40 | - |
+| `1BCU` | 9 | 0.45 (1) | 0.45 (1) | 0.45 (1) | 0.45 (1) | 0.45 (1) | 0.45 (1) | 0.00 | - |
+| `1E66` | 1 | 0.59 (1) | 0.59 (1) | 0.59 (1) | 0.59 (1) | 0.59 (1) | 0.59 (1) | 0.00 | - |
+| `1F8B` | 9 | 4.78 (1) | 4.70 (2) | 4.78 (1) | 4.78 (1) | 4.78 (1) | 2.57 (9) | 2.21 | - |
+| `1F8C` | 9 | 4.74 (1) | 4.74 (1) | 4.74 (1) | 4.74 (1) | 4.74 (1) | 2.69 (4) | 2.05 | - |
+| `1F8D` | 9 | 4.78 (1) | 5.00 (6) | 4.78 (1) | 4.78 (1) | 4.78 (1) | 1.35 (7) | 3.43 | - |
+| `1GPK` | 8 | 3.59 (1) | 3.59 (1) | 3.59 (1) | 3.59 (1) | 3.59 (1) | 0.33 (2) | 3.26 | 1,2,3,4,5,6,7,8 |
+| `1H23` | 9 | 6.67 (1) | 6.67 (1) | 6.67 (1) | 6.67 (1) | 6.67 (1) | 1.64 (6) | 5.03 | - |
+| `1HFS` | 9 | 1.12 (1) | 2.95 (3) | 2.95 (3) | 1.12 (1) | 2.95 (3) | 1.12 (1) | 0.00 | - |
+| `1HNN` | 7 | 1.06 (1) | 2.13 (2) | 1.06 (1) | 1.06 (1) | 1.06 (1) | 1.06 (1) | 0.00 | - |
+| `1LOL` | 9 | 2.81 (1) | 2.81 (1) | 2.81 (1) | 2.81 (1) | 2.81 (1) | 2.81 (1) | 0.00 | - |
+| `1LOQ` | 9 | 2.11 (1) | 2.11 (1) | 2.11 (1) | 2.11 (1) | 2.11 (1) | 0.67 (8) | 1.44 | - |
+| `1LOR` | 9 | 2.25 (1) | 6.28 (2) | 2.25 (1) | 2.25 (1) | 2.25 (1) | 2.25 (1) | 0.00 | - |
+| `1NVQ` | 5 | 0.21 (1) | 0.21 (1) | 0.21 (1) | 0.21 (1) | 0.21 (1) | 0.21 (1) | 0.00 | - |
+| `1O3F` | 9 | 1.37 (1) | 1.37 (1) | 1.37 (1) | 1.37 (1) | 1.37 (1) | 0.46 (2) | 0.91 | - |
+| `1OS0` | 9 | 6.48 (1) | 6.48 (1) | 6.48 (1) | 6.48 (1) | 6.48 (1) | 6.42 (2) | 0.05 | - |
+| `1OYT` | 9 | 1.65 (1) | 1.65 (1) | 1.65 (1) | 1.65 (1) | 1.65 (1) | 1.65 (1) | 0.00 | - |
+| `1PS3` | 9 | 5.78 (1) | 6.35 (8) | 5.78 (1) | 5.78 (1) | 5.78 (1) | 5.11 (6) | 0.67 | - |
+| `1Q8T` | 9 | 7.65 (1) | 7.65 (1) | 7.65 (1) | 7.65 (1) | 7.65 (1) | 1.20 (5) | 6.45 | - |
+| `1Q8U` | 9 | (error) | (error) | (error) | (error) | (error) | (error) | n/a | 1,2,3,4,5,6,7,8,9 |
+| `1SLN` | 9 | 6.87 (1) | 1.82 (6) | 8.42 (2) | 6.87 (1) | 8.42 (2) | 1.82 (6) | 5.04 | - |
+| `1YC1` | 9 | 0.48 (1) | 0.48 (1) | 0.48 (1) | 0.48 (1) | 0.48 (1) | 0.48 (1) | 0.00 | - |
+| `2BRB` | 9 | 5.62 (1) | 5.62 (1) | 5.62 (1) | 5.62 (1) | 5.62 (1) | 1.17 (2) | 4.46 | - |
+| `2D1O` | 9 | 3.03 (1) | 3.03 (1) | 3.03 (1) | 3.03 (1) | 3.03 (1) | 1.46 (7) | 1.57 | - |
+| `2G70` | 9 | 8.92 (1) | 1.14 (2) | 8.92 (1) | 8.92 (1) | 8.92 (1) | 1.14 (2) | 7.78 | 7,8 |
+| `2GSS` | 9 | 3.22 (1) | 3.22 (1) | 3.22 (1) | 3.22 (1) | 3.22 (1) | 2.72 (8) | 0.50 | - |
+| `2OBF` | 8 | 1.09 (1) | 1.09 (1) | 1.09 (1) | 1.09 (1) | 1.09 (1) | 1.09 (1) | 0.00 | 6 |
+| `2XDL` | 9 | 0.95 (1) | 2.31 (3) | 5.19 (2) | 0.95 (1) | 5.19 (2) | 0.95 (1) | 0.00 | - |
+| `2YKI` | 2 | 0.89 (1) | 0.89 (1) | 0.89 (1) | 0.89 (1) | 0.89 (1) | 0.89 (1) | 0.00 | - |
+| `3AG9` | 9 | 8.95 (1) | 8.95 (1) | 8.95 (1) | 8.95 (1) | 8.95 (1) | 5.72 (8) | 3.22 | - |
+| `3D4Z` | 9 | 4.67 (1) | 7.13 (2) | 7.13 (2) | 4.67 (1) | 7.13 (2) | 4.67 (1) | 0.00 | - |
+| `3EJR` | 9 | 3.59 (1) | 3.59 (1) | 3.59 (1) | 3.59 (1) | 3.59 (1) | 0.62 (3) | 2.97 | - |
+| `3FCQ` | 9 | 0.73 (1) | 6.04 (4) | 0.73 (1) | 0.73 (1) | 0.73 (1) | 0.73 (1) | 0.00 | - |
+| `3JVS` | 9 | 3.87 (1) | 9.66 (8) | 10.81 (2) | 3.87 (1) | 10.81 (2) | 2.67 (3) | 1.20 | - |
+| `3UTU` | 9 | 5.28 (1) | 4.37 (2) | 5.28 (1) | 5.28 (1) | 5.28 (1) | 0.78 (3) | 4.50 | - |
+| `4TMN` | 9 | 9.20 (1) | 9.20 (1) | 9.20 (1) | 9.20 (1) | 9.20 (1) | 4.11 (6) | 5.09 | 4,5,7 |
+
 ## Why each lever fails, with the mechanism rather than the null
 
 ### Consensus rescoring: Vinardo is not a better judge, and sometimes an inverted one
@@ -248,14 +325,28 @@ it gains 1H23 and loses 1GPK (0.35 → 3.60 Å), 2XDL (0.94 → 2.31 Å) and 3FC
 (0.75 → 6.03 Å). Averaging the ranks damps that down to a net of zero rather
 than fixing it.
 
-**Seven poses across five complexes have no Vinardo score at all** (1BCU mode 7,
-1HNN modes 6 and 7, 2G70 mode 6, 3EJR mode 6, 3JVS mode 7): Vina refuses them
-with *"The ligand is outside the grid box"*, because the rescore re-uses the
-docking box and those poses sit partly outside it. A pose with only a Vina rank
-is ranked on that rank alone, which is a bias in the policy — but **no policy's
-pick landed on one of those seven poses in either arm**, so it does not account
-for the result. It is a defect in the lever as implemented, not an explanation of
-its failure.
+**Some poses have no Vinardo score at all, and that is a real defect in the
+lever as implemented.** Vina refuses them with *"The ligand is outside the grid
+box"*, because the rescore re-uses the docking box and those poses sit partly
+outside it: seven poses across five complexes on `baseline` and `repeat` (1BCU
+mode 7, 1HNN modes 6 and 7, 2G70 mode 6, 3EJR mode 6, 3JVS mode 7) and six
+across five on `seed7` (1BCU modes 7 and 9, 1HNN mode 4, 1O3F mode 8, 2OBF mode
+3, **3UTU mode 1**).
+
+`select_pose` averages whichever ranks a pose has, so a pose with only a Vina
+rank is ranked on that rank alone. On `baseline` and `repeat` no policy's pick
+landed on such a pose. **On `seed7` one did**: 3UTU's mode 1 is exactly the pose
+Vina ranks first, so `consensus` ranked it 1 on its only available rank and
+picked it — which means that for 3UTU, `consensus` silently degenerated into
+`vina_top`.
+
+Scored both ways rather than argued: excluding unscored poses from the consensus
+instead of ranking them on one rank changes **exactly one pick across all three
+arms** (3UTU, mode 1 at 5.279 Å to mode 2 at 4.371 Å) and **flips no complex's
+verdict**. So the defect did not produce the result and fixing it would not
+change it — but it should be fixed, because on `seed7` 3UTU's good pose is mode
+3 at 0.775 Å and a lever that quietly stops being a lever on the one complex
+where it might have mattered is not one you can measure.
 
 ### Pose-validity filtering: it rejects the second-best pose in the subset
 
@@ -283,8 +374,14 @@ that fallback is not hypothetical arithmetic — scored both ways, validity
 filtering goes from **17/35 (48.6 %)** with the fallback to **16/34 (47.1 %)**
 without it, because 1GPK stops producing an answer at all.
 
-`receptor_clash`, now that it runs, rejects **one pose in 296**. The check whose
-absence invalidated the December measurement turns out to change nothing.
+On `seed7` the filter rejects a different set — 1GPK modes 1–8 and 1Q8U modes
+1–9 again, plus 2G70 modes 7 and 8, 2OBF mode 6 and 4TMN modes 4, 5 and 7 — and
+again **not one of them is a pose any policy would have picked**. `valid_vina_top`
+nets zero on all three arms and moves no complex on any of them.
+
+`receptor_clash`, now that it runs, rejects **one pose in 296** on `baseline`.
+The check whose absence invalidated the December measurement turns out to change
+nothing.
 
 Eighty poses across nine complexes (1BCU, 1O3F, 1Q8U, 1YC1, 2BRB, 2GSS, 2XDL,
 3FCQ, 3JVS) have an **undecided** `stereochemistry` verdict. An undecided check
@@ -293,21 +390,36 @@ is the right default and also means the filter is weaker than its name suggests.
 
 ## The headroom is real, larger than before, and out of these levers' reach
 
-| | Under the withdrawn metric (2026-12-28) | Under `CalcRMS` (`baseline`) |
-|---|---|---|
-| Top-1 | 82.9 % (29/35) | **48.6 % (17/35)** |
-| Oracle ceiling | 94.3 % (33/35) | **71.4 % (25/35)** |
-| Gap | 4 complexes | **8 complexes** |
+| | Withdrawn metric, same poses | `CalcRMS`, `baseline`/`repeat` | `CalcRMS`, `seed7` |
+|---|---|---|---|
+| Top-1 | 82.9 % (29/35) | **48.6 % (17/35)** | **34.3 % (12/35)** |
+| Oracle ceiling | 94.3 % (33/35) | **71.4 % (25/35)** | **68.6 % (24/35)** |
+| Gap | 4 complexes | **8 complexes** | **12 complexes** |
 
-The eight complexes whose ensemble contains a sub-2 Å pose that the shipped
-policy does not pick are **10GS, 1H23, 1LOL, 1LOQ, 1Q8T, 1SLN, 2BRB and 2D1O**.
-Section 4.2 named four (1H23, 2D1O, 3JVS, 1SLN) under the withdrawn metric; under
-`CalcRMS` three of those four are still selection misses and **3JVS is not one
-any more** — its best pose is 2.75 Å, so no selector could have rescued it.
+The first column is the identical 296 poses scored by the metric PR #281
+withdrew, re-derived here from the committed December snapshot — so the first two
+columns differ in the metric and nothing else, and the third differs in the seed
+and nothing else.
 
-Of the three that remain, **consensus recovers 1H23 and leaves 2D1O and 1SLN
-exactly where they were.** On 2D1O the good pose is mode 9 at 1.19 Å and Vinardo
-scores it mid-pack; on 1SLN it is mode 7 at 1.59 Å and Vinardo prefers mode 1.
+The eight complexes whose `baseline` ensemble contains a sub-2 Å pose the shipped
+policy does not pick are **10GS, 1H23, 1LOL, 1LOQ, 1Q8T, 1SLN, 2BRB and 2D1O**;
+on `seed7` there are twelve, adding 1F8D, 1GPK, 2G70, 3EJR and 3UTU and dropping
+1LOL. **Which complexes are selection misses is itself seed-dependent**, so the
+list is an example of the gap and not a defect list to work through.
+
+Section 4.2 named four misses (1H23, 2D1O, 3JVS, 1SLN) under the withdrawn
+metric. Under `CalcRMS` three of those four are still selection misses on
+`baseline` and **3JVS is not one any more** — its best pose is 2.75 Å, so no
+selector could have rescued it. Of the three that remain, **consensus recovers
+1H23 on `baseline` and `repeat`, recovers none of them on `seed7`, and never
+touches 2D1O or 1SLN on any arm.** On 2D1O the good pose is mode 9 at 1.19 Å and
+Vinardo scores it mid-pack; on 1SLN it is mode 7 at 1.59 Å and Vinardo prefers
+mode 1 by 0.153 kcal/mol.
+
+So the one piece of the stated goal that was reachable — *the professor gets the
+good pose Vina already found ranked first* — is reached for one complex of four,
+on two of three arms, by a lever that elsewhere costs as many complexes as it
+saves.
 
 The caution section 4.2 attaches to the oracle applies with more force now that
 the gap is bigger: **the oracle ceiling is not an achievable accuracy.** It is
@@ -321,7 +433,7 @@ apart, and on this subset the answer is that Vinardo cannot.
 |---|---|---|---|---|---|---|
 | `baseline` | 1871 s | 23.9 s | 93.1 s | 2.0 s | 594 s | 496 s |
 | `repeat` | 1624 s | 20.6 s | 90.3 s | 1.8 s | 570 s | 480 s |
-
+| `seed7` | 1804 s | 24.4 s | 101.6 s | 2.0 s | 598 s | 501 s |
 
 **Consensus rescoring is cheap and it is the cheapness that is wasted.** 93.1 s
 and 90.3 s for all 36 complexes across the two arms, a median of about **2 s per
@@ -361,10 +473,15 @@ argument against this lever that the measurement produced.
   intervals quoted are narrower than the evidence supports — see section 4.1.
 * **The held-out 58 are untouched.** Running them is machine time the owner
   decides to spend, and a held-out set measured twice is a tuning set.
-* **The second arm is a reproduction, not a second ensemble.** It establishes
-  that the net of zero is exact and repeatable on these poses. It does not
-  estimate how a lever behaves on a *differently generated* ensemble, and it is
-  not a variance study.
+* **Three arms are not a variance study.** `repeat` establishes that the net is
+  exact and repeatable on fixed poses; `seed7` establishes that one genuinely
+  different ensemble makes both levers no better and consensus worse. Two seeds
+  do not estimate the distribution of a lever's effect, and nothing here says
+  what a third seed would do.
+* **The between-seed spread is reported for this subset only.** Five complexes
+  of 35 is a large number and it is measured here, on this tuning subset with
+  this harness. The published 19-complex figure has *not* been re-run across
+  seeds, so nothing on this page says what its spread is.
 * **The `oracle` figure here is the same quantity the headroom recount is
   re-deriving.** Where both rest on this same stored ensemble they are one
   measurement read twice, not two agreeing measurements.
@@ -381,7 +498,11 @@ argument against this lever that the measurement produced.
   validity-checked with the receptor present. Every complex, every pose: Vina
   affinity, Vinardo rescore, RMSD under both metrics, full validity verdict,
   timings.
-* `repeat_arm.json` — the fresh ensemble, same settings and seed, same columns.
+* `repeat_arm.json` — the 2026-12-30 repeat at seed 42, same columns. Its poses
+  are byte-identical to `baseline_arm.json`'s; it is kept because the equality is
+  the finding.
+* `seed7_arm.json` — the 2026-12-30 arm at `random_seed` 7, same columns. A
+  genuinely different ensemble: 285 of 295 comparable poses differ.
 * `summary.json` — both arms scored per selection policy by the shipped
   `summarize_arm`, with Clopper-Pearson and Wilson intervals.
 
@@ -393,11 +514,18 @@ python scripts/run_pose_levers.py remeasure --arm baseline
 python scripts/run_pose_levers.py rescore   --arm baseline --engines vinardo
 python scripts/run_pose_levers.py validity  --arm baseline
 
-# the second ensemble: identical settings, identical seed
+# the second arm: identical settings, identical seed
 python scripts/run_pose_levers.py dock      --arm repeat --no-fail-fast
 python scripts/run_pose_levers.py remeasure --arm repeat
 python scripts/run_pose_levers.py rescore   --arm repeat --engines vinardo
 python scripts/run_pose_levers.py validity  --arm repeat
+
+# the third arm: a different search trajectory, nothing else changed
+python scripts/run_pose_levers.py dock      --arm seed7 --no-fail-fast \
+    --dock-overrides '{"random_seed": 7}'
+python scripts/run_pose_levers.py remeasure --arm seed7
+python scripts/run_pose_levers.py rescore   --arm seed7 --engines vinardo
+python scripts/run_pose_levers.py validity  --arm seed7
 
 python scripts/run_pose_levers.py report
 ```
