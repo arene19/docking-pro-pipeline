@@ -77,7 +77,9 @@ re-rank, so it was measured rather than noted:
 * **And it still changes no RMSD.** Every pose was re-measured twice on the host,
   once with the template and once with `ref_smiles=None`: the template changes
   **0 of 296** values, while the with-template pass reproduces the stored column
-  on **36 of 36** complexes. Controls, all three failing in the right direction:
+  on **36 of 36** complexes. This is `template_check.py` in this directory and
+  its output `template_check.json`, committed so the claim can be re-run rather
+  than taken from the page. Controls, all three failing in the right direction:
   perturbing one stored value by 0.001 makes the equality test report False;
   comparing a pass against itself shifted by 0.001 makes the change-counter
   report 9 of 9; and 10GS against 1BCU's column compares unequal.
@@ -92,11 +94,20 @@ re-rank, so it was measured rather than noted:
   two bullets above — the no-`else` path is unreachable on all 36 and the
   assignment is observed running — not the RMSDs agreeing. An earlier version of
   this page had that backwards; the correction is #299's.
-* **The captured warning count is not evidence either way.** A Python logging
-  handler on the root logger caught zero records, and it demonstrably never saw
-  RDKit's own messages, which were reaching stderr throughout the same run. So it
-  cannot tell "no fallback warning was logged" from "the handler was not watching
-  the right logger".
+* **The captured warning count rules out one of the two routes, not both.**
+  `calculate_docking_rmsd` logs its own fallback through `get_logger`, which
+  returns a real `logging.Logger` that propagates to the root — and the handler is
+  shown able to see such a record, because a synthetic warning emitted on that
+  same logger is caught (without that control its silence would mean nothing).
+  Zero captured records therefore does rule out the **`except`** route: the
+  assignment did not raise. What silence can never cover is the **no-`else`**
+  route, which logs nothing at all, and that one is excluded by `MolFromSmiles`
+  returning non-None on all 36 instead. RDKit's own chatter is invisible to this
+  handler for a reason worth recording: `AllChem.logger` is an `rdkit.RDLogger`,
+  not a `logging.Logger` (control: `logging.getLogger("x")` is one), which is why
+  510 lines reached stderr while the handler caught none. The distinction is
+  #299's and `accuracy-oversight`'s; an earlier version of this page gave the
+  weaker claim that the count was evidence of nothing.
 
 **Controls run before any of these numbers were believed:**
 
@@ -394,7 +405,7 @@ cancellation — 1H23 gained against 2XDL lost — rather than a lever that neve
 
 **`valid_vina_top` moving nothing needs the extra step**, because zero picks moved
 is also what an unapplied filter looks like. The filter is reaching the scorer:
-it decides on every pose, **rejects 20** of `baseline`'s, and the reason none of
+it decides on every pose, **rejects 19** of `baseline`'s, and the reason none of
 those rejections reaches a top-1 pick is `select_pose`'s all-invalid fallback.
 Scored **without** that fallback the figure moves to **16/34 = 47.1 %**, because
 1GPK then yields no pose at all — a different number from the same filter data,
@@ -453,7 +464,9 @@ where it might have mattered is not one you can measure.
 
 The filter decides on **every pose of every arm** — 296 on `baseline` and
 `repeat`, 301 on `seed7`, which samples five more poses because the seed changes
-the search — and rejects **20** of the `baseline` arm's:
+the search — and rejects **19** of the `baseline` arm's (**19** on `repeat` and
+**23** on `seed7`, which adds 2G70 modes 7–8, 2OBF mode 6 and 4TMN modes 4 and 7,
+and loses 1HNN mode 7):
 
 | Complex | Modes rejected | Failing check | RMSD of the rejected top pose |
 |---|---|---|---|
@@ -622,6 +635,13 @@ argument against this lever that the measurement produced.
   genuinely different ensemble: 285 of 295 comparable poses differ.
 * `summary.json` — both arms scored per selection policy by the shipped
   `summarize_arm`, with Clopper-Pearson and Wilson intervals.
+* `template_check.py` and `template_check.json` — the bond-order-template
+  measurement below, as a script anybody can re-run and the output it produced.
+  Every pose measured twice (with the template and with `ref_smiles=None`), the
+  per-complex columns, the bond-order census before and after assignment, and
+  all six controls. It was a scratchpad script until `accuracy-oversight` pointed
+  out that this page's strongest claim was the one a reader could not check, and
+  that scratchpads are cleared on reboot.
 
 ## Reproducing it
 
