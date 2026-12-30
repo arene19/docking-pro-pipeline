@@ -17,7 +17,7 @@ Chemist path for the first hour on **Pro** (Enterprise inherits). Goal: dock a s
 | 1 | Protein structure | Fetch a PDB ID from the internet, or upload a PDB |
 | 2 | Binding area | Auto pocket (optional “Check pocket” if co-crystal ligand exists) |
 | 3 | Test compounds | Paste SMILES, PubChem name/CID, small CSV, or a tiny preset |
-| 4 | Review & dock | Pro uses **GNINA CNN + PLIP** (slower; produces ranking plots and contacts). Academic uses Vina only |
+| 4 | Review & dock | Pro uses **GNINA CNN + PLIP** in the GPU edition (slower) or **Vina + PLIP** in the standard CPU edition (no GNINA there); both produce ranking plots and contacts. Academic uses Vina only |
 | 5 | Download figures / CSV | Figures generate automatically on Pro when docking finishes |
 
 4. **Skip guided setup** anytime → normal Setup / Run / Results. Completion or skip is saved on the project so it does not nag every launch.
