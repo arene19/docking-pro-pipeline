@@ -136,6 +136,7 @@ def test_tuning_guard_accepts_tuning_ids(split: dict) -> None:
 
 
 def test_tuning_guard_refuses_a_held_out_id(split: dict) -> None:
+    """GATE DIRECTION: refuses."""
     with pytest.raises(ValueError, match="HELD-OUT"):
         assert_tuning_only([split["held_out"][0]], split)
 
@@ -146,6 +147,7 @@ def test_tuning_guard_refuses_an_unknown_id(split: dict) -> None:
 
 
 def test_tuning_guard_reads_the_committed_split_by_default() -> None:
+    """GATE DIRECTION: refuses."""
     loaded = load_split()
     assert loaded["set"] == "casf2013_pose_v1"
     with pytest.raises(ValueError):
@@ -936,7 +938,9 @@ def test_the_lever_table_prints_the_protein_count() -> None:
 
 
 def test_the_held_out_seal_cannot_be_skipped(split: dict, tmp_path: Path) -> None:
-    """``skip_split_guard`` exists so a stubbed run can skip tuning-membership
+    """GATE DIRECTION: refuses.
+
+    ``skip_split_guard`` exists so a stubbed run can skip tuning-membership
     bookkeeping. It must not open a path to the sealed subset."""
     from docking_pro.validation.pose_levers import run_arm
 
@@ -946,7 +950,9 @@ def test_the_held_out_seal_cannot_be_skipped(split: dict, tmp_path: Path) -> Non
 
 
 def test_a_rate_cannot_be_computed_from_a_held_out_complex(split: dict) -> None:
-    """The last gate before a number: an arm file can arrive from anywhere, and
+    """GATE DIRECTION: refuses.
+
+    The last gate before a number: an arm file can arrive from anywhere, and
     the guard at docking time cannot see it."""
     from docking_pro.validation.pose_levers import summarize_arm
 
@@ -965,6 +971,7 @@ def test_a_rate_cannot_be_computed_from_a_held_out_complex(split: dict) -> None:
 
 
 def test_the_refusal_names_the_complexes_and_says_why(split: dict) -> None:
+    """GATE DIRECTION: accepts and refuses."""
     from docking_pro.validation.pose_levers import refuse_held_out
 
     first, second = split["held_out"][0], split["held_out"][1]
@@ -992,7 +999,9 @@ def _split_measured(split: dict, token: str = AUTH) -> dict:
 
 
 def test_held_out_docking_opens_only_while_the_set_is_unmeasured(split: dict) -> None:
-    """The benchmark has to be able to run once, or the seal protects a number
+    """GATE DIRECTION: accepts and refuses.
+
+    The benchmark has to be able to run once, or the seal protects a number
     that never gets measured."""
     from docking_pro.validation.pose_levers import refuse_held_out
 
@@ -1003,7 +1012,9 @@ def test_held_out_docking_opens_only_while_the_set_is_unmeasured(split: dict) ->
 
 
 def test_a_second_authorised_docking_run_is_refused_by_the_same_token(split: dict) -> None:
-    """The mistake a later chat makes in good faith: re-running the benchmark
+    """GATE DIRECTION: refuses.
+
+    The mistake a later chat makes in good faith: re-running the benchmark
     with the string that authorised it the first time."""
     from docking_pro.validation.pose_levers import refuse_held_out
 
@@ -1016,7 +1027,9 @@ def test_a_second_authorised_docking_run_is_refused_by_the_same_token(split: dic
 
 
 def test_the_rate_gate_stays_open_for_the_arm_the_status_names(split: dict) -> None:
-    """A published rate nobody can re-derive from the committed file is worse
+    """GATE DIRECTION: accepts and refuses.
+
+    A published rate nobody can re-derive from the committed file is worse
     than one nobody checked, so summarising the authorised arm must keep
     working after the flip - and only that arm."""
     from docking_pro.validation.pose_levers import refuse_held_out
@@ -1029,7 +1042,9 @@ def test_the_rate_gate_stays_open_for_the_arm_the_status_names(split: dict) -> N
 
 
 def test_the_rate_gate_is_not_a_bare_substring_test(split: dict) -> None:
-    """Regression: it was, and almost anything opened it.
+    """GATE DIRECTION: accepts and refuses.
+
+    Regression: it was, and almost anything opened it.
 
     The first version asked ``token in status``. Against a status reading
     "MEASURED 2026-12-30 by arm heldout58-2026-12-30 at commit deadbee", the
@@ -1050,7 +1065,9 @@ def test_the_rate_gate_is_not_a_bare_substring_test(split: dict) -> None:
 
 
 def test_the_status_text_and_the_gate_agree(split: dict) -> None:
-    """The format is load-bearing: a status in any other wording would lock the
+    """GATE DIRECTION: accepts and refuses.
+
+    The format is load-bearing: a status in any other wording would lock the
     authorised arm out of its own figure."""
     from docking_pro.validation.pose_levers import (
         held_out_status_text, refuse_held_out)
@@ -1067,7 +1084,9 @@ def test_the_status_text_and_the_gate_agree(split: dict) -> None:
 
 
 def test_a_drifting_token_is_refused_not_repaired(split: dict) -> None:
-    """The unrecoverable failure, pinned.
+    """GATE DIRECTION: accepts and refuses.
+
+    The unrecoverable failure, pinned.
 
     The gate stripped its token and the sealing script did not, so one trailing
     space - a shell-quoting slip on ``--held-out-authorisation``, which the
@@ -1095,7 +1114,9 @@ def test_a_drifting_token_is_refused_not_repaired(split: dict) -> None:
 
 
 def test_score_policy_is_gated_not_just_summarize_arm(split: dict) -> None:
-    """score_policy is public and is the EARLIER point: render_per_complex_table
+    """GATE DIRECTION: refuses.
+
+    score_policy is public and is the EARLIER point: render_per_complex_table
     reaches a success rate through it without touching summarize_arm."""
     from docking_pro.validation.pose_levers import score_policy
 
@@ -1111,7 +1132,9 @@ def test_score_policy_is_gated_not_just_summarize_arm(split: dict) -> None:
 
 
 def test_the_authorised_arm_can_still_be_scored_and_tabulated(split: dict, monkeypatch) -> None:
-    """The ACCEPTING direction of the gate the write-up depends on.
+    """GATE DIRECTION: accepts and refuses.
+
+    The ACCEPTING direction of the gate the write-up depends on.
 
     Every other test of this gate asks whether something wrong gets through.
     This asks the opposite, which on a set measurable once is the direction
@@ -1148,6 +1171,7 @@ def test_the_authorised_arm_can_still_be_scored_and_tabulated(split: dict, monke
 
 
 def test_an_empty_authorisation_is_not_an_authorisation(split: dict) -> None:
+    """GATE DIRECTION: refuses."""
     from docking_pro.validation.pose_levers import refuse_held_out
 
     with pytest.raises(ValueError, match="empty authorisation"):
@@ -1156,7 +1180,9 @@ def test_an_empty_authorisation_is_not_an_authorisation(split: dict) -> None:
 
 
 def test_an_unauthorised_payload_is_still_refused_a_rate(split: dict) -> None:
-    """The existing seal, restated against the new keyword: a payload with no
+    """GATE DIRECTION: refuses.
+
+    The existing seal, restated against the new keyword: a payload with no
     authorisation key passes None and must behave exactly as before."""
     from docking_pro.validation.pose_levers import summarize_arm
 
@@ -1172,7 +1198,9 @@ def test_an_unauthorised_payload_is_still_refused_a_rate(split: dict) -> None:
 
 
 def test_before_the_flip_any_token_opens_the_rate_gate(split: dict, monkeypatch) -> None:
-    """Pinned because it is a real window, not because it is desirable.
+    """GATE DIRECTION: accepts.
+
+    Pinned because it is a real window, not because it is desirable.
 
     While ``held_out_status`` reads UNMEASURED the rate gate accepts any
     non-empty token: the authorised run has to summarise its own arm before
@@ -1769,3 +1797,57 @@ def test_run_arm_records_the_resnum_so_later_arms_need_no_recovery() -> None:
     assert "native_ligand_resnum" in names
     source = Path(pose_levers.__file__).read_text(encoding="utf-8")
     assert 'native_ligand_resnum=ligand.get("resnum")' in source
+
+
+def test_every_gate_test_declares_which_direction_it_asserts() -> None:
+    """The imbalance has to be countable by someone who did not write these.
+
+    A refusal test and an acceptance test read as one test written from either
+    side, and they are not: a refusal test passes when the gate is broken SHUT,
+    which on a set measurable once is the unrecoverable state. Nine of these
+    asserted a refusal and one an acceptance before that was noticed, and no
+    count would have surfaced it, because the direction lived only in the
+    bodies. So every test of the held-out gate declares its direction in its
+    first docstring line, and this test fails loudly on one that does not.
+
+    It asserts no ratio -- a threshold here would be invented. It asserts that
+    the ratio is READABLE without opening the bodies, and prints it.
+    """
+    import ast
+
+    src = Path(__file__).read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    # The filter IS the instrument. run_arm earns its place here because
+    # test_the_held_out_seal_cannot_be_skipped reaches the gate only through
+    # it, and was invisible to this audit until a labelled test turned up
+    # missing from the audit's own count.
+    gate_calls = ("refuse_held_out", "_authorise_held_out", "validate_held_out_token",
+                  "held_out_status_text", "score_policy", "summarize_arm",
+                  "assert_tuning_only", "render_per_complex_table", "run_arm")
+    missing, directions = [], {"refuses": 0, "accepts": 0, "accepts and refuses": 0}
+    for node in tree.body:
+        if not (isinstance(node, ast.FunctionDef) and node.name.startswith("test_")):
+            continue
+        body_src = ast.get_source_segment(src, node) or ""
+        if "held_out" not in body_src and "AUTH" not in body_src:
+            continue
+        if not any(c in body_src for c in gate_calls):
+            continue
+        if node.name == "test_every_gate_test_declares_which_direction_it_asserts":
+            continue  # it names the gate symbols as string literals
+        doc = (ast.get_docstring(node) or "").splitlines()
+        first = doc[0] if doc else ""
+        if not first.startswith("GATE DIRECTION: "):
+            missing.append(node.name)
+            continue
+        directions[first[len("GATE DIRECTION: "):].rstrip(".")] += 1
+
+    assert not missing, (
+        "these tests exercise the held-out gate but do not say which direction "
+        "they assert; add 'GATE DIRECTION: refuses' / 'accepts' / 'accepts and "
+        "refuses' as the first docstring line: " + ", ".join(sorted(missing))
+    )
+    print("gate test directions:", directions)
+    # The instrument must be able to see both, or it is not measuring anything.
+    assert directions["refuses"] > 0
+    assert directions["accepts"] + directions["accepts and refuses"] > 0
