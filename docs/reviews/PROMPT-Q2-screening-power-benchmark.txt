@@ -3,6 +3,20 @@ MODEL: Opus 5.5, effort medium. If it refuses or safety-flags anything in this
 task (it sometimes does on docking/biology code), switch to Opus 5 effort high
 and continue — do not work around a refusal by narrowing the task.
 
+CORRECTION 2026-12-30 -- READ THIS BEFORE THE GOAL BELOW
+docs/VALIDATION.md no longer reports 78.9 %. The published docking-power figure
+is 52.6 % (10/19 evaluable complexes), median RMSD 1.65 A, worst 7.82 A, on the
+same casf2013_core_subset20 set. Every RMSD behind 78.9 % was produced by
+AllChem.GetBestRMS, which superimposes the probe onto the reference before
+measuring, so it scored conformational similarity and ignored where the pose
+sat; PR #281 replaced it with rdMolAlign.CalcRMS and PR #294 re-measured the
+benchmark against it. The metric cost 36.9 points and pose changes since
+2026-12-06 gained 10.6, so do not read the fall as a regression in the docking.
+The sentence below is left exactly as it was written, because this file records
+what the chat was asked, not what is true now. Do not carry 78.9 % forward into
+new work: see docs/VALIDATION.md, "Why 52.6 % replaces 78.9 %: the change,
+separated", and docs/validation/latest.json for the current figures.
+
 GOAL
 Two things this project is one step away from and nobody else in this space has:
 (a) a measured screening-power number, and (b) a benchmark that guards releases.
