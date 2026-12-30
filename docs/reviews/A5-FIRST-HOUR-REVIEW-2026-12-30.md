@@ -155,9 +155,14 @@ compose form answers `no configuration file provided`.
 is `open.bat`, and nothing here is on it. It is the first thing a lab reaches
 for when something looks stuck, and it is a correction that reached one file and
 not the other four — the failure mode `CLAUDE.md` calls *a correction that
-reaches the message and not the merged copy*. **Not fixed here**: this review
-touches no file outside `docs/reviews/`, to stay disjoint from the walk's own
-branch, which edits the installation guide.
+reaches the message and not the merged copy*. The F8 block that fixed the
+guide's API-key paragraph came in `f91bb8a`, the 2026-12-29 walk's own commit,
+and PR #302 did not touch `CUSTOMER_INSTALL.md` at all
+(`git diff --name-only 78506e8 2a01b2f -- CUSTOMER_INSTALL.md` is empty), so no
+in-flight branch is holding these five lines. **Not fixed here** all the same:
+this page's job is to say whether a record reproduces, and a shipped-docs
+correction is a change to the product that belongs in its own pull request with
+its own gate run, not folded into a review of someone else's walk.
 
 ### 1.5 A red control for the first-hour gate, prepared before using it
 
@@ -177,6 +182,40 @@ The first predates `14c1ab1` (F10, a co-crystal ligand is a binding site) and
 side-chains); the second carries both. So the gate run against `…-pre-f11` is
 expected to **fail at its step 3** and the gate against a current image to pass,
 and if the first one passes, the gate is decorative.
+
+**The red arm ran, and it is red.** 18:10 UTC, holding the suite lock:
+
+```
+bash scripts/first-hour-check.sh docking-pro:1.0.4-pre-f11 fhr-75358e6e-redctl
+```
+
+```
+[2] the wizard's step 2: press the button that looks for the site
+    pocket detection: 5 pocket(s)
+[3] with the structure in hand, does the product say it has a binding site?
+FIRST-HOUR CHECK FAILED: first-run/status says the shipped demo structure has NO
+binding site, so the guided wizard cannot leave step 2 -- the one screen built
+for a new user (F10). status={... "suggested_step": 2, "has_targets": true,
+"has_binding_site": false, "has_ligands": true, "ligand_count": 2 ...}
+RED CONTROL exit: 1
+```
+
+So the gate's step 3 can fail, it fails on precisely the finding it names, and it
+fails **after** the structure is on disk and five pockets have been detected —
+which is what makes it a test of the product's answer rather than of the
+download. The driver mounted into the container is this tree's
+`scripts/first_hour_check.py`, identical to `origin/main`'s
+(`git diff --stat origin/main HEAD -- scripts/` is empty).
+
+Two things that run also came back from that container, and are worth having:
+
+- the image says its own tier on boot — *"No license key is installed, so this is
+  the Academic edition"* — which is the string the walk's record reads off the
+  screen at its login step, printed here by the server rather than by the UI;
+- `Sample report pack not found — demo config only for First_hour_check`, which
+  is F16 of the 2026-12-29 record (a seeded `sample_report_pack` the tree no
+  longer contains) reproducing **inside the shipped image**, not merely in the
+  repository. §1.4 establishes the tree side; this is the product side.
 
 ### 1.6 The one deviation a non-default image tag creates, bounded
 
