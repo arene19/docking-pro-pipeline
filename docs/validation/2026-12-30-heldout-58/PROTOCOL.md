@@ -342,6 +342,21 @@ along" is the shape this project's documented errors take.
   - The tuning arms' error row is `1Q8U`, one complex, which is where the 35
     comes from.
 
+**One item of the review's sign-off belongs to the other harness.** It signs
+off `--fresh` ("the wrapper forces it; leftover workspace state has moved an
+RMSD at identical settings"). `scripts/run_pose_levers.py dock` has no such
+flag — `--fresh` count 0 in its `--help`, against a control count of 2 for
+`--padding`, so the probe can find a flag that is there — and `grep` finds
+`--fresh` only in `scripts/run_validation_benchmark.py`. The hazard it names
+is real even though the flag is not, so freshness here is a property of the
+workspace instead: `workspaces/` does not exist in this worktree at all, so
+`workspaces/_heldout58` is created empty by the run. **Checked again at run
+time, immediately before the dock**, because an empty-looking directory and a
+directory with one stale receptor in it read the same from a protocol. The
+one-complex provenance pass therefore uses a *separate* workspace,
+`workspaces/_heldout58_dryrun`, so the benchmark's own workspace is untouched
+by it.
+
 The review also signed off, and these stay as registered: `--engines vina`
 only (GNINA is in neither the CPU image nor the Academic pack); no `--n-cpu 1`,
 which would buy reproducibility by measuring a configuration no user runs; no
