@@ -227,12 +227,32 @@ carry:
 returns exactly one commit, `6ecc16e` of 2026-12-06, the first commit of this
 history, so no commit has ever changed the value: it predates every lever
 measurement and cannot have been picked to flatter one. Two honest limits on
-that probe: this repository was **re-rooted**, so "first commit of this
-history" means 2026-12-06 and not necessarily the project's true start; and the
-control is weak, because `-S'exhaustiveness'` over the same path also returns
-only `6ecc16e`, i.e. the file has barely been edited at all, so the probe
-cannot distinguish "never changed" from "never touched". Either way the value
-has not moved, which is what the claim needs. This replaces an argument from
+that probe — and **one caveat withdrawn, because it was false**:
+
+* **Withdrawn:** I first wrote that the probe cannot distinguish "never
+  changed" from "never touched", on the control that `-S'exhaustiveness'` over
+  the same path also returns only `6ecc16e`. The premise is wrong for this
+  file. `run_defaults.py` has **six** commits — five after the initial one, on
+  2026-12-06, 12-27 (×2) and 12-28 (×2) — and the seed string's count moved
+  through **none** of them. That is *never changed*. The pickaxe is also not a
+  one-answer instrument here: across `src/**/*.py` it returns 5 commits for
+  `random_seed`, 4 for `num_conformers` and 8 for `exhaustiveness`. My
+  `exhaustiveness` result said only that a second value in the same file also
+  never changed. A caveat is as citable as a claim, and that one would have
+  weakened a true fact with a false reason.
+* **The real limit is the pathspec**, which neither of us stated at first. `-S`
+  scoped to `run_defaults.py` cannot see a seed passed anywhere else that
+  overrides the shipped default, and some callers do pass one:
+  `compliance/pack/evidence.py` and `compliance/pack/iqoq.py` pass
+  `{"random_seed": 1}`, and `pipeline/covalent_prep.py` and
+  `pipeline/ligand_prep.py` carry their own `random_seed: int = 42` defaults.
+  So what is established is **"the shipped default in that file has been 42
+  throughout this history"**, not "42 is what every caller passes". For the
+  arms that is not the binding evidence anyway: each records its own
+  `settings.docking_params.random_seed` — 42, 42 and 7 — so what each arm
+  actually used is a fact about the arm, not an inference from the default.
+* **The re-root:** "first commit of this history" means 2026-12-06 and not
+  necessarily the project's true start. This replaces an argument from
 motive — that `seed7` "exists precisely because the seed was questioned" is
 about intent, and a fact about the file is what disposes of the question.
 
