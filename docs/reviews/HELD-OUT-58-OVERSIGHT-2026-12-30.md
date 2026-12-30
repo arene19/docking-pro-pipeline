@@ -521,8 +521,8 @@ is condition C2 again, in the one place where it reaches a reader automatically.
 
 **Strengthened 2026-12-30: it is two places, not one, and the second is upstream of the
 first.** `heldout-run` reported the same hardcoding inside the measuring harness, and it
-checks out on `origin/main` — every call site of either estimator, enumerated rather than
-sampled:
+checks out on `origin/main` — every call site of either *house* estimator, enumerated rather
+than sampled (the publication script calls neither; see the scope correction below):
 
 ```
 src/docking_pro/validation/pose_levers.py:1390  def wilson_interval(passed, total, ...)
@@ -637,7 +637,36 @@ all: **at `0/58` and `58/58` the two estimators are indistinguishable, so no ass
 evaluated only there can distinguish them, in either direction.** The quantity that matters
 is whether the expected answer at the chosen point differs from the broken answer — margin,
 not location. My near-miss and their working test are the same two points in opposite roles,
-and only the margin tells them apart. The size of the discrepancy,
+and only the margin tells them apart.
+
+### A sweep of this note for its own stale claims, including the run of it that was dead
+
+Run because `heldout-run` corrected a message on 2026-12-30 and left the false sentence
+standing in the docstring directly above it, finding that only by sweeping the tracked tree
+rather than trusting its own fix. The same question applies here: this note has been amended
+eight times in a day, and a correction that reaches one paragraph and not another has not
+landed. Flattened, since several of these phrases wrap.
+
+**The first run of the sweep returned 0 for every phrase, controls included**, because the
+flattened file was never written — a `>` into one path with a `||` fallback into another,
+where the first redirect succeeded and the fallback therefore never fired, leaving the later
+`grep` pointed at a file that did not exist. Without the controls, `nine sites: 0` and
+`every call site: 0` would have read as a clean pass. That is this note's own subject
+arriving in the instrument built to check for it, so it is recorded rather than quietly
+re-run.
+
+Second run, controls first:
+
+```
+controls (known present)  ten sites 1 | 173 3 | margin, not location 1
+corrected claims          nine sites 0 | nine 1 | of those 9 1 | every call site 2
+```
+
+Each non-zero accounted for rather than counted: `nine` and `of those 9` are inside the
+correction, quoting the wording they retract, which is the legitimate case; one
+`every call site` is that correction; the other was the original claim, standing unqualified
+three paragraphs ahead of its own narrowing, and is now qualified where it is made. `nine
+sites` at zero is the real pass — the superseded count survives nowhere as a live claim. The size of the discrepancy,
 computed with this review's own Clopper-Pearson rather than theirs, at 28 passes with one
 complex errored:
 
