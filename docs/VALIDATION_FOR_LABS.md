@@ -28,16 +28,20 @@ disagrees with those files, the files are right; please tell us.
    aid within one target, never as a measured affinity (Warren et al., 2006;
    Wang et al., 2016; Pantsar & Poso, 2018).
 2. **On placing a known ligand back into its own crystal structure, the app
-   succeeded on 15 of 19 test complexes (78.9 %).** The test is small, and
+   succeeded on 10 of 19 test complexes (52.6 %).** The test is small, and
    narrower than 19 suggests: the 19 complexes come from only **13 different
-   proteins**. The true rate could plausibly be anywhere from 54 % to 94 % (the
-   95 % Clopper-Pearson interval is 54.4–93.9 %), and even that range assumes
+   proteins**. The true rate could plausibly be anywhere from 29 % to 76 % (the
+   95 % Clopper-Pearson interval is 28.9–75.6 %), and even that range assumes
    19 independent tests, which they are not quite. Two runs of the
-   set on 2026-12-06 agreed to three decimal places; whether that holds across
-   machines, loads and configurations has not been established. **Read 78.9 %
-   as a floor, not as the current number:** it was measured on 2026-12-06 on a
-   receptor-preparation path weaker than the one the product now ships, and it
-   has not been re-measured since — see
+   set on 2026-12-30 agreed to three decimal places; whether that holds across
+   machines, loads and configurations has not been established.
+   **This figure replaced a published 78.9 % on 2026-12-30, and the reason was
+   an error in how we measured, not a change in the software's behaviour.** The
+   old number was produced by a routine that slid the predicted pose on top of
+   the crystal one before measuring the distance between them, which scores
+   whether the shape is right and throws away whether the position is. We now
+   measure without moving either molecule. Poses that are in the right pocket
+   but pointing the wrong way used to score as successes and now do not — see
    [§1 below](#1-does-it-put-the-molecule-in-the-right-place-redocking-validation).
 3. **On picking known binders out of a crowd of look-alike non-binders, the
    app's default engine was barely better than chance.** On one of three
@@ -118,27 +122,53 @@ on a fixed benchmark set.
 be evaluated (one has a peptide ligand the tool cannot extract). **Those 19
 cover 13 different proteins, not 19:** acetylcholinesterase appears three
 times, and four other proteins twice each (the full list is in
-[VALIDATION.md, The redocking set](VALIDATION.md#the-redocking-set)). **15 of 19
-passed: 78.9 %, median error 1.07 Å.** Two independent runs from scratch agreed
-on every one of the 19 results to three decimal places. Keeping the metal ions
-in the four metal-containing proteins did not change the success rate. Full
-table: [VALIDATION.md, Results — docking power](VALIDATION.md#results--docking-power-2026-12-06).
+[VALIDATION.md, The redocking set](VALIDATION.md#the-redocking-set)). **10 of 19
+passed: 52.6 %, median error 1.65 Å.** Two independent runs from scratch agreed
+on every one of the 19 results to three decimal places. Full
+table: [VALIDATION.md, Results — docking power](VALIDATION.md#results--docking-power-2026-12-30).
 
-**78.9 % is a floor on this set, not the current number.** When these complexes
-were measured on 2026-12-06, the image did not carry `prepare_receptor` (the
-ADFR middle tier of the three-step receptor-preparation fallback), so five
-receptors fell straight through to Open Babel. `prepare_receptor` is in the
-image now and was exercised for real by the screening run of 2026-12-26, so
-**those five would be prepared with ADFR today, not with Open Babel** — and
-the figure has not been re-measured against the current image. We would rather
-publish a stale measurement labelled as stale than an estimate of what a re-run
-might give. The full statement of this is in
-[VALIDATION.md, Where it does worse](VALIDATION.md#where-it-does-worse).
+**This page published 78.9 % until 2026-12-30. Here is exactly what changed.**
+Two things differed, and they pulled in opposite directions.
 
-**How to read 78.9 %.** With 19 complexes, the statistical uncertainty is wide:
-the 95 % **Clopper-Pearson** interval is **54.4–93.9 %**. (The Wilson score
-interval is 56.7–91.5 %; we publish the wider, exact one. An earlier version of
-this guide said "roughly 56–93 %", which matches neither.) And the 19 are not 19
+*The measurement was wrong, and that is most of it.* Every distance behind the
+old figure was computed by a routine that first superimposed the predicted pose
+onto the crystal pose — rotating and sliding it into the best possible
+agreement — and then measured what was left. That scores whether the predicted
+*shape* is right while discarding whether it is in the right *place* or facing
+the right way. A pose in completely the wrong pocket, 28 Å away, scored 0.067 Å
+under it and would have counted as a success. We now measure without moving
+either molecule. On this set that change alone takes the success rate from
+89.5 % to 52.6 %.
+
+*The predicted poses themselves got better, and it was worth less than the
+measurement cost.* On 2026-12-06 the image did not carry `prepare_receptor`
+(the ADFR middle tier of the three-step receptor-preparation fallback), so five
+receptors fell straight through to Open Babel. That tier is in the image now,
+and this page used to say 78.9 % should be read as **a floor** for exactly that
+reason. **That caveat has now been measured rather than asserted, and it was
+right:** re-measured on today's image with the *old* distance routine, this set
+scores 89.5 %, not 78.9 %. So the poses improved by about 10 points' worth. We
+cannot tell you how much of that was the receptor-preparation change
+specifically: the whole image moved on between those two dates, and isolating
+one part of it would need the old image, which we do not keep. The published
+figure still fell, because the measurement fix cost nearly 37.
+
+**So 52.6 % is not a floor in the way 78.9 % was.** It is measured on the
+preparation path the product actually ships and with a distance that means what
+it says. The full statement is in
+[VALIDATION.md, Why 52.6 % replaces 78.9 %](VALIDATION.md#why-526--replaces-789--the-change-separated).
+
+**One number this change did not touch: the shipped quality gate.** The
+product's release gate requires at least 70 % on this set. **52.6 % does not
+meet it, the gate reports a failure, and we have not lowered the gate to fit
+the new number.** We would rather ship a gate that is failing honestly than one
+that was moved to agree with the last measurement.
+
+**How to read 52.6 %.** With 19 complexes, the statistical uncertainty is wide:
+the 95 % **Clopper-Pearson** interval is **28.9–75.6 %**. (The Wilson score
+interval is 31.7–72.7 %; we publish the wider, exact one. On the withdrawn
+15/19 these were 54.4–93.9 % and 56.7–91.5 %. An earlier version of
+this guide said "roughly 56–93 %", which matched neither.) And the 19 are not 19
 independent tests: they come from 13 proteins, several of them the same protein
 solved with a different ligand, so the true uncertainty is wider still. **A
 success rate on this set describes these 13 proteins; it is not a promise about

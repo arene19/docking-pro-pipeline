@@ -22,12 +22,17 @@ The checks here are deliberately two-sided: each asserts the behaviour *and*
 that the document still describes that behaviour, so the claim cannot drift back
 by editing either one alone.
 
-Two of the audit's six findings are not held here, and saying so is the point:
-the stale-preparation caveat on 78.9 % is a document-to-document agreement
-(:func:`test_labs_guide_carries_the_stale_preparation_caveat` pins only that the
-caveat is present, not that it is right), and whether ``latest.json`` is
-complete can only be pinned as "the two sections named as missing are still
-missing" (:func:`test_latest_json_claim_matches_the_file`).
+One of the audit's six findings is not held here, and saying so is the point:
+whether ``latest.json`` is complete can only be pinned as "the two sections
+named as missing are still missing"
+(:func:`test_latest_json_claim_matches_the_file`).
+
+The sixth, the stale-preparation caveat on 78.9 %, was retired on 2026-12-30
+when the set was re-measured on the current image. The caveat said the figure
+had been measured on a weaker receptor-preparation path and should be read as a
+floor; re-measurement showed it was right, by +10.6 points, and
+:func:`test_labs_guide_explains_why_the_published_figure_fell` now pins the
+disclosure that replaced it.
 
 The audit left two of its four "Teaser" rows untraced. Both were traced on
 2026-12-28. Medchem was honoured all along - its Academic caption is React and
@@ -481,18 +486,30 @@ def test_labs_guide_says_the_cutoff_is_not_exposed() -> None:
 # --------------------------------------------------------------------------
 
 
-def test_labs_guide_carries_the_stale_preparation_caveat() -> None:
-    """The lab-head guide is the first document a professor reads, and it quotes
-    78.9 % twice. ``docs/VALIDATION.md`` attaches a caveat to that figure: it was
-    measured on a weaker receptor-preparation path than the product now ships.
-    This pins that the guide carries the caveat, not that the caveat is right."""
+def test_labs_guide_explains_why_the_published_figure_fell() -> None:
+    """The lab-head guide is the first document a professor reads, and it used
+    to quote 78.9 % twice. On 2026-12-30 the figure became 52.6 % because the
+    RMSD metric was fixed, not because the software got worse, and a reader who
+    meets the old number elsewhere has to be able to find out why it moved.
+
+    This pins that the guide still names the old figure, says a superimposing
+    measurement produced it, and does not quietly drop the gate it no longer
+    meets. It does not pin that the explanation is correct -- that is what
+    ``docs/validation/2026-12-30/`` is for.
+
+    It replaces ``test_labs_guide_carries_the_stale_preparation_caveat``, which
+    asserted the guide said the figure "has not been re-measured". It has been.
+    """
     guide = _read("docs/VALIDATION_FOR_LABS.md")
-    assert "78.9" in guide
+    assert "52.6" in guide
+    assert "78.9" in guide, "a reader meeting the withdrawn figure must find it here"
     assert "prepare_receptor" in guide
-    assert "floor" in guide
-    assert "has not been re-measured" in guide
+    assert "superimpos" in guide, "the cause of the drop, in the lab head's language"
+    assert "has not been re-measured" not in guide, "it has been, on 2026-12-30"
+    assert "70 %" in guide, "the guide must not drop the gate the figure no longer meets"
     technical = _read("docs/VALIDATION.md")
-    assert "treat 78.9 % as a\n  floor on this set" in technical
+    assert "treat 78.9 % as a floor on this set rather than as\n  the current number" in technical
+    assert "That has now been measured instead of\n  asserted" in technical
 
 
 def test_latest_json_claim_matches_the_file() -> None:

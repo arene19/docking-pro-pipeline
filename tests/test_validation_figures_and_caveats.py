@@ -153,16 +153,37 @@ def test_the_interval_that_belongs_to_no_estimator_is_not_printed_as_an_interval
 
 @pytest.mark.parametrize("name", ["VALIDATION.md", "VALIDATION_FOR_LABS.md"])
 def test_the_exact_interval_is_printed_and_its_estimator_named(name: str) -> None:
+    """The interval on the *published* rate, 10/19 as of 2026-12-30.
+
+    The withdrawn 15/19 interval stays in both documents beside the figure it
+    belongs to, so a reader meeting the old number elsewhere can still place it.
+    """
     text = _flat(DOCS / name)
-    assert "54.4–93.9" in text
+    assert "28.9–75.6" in text
     assert "Clopper-Pearson" in text
-    assert "56.7–91.5" in text, "Wilson is kept alongside so either can be recomputed"
+    assert "31.7–72.7" in text, "Wilson is kept alongside so either can be recomputed"
+    assert "54.4–93.9" in text, "the withdrawn interval is kept, labelled as withdrawn"
 
 
-def test_release_floors_no_longer_calls_70_percent_below_the_interval() -> None:
-    reason = json.loads(FLOORS.read_text(encoding="utf-8"))["redocking"]["engines"]["vina"]["reason"]
-    assert "54.4-93.9" in reason and "Clopper-Pearson" in reason
-    assert "below the lower end" not in reason, "70 % is inside 54.4-93.9 %, not below it"
+def test_release_floors_records_that_the_success_floor_is_not_met() -> None:
+    """The 2026-12-30 re-measurement is 52.6 %, below the 70 % floor.
+
+    The floor was deliberately NOT lowered to fit it. This pins both halves:
+    the floor is untouched, and the file says in words that it is unmet, so the
+    failure is visible to whoever next runs the gate instead of looking like an
+    accident. It also pins that the file keeps distinguishing "does not meet the
+    floor" from "excludes the floor" -- 70 % still sits inside the interval.
+    """
+    vina = json.loads(FLOORS.read_text(encoding="utf-8"))["redocking"]["engines"]["vina"]
+    assert vina["min_success_rate_pct"] == 70.0, "the floor must not be moved to fit a measurement"
+    assert vina["max_median_rmsd_angstrom"] == 1.6
+    assert vina["measured_success_rate_pct"] == 52.6
+    assert vina["floor_currently_met"] is False
+    reason = vina["reason"]
+    assert "28.9-75.6" in reason and "Clopper-Pearson" in reason
+    assert "NOT MET" in reason
+    assert "below the lower end" not in reason, "70 % is inside 28.9-75.6 %, not below it"
+    assert "INSIDE the interval" in reason, "the file must keep 'unmet' apart from 'excluded'"
 
 
 # ------------------------------------------------------- the breadth of the set
@@ -313,16 +334,22 @@ def test_readme_does_not_claim_a_test_count_the_suite_outgrew() -> None:
 
 
 def test_exact_reproducibility_is_scoped_to_the_pair_that_was_measured() -> None:
-    """Two runs on 2026-12-06 agreed to three decimals. Two sentences said more
+    """Two runs on 2026-12-30 agreed to three decimals, as two runs on 2026-12-06
+    did before them. Two sentences once said more
     than that pair supports ("These numbers reproduce exactly"; "comes out to three
     decimal places every time we run it"). They are scoped to the pair, and the docs
     say the wider claim has not been established. Withdrawing an unsupported claim
     needs no new evidence; this pins that it stays withdrawn, and that nothing
-    asserts a counter-claim (no figure for the variation, and no cause)."""
+    asserts a counter-claim (no figure for the variation, and no cause).
+
+    The heading moved to the 2026-12-30 pair when the set was re-measured against
+    the symmetry-aware RMSD metric. The scope of the claim did not change: it is
+    still one pair of runs on one machine.
+    """
     validation, labs = _flat(DOCS / "VALIDATION.md"), _flat(DOCS / "VALIDATION_FOR_LABS.md")
     assert "### These numbers reproduce exactly" not in _read(DOCS / "VALIDATION.md")
     assert "comes out to three decimal places every time we run it" not in labs
-    assert "The 2026-12-06 pair reproduced to three decimals" in validation
+    assert "The 2026-12-30 pair reproduced to three decimals" in validation
     for name, text in (("VALIDATION.md", validation), ("VALIDATION_FOR_LABS.md", labs)):
         assert "has not been established" in text.replace("**", ""), name
         assert "2026-12-06" in text, name

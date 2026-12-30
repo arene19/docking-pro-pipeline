@@ -15,12 +15,21 @@
     "engines": {
       "vina": {
         "min_success_rate_pct": 70.0,
-        "measured_success_rate_pct": 78.9,
+        "measured_success_rate_pct": 52.6,
         "max_median_rmsd_angstrom": 1.6,
-        "measured_median_rmsd_angstrom": 1.07,
+        "measured_median_rmsd_angstrom": 1.65,
         "min_evaluated_fraction": 0.9,
         "set_on": "2026-12-26",
-        "reason": "Measured 78.9 % (15/19) on 2026-12-06 and reproduced to three decimals. The 95 % Clopper-Pearson interval on 15/19 is 54.4-93.9 % (Wilson 56.7-91.5 %), over 13 distinct proteins. The floor sits at 70 %, which is inside that interval, not below it: it is not set against sampling noise, which a re-run of this deterministic set does not have (it reproduces to three decimals), but far above the ~50 % a broken prep or box step would produce. Median RMSD is floored at 1.6 A against a measured 1.07 A for the same reason \u2014 a pipeline that still passes 15 complexes but drifts every pose half an angstrom has regressed."
+        "reason": "FLOOR DELIBERATELY NOT MET AS OF 2026-12-30. Measured 52.6 % (10/19) and median RMSD 1.65 A on 2026-12-30, reproduced to three decimals across two clean-workspace runs. Both the 70 % success-rate floor and the 1.6 A median ceiling are therefore unmet, and both are left unchanged on purpose: the decision taken on 2026-12-30 was to let the gate fail rather than re-floor it to agree with the newest measurement. A full-set run of scripts/check_release_gates.py reports a failure, which is the intended behaviour. History: the floors were set on 2026-12-26 against a measured 78.9 % (15/19) and median 1.07 A from 2026-12-06. That measurement was withdrawn on 2026-12-30 because every RMSD behind it came from AllChem.GetBestRMS, which superimposes the pose onto the crystal ligand before measuring and so scored conformational similarity with position discarded; PR 281 replaced it with the symmetry-aware rdMolAlign.CalcRMS, which moves neither molecule. Re-measured on the current image under the OLD metric the same set scores 89.5 %, so the receptor-preparation improvement since 2026-12-06 was worth +10.6 points and the metric fix cost 36.9; the drop is a measurement correction, not a regression. The 95 % Clopper-Pearson interval on 10/19 is 28.9-75.6 % (Wilson 31.7-72.7 %), over 13 distinct proteins, so 70 % sits INSIDE the interval near its top: the measurement does not exclude the floor, it simply does not meet it. The floors are not set against sampling noise, which a re-run of this deterministic set does not have.",
+        "measured_on": "2026-12-30",
+        "floor_currently_met": false,
+        "superseded_measurement": {
+          "measured_on": "2026-12-06",
+          "success_rate_pct": 78.9,
+          "median_rmsd_angstrom": 1.07,
+          "withdrawn_on": "2026-12-30",
+          "withdrawn_because": "AllChem.GetBestRMS superimposes the probe before measuring; see PR 281"
+        }
       }
     },
     "determinism": {
@@ -124,6 +133,12 @@
       "change": "screening.performance set from a measured run: baseline 9.05 s/compound, ceiling 45.2, with baseline_docking_params and baseline_protocol recorded so the gate can check comparability instead of assuming it. No floor was lowered - this was null before.",
       "reason": "Five repeats of the smoke protocol on a quiet machine gave a median of 9.05 s/compound with a 1.01x run-to-run spread, so a 5x ceiling clears the noise floor 4.96x over. Q2's 3.1-4.9x was between chunks of differing chemistry within one run, not between runs of a fixed set, which is why it could not support a gate and this can. The full three-target run stays ungated for wall clock and the scope field says so.",
       "by": "Q8 timing-baseline workstream"
+    },
+    {
+      "date": "2026-12-30",
+      "change": "redocking.vina measured values updated to the 2026-12-30 re-measurement (52.6 %, median 1.65 A). NO FLOOR WAS CHANGED: min_success_rate_pct stays 70.0 and max_median_rmsd_angstrom stays 1.6, both now unmet.",
+      "reason": "The 2026-12-06 figures were measured with a superimposing RMSD (AllChem.GetBestRMS) and were withdrawn when PR 281 replaced it with rdMolAlign.CalcRMS. Re-running the published set on the merged main gives 52.6 %. Lowering a floor to fit a new measurement is a dated decision with a stated reason, not a number edit; the decision was to leave the gate failing until pose accuracy is worked on. Recording the measured value without moving the floor is what makes the failure visible rather than silent.",
+      "by": "redocking re-measurement against the fixed RMSD metric"
     }
   ]
 }

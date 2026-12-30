@@ -355,7 +355,14 @@ def test_success_criterion_matches_the_published_one() -> None:
 
 
 def test_wilson_interval_matches_the_published_figure() -> None:
-    """15/19 is the published 78.9 %. Pinned, because the doc prints it."""
+    """15/19 was the figure published until 2026-12-30 (78.9 %).
+
+    Pinned as an estimator test, not as the headline: ``docs/VALIDATION.md``
+    still prints this interval beside the withdrawn figure, and
+    ``docs/decisions/POSE_ACCURACY_LEVERS.md`` is written against it throughout.
+    The current published rate is 10/19; see
+    ``test_validation_publication.py``.
+    """
     assert wilson_interval(15, 19) == (56.7, 91.5)
 
 

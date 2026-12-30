@@ -9,13 +9,40 @@ Date: 2026-12-28. Set and split: `casf2013_pose_v1`. Harness:
 *tuning* subset chosen for exactly that purpose. Adopting a lever is a
 separate change, verified separately.
 
+> ## ⚠ Every RMSD on this page was measured with a superimposing metric
+>
+> **Read this before using any number below.** This page was written on
+> 2026-12-28, when `calculate_docking_rmsd` used `AllChem.GetBestRMS`, which
+> superimposes the pose onto the crystal ligand before measuring and therefore
+> scores conformational similarity with position discarded. PR #281 replaced it
+> with the symmetry-aware `rdMolAlign.CalcRMS`, which moves neither molecule,
+> and the published figure was re-measured on 2026-12-30: **52.6 % (10/19),
+> median 1.65 Å**, not 78.9 % / 1.07 Å.
+>
+> **The numbers on this page have not been re-measured and are not being
+> restated.** They were real measurements of the quantity the harness computed
+> at the time, and rewriting them from a different run would be fabrication.
+> But the quantity is not the one the headline now reports, so:
+>
+> * Every absolute RMSD and every pass/fail verdict below understates how far a
+>   pose sits from the crystal pose, and a lever's measured gain may be a gain
+>   in shape agreement rather than in placement.
+> * **The argument of this section — that 19 complexes are too few to tune
+>   against — is unaffected**, because it turns on the width of a binomial
+>   interval at n = 19, not on the value of any RMSD. It is, if anything,
+>   stronger: the interval on 10/19 is 28.9–75.6 %, wider still.
+> * Any lever adopted on the strength of a figure below needs re-measuring
+>   under `CalcRMS` before it is credited with anything.
+
 ## The problem with tuning against the 19
 
-The published docking-power figure is 78.9 % (15/19), median RMSD 1.07 Å,
-measured 2026-12-06 — see
-[Results — docking power](../VALIDATION.md#results--docking-power-2026-12-06).
-It is a real measurement and this page does not dispute it. It is also too
-small to tune against:
+The published docking-power figure **was** 78.9 % (15/19), median RMSD 1.07 Å,
+measured 2026-12-06 — withdrawn on 2026-12-30 and replaced by 52.6 % (10/19),
+median 1.65 Å; see
+[Why 52.6 % replaces 78.9 %](../VALIDATION.md#why-526--replaces-789--the-change-separated).
+Both were real measurements of what the harness computed at the time, and this
+page does not dispute either. The 2026-12-06 figure is the one every number
+below is comparable with. It is also too small to tune against:
 
 * On 15/19 the 95 % interval is **54.4–93.9 %** (Clopper-Pearson; 56.7–91.5 %
   by Wilson). Any lever worth a single complex moves the headline 5.3 points
