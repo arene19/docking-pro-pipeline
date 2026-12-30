@@ -10,6 +10,7 @@ committed files rather than against a description of them.
 from __future__ import annotations
 
 import json
+import sys
 import os
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import pytest
 
 from docking_pro.validation import pose_levers
 from docking_pro.validation.pose_levers import (
+    held_out_status_text as pl_held_out_status_text,
     SUCCESS_RMSD_ANGSTROM,
     _ranks,
     assert_tuning_only,
@@ -1797,6 +1799,64 @@ def test_run_arm_records_the_resnum_so_later_arms_need_no_recovery() -> None:
     assert "native_ligand_resnum" in names
     source = Path(pose_levers.__file__).read_text(encoding="utf-8")
     assert 'native_ligand_resnum=ligand.get("resnum")' in source
+
+
+def test_the_seal_refuses_when_its_own_gate_check_would_be_vacuous(
+    split: dict, tmp_path: Path
+) -> None:
+    """GATE DIRECTION: accepts and refuses.
+
+    refuse_held_out([]) returns [] without raising -- an empty id list cannot
+    leak -- so a verification built on an empty probe reports success having
+    checked nothing. seal_held_out.py guarded both of its gate checks with
+    ``if probe_ids:``, so an arm file with no ``pdb_ids`` sealed at rc 0 and did
+    not even print its own "verified" line. The seal is the irreversible step:
+    the docking gate shuts on the flip for every token, so a silent skip there
+    is unrecoverable. A probe id outside the held-out half is vacuous for the
+    same reason -- nothing leaks, so the gate accepts whatever token it is
+    handed.
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "seal_held_out", Path(__file__).resolve().parents[1] / "scripts" / "seal_held_out.py"
+    )
+    seal = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(spec and seal or seal)
+
+    def run(arm: dict) -> tuple[int, str]:
+        sp = tmp_path / "split.json"
+        sp.write_text(json.dumps(split), encoding="utf-8")
+        ap = tmp_path / "arm.json"
+        ap.write_text(json.dumps(arm), encoding="utf-8")
+        argv = ["seal_held_out.py",
+                "--split", str(sp), "--arm-file", str(ap), "--token", AUTH,
+                "--date", "2026-12-30", "--commit", "deadbeef"]
+        old_argv = sys.argv
+        sys.argv = argv
+        try:
+            rc = seal.main()
+        finally:
+            sys.argv = old_argv
+        return rc, json.loads(sp.read_text(encoding="utf-8"))["held_out_status"]
+
+    base = {"arm": "heldout58", "set": "casf2013_pose_v1", "subset": "held_out",
+            "held_out_authorisation": AUTH, "runs": []}
+
+    # No pdb_ids: the check would run on an empty list, which cannot fail.
+    rc, status = run(dict(base))
+    assert rc == 8 and status == "UNMEASURED"
+
+    # A probe id from the tuning half: nothing leaks, so the gate would accept
+    # any token at all and the check would prove nothing.
+    rc, status = run({**base, "pdb_ids": ["10GS"]})
+    assert rc == 8 and status == "UNMEASURED"
+
+    # CONTROL, the accepting direction: an honest arm still seals, or the two
+    # refusals above would be indistinguishable from a script that never works.
+    rc, status = run({**base, "pdb_ids": [split["held_out"][0].upper()]})
+    assert rc == 0
+    assert status == pl_held_out_status_text(AUTH, "2026-12-30", "deadbeef")
 
 
 def test_every_gate_test_declares_which_direction_it_asserts() -> None:

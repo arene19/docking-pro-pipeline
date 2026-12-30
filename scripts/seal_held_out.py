@@ -20,6 +20,14 @@ function the gate matches against - and written here, atomically, once.
 
 Refuses if the subset is already sealed, unless ``--force`` is given, because
 re-sealing is how a second run would be laundered into looking like the first.
+
+Exit codes: 0 sealed and the gate verified; 3 already sealed; 4 the arm file's
+token does not match ``--token``; 5 the arm file is not a held-out arm; 6 the
+written status would lock the authorised arm out of its own figure (reverted);
+7 the token is malformed or has drifted; **8 the gate check could not be built,
+so it would have reported success without checking anything** - no ``pdb_ids``
+in the arm file, or a probe id outside the held-out half. Without
+``--arm-file`` nothing is verified and that is said on stderr.
 """
 
 from __future__ import annotations
@@ -104,6 +112,31 @@ def main() -> int:
     # carries it, against the status as written.
     probe_ids = list(arm.get("pdb_ids") or [])[:1] if args.arm_file else []
     probe_token = str(arm.get("held_out_authorisation")) if args.arm_file else token
+
+    # A PROBE THAT CHECKS NOTHING REPORTS SUCCESS. refuse_held_out([]) returns
+    # [] without raising -- an empty id list cannot leak -- so if pdb_ids were
+    # missing or empty, both checks below used to be skipped by `if probe_ids:`
+    # and this script sealed at rc 0 without even printing its own "verified"
+    # line. The seal is the irreversible step: the docking gate shuts on the
+    # flip for every token. So an unbuildable probe is now a refusal, not a
+    # skip. A probe id that is NOT in the held-out half is equally vacuous --
+    # nothing leaks, so the gate accepts whatever token it is handed -- and is
+    # refused for the same reason.
+    if args.arm_file:
+        held = {str(x).upper() for x in split.get("held_out") or []}
+        if not probe_ids:
+            print("Refusing: the arm file carries no 'pdb_ids', so the gate "
+                  "check would run on an empty list, which cannot fail. "
+                  "Nothing written.", file=sys.stderr)
+            return 8
+        if str(probe_ids[0]).upper() not in held:
+            print(f"Refusing: probe id {probe_ids[0]!r} is not in the held-out "
+                  f"half, so the gate would accept any token for it and the "
+                  f"check would prove nothing. Nothing written.", file=sys.stderr)
+            return 8
+    else:
+        print("WARNING: no --arm-file, so NO gate verification ran; the status "
+              "is being written unchecked.", file=sys.stderr)
 
     candidate = {**split, "held_out_status": status}
     if probe_ids:
