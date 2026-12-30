@@ -612,7 +612,15 @@ peculiarity of this set. **The operational half of their claim survives and is b
 supported by this than by their version:** n = 35 and n = 19 are both *below* the threshold
 where the phenomenon begins, so a control validated on the tuning half or on the published 19
 would have been perfectly well-behaved, and the held-out denominators sit on the other side
-of the line. The rule is therefore sharper than either of us first wrote it — **this control
+of the line. **Intermittent above the threshold, not monotone**, which is why the rule has to be phrased
+as a loss of reliability rather than as a second threshold. Of the 162 values in 39…200,
+**68 coincide (42.0 %)** and the rest do not — `n` = 47, 52 and 53 among them, with the
+longest unbroken run of coincidence being 10. Controls: `n` = 20 does not coincide, `n` = 39
+does, and the lower and upper edges coincide at the *identical* set of 68. So "it always
+coincides above 39" would be a fresh false claim in the same place, and no `n` above the line
+can be trusted without checking that particular one.
+
+The rule is therefore sharper than either of us first wrote it — **this control
 can only fail for n < 39, and cannot be relied on to fail at or above it** — and the reason
 it matters here is that the set whose figure the control was guarding is on the wrong side,
 while the set anyone would naturally test it against is on the right one.
