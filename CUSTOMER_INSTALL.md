@@ -130,7 +130,9 @@ Pro/Enterprise stacks start the REST API by default (`docking-pro-api` on port *
 
 ### Academic React API key
 
-Academic packs use React by default and therefore ship `DOCKING_PRO_API_REQUIRE_KEY=1` plus a generated `DOCKING_PRO_API_KEY`. The desktop/SPA on loopback receives the key automatically via `/ui/client-config` — you do not paste it by hand. Keep `.env` mode `600` and do not commit it.
+Academic packs use React by default and therefore ship `DOCKING_PRO_API_REQUIRE_KEY=1` plus a generated `DOCKING_PRO_API_KEY`. Keep `.env` mode `600` and do not commit it.
+
+**In a pack install you do paste the key once**, as the login step above describes. The app hands the key to the page automatically only when the browser's own TCP connection comes from loopback. A pack runs the API in a Docker container and publishes the port, so every browser — including the one on the same PC — reaches it from the Docker bridge address instead, and the key is withheld on purpose: the server cannot tell your browser from anyone else who can reach that published port, and the key is shared. Automatic hand-off therefore applies to a direct, non-container run of the API on the same machine, not to the Windows or Linux packs. This is not a fault to report, and pasting it once per browser is the expected path.
 ---
 
 ## Enterprise tier (team workspace, audit trail, SSO)

@@ -461,6 +461,59 @@ def test_assert_only_warns_where_permissions_cannot_be_stored() -> None:
     assert 'fail ".env is world-readable (other-read); chmod 600 required"' in text
 
 
+def test_academic_pack_ships_the_start_page_its_docs_point_at() -> None:
+    """Academic packs must contain the pack-root START_HERE.md they advertise.
+
+    `docs/FIRST_PAID_HOUR.md` sent customers to pack-root `START_HERE.md`, as
+    did `docs/BETA_SUPPORT.md` before it stopped shipping, and
+    `update-customer.sh` printed the same
+    instruction at the end of every build. Until 2026-12-30 that file was written
+    for `pro` only, so an Academic pack -- the tier the professor beta ships --
+    sent its reader to a file it did not contain. The 2026-12-30 first-hour walk
+    hit this. `docs/FIRST_PAID_HOUR.md` now names `CUSTOMER_INSTALL.md` outright,
+    because it ships to Pro and Enterprise and Enterprise has no `START_HERE.md`.
+    """
+    text = (REPO_ROOT / "scripts" / "update-customer.sh").read_text(encoding="utf-8")
+    assert 'cp docs/START_HERE_ACADEMIC.md "${release_dir}/START_HERE.md"' in text
+    assert 'cp docs/START_HERE_PRO.md "${release_dir}/START_HERE.md"' in text
+    # The closing note must be gated on the file being there, not on a tier list,
+    # so a tier that ships no START_HERE.md cannot print a pointer to one.
+    assert 'if [[ -f "${release_dir}/START_HERE.md" ]]; then' in text
+
+    # FIRST_PAID_HOUR.md is a Pro document -- its own opening says Academic uses a
+    # different route and "not this Pro guided wizard" -- so it must not be the
+    # thing an Academic pack hands the reader as its first hour. `docs+=(...)` on
+    # one line was the academic-only add; the Pro/Enterprise add is a multi-line
+    # array, so this pins the academic one alone and does not match the comment
+    # above it either.
+    assert "docs+=(FIRST_PAID_HOUR.md)" not in text
+    # Control for that: the Pro/Enterprise array must still carry it, or the
+    # assertion above would also pass on a script that dropped the file entirely.
+    assert "      FIRST_PAID_HOUR.md\n" in text
+
+
+def test_academic_start_page_satisfies_the_pack_gate() -> None:
+    """The new doc must pass the four START_HERE checks the pack gate applies.
+
+    Mirrors `scripts/assert-customer-pack.sh` (the `START_HERE.md` block): the
+    gate only runs them when the file is in a pack, so without this a broken edit
+    is caught no earlier than a release build.
+    """
+    doc = REPO_ROOT / "docs" / "START_HERE_ACADEMIC.md"
+    text = doc.read_text(encoding="utf-8")
+    assert "open.bat" in text, "must document open.bat for Windows"
+    assert not re.search(r"`(start|start-desktop|start-pro-windows)\.bat", text), (
+        "must not document competing Windows launchers"
+    )
+    assert "workspaces/" in text, "must say project data lives in workspaces/"
+    assert "update-from-pack.bat" in text, "must document update-from-pack.bat"
+
+    # The gate's wording is the contract; if those checks are renamed or added to,
+    # this test is the copy that goes stale, so pin that it still owns them.
+    gate = ASSERT_SCRIPT.read_text(encoding="utf-8")
+    assert "START_HERE.md must document open.bat for Windows" in gate
+    assert "START_HERE.md must not document competing Windows launchers" in gate
+
 # ── Shipped pages must resolve inside the pack (A5 first hour, F5/F6) ─────────
 #
 # The gate reports one line per unresolved reference. These tests assert the

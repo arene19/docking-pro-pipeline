@@ -2,7 +2,7 @@
 
 Chemist path for the first hour on **Pro** (Enterprise inherits). Goal: dock a small set on your target and download figures for tomorrow’s medchem meeting — without reading Setup docs.
 
-**Install first:** pack-root `CUSTOMER_INSTALL.md` (Docker load → open app with **Pro** badge), then return here for the guided clicks.
+**Install first:** pack-root `CUSTOMER_INSTALL.md` (Docker load → open the app and check the tier badge), then return here for the guided clicks.
 
 **Academic** gets a separate **Academic quick start** at the same `/app/first-run` route (CSV export path) — not this Pro guided wizard. Library presets / medchem pack / benchmark pack remain Pro teasers on Academic.
 
