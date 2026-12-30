@@ -666,13 +666,34 @@ false while that was open.
   precision at `k = 0` (both 0.0–6.2) and `k = 58` (both 93.8–100.0) and
   nowhere else — `k = 1` is already 0.0–9.2 against 0.3–9.1, `k = 57` is
   90.8–100.0 against 90.9–99.7. Same in **n = 57** (edges only), and **never**
-  in n = 35 or n = 19, so the trap is specific to the denominators this figure
-  actually uses. Placed at `0/58` or `58/58` that control reports no difference,
-  which reads as the comparison being broken or as the estimators agreeing. The
-  denominator-shift control does not have this property, because it moves the
-  *input* rather than comparing two methods, and two methods that coincide at a
-  point cannot satisfy it. Found by the oversight review asking where its own
-  control could have failed; re-derived here.
+  in n = 35 or n = 19. Placed at `0/58` or `58/58` that control reports no
+  difference, which reads as the comparison being broken or as the estimators
+  agreeing. The denominator-shift control does not have this property, because
+  it moves the *input* rather than comparing two methods, and two methods that
+  coincide at a point cannot satisfy it.
+  **Retracted, and sharper for it:** I first wrote that the trap is "specific to
+  the denominators this figure actually uses". It is not. Sweeping n instead of
+  k, the two edge bounds converge as n grows and a one-decimal grid merges them
+  from **n = 39** onward — **68 of the 162 values in 39…200 coincide at both
+  edges, and none below 39 does**, 57 and 58 being two of the sixty-eight. It is
+  also **intermittent rather than monotone** above the threshold (47, 52 and 53
+  do not coincide), so no n above it can be trusted without checking. The usable
+  rule, which is the oversight review's: **this control can only fail for
+  n < 39, and cannot be relied on to fail at or above it.** What makes it bite
+  here is that the set whose figure it guards (58) sits above that line while
+  the sets anyone would naturally validate it against — the tuning 35 and the
+  published 19 — sit below, so a reader checking it on the tuning half finds it
+  well-behaved. That tells a reader what to check; "it breaks at 57 and 58" only
+  told them which numbers to avoid.
+  **And the rule is not about position at all** — that was still wrong while
+  being right about the instance. At `0/58` and `58/58` the estimators are
+  indistinguishable, so *no* assertion evaluated only there can separate them,
+  in either direction: the near-miss control and the suite's working test are
+  the same two points in opposite roles, and only the **margin** separates them.
+  The quantity is whether the expected answer at the chosen point differs from
+  the broken answer — not where the point sits. Someone following the
+  position-based version would avoid edges and still place a control with no
+  margin in the middle.
   **Negative result, so nobody "improves" it:** the suite's own estimator test,
   `test_the_two_estimators_nearly_agree_once_n_is_the_held_out_size`, does not
   have this defect. Its agreement arm sits at 46/58 with margins of 0.60 and
