@@ -672,7 +672,14 @@ false while that was open.
   denominator-shift control does not have this property, because it moves the
   *input* rather than comparing two methods, and two methods that coincide at a
   point cannot satisfy it. Found by the oversight review asking where its own
-  control could have failed; re-derived here. The hazard is drift: two implementations
+  control could have failed; re-derived here.
+  **Negative result, so nobody "improves" it:** the suite's own estimator test,
+  `test_the_two_estimators_nearly_agree_once_n_is_the_held_out_size`, does not
+  have this defect. Its agreement arm sits at 46/58 with margins of 0.60 and
+  1.10 against a bound of 1.5, and its divergence arm at 15/19 reads 2.30
+  against a bound of 2.0 — both able to fail. Moved to `0/58` or `58/58` the
+  agreement arm would pass at 0.00 and become unfailable, and the divergence arm
+  would fail outright. Leave the points where they are; they are load-bearing. The hazard is drift: two implementations
   of one definition are one measurement, nothing tests that they agree, and the
   house rule is to use `pose_levers.clopper_pearson_interval` rather than
   reimplement it, and this check lives in a protocol note rather than the suite,
