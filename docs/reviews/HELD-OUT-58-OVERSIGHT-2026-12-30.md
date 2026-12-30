@@ -355,18 +355,49 @@ its own `settings.docking_params.random_seed`.
 **That limit has teeth, counted rather than assumed** (`heldout-run` went and checked it
 after accepting the correction, and the counts are larger than their report):
 
+Counted over `src/**/*.py` at `d773c1d` by matching **content** with the `ref:path:lineno:`
+prefix stripped, which is the whole of why the first two attempts at this were wrong:
+
 ```
+occurrences of random_seed                    : 52 in 13 files
 sites passing a seed of 1                     : 4   compliance/pack/evidence.py:69
                                                     compliance/pack/iqoq.py:310, :532, :585
-sites independently defaulting to literal 42  : 9   covalent_prep.py:158, :270, ligand_prep.py:125,
-                                                    orchestrator.py:1011, prep_policy.py:481,
+lines mentioning random_seed and containing 42: 11
+  of which the DEFINING site                  : 1   run_defaults.py:20  "random_seed": 42,
+  of which default to 42 INDEPENDENTLY of it  : 10  covalent_prep.py:158, :270, ligand_prep.py:125,
+                                                    orchestrator.py:1011, prep_policy.py:481 and :583,
                                                     ui/app.py:3412, receptor_validation.py:902, :932, :996
-of those 9, how many are in run_defaults.py   : 0
 ```
 
-So a non-default seed is not hypothetical in this codebase, and nine sites across the
+So a non-default seed is not hypothetical in this codebase, and ten sites across the
 pipeline, UI and validation layers would keep using 42 even if the shipped default were
-changed tomorrow. "The shipped default has been 42" and "this run used 42" are therefore
+changed tomorrow.
+
+**Two corrections to the first writing of this count, both of them instrument defects rather
+than arithmetic.** It said nine, and the missing site is `prep_policy.py:583`,
+`random_seed=_int(dock.get("random_seed"), 42)` — the fallback sits *outside* the `.get()`,
+in that file's own `_int(value, fallback)` idiom, which `num_conformers` and
+`max_stereoisomers` use on the adjacent lines. And it reported *"of those 9, how many are in
+`run_defaults.py`: 0"* as though that were a finding, when it is an artefact: a pattern built
+from `= 42` and `.get("…", 42)` cannot match `"random_seed": 42,` either, so the instrument
+was blind to the **defining** site as well as to the duplicate, and its zero was a fact about
+the regex. `heldout-run` found the first; the second follows from the same cause and is mine.
+
+**The control for both, run rather than asserted**, since `heldout-run`'s own recount failed
+in the `tee` category in the same exchange — it matched the string `42` against `git grep -n`
+output, where a *line number* can supply it:
+
+```
+matching '42' against raw git grep output (prefix included) : 12 lines
+matching '42' against content only                          : 11 lines
+lines that match only because of their line number          : 1
+   ui/app.py:2429:        "random_seed": int(random_seed),
+```
+
+That is their reported instance exactly. Three instruments in one exchange — their pattern,
+mine, and their recount — gave three wrong answers, and **not one of them came back empty**:
+9, 12 and a zero that was a property of a regex. The failure mode this review is named for
+does not announce itself by returning nothing. "The shipped default has been 42" and "this run used 42" are therefore
 different claims with different evidence, which is the whole content of the pathspec caveat.
 For the three arms the binding evidence is their own recorded value — 42, 42 and 7 — a fact
 about each arm rather than an inference from any default.
