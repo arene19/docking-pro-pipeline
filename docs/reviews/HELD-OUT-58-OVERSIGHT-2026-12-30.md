@@ -1,0 +1,421 @@
+# Oversight of the held-out 58: protocol review before the run, figures re-derived after it
+
+2026-12-30. Oversight session for the one-shot held-out benchmark; the run itself was
+`heldout-run`, in a separate worktree, on the owner's authorisation.
+
+**What this session did not do: it did not run the benchmark, or any part of it.** The
+held-out subset's own rule is that it is run once — *"a held-out set measured twice is a
+tuning set"* — so an oversight session that docked even one of the 58 to check a number
+would have destroyed the thing it was checking. Every statement below is derived from
+committed artefacts and from code read at a named ref. Where a claim rests on a run, the
+run is `heldout-run`'s and is named as such.
+
+Two scripts sit beside this note in `docs/reviews/heldout-58-oversight/`, because a
+demonstrated finding's reproduction belongs next to the finding:
+
+| script | what it re-derives | proven able to fail |
+|---|---|---|
+| `verify_split_claims.py` | every structural claim in `casf2013_pose_v1_split.json` | yes — three mutations, below |
+| `independent_scorer.py` | success rate, both denominators, Clopper-Pearson and Wilson intervals, from per-complex rows | yes — value mutation and boundary tests, below |
+
+Neither imports `docking_pro`. That is the point: a figure that reproduces through them
+reproduces against different code, not against the same code run twice. Two readings of one
+artefact are one measurement.
+
+---
+
+## Verdict
+
+**The protocol was reviewed before the first dock and conditionally signed off, with six
+conditions. The held-out 58 are still UNMEASURED: the run had not started when this note was
+written, and nothing here is a statement about held-out accuracy.**
+
+- The split is sound. Every structural claim it makes re-derives exactly, so the per-complex
+  binomial interval the held-out figure will carry is justified — subject to F1, which costs
+  at most one unit of n and should be disclosed rather than fixed.
+- Every pose-accuracy aggregate this project publishes today reproduces from the committed
+  rows through independent code: the 52.6 % figure with its 28.9–75.6 % interval, and all
+  eighteen lever-arm policy rates with theirs. Part 2 gives the commands.
+- **The one thing that would most easily make the held-out number unpublishable is not the
+  pipeline but the sentence around it.** Changing nothing but the random seed moved the same
+  measurement 14.3 points on the tuning half, and a Clopper-Pearson interval contains none of
+  that. Condition C1 is that the seed sentence sit beside the figure. If the CI is presented
+  as the uncertainty, the figure is not publishable, however the run goes.
+- Four findings follow, two of them about code that will attach the wrong framing to a
+  held-out figure by default (F2) and about a disclosure that a lab-facing page does not make
+  (F3).
+- One defect in my own instruments was found and fixed mid-review; it is written up in Part 2
+  rather than quietly corrected, because it is the project's signature failure and I walked
+  into it.
+
+**Still owed when the run lands:** Part 2d — the held-out aggregates re-derived from
+`heldout-run`'s committed rows, plus the discovered-versus-`expected_native_ligand` check for
+all 58. The tooling for both is in place and proven able to fail.
+
+---
+
+## Part 1 — the protocol review, before the run
+
+Sent to `heldout-run` before its first dock, as a conditional sign-off with six conditions.
+The conditions are reproduced here with the evidence each rests on, because the review is
+the half of this job that could not be redone afterwards.
+
+### Signed off as correct
+
+Derived from `origin/main` at `d773c1d`.
+
+- **Shipped defaults are genuinely shipped.** `benchmark_redocking` and the `baseline`
+  lever arm both take `docking_params` from `DEFAULT_DOCKING_PARAMS` in
+  `src/docking_pro/pipeline/run_defaults.py`, which is the same dict
+  `src/docking_pro/ui/app.py` imports for a user's run. `baseline_arm.json`'s settings block
+  is byte-identical to it, `num_modes: 9` included. The figure is of the product.
+- **`--fresh` is required and the wrapper forces it.** Leftover workspace state has been
+  observed to change a complex's RMSD at identical settings.
+- **Vina only.** GNINA ships in the GPU edition alone and is a licensed feature; the
+  Academic pack the professor beta ships does not include it.
+- **`DOCKING_PRO_TIER=enterprise` in `scripts/run-validation-benchmark.sh` does not
+  contaminate a Vina run.** Checked rather than assumed: the tier gates PLIP
+  (`run_enable_plip: false` by default), tautomer enumeration and stereoisomer enumeration
+  (`tautomer_enum: false`, `stereo_enum: false`), GNINA, consensus scoring and the benchmark
+  pack. Nothing tier-gated is reachable on the Vina path under shipped defaults, so an
+  enterprise-tier run and an Academic run produce the same pose. This belongs *in the
+  report* rather than left for a reader to re-derive.
+- **The RMSD metric is the corrected one.** `calculate_docking_rmsd`
+  (`src/docking_pro/pipeline/analysis.py`) calls `rdMolAlign.CalcRMS`, not
+  `AllChem.GetBestRMS`, and the `receptor_validation.validate_target_redocking` path the
+  benchmark drives passes `ref_smiles=native_smiles`, so the SMILES bond-order template
+  reaches the call.
+
+### The six conditions
+
+**C1 — the seed moves the headline 14 points, and the run gets one draw.** The decisive
+evidence, from `docs/validation/2026-12-30-selection-levers/summary.json` (merged in #298):
+
+| arm | `vina_top` | oracle |
+|---|---|---|
+| `baseline` (seed 42) | 48.6 % (17/35) | 71.4 % (25/35) |
+| `repeat` (seed 42) | 48.6 % (17/35) | 71.4 % (25/35) |
+| `seed7` (seed 7) | **34.3 % (12/35)** | 68.6 % (24/35) |
+
+`ARM_DESCRIPTIONS["seed7"]` is *"shipped defaults with random_seed 7 — a different search
+trajectory, nothing else"*. `repeat_arm.json` and `seed7_arm.json` both record
+`effective_n_cpu.effective: 8`, so the comparison is at equal thread count and the swing is
+the seed's. Baseline and repeat agree to the complex, so the pipeline **is** deterministic
+at a fixed seed and thread count; it moves **14.3 points across seeds** while the oracle
+moves 2.8. The search finds the pose; the seed moves the ranking.
+
+Held at seed 42 — the shipped default, and therefore the only seed a user gets, which is
+what makes a one-shot number a statement about the product. But a Clopper-Pearson interval
+on n = 58 is about **sampling of complexes** and contains none of this. The condition was
+that the seed sentence sit beside the figure, not in a methods tail, and that presenting the
+CI as *the* uncertainty would on its own make the number unpublishable.
+
+**C2 — the denominator.** `benchmark_redocking.summarize_outcomes` computes
+`success_rate_pct = 100 * n_pass / n_evaluated`, and `pose_levers.summarize_arm` passes
+`(n_pass, n_evaluated)` to both interval functions. Both exclude errored and no-ligand
+complexes from the denominator. That is honest internally — the excluded ids are listed —
+but *"X % on the held-out 58"* over a denominator below 58 is a false sentence. Required:
+headline over 58; the `n_evaluated` rate beside it, labelled; every excluded id with its
+status; interval on n = 58 with the estimator named. An `error` row is a pipeline failure
+and, for the claim *a professor installs this and docks*, a miss rather than an exclusion. A
+`no_native_ligand` row on **this** set is an anomaly, not an exclusion, because all 94
+entries carry `expected_native_ligand` at or above `MIN_LIGAND_HEAVY_ATOMS`, verified at
+build time — unlike the 20-complex subset, which pins nothing and where 1A30's
+`no_native_ligand` is legitimate.
+
+**C3 — which harness, and pre-registering the headline policy.** `heldout-run` chose
+`pose_levers.run_arm` with a new authorisation gate rather than
+`scripts/run_validation_benchmark.py`. One thing argues strongly for it: `_arm_payload`
+records `effective_n_cpu`, `run_location`, `prep_path_versions` and `prep_tool_tally`, and
+`benchmark_redocking`'s payload records **none** of them — its `environment` comes from
+`snapshot_environment_versions()`, which has no CPU count at all. Since
+`DEFAULT_DOCKING_PARAMS` ships `n_cpu: null` → `resolve_cpu_count(None)` →
+`multiprocessing.cpu_count()`, and `pose_levers`' own comment says *"Vina seeds its random
+stream per thread, so this is the one unrecorded input that can move a pose while every
+version string stays equal"*, the levers payload is the better artefact for a run that can
+never be repeated. Conditions: the arm is `baseline` and nothing else (raising `num_modes`
+to feed the oracle would change the top-1 distribution too), and the headline policy —
+`vina_top`, the shipped Vina ranking — is written into the committed protocol **before any
+number is seen**. The levers harness scores six policies in one pass; publishing *"consensus
+does better on held-out"* after the fact is choosing a lever on the held-out set, which is
+the one thing the split exists to prevent.
+
+**C4 — verify the provenance fields populate before spending the set.** `baseline_arm.json`
+on `main` has no `effective_n_cpu`, no `run_location`, no `prep_path_versions` and no
+`prep_tool_tally` key at all — the 48.6 % headline arm predates them, while the two arms it
+is compared against carry them. A field that is absent, or present and null, reads as
+recorded. The condition was a one-complex dry pass on a **tuning** id first, with those
+fields read by eye.
+
+**C5 — commit the run log.** `calculate_docking_rmsd` has three paths of materially
+different reliability — template-assigned `CalcRMS`, perceived-bond-order `CalcRMS`,
+coordinate fallback — and which one produced a given number survives only in a
+`logger.warning`. `ligand_chemistry_source` is a proxy and not the answer: a SMILES that
+exists and still fails `AssignBondOrdersFromTemplate` falls back silently while the row
+still reads `ccd`, and `receptor_validation.py` documents that exact failure occurring. A
+one-shot run loses whatever is not written down.
+
+**C6 — flip the seal, and fix the test that pins it.**
+`tests/test_pose_levers.py` asserts `split["held_out_status"] == "UNMEASURED"`. Flipping the
+status is the only mechanical bar against a second measurement, and it breaks that test;
+both belong in the run's own PR, or merge-check goes red and the cheap way out is to leave
+the seal reading UNMEASURED on a set that has been spent.
+
+---
+
+## Part 2 — the figures, re-derived
+
+Every aggregate this project publishes on pose accuracy as of `d773c1d`, re-derived from the
+committed per-complex and per-pose rows. Commands are given exactly as run, from this
+worktree, against blobs extracted from `origin/main` rather than from a working tree.
+
+### 2a — The published docking-power figure: reproduces in full
+
+```
+git show origin/main:docs/validation/2026-12-30/default_results.json > /tmp/pub.json
+python -I docs/reviews/heldout-58-oversight/independent_scorer.py /tmp/pub.json
+```
+
+| published | value | re-derived | verdict |
+|---|---|---|---|
+| success rate | 52.6 % | 52.6 % | reproduces |
+| numerator / denominator | 10 / 19 | 10 / 19 | reproduces |
+| Clopper-Pearson 95 % CI | 28.9 – 75.6 % | 28.9 – 75.6 % | reproduces |
+| median RMSD | 1.65 Å | 1.65 Å | reproduces |
+| excluded | 1A30, `no_native_ligand` | 1A30, `no_native_ligand` | reproduces |
+
+The rate over the **set** rather than the evaluated part is 50.0 % (10/20), CI 27.2 – 72.8 %.
+Both are correct answers to different questions; the published pages ask the first and say so
+("10 of 19"), which is why this one is not a finding.
+
+The scorer recomputes `success` from each row's RMSD against the 2.0 Å criterion and ignores
+the row's own `success` flag. Shown, not asserted: flipping `1BCU`'s flag to `false` leaves
+the rate at 52.6 %, while changing its RMSD from 0.50 to 9.99 Å moves it to 47.4 %. The
+boundary is strict — 1.999 Å passes, exactly 2.000 Å does not.
+
+### 2b — The three lever arms: all 18 policy rates reproduce
+
+```
+git show origin/main:docs/validation/2026-12-30-selection-levers/summary.json > /tmp/sum.json
+for a in baseline repeat seed7; do
+  git show "origin/main:docs/validation/2026-12-30-selection-levers/${a}_arm.json" > "/tmp/${a}.json"
+done
+python -I docs/reviews/heldout-58-oversight/score_arm_policies.py \
+    --expect-summary /tmp/sum.json /tmp/baseline.json /tmp/repeat.json /tmp/seed7.json
+```
+
+```
+COMPARISONS MADE: 18
+MISMATCHES: 0
+```
+
+Six policies × three arms: `n_pass`, `n_evaluated`, the percentage and the Clopper-Pearson
+interval all agree, re-derived from the per-pose `vina_affinity`, `rescores.vinardo`,
+`validity.valid` and `rmsd_angstrom` rows by a second implementation of `select_pose` and
+`score_policy` written from their docstrings.
+
+This is also the independent confirmation of condition C1, which until now rested on reading
+the producer's own `summary.json`:
+
+| arm | seed | `effective_n_cpu` | `vina_top` | oracle |
+|---|---|---|---|---|
+| baseline | 42 | **not recorded** | 48.6 % (17/35) | 71.4 % (25/35) |
+| repeat | 42 | 8 | 48.6 % (17/35) | 71.4 % (25/35) |
+| seed7 | 7 | 8 | **34.3 % (12/35)** | 68.6 % (24/35) |
+
+Baseline and repeat agree complex by complex. Seed 7 against seed 42, at equal thread count
+and otherwise identical settings, is **−14.3 points on the headline and −2.8 on the oracle**.
+All three arms record `rmsd_metric.rdkit_rmsd_calls: ["CalcRMS"]`, so none of this is the old
+`GetBestRMS` artefact. `baseline_arm.json`'s missing `effective_n_cpu` is F4's evidence,
+read by the same tool rather than asserted.
+
+### 2c — The split's structural claims: reproduce to the digit
+
+```
+git show origin/main:src/docking_pro/validation/benchmark_sets/casf2013_pose_v1.json > /tmp/set.json
+git show origin/main:src/docking_pro/validation/benchmark_sets/casf2013_pose_v1_split.json > /tmp/split.json
+python -I docs/reviews/heldout-58-oversight/verify_split_claims.py /tmp/set.json /tmp/split.json
+```
+
+`FAILURES: 0`. 58 held-out complexes over 58 distinct `protein_system` values with no system
+carrying two; 36 tuning complexes over 13 systems; no id and no system in both halves; both
+of the split's own system lists agreeing with the set file; all 19 `in_published_19` entries
+in tuning; and all six `stratification_check` counts recomputing exactly (9, 8, 25, 21, 1.9,
+1.85). So the per-complex binomial that the held-out figure will carry is justified by the
+set as built, subject to F1.
+
+### 2d — The held-out 58 themselves
+
+**Not measured, and therefore not re-derived.** `held_out_status` in the committed split file
+still reads `UNMEASURED` as of this note. The run was queued behind four ready tickets under
+three hours old when this was written, with `heldout-run`'s own ticket correctly marked
+`READY: NOT YET` so as not to starve them. Nothing in Part 2 is a statement about the
+held-out subset's accuracy, and this note must not be cited as though it were: the figure
+does not exist yet.
+
+### Can these checks fail? Shown, including one that could not
+
+A check is evidence only once it has been seen to go the other way.
+
+| instrument | mutation | result |
+|---|---|---|
+| `verify_split_claims.py` | two held-out complexes given one system | 3 checks FAIL, rc 1 |
+| `verify_split_claims.py` | 10GS moved from tuning into held_out | 7 checks FAIL, rc 1 |
+| `verify_split_claims.py` | a `stratification_check` count edited | 1 check FAIL, rc 1 |
+| `score_arm_policies.py` | one top pose's RMSD 0.502 → 9.99 Å | 5 of 6 policies MISMATCH, rc 1 |
+| `score_arm_policies.py` | pose order reversed | `vina_top` 48.6 → 11.4 % MISMATCH; **oracle unchanged**, as it must be |
+| `score_arm_policies.py` | the summary's `policies` key renamed | refuses to report agreement, rc 1 |
+| `independent_scorer.py` | RMSD value changed vs `success` flag changed | value moves the rate, flag does not |
+
+**And the one that could not fail, found by running these mutations rather than by reading
+the code.** The first version of `score_arm_policies.py` read the committed summary with
+`entry.get("results")`. The key is `policies`. So `expected[arm]` was always empty, no
+comparison was ever made, and the script printed `MISMATCHES: 0` on *mutated* arm files whose
+rates it had itself just computed as 45.7 % and 11.4 % against a committed 48.6 %. It would
+have supported eighteen "reproduces" claims on a comparison that never ran — a probe built on
+a guessed key name, returning a reassuring answer for the wrong reason, inside the review
+whose brief named that exact failure. Two things fixed it, and the second matters more than
+the first: the key, and a hard refusal when the expected block is absent, so the tool can no
+longer report agreement from an empty comparison. `COMPARISONS MADE` is now printed beside
+`MISMATCHES` for the same reason — a zero in the first makes a zero in the second meaningless,
+and the old output showed only the second.
+
+The tell was available before the mutations and I did not read it: the clean run printed no
+`[reproduces]` marker on any of its eighteen lines. Absence of the positive label looked like
+tidy output.
+
+---
+
+## Findings
+
+### F1 — Two of the 58 "independent systems" are asserted by a missing field, not derived
+
+The held-out figure's per-complex binomial interval is defensible because the 58 complexes
+are 58 protein systems, one each. That property re-derives exactly
+(`verify_split_claims.py`, all checks green): 58 distinct `protein_system` values, no system
+with two complexes, no system in both halves, and both of the split's own system lists
+agreeing with what the set file implies. All six `stratification_check` counts reproduce to
+the digit.
+
+The grouping rule is *"connected components over shared UniProt accessions"*. An entry with
+no accession cannot be joined to anything by that rule, so it is given a synthetic
+per-entry id and counted as independent by construction. Two of the 58 are such entries:
+
+| PDB | system id | `protein` in the set file |
+|---|---|---|
+| 1IGJ | `noUniProt:1IGJ` | IGG2A-KAPPA 26-10 FAB (LIGHT CHAIN) |
+| 2PCP | `noUniProt:2PCP` | IMMUNOGLOBULIN |
+
+So 56 of the 58 systems are established by a shared-accession check and 2 are asserted by
+the absence of one — and both happen to be immunoglobulin Fab fragments, which is the single
+case where the rule could not see a relationship if one existed.
+
+**Negative result, stated so nobody spends a day on it.** This is almost certainly harmless
+in substance: different Fabs raised against different haptens are not "substantially the
+same test" the way three thrombin complexes are, and the worst case costs the independent-n
+one unit out of 58. It is **not** a defect in the split and the split should not be
+redrawn — redrawing it after seeing a result is worse than saying this. The finding is that
+the sentence *"58 complexes across 58 proteins — one per system"*, as published in
+`docs/decisions/POSE_ACCURACY_LEVERS.md` §4.1, describes 56 derived systems and 2 asserted
+ones without saying so.
+
+**Disclosure gap, checked rather than assumed.** `noUniProt` appears in exactly three
+tracked files — `scripts/build_pose_benchmark_set.py` and the two benchmark-set JSONs — and
+in no prose document. A flattened, wrap-aware sweep of `POSE_ACCURACY_LEVERS.md`,
+`VALIDATION.md` and `VALIDATION_FOR_LABS.md` for *no UniProt*, *without a UniProt*, *missing
+accession*, *no accession*, *immunoglobulin*, *antibody* and *Fab* returns nothing in any of
+the three, with `UniProt accessions` as the presence control (found in
+`POSE_ACCURACY_LEVERS.md`, absent from the other two, which never state the rule at all).
+
+### F2 — The publication surface will attach the wrong framing to a held-out figure
+
+`scripts/publish_validation_results.py` generates `docs/validation/latest.json`, which is
+the machine-readable record `docs/VALIDATION_FOR_LABS.md` and the citation rules point a lab
+at. Three things in it are wrong for a held-out figure, all in code, all of which therefore
+happen by default rather than by anyone deciding them.
+
+**F2a — the interval is hardcoded to `n_evaluated`.** `_rate_interval` opens with
+`passed, total = row.get("n_pass"), row.get("n_evaluated")`. There is no path by which the
+published interval is computed over the set size. So if any of the 58 errors, `latest.json`
+publishes an interval on n < 58 while every sentence around it says *the held-out 58*. This
+is condition C2 again, in the one place where it reaches a reader automatically.
+
+**F2b — `set_breadth` would be omitted entirely.** `_set_breadth` begins
+`receptors = RECEPTOR_UNIPROT.get(set_name or ""); if receptors is None: return None`, and
+`RECEPTOR_UNIPROT` has exactly one key. Read by AST parse rather than by grep, because a
+regex over source is a guessed instrument:
+
+```
+RECEPTOR_UNIPROT keys: ['casf2013_core_subset20']
+  casf2013_core_subset20: 20 complexes, 14 distinct accessions
+control - assignment located in AST: True
+```
+
+14 distinct accessions matches `latest.json`'s `n_distinct_receptor_proteins: 14`, which is
+the control that the parse found the live object. For `casf2013_pose_v1` — or any name a
+held-out set is given — the function returns `None` and the block is dropped, so the
+published record would carry no breadth figures and no caveat at all, while
+`CITATION_RULES` still tells a reader that *"a redocking success rate describes the proteins
+in its set (see set_breadth)"* and points at a block that is not there. The map is also a
+hand-maintained second copy of facts the set file already holds as `protein_system`, which
+is the kind of duplicate that drifts; for `casf2013_pose_v1` the breadth can be derived
+rather than re-typed.
+
+**F2c — the caveat is unconditional, and false for this set.** `_set_breadth` returns a
+fixed string: *"The evaluated complexes are not independent trials: several are the same
+protein. The success-rate interval assumes independence, so it understates the
+uncertainty."* Adding `casf2013_pose_v1` to the map to make the block appear would attach
+that sentence to the one set where it is untrue — 58 complexes, 58 systems, no repeats — and
+the correction runs in the reader's *favour*, so it would understate a clean figure. There is
+also no slot for the uncertainty that is real here, which is C1's 14.3-point seed effect.
+
+### F3 — What the lab-facing surfaces do and do not disclose
+
+Stated precisely, because an earlier draft of this finding overstated it and the overstated
+version was wrong. `docs/VALIDATION_FOR_LABS.md` is careful, and discloses more than most
+such pages: 10 of 19 and 52.6 %; that the 19 come from only 13 proteins; the Clopper-Pearson
+interval 28.9–75.6 % with the estimator named; that *"even that range assumes 19 independent
+tests, which they are not quite"*; that two runs on 2026-12-30 agreed to three decimals
+while cross-machine behaviour is unestablished; and the whole 78.9 % → 52.6 % correction with
+its mechanism.
+
+What it does not say is the other half of the same point: **that those 19 complexes are the
+ones the code was tuned against**, and that a 58-complex set which influenced nothing exists
+and was, as of this morning, deliberately unmeasured. The clustering caveat is published;
+the selection caveat is not.
+
+In `docs/validation/latest.json` neither *tuning* nor *held-out* occurs at all (control:
+*success rate* occurs twice in the same flattened text, so the sweep can find things there).
+That file carries a purpose-built `unmeasured` list — GNINA accuracy, scoring/ranking power,
+cross-docking, pocket detection, each with a `why` and a `how_to_measure` — and the one
+unmeasured thing that bears on how the headline figure should be read is not among them.
+That is the gap: not a false statement anywhere, but an omission in the field built to hold
+exactly this kind of omission.
+
+### F4 — `benchmark_redocking` records no thread count, and the thread count moves poses
+
+Not a finding about the held-out run, which took the other path, but about the harness that
+produced every *other* published figure on this project. `DEFAULT_DOCKING_PARAMS` ships
+`n_cpu: null`; `resolve_cpu_count(None)` returns `multiprocessing.cpu_count()`; the
+benchmark payload records `"n_cpu": null` in `settings.docking_params` and nothing in
+`environment`, which is `snapshot_environment_versions()` — python, platform, rdkit, meeko,
+vina, obabel, pdbfixer, openmm, and no CPU count. `pose_levers` fixed this for itself with
+`effective_n_cpu`, and its own comment explains why it matters: *"Vina seeds its random
+stream per thread"*. So `docs/validation/2026-12-30/default_results.json` — the 52.6 %
+figure — is not reproducible even in principle, because one of its inputs was never written
+down. Cheap to close for future runs; nothing to do about the runs already published beyond
+saying it.
+
+---
+
+## What this review did not check
+
+- **The run itself.** Not watched, not reproduced, not re-docked. Whether the 58 docked
+  under the settings their artefact records is `heldout-run`'s claim, supported by its
+  committed payload; I re-derive the *aggregates* from the per-complex rows, which is a
+  different and weaker thing than confirming the rows.
+- **Whether `AssignBondOrdersFromTemplate` succeeded per complex.** Recoverable only from
+  the run log (C5), not from the rows.
+- **The release floors.** `release_floors.json` is settled by the owner — two are failing and
+  stay failing — and was not examined here.
+- **CI.** Off until 2027-01-01 by the owner's decision; not run, not read.
