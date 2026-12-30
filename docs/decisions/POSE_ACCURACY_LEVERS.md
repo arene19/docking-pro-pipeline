@@ -9,7 +9,7 @@ Date: 2026-12-28. Set and split: `casf2013_pose_v1`. Harness:
 *tuning* subset chosen for exactly that purpose. Adopting a lever is a
 separate change, verified separately.
 
-> ## ⚠ Every RMSD on this page was measured with a superimposing metric
+> ## ⚠ Outside section 4.6, every RMSD on this page used a superimposing metric
 >
 > **Read this before using any number below.** This page was written on
 > 2026-12-28, when `calculate_docking_rmsd` used `AllChem.GetBestRMS`, which
@@ -19,10 +19,12 @@ separate change, verified separately.
 > and the published figure was re-measured on 2026-12-30: **52.6 % (10/19),
 > median 1.65 Å**, not 78.9 % / 1.07 Å.
 >
-> **The numbers on this page have not been re-measured and are not being
-> restated.** They were real measurements of the quantity the harness computed
-> at the time, and rewriting them from a different run would be fabrication.
-> But the quantity is not the one the headline now reports, so:
+> **Section 4.6 re-measures the top-1 and oracle rates under `CalcRMS`, on the
+> same poses. Nothing else on this page has been re-measured, and none of it is
+> being restated.** The older numbers were real measurements of the quantity the
+> harness computed at the time, and rewriting them from a different run would be
+> fabrication; 4.6 does not touch them, it measures the same 296 poses a second
+> way and prints both columns side by side. For everything outside 4.6:
 >
 > * Every absolute RMSD and every pass/fail verdict below understates how far a
 >   pose sits from the crystal pose, and a lever's measured gain may be a gain
@@ -33,6 +35,11 @@ separate change, verified separately.
 >   stronger: the interval on 10/19 is 28.9–75.6 %, wider still.
 > * Any lever adopted on the strength of a figure below needs re-measuring
 >   under `CalcRMS` before it is credited with anything.
+> * **The one thing that has been re-measured is the selection headroom** -
+>   4.1's top-1 and oracle rates and 4.2's four-complex gap. Under `CalcRMS` the
+>   same poses give **48.6 % top-1 and 71.4 % oracle, a gap of eight complexes,
+>   not four**, and it is not the same four complexes. See 4.6, which is the only
+>   section of this page whose RMSDs are the quantity the product reports.
 
 ## The problem with tuning against the 19
 
@@ -363,6 +370,10 @@ python scripts/run_pose_levers.py report --workspace workspaces/_pose_levers
 
 ### 4.1 What the arm measured, and what it did not
 
+**Withdrawn metric.** Every RMSD in this table is `GetBestRMS`; 4.6 re-measures
+the first two columns on the identical poses under `CalcRMS` and gets 48.6 % and
+71.4 %.
+
 | | Top-1 (Vina) | Oracle ceiling | Consensus | Validity-filtered |
 |---|---|---|---|---|
 | Success (RMSD < 2.0 A) | **82.9 % (29/35)** | **94.3 % (33/35)** | not measured | not measured |
@@ -445,6 +456,14 @@ re-docking** - the poses are on disk - so it costs seconds for the rescore and
 about 20 minutes for validity, not another window.
 
 ### 4.2 The finding: the search already finds the pose, the ranking buries it
+
+**Withdrawn metric, and the finding is weakened rather than overturned - see
+4.6.** Re-measured under `CalcRMS` the gap is eight complexes rather than four,
+so selection headroom is larger in absolute terms; but the complexes where no
+acceptable pose exists at all go from two to ten, so selection reaches 44 % of
+the misses where this section had it reaching 67 %. The mode-9 claim below does
+not survive as stated, and 3JVS is not a selection miss under the shipped
+metric. The four complexes named here are not the four 4.6 names.
 
 Top-1 82.9 % against an oracle ceiling of 94.3 % is a gap of **four complexes**
 on this subset: 1H23, 1SLN, 2D1O and 3JVS each have a sub-2.0 A pose among the
@@ -758,6 +777,10 @@ and `valid_consensus` columns are the unmeasured ones from 4.1 and are kept
 only so the table is not silently reshaped when they are measured; today they
 are copies of the top-1 column by construction, not findings.
 
+**Withdrawn metric.** Every RMSD in this table is `GetBestRMS`. The same 35
+complexes under `CalcRMS`, with the mode each best pose sits at and a
+metric-independent centroid gap, are in 4.6.
+
 | PDB | Ligand | Heavy | Metal | Poses | vina_top RMSD (mode) | consensus RMSD (mode) | valid_consensus RMSD (mode) | oracle RMSD (mode) | oracle gap | s |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `10GS` | VWW | 33 |  | 9 | 1.88 (1) | 1.88 (1) | 1.88 (1) | 0.97 (9) | 0.91 | 54 |
@@ -798,15 +821,266 @@ are copies of the top-1 column by construction, not findings.
 | `4TMN` | 0PK | 36 | yes | 9 | 0.70 (1) | 0.70 (1) | 0.70 (1) | 0.70 (1) | 0.00 | 72 |
 
 
-### 4.6 What this arm does not say
+### 4.6 Re-measured under `CalcRMS`: the headroom is larger, and a smaller share of the problem
+
+Everything in 4.1 to 4.5 was measured with `AllChem.GetBestRMS`, withdrawn on
+2026-12-30. This section re-measures **the same poses** under the metric the
+product reports today, and it is the only part of this page that has been
+re-measured.
+
+**Nothing was re-docked.** The 2026-12-28 arm's 296 poses were still on disk, and
+holding them fixed is the only way to attribute a change to the metric rather
+than to the pose ensemble: 4.3 measured that ensemble alone moving the pass
+count by two complexes between runs of the same code on the same inputs. A fresh
+arm would have changed both at once and answered neither question.
+
+Measured 2026-12-30 14:23:15-14:24:06 UTC in `docking-pro:1.0.4-dev` with this
+tree mounted at `/app`. The suite lock was held throughout and `docker ps` showed
+only this probe's container and `docking-pro-api`, which was also up during the
+2026-12-28 arm. The container reported `rdkit 2025.09.6` and Python 3.11.18 -
+**both exactly what the arm's own `environment` block records**, so the library
+that perceives the symmetry is not a variable here. The whole pass took about
+**50 seconds**: re-measuring an RMSD is not docking, which is why this costs a
+lock window of under a minute rather than another hour.
+
+Three columns, each computed for every one of the 296 poses:
+
+| | Metric | Bond orders | What it is |
+|---|---|---|---|
+| **B** | `GetBestRMS` | perceived from coordinates | the withdrawn quantity, and therefore the number this arm stored |
+| **C** | `CalcRMS` | perceived from coordinates | the same molecules as B, so `B <= C` is forced |
+| **D** | `CalcRMS` | assigned from the native SMILES | **what `calculate_docking_rmsd` returns today** |
+
+Plus `centroid gap`, the heavy-atom centroid separation between pose and crystal
+ligand. It is **metric-independent**, so it arbitrates the one thing the two
+metrics disagree about: a pose with a large RMSD and a small centroid gap is in
+the right place and turned the wrong way, which is exactly what `GetBestRMS`
+rotated into agreement.
+
+#### The numbers
+
+| | Top-1 (Vina's own best) | Oracle ceiling | Gap |
+|---|---|---|---|
+| **B - the withdrawn metric** | 82.9 % (29/35) | 94.3 % (33/35) | **4 complexes** (11.4 points) |
+| **D - the shipped metric** | **48.6 % (17/35)** | **71.4 % (25/35)** | **8 complexes** (22.8 points) |
+| 95 % CI on D (Clopper-Pearson) | 31.4 - 66.0 % | 53.7 - 85.4 % | |
+| Median RMSD on D | 2.81 A | 1.28 A | |
+| Best / worst on D | 0.23 / 9.26 A | 0.23 / 8.93 A | |
+
+C is identical to D on every aggregate and on all 296 poses; see *The
+bond-order template* below.
+
+**So the selection headroom the old numbers implied survives the metric change,
+and in complexes it is twice the size: eight, not four.** Twice as many
+complexes have a sub-2.0 A pose somewhere among the nine Vina returned while the
+top-ranked pose is wrong. Read as a rate it is larger still - 22.8 points of
+headroom against 11.4 - though a rate on 35 correlated complexes is the weaker
+reading of the two, which is why the page quotes complexes.
+
+**And it is a smaller share of the problem, which is the part that changes what
+to do next.** The misses went from 6 to 18, and the complexes where *no*
+acceptable pose exists at all went from 2 to 10:
+
+| | Misses | Selection misses (a sub-2 A pose exists, ranking missed it) | Search failures (no sub-2 A pose was generated) |
+|---|---:|---:|---:|
+| **B - withdrawn** | 6 | 4 — 67 % of misses | 2 |
+| **D - shipped** | 18 | **8 — 44 % of misses** | **10** |
+
+Under the withdrawn metric, better ranking could in principle have fixed two
+thirds of what was wrong. Under the metric the product reports, it can reach
+fewer than half. **"The search already finds the pose, the ranking buries it" is
+no longer the whole story: the ranking buries more poses than it appeared to,
+and the search fails more often than it appeared to, and the second grew
+faster.** Selection levers remain the larger single lever and remain worth
+measuring first - 8 complexes against the 10 a perfect search would have to
+find - but they are no longer most of the gap.
+
+#### It is not the same four complexes, either
+
+4.2 named 1H23, 1SLN, 2D1O and 3JVS as the four recoverable misses, and 1OS0 and
+3AG9 as the only genuine search failures. Under `CalcRMS`:
+
+* **Three of the four survive as selection misses**: 1H23, 1SLN, 2D1O.
+* **3JVS is not a selection miss at all.** Its best pose is 2.75 A, so nothing
+  could have selected a pass; it is a search failure now.
+* **Five complexes that passed under the withdrawn metric are selection misses
+  under this one**: 10GS, 1LOL, 1LOQ, 1Q8T, 2BRB. They were never in 4.2's list
+  because their top pose was scored as a pass.
+* The search failures grew from {1OS0, 3AG9} to {1F8B, 1F8C, 1F8D, 1OS0, 1PS3,
+  2GSS, 3AG9, 3D4Z, 3EJR, 3JVS}.
+
+**4.2's mode claim does not survive as stated.** "Three of the four sit at mode 9
+- the last pose Vina reports - and none is in the top three" becomes: three of
+the **eight** sit at mode 9 (10GS, 1H23, 2D1O), and one **is** in the top three
+(2BRB, at mode 2). The eight best poses sit at modes 9, 9, 9, 7, 7, 6, 4 and 2.
+
+Mode 1 is already the best pose of the ensemble on 14 of the 35. **Of the 21
+where it is not, the better pose sits in the top three exactly as often as in
+modes 7 to 9 - seven each - so the ranking is not simply back-loaded.** It is
+only among the eight *selection misses* that the back of the list dominates:
+three at mode 9, two at mode 7, one in the top three.
+
+#### Rotation or displacement: the metric-independent read
+
+Eight of the eighteen misses have a top-1 centroid gap under 1.5 A - the ligand
+centre is close to right and the pose is turned the wrong way:
+
+| Miss | top-1 RMSD | centroid gap | verdict |
+|---|---:|---:|---|
+| 1F8D | 4.76 | 0.56 | search failure |
+| 1F8B | 4.77 | 0.60 | search failure |
+| 1H23 | 4.52 | 0.61 | selection miss |
+| 1Q8T | 7.64 | 1.05 | selection miss |
+| 1F8C | 4.75 | 1.08 | search failure |
+| 2D1O | 3.02 | 1.30 | selection miss |
+| 10GS | 2.92 | 1.47 | selection miss |
+| 3JVS | 3.96 | 1.47 | search failure |
+
+The other ten are genuinely displaced, out to 5.76 A (3D4Z). 1Q8T is the
+clearest single case on the page: 7.64 A from the crystal pose with its centroid
+1.05 A away, and `GetBestRMS` called it 1.08 A. The three neuraminidase
+complexes 1F8B/1F8C/1F8D are the same failure three times over, and all three
+passed under the withdrawn metric - 1F8B at 1.08 A and 1F8D at 1.07 A
+comfortably, 1F8C at 1.95 A by five hundredths of an angstrom.
+
+This also qualifies the labels. "Search failure" means no pose cleared 2.0 A, not
+that selection would not help: 1F8C, 3D4Z and 3EJR each have an oracle gap over
+2 A while still failing, and the oracle median (1.28 A) is less than half the
+top-1 median (2.81 A). Better ranking lowers the RMSD on 21 of the 35; it moves
+8 of them across the threshold.
+
+#### The bond-order template: measured on all 36, not inferred from 19
+
+PR #293 fixed the product path so the SMILES template branch can execute, and
+#294 measured its effect as exactly zero - on the 19 published complexes.
+**That was a measured fact about 19 specific complexes, not a property of the
+metric**, and the other 17 of this subset had no such evidence. They do now:
+
+**C and D agree to within 0.001 A on every one of the 287 poses that carry a
+value.** The remaining 9 of the 296 are 1Q8U's and are null in all three columns,
+so they are counted and not quietly folded into the agreement. Every complex had
+a resolved `native_smiles`, so none fell through to the perceived path for want
+of a template - shown able to report a gap, since a doctored copy with two
+entries nulled flags exactly those two. On this set the bond-order fix changes no
+number, and that is now measured across the whole tuning subset rather than
+inferred from 19 of it.
+
+#### Controls, and which direction each was shown to go
+
+A check that cannot fail is a false green and a check that cannot pass argues
+against a correct result, so each of these is stated with the direction it was
+demonstrated in.
+
+* **These are the published pose files.** The arm predates PR #281, so the RMSD
+  it stored *is* column B. Recomputing B from the pose files reproduces every
+  stored value to three decimals: **296 of 296**. *Able to fail:* the same
+  comparator flags 287 of the 296 when run as B against C or B against D, and a
+  re-docked or hand-edited workspace is exactly what a mismatch would look like.
+* **The scorer reproduces the published claim before being asked anything new.**
+  Scoring column B gives 82.9 % and 94.3 %, medians 1.08 and 0.78, best/worst
+  0.07/5.57 and 0.07/5.00, a four-complex gap, selection misses exactly
+  {1H23, 1SLN, 2D1O, 3JVS} and search failures exactly {1OS0, 3AG9} - 4.1 and
+  4.2 as printed, from the pose files rather than from the stored summary.
+* **`B <= C` holds on all 296 poses**, zero violations. It is forced for a fixed
+  molecule pair, so a violation would have been a bug in this harness. It does
+  **not** police B against D, whose molecules differ.
+* **The interval is the house estimator itself**, `pose_levers.clopper_pearson_interval`,
+  not a second implementation of it; cross-checked on nine counts including the
+  three this page already prints (54.4-93.9 at 15/19, 66.4-93.4 at 29/35,
+  80.8-99.3 at 33/35) and the edges 0/35 and 35/35.
+* **Every complex has a template.** Shown able to report a gap: a doctored copy
+  with two entries nulled flags exactly those two.
+* **Not demonstrated, and so not claimed:** nothing here tests whether preparing
+  the same receptor twice gives the same receptor (4.3's gate zero), and nothing
+  here is a second *sample*. Two readings of one stored ensemble are one
+  measurement read twice, however the second reading is coded.
+
+#### What this section is not
+
+* **It is a tuning number twice over.** The 36 are the tuning subset, and **19 of
+  them are the complexes the published figure is measured on** - verified against
+  `casf2013_pose_v1_split.json` and the published set file, where the only
+  published id outside the tuning half is 1A30, which carries no drug-like ligand
+  and is unscored. So this headroom is not independent evidence about the
+  published accuracy; it is the same complexes seen a second way. 1A30 aside,
+  every pass and every miss below has already influenced this code.
+* 35 complexes of 36, across **13 protein systems**. 1Q8U produced no RMSD under
+  any of the three paths and is named rather than scored as a failure, exactly as
+  in 4.1. The interval treats 35 correlated complexes as 35 independent trials
+  and is therefore narrower than the evidence supports, by an amount this page
+  does not know - the same caveat 4.1 states, unchanged.
+* **The oracle is not an achievable accuracy.** It reads the answer. It bounds
+  selection from above and says nothing about whether any real scoring function
+  can tell those poses apart.
+* **No lever is adopted and no shipped default changes here.** Consensus
+  rescoring and validity filtering are still the two policies that would have to
+  recover some part of those eight complexes, and they were measured separately
+  from this page.
+* The held-out 58 remain **UNMEASURED**.
+
+#### Per-complex, under `CalcRMS` with template bond orders
+
+RMSDs in angstrom; centroid gap in brackets; `top-1 under B` and `best under B`
+are the withdrawn metric on the identical pose, for comparison. Rows are
+generated from the committed JSON, not transcribed.
+
+| PDB | Ligand | Heavy | Poses | top-1 RMSD (centroid gap) | best pose RMSD, at mode (centroid gap) | oracle gap | top-1 under B | best under B | verdict |
+|---|---|---|---:|---|---|---:|---:|---:|---|
+| `10GS` | VWW | 33 | 9 | 2.92 (1.47) | 1.29 at **9** (0.34) | 1.64 | 1.88 | 0.97 | selection miss |
+| `1BCU` | PRL | 16 | 9 | 0.50 (0.41) | 0.49 at **2** (0.40) | 0.02 | 0.07 | 0.07 | pass |
+| `1E66` | HUX | 21 | 1 | 0.56 (0.29) | 0.56 at **1** (0.29) | 0.00 | 0.23 | 0.23 | pass |
+| `1F8B` | DAN | 20 | 9 | 4.77 (0.60) | 4.09 at **3** (0.87) | 0.68 | 1.08 | 0.49 | search failure |
+| `1F8C` | 4AM | 20 | 9 | 4.75 (1.08) | 2.66 at **5** (0.12) | 2.08 | 1.95 | 1.54 | search failure |
+| `1F8D` | 9AM | 20 | 9 | 4.76 (0.56) | 4.10 at **3** (0.92) | 0.66 | 1.07 | 0.56 | search failure |
+| `1GPK` | HUP | 18 | 8 | 0.35 (0.23) | 0.35 at **1** (0.23) | 0.00 | 0.19 | 0.19 | pass |
+| `1H23` | E12 | 36 | 9 | 4.52 (0.61) | 1.28 at **9** (0.11) | 3.25 | 3.91 | 1.10 | selection miss |
+| `1HFS` | L04 | 52 | 9 | 1.29 (0.26) | 0.83 at **4** (0.20) | 0.46 | 1.21 | 0.78 | pass |
+| `1HNN` | SAH | 26 | 8 | 1.24 (0.23) | 1.24 at **1** (0.23) | 0.00 | 1.13 | 1.13 | pass |
+| `1LOL` | XMP | 24 | 9 | 2.81 (1.76) | 1.57 at **4** (0.47) | 1.24 | 1.20 | 1.00 | selection miss |
+| `1LOQ` | U5P | 21 | 9 | 5.34 (2.22) | 1.99 at **7** (1.14) | 3.35 | 1.56 | 1.37 | selection miss |
+| `1LOR` | BMP | 22 | 9 | 1.33 (0.66) | 1.33 at **1** (0.66) | 0.00 | 0.52 | 0.52 | pass |
+| `1NVQ` | UCN | 36 | 3 | 0.23 (0.19) | 0.23 at **1** (0.19) | 0.00 | 0.13 | 0.13 | pass |
+| `1O3F` | 696 | 25 | 9 | 1.34 (0.65) | 0.51 at **2** (0.30) | 0.83 | 0.59 | 0.33 | pass |
+| `1OS0` | 0PQ | 35 | 9 | 6.46 (3.35) | 6.06 at **5** (3.15) | 0.40 | 2.86 | 2.58 | search failure |
+| `1OYT` | FSN | 30 | 9 | 1.65 (0.97) | 1.65 at **1** (0.97) | 0.00 | 1.20 | 1.20 | pass |
+| `1PS3` | KIF | 16 | 9 | 5.82 (4.56) | 5.22 at **7** (3.55) | 0.60 | 1.06 | 0.86 | search failure |
+| `1Q8T` | Y27 | 18 | 9 | 7.64 (1.05) | 1.10 at **6** (0.49) | 6.54 | 1.08 | 0.75 | selection miss |
+| `1Q8U` | H52 | 22 | 9 | n/a | n/a | n/a | n/a | n/a | no RMSD on any pose |
+| `1SLN` | 8MI | 35 | 9 | 7.82 (3.26) | 1.59 at **7** (0.43) | 6.22 | 2.02 | 1.35 | selection miss |
+| `1YC1` | 4BC | 27 | 9 | 0.48 (0.24) | 0.48 at **1** (0.24) | 0.00 | 0.34 | 0.34 | pass |
+| `2BRB` | PFQ | 25 | 8 | 5.66 (3.31) | 1.19 at **2** (1.09) | 4.47 | 0.98 | 0.38 | selection miss |
+| `2D1O` | FA4 | 33 | 9 | 3.02 (1.30) | 1.19 at **9** (0.55) | 1.83 | 2.48 | 1.00 | selection miss |
+| `2G70` | SAM | 27 | 9 | 1.07 (0.54) | 1.07 at **1** (0.54) | 0.00 | 0.93 | 0.93 | pass |
+| `2GSS` | EAA | 19 | 9 | 3.15 (1.89) | 3.04 at **5** (2.13) | 0.11 | 1.84 | 0.68 | search failure |
+| `2OBF` | SAH | 26 | 6 | 1.52 (0.42) | 1.52 at **1** (0.42) | 0.00 | 1.33 | 1.33 | pass |
+| `2XDL` | 2DL | 16 | 9 | 0.94 (0.40) | 0.94 at **1** (0.40) | 0.00 | 0.62 | 0.56 | pass |
+| `2YKI` | YKI | 34 | 2 | 0.95 (0.57) | 0.95 at **1** (0.57) | 0.00 | 0.48 | 0.48 | pass |
+| `3AG9` | A02 | 67 | 9 | 9.26 (4.92) | 8.93 at **7** (4.11) | 0.33 | 5.57 | 5.00 | search failure |
+| `3D4Z` | GIM | 14 | 9 | 7.14 (5.76) | 4.69 at **2** (3.13) | 2.45 | 1.05 | 0.94 | search failure |
+| `3EJR` | HN4 | 25 | 9 | 8.10 (3.75) | 5.15 at **2** (3.96) | 2.95 | 1.67 | 0.86 | search failure |
+| `3FCQ` | M3S | 14 | 9 | 0.75 (0.51) | 0.75 at **1** (0.51) | 0.00 | 0.52 | 0.27 | pass |
+| `3JVS` | AGY | 30 | 9 | 3.96 (1.47) | 2.75 at **4** (1.05) | 1.21 | 2.25 | 1.68 | search failure |
+| `3UTU` | 1TS | 47 | 8 | 1.08 (0.63) | 1.08 at **1** (0.63) | 0.00 | 0.68 | 0.68 | pass |
+| `4TMN` | 0PK | 36 | 9 | 0.81 (0.15) | 0.81 at **1** (0.15) | 0.00 | 0.70 | 0.70 | pass |
+
+Raw per-pose data for all three columns, the centroid gaps, the two probes and
+the scored output are committed at
+[`docs/validation/2026-12-30-levers-metric/`](../validation/2026-12-30-levers-metric/).
+
+### 4.7 What this arm does not say
 
 * Nothing here is a held-out number. The held-out 58 remain **UNMEASURED**.
 * No lever has been adopted and no shipped default is changed by this branch.
-* Consensus rescoring and validity filtering are **unmeasured**, not
+* Consensus rescoring and validity filtering are **unmeasured on this arm**, not
   ineffective (4.1).
-* The published 78.9 % figure is untouched. This arm is a different subset
-  (36 complexes, 29 protein systems) and is not comparable to it; the 17/19
-  in 4.3 is a reproduction check on the published complexes, not a new
-  published figure.
+* The published figure is untouched by this arm. But the subsets are **not
+  disjoint**: 19 of these 36 complexes are the ones the published figure is
+  measured on (4.6 verifies this against the split file), so nothing here is
+  independent evidence about it. The 17/19 in 4.3 is a reproduction check on
+  those complexes, not a new published figure.
+* The earlier wording of this bullet said "36 complexes, 29 protein systems".
+  **The 29 is withdrawn as a slip**: the split file and 4.1 both give the tuning
+  half as 13 protein systems, which is the number that makes 4.1's independence
+  caveat read correctly. 29 appears nowhere else and nothing was derived from it.
 
 <!-- RESULTS:END -->
