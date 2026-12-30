@@ -51,8 +51,17 @@ def main() -> int:
         BENCHMARK_SETS_DIR,
         atomic_write_text,
         held_out_status_text,
-        _held_out_authorisation_phrase,
+        refuse_held_out,
+        validate_held_out_token,
     )
+
+    # Rejected, not repaired: the gate and this script must agree byte for
+    # byte, and a token needing repair is one whose copies already diverged.
+    try:
+        token = validate_held_out_token(args.token)
+    except ValueError as exc:
+        print(f"Refusing: {exc}", file=sys.stderr)
+        return 7
 
     split_path = Path(args.split) if args.split else (
         BENCHMARK_SETS_DIR / "casf2013_pose_v1_split.json")
@@ -70,28 +79,58 @@ def main() -> int:
     if args.arm_file:
         arm = json.loads(Path(args.arm_file).read_text(encoding="utf-8"))
         got = str(arm.get("held_out_authorisation") or "")
-        if got != args.token:
+        if got.strip() != token:
             print(f"Refusing: {args.arm_file} carries held_out_authorisation "
-                  f"{got!r}, not {args.token!r}.", file=sys.stderr)
+                  f"{got!r}, not {token!r}.", file=sys.stderr)
             return 4
+        if got != token:
+            print(f"Refusing: {args.arm_file} carries {got!r}, which differs "
+                  f"from {token!r} only in whitespace. That is the drift this "
+                  "script exists to stop, not something to normalise away.",
+                  file=sys.stderr)
+            return 7
         if arm.get("subset") != "held_out":
             print(f"Refusing: {args.arm_file} is labelled subset "
                   f"{arm.get('subset')!r}, not 'held_out'.", file=sys.stderr)
             return 5
 
-    status = held_out_status_text(args.token, args.date, args.commit)
+    status = held_out_status_text(token, args.date, args.commit)
 
-    # The gate's own matcher, run against the text about to be written: if this
-    # fails, the status would shut the authorised arm out of its own rate.
-    phrase = _held_out_authorisation_phrase(args.token)
-    if phrase not in status:
-        print(f"Refusing: the status text {status!r} does not contain the phrase "
-              f"the rate gate matches ({phrase!r}). That would lock the "
-              "authorised arm out of its own figure.", file=sys.stderr)
-        return 6
+    # Not a phrase check against the template this status was built from - that
+    # version could only ever pass, because the phrase is a substring of the
+    # template by construction (44 token/date/commit combinations, none of them
+    # able to fire it). The non-tautological check is the REAL gate, called the
+    # way a reader will call it: with the token exactly as the arm payload
+    # carries it, against the status as written.
+    probe_ids = list(arm.get("pdb_ids") or [])[:1] if args.arm_file else []
+    probe_token = str(arm.get("held_out_authorisation")) if args.arm_file else token
+
+    candidate = {**split, "held_out_status": status}
+    if probe_ids:
+        try:
+            refuse_held_out(probe_ids, candidate, authorisation=probe_token)
+        except ValueError as exc:
+            print(f"Refusing: with this status the rate gate would REFUSE the "
+                  f"authorised arm its own figure. {exc}", file=sys.stderr)
+            return 6
 
     split["held_out_status"] = status
     atomic_write_text(split_path, json.dumps(split, indent=1) + "\n")
+
+    # And again from disk, because what was checked in memory is not what a
+    # later reader loads.
+    if probe_ids:
+        written = json.loads(split_path.read_text(encoding="utf-8"))
+        try:
+            refuse_held_out(probe_ids, written, authorisation=probe_token)
+        except ValueError as exc:
+            split["held_out_status"] = current or "UNMEASURED"
+            atomic_write_text(split_path, json.dumps(split, indent=1) + "\n")
+            print(f"Refusing: the status on disk locks the authorised arm out "
+                  f"of its own figure; reverted. {exc}", file=sys.stderr)
+            return 6
+        print(f"verified: the rate gate accepts the arm against the written status")
+
     print(f"held_out_status := {status}")
     print(f"wrote {split_path}")
     return 0

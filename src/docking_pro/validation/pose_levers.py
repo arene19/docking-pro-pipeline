@@ -118,6 +118,54 @@ def held_out_status_text(token: str, date: str, commit: str) -> str:
     return (f"{HELD_OUT_MEASURED_PREFIX} {date} by arm {token} at commit {commit}")
 
 
+def validate_held_out_token(token: str) -> str:
+    """Reject a token that could drift between the status and the gate.
+
+    The gate used to ``.strip()`` what it was given while the sealing script
+    did not, so a token carrying a trailing space - one shell-quoting slip on
+    ``--held-out-authorisation``, which the runner passes through unstripped -
+    produced a status with a double space in it.  The gate, stripping, then
+    looked for a phrase the status did not contain, and **refused the
+    authorised arm its own figure** while the docking gate stayed shut: the
+    figure unre-derivable and the set unmeasurable, at exit 0 with no warning.
+    That is the exact failure the sealing script's docstring names.
+
+    So a malformed token is refused at the earliest point instead of being
+    quietly repaired at one of two, which is also why this rejects rather than
+    strips: a token that needed stripping is a token whose two copies have
+    already diverged somewhere.
+    """
+    raw = str(token)
+    stripped = raw.strip()
+    if not stripped:
+        raise ValueError(
+            "An empty authorisation is not an authorisation; it is the shape a "
+            "missing one arrives in."
+        )
+    problems = []
+    if raw != stripped:
+        problems.append("leading or trailing whitespace")
+    if any(ch.isspace() for ch in stripped):
+        problems.append("inner whitespace")
+    for delimiter in ("by arm", "at commit"):
+        if delimiter in stripped:
+            # A token containing a delimiter re-opens the prefix attack the
+            # phrase match closes: for token "run at commit zz" the status
+            # reads "... by arm run at commit zz at commit <sha>", in which the
+            # bare token "run" matches.
+            problems.append(f"the status delimiter {delimiter!r}")
+    if problems:
+        raise ValueError(
+            f"Malformed authorisation token {raw!r}: it carries "
+            + ", ".join(problems)
+            + ". The token appears in the committed status and in the arm "
+            "payload, and the gate matches it between fixed delimiters, so a "
+            "token that is not byte-identical in all three places locks the "
+            "authorised arm out of its own figure."
+        )
+    return stripped
+
+
 def _held_out_authorisation_phrase(token: str) -> str:
     """What the rate gate looks for: the token in its delimited context.
 
@@ -167,14 +215,13 @@ def _authorise_held_out(
     only that.
     """
     status = str(split.get("held_out_status") or "").strip()
-    token = str(authorisation).strip()
     named = ", ".join(leaked)
-    if not token:
+    try:
+        token = validate_held_out_token(authorisation)
+    except ValueError as exc:
         raise ValueError(
-            "Refusing to touch the HELD-OUT subset: "
-            f"{named}. An empty authorisation is not an authorisation; it is "
-            "the shape a missing one arrives in."
-        )
+            f"Refusing to touch the HELD-OUT subset: {named}. {exc}"
+        ) from exc
     if status.upper() == "UNMEASURED":
         return
     if require_unmeasured:

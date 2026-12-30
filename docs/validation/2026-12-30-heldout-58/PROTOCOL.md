@@ -141,7 +141,16 @@ which excludes errored and no-ligand complexes, and that rate is reported
 it is not the published sentence. "X % on the held-out 58" over a denominator
 below 58 is a false sentence, and an `error` row is a pipeline failure: for the
 claim *a professor installs this and docks*, it is a miss, not an exclusion.
-The interval is computed on n = 58.
+The interval is computed on n = 58 — **and that takes a deliberate call,
+because the harness does not do it.** `summarize_arm` passes `n_evaluated` to
+both estimators, so `summary.json`'s `success_rate_ci95_pct` is the
+`n_evaluated` interval and **must not be quoted as the headline**: at 28 passes
+with one error the two are `cp(28, 58) = (35.0, 61.8)` against
+`cp(28, 57) = (35.6, 62.7)`, and a reader quoting the stored field beside a
+denominator of 58 publishes a mismatched pair. The headline interval is
+obtained by calling `clopper_pearson_interval(n_pass, 58)` directly — the same
+house estimator, a different denominator — and the README labels which is
+which.
 
 This is a change from how the tuning numbers were reported, and the change is
 deliberate: `summary.json` publishes 17/**35** (48.6 %) because `1Q8U` errored
@@ -263,11 +272,15 @@ in place if it runs long rather than left to look like a death.
 > `target_name = f"lever_{arm}_{pdb_id}"`, which is unique per complex per arm,
 > so no prepared receptor is ever reused between two complexes — and two
 > structures of one protein system share a UniProt accession, not a crystal
-> structure, so there would be nothing to reuse even without that key. It is
-> also refuted empirically: grouping `baseline`'s per-complex `seconds` by
-> occurrence index *within* its own protein system gives mean 34.3 s (#1),
-> 24.0 s (#2), 103.3 s (#3) — no speedup, with the third occurrence by far the
-> slowest. It is recorded rather than deleted because the conclusion it
+> structure, so there would be nothing to reuse even without that key. The
+> timings show no sign of it either, though they cannot refute it: grouping
+> `baseline`'s per-complex `seconds` by occurrence index *within* its own
+> protein system gives mean 34.3 s / median 21.5 (#1, n=13), 24.0 / 19.8
+> (#2, n=12), 103.3 / 38.7 (#3, n=11) — no speedup, with the third occurrence
+> the slowest. That third mean is carried by one 628.5 s complex against a
+> next-highest of 131.4; drop it and the mean is 50.8. At n = 11–13 with that
+> dispersion the timings are **consistent with** no reuse and show none, but
+> the decisive argument is the cache key, which makes reuse impossible. It is recorded rather than deleted because the conclusion it
 > supported (pad the window) was roughly right while the reason given for it
 > was invented, and that is the harder error to catch: every check of the
 > padding confirms the padding.
@@ -308,6 +321,17 @@ it documents, and for a reason that has nothing to do with the toolchain.
 Verified that step 0 of the runner carries the same mount as the dock. (`baseline` has no `prep_path_versions` key at all — it
 predates the field — and all three agree on the metric sha.) Anything else
 aborts with the 58 untouched.
+
+**What exit 9 means after an image rebuild.** `prepare_receptor` is guaranteed
+by the image — `Dockerfile` symlinks it to `/usr/local/bin/prepare_receptor`
+and the build fails if it does not run — but **`pdbfixer` and `openmm` are
+unpinned** in `requirements-docker.txt` and `requirements.txt`, sitting under a
+pinned `posebusters==0.6.5`. So `1.12.0` and `8.6.1` are build-time pip
+resolutions, not guarantees, and a rebuilt image can trip exit 9 on what may be
+a cosmetic bump. The rule if that happens: **re-derive, do not edit the
+constant.** The constant's job is to say "the same toolchain as the arms this
+is compared with"; editing it to match a new image silently redefines the
+comparison. Pinning both is the real fix and is a separate change.
 
 **One tuning complex next, inside the same window.** Before the 58, the arm
 runs once over a single *tuning* id to confirm by eye that the provenance
@@ -502,10 +526,31 @@ python scripts/seal_held_out.py --token heldout58-2026-12-30 \
 It refuses an already-sealed subset (exit 3; re-sealing is how a second run
 would be laundered into looking like the first), refuses an arm file whose
 `held_out_authorisation` is not the token or whose `subset` is not `held_out`
-(exit 4, 5), and refuses to write a status its own gate would not match
-(exit 6). Verified able to fail and to pass: exit 3 on a sealed fixture, exit 0
-writing an unsealed one, both on copies — the committed file still reads
-`UNMEASURED` and will until the run lands.
+(exit 4, 5), refuses a malformed or drifting token (exit 7), and verifies the
+written status against the **real gate** (exit 6).
+
+**Two defects in the first version of this script, both found before the run
+and both fixed.** The exit-6 check compared the gate's phrase against the
+template the status was built from, so it was a check that *could only pass* —
+44 token/date/commit combinations, none able to fire it. Worse, it was blind
+to the one drift it existed to prevent: the gate did `.strip()` on its token
+and this script did not, so a token with a trailing space — one shell-quoting
+slip on `--held-out-authorisation`, which the runner passes through unstripped
+— wrote a status with a double space, after which the gate **refused the
+authorised arm its own figure** while the docking gate stayed shut. Figure
+unre-derivable, set unmeasurable, exit 0, no warning: exactly the failure this
+script's docstring names. Now a malformed token is **rejected rather than
+repaired**, at the earliest point (`pose_levers.validate_held_out_token`, which
+also rejects a token containing ` at commit ` — that re-opened the prefix
+attack), and exit 6 calls `refuse_held_out` with the token *as the arm payload
+carries it*, before the write and again re-read from disk, reverting the file
+if the written status would lock the arm out.
+
+Verified able to fail and to pass, on copies: exit 7 for a space-suffixed CLI
+token, exit 7 for an arm file whose token differs only in whitespace, exit 7
+for a delimiter-bearing token, exit 3 on a sealed fixture, and exit 0 with
+`verified: the rate gate accepts the arm against the written status` on a clean
+one. The committed file still reads `UNMEASURED` and will until the run lands.
 
 **The rate gate was also too loose and is now tightened.** It asked
 `token in status`, a bare substring test on free text, so against a real status

@@ -1066,6 +1066,34 @@ def test_the_status_text_and_the_gate_agree(split: dict) -> None:
         refuse_held_out([split["held_out"][0]], hand, authorisation=AUTH)
 
 
+def test_a_drifting_token_is_refused_not_repaired(split: dict) -> None:
+    """The unrecoverable failure, pinned.
+
+    The gate stripped its token and the sealing script did not, so one trailing
+    space - a shell-quoting slip on ``--held-out-authorisation``, which the
+    runner passes through unstripped - produced a status with a double space.
+    The gate then refused the authorised arm its own figure while the docking
+    gate stayed shut: figure unre-derivable, set unmeasurable, exit 0, no
+    warning. Rejected at the earliest point now, rather than repaired at one
+    of two places.
+    """
+    from docking_pro.validation.pose_levers import (
+        held_out_status_text, refuse_held_out, validate_held_out_token)
+
+    for bad in (f"{AUTH} ", f" {AUTH}", "held out 58", "run at commit zz",
+                "x by arm y"):
+        with pytest.raises(ValueError, match="Malformed authorisation token"):
+            validate_held_out_token(bad)
+    assert validate_held_out_token(AUTH) == AUTH
+
+    # The drift is now unreachable through the gate as well.
+    drifted = f"{AUTH} "
+    status = held_out_status_text(AUTH, "2026-12-30", "abc1234")
+    measured = {**split, "held_out_status": status}
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        refuse_held_out([split["held_out"][0]], measured, authorisation=drifted)
+
+
 def test_score_policy_is_gated_not_just_summarize_arm(split: dict) -> None:
     """score_policy is public and is the EARLIER point: render_per_complex_table
     reaches a success rate through it without touching summarize_arm."""
