@@ -53,6 +53,7 @@ vi.mock("../api", async (importOriginal) => {
       resultsPlip: vi.fn(),
       resultsAdmet: vi.fn(),
       resultsOverview: vi.fn(),
+      runNotes: vi.fn(),
     },
   };
 });
@@ -193,6 +194,9 @@ beforeEach(() => {
   vi.mocked(api.resultsPlip).mockResolvedValue({ total: 0, rows: [], plip_enabled: false });
   vi.mocked(api.resultsAdmet).mockResolvedValue({ total: 0, rows: [] });
   vi.mocked(api.resultsOverview).mockReturnValue(new Promise<never>(() => undefined));
+  // The page fetches run notes for the selected / latest / single run on screen; left
+  // unmocked that is a real fetch from jsdom, and a failure paints a warning banner.
+  vi.mocked(api.runNotes).mockReturnValue(new Promise<never>(() => undefined));
 });
 
 function renderPage(path = "/results") {
