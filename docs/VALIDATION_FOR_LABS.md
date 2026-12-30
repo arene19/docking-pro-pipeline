@@ -32,7 +32,11 @@ disagrees with those files, the files are right; please tell us.
    narrower than 19 suggests: the 19 complexes come from only **13 different
    proteins**. The true rate could plausibly be anywhere from 29 % to 76 % (the
    95 % Clopper-Pearson interval is 28.9–75.6 %), and even that range assumes
-   19 independent tests, which they are not quite. Two runs of the
+   19 independent tests, which they are not quite. **These 19 are also the
+   complexes the pose settings were tuned on, so read the figure as the
+   optimistic end**; a 58-complex held-out set exists, has influenced nothing,
+   and has not yet been run. On the tuning half, changing only the random seed
+   moved the same figure by 14.3 points. Two runs of the
    set on 2026-12-30 agreed to three decimal places; whether that holds across
    machines, loads and configurations has not been established.
    **This figure replaced a published 78.9 % on 2026-12-30, and the reason was
@@ -173,6 +177,34 @@ independent tests: they come from 13 proteins, several of them the same protein
 solved with a different ligand, so the true uncertainty is wider still. **A
 success rate on this set describes these 13 proteins; it is not a promise about
 yours.**
+
+**And these 19 are the complexes the software was tuned against.** This is the
+other half of the same point, and it matters more than the clustering. When the
+pose-selection settings were chosen — which scoring function ranks the poses,
+whether a pose-validity filter is applied, and so on — these are the complexes
+the choices were measured on. A figure measured on the set that shaped the
+settings is the optimistic end of what to expect, in a way no confidence
+interval shows. The 94-complex set these 19 come from was deliberately split
+before any result was looked at
+(`src/docking_pro/validation/benchmark_sets/casf2013_pose_v1_split.json`): every
+protein system containing one of the 19 went wholly to a 36-complex **tuning**
+half, and the remaining **58 complexes — one per protein system — are held out
+and have not been measured.** When that set is run, its figure will be the first
+one from this product measured on proteins it was not shaped around, and we will
+publish it whichever way it comes out.
+
+**One more uncertainty the interval does not contain.** On the tuning half,
+changing nothing but the random number seed — same code, same settings, same
+complexes — moved the success rate 14.3 points (48.6 % to 34.3 %). Read as the
+paired comparison it is, that was 5 of 35 complexes going from pass to fail and
+none going the other way. Two things are both true about that, and quoting
+either alone misleads: with only 5 discordant complexes it is **not a
+statistically significant difference** (exact McNemar *p* = 0.0625, which is the
+smallest value 5 can give), and it is **not just noise around the 2 Å line**
+either, because the split was 5–0 and 19 of the 35 distances moved. Two runs at
+the *same* seed agree exactly, so this is the seed and nothing else. Treat a
+single docking run — ours or yours — as one sample, not a fixed property of the
+software.
 **Do not read it as better than published Vina results.** One study reports
 Vina at 58 % on the larger 285-complex CASF-2016 set (Röhrig et al., 2023).
 Our set is different, smaller, and drawn from an older benchmark, so the two
@@ -523,6 +555,11 @@ evaluated is reported as *skipped*, never as *passed*.
 Do not quote any of these for this product. Each is listed in
 [VALIDATION.md, Not yet measured](VALIDATION.md#not-yet-measured).
 
+- **Pose accuracy on proteins the software was not tuned on.** The 58 held-out
+  complexes of `casf2013_pose_v1` — one per protein system, chosen before any
+  result on the set was looked at — have not been run (section 1). Every pose
+  figure on this page was measured on the tuning half. This is the single most
+  important thing on this list.
 - **GNINA accuracy**, in pose or screening terms. GNINA is a deep-learning
   rescoring engine (McNutt et al., 2021). It runs only on the GPU edition, and
   no benchmark has been run with it.

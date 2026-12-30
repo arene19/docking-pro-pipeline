@@ -49,6 +49,7 @@ from typing import Any, Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DOCS_VALIDATION = REPO_ROOT / "docs" / "validation"
+BENCHMARK_SETS = REPO_ROOT / "src" / "docking_pro" / "validation" / "benchmark_sets"
 
 #: Measurements this product does NOT have. Published alongside the ones it
 #: does, so an absent number is visibly absent rather than merely missing.
@@ -78,6 +79,27 @@ UNMEASURED: list[dict[str, str]] = [
         "how_to_measure": "Needs a cross-docking set file; none ships.",
     },
     {
+        "what": (
+            "Pose accuracy on the held-out 58 of casf2013_pose_v1 "
+            "(the complexes that influenced no tuning decision)"
+        ),
+        "why": (
+            "Authorised and queued, not yet run. Every pose-accuracy figure this "
+            "product publishes was measured on complexes the code was tuned "
+            "against: the 19 behind the headline rate are all in the TUNING half "
+            "of casf2013_pose_v1_split.json, and that split's own rule puts every "
+            "protein system containing one of them wholly on the tuning side. The "
+            "held-out 58 is the set that answers how the product does on proteins "
+            "it was not shaped around, and it is deliberately unmeasured until "
+            "then: a held-out set measured twice is a tuning set."
+        ),
+        "how_to_measure": (
+            "Once: python scripts/run_pose_levers.py on the held_out subset of "
+            "src/docking_pro/validation/benchmark_sets/casf2013_pose_v1_split.json, "
+            "then publish the result through this script."
+        ),
+    },
+    {
         "what": "Pocket-detection accuracy",
         "why": (
             "Not measured. Every run that places the box on an fpocket/p2rank "
@@ -94,6 +116,10 @@ CITATION_RULES = [
     "An entry whose value is null is unmeasured, not zero and not pending.",
     "Quote a success rate with its 95 % Clopper-Pearson interval, and name the estimator.",
     "A redocking success rate describes the proteins in its set (see set_breadth), not proteins in general.",
+    "A rate goes out with the denominator it was computed over: success_rate_pct is over n_evaluated, headline_success_rate_pct is over the set size. A sentence that names the SET (\"X % on the held-out 58\") must quote the headline figure; one that names its own denominator (\"10 of 19\") may quote the evaluated one.",
+    "The caveat on a rate is the set_breadth.caveat of the set it was measured on. It is derived from that set, so do not carry one set's caveat to another.",
+    "set_breadth.known false means the breadth is UNKNOWN for that set, not that the set has no repeated proteins.",
+    "Every pose-accuracy figure here was measured on complexes the code was tuned against; see the held-out entry under unmeasured.",
     "vinardo_consensus is a one-target probe, not a benchmark; make no enrichment claim from it.",
 ]
 
@@ -110,6 +136,48 @@ RECEPTOR_UNIPROT: dict[str, dict[str, str]] = {
         "1HNN": "P11086", "1LOL": "O26232", "1NVQ": "O14757", "1O3F": "P00760",
         "1OYT": "P00734", "1PS3": "Q24451", "1Q8T": "P00517", "1SLN": "P08254",
         "1YC1": "P07900", "2BRB": "O14757", "2GSS": "P09211", "4TMN": "P00800",
+    },
+}
+
+#: What changing only the random seed did to one pose-accuracy figure, which is
+#: the uncertainty a set with no repeated proteins actually has. Derived from
+#: the three committed arms in docs/validation/2026-12-30-selection-levers/ —
+#: summary.json for the rates, and the per-complex ``top_rmsd_angstrom`` of
+#: baseline_arm.json / seed7_arm.json / repeat_arm.json for the paired counts
+#: (pass is < 2.0 A; reconstructing it reproduces summary.json's n_pass of
+#: 17 / 12 / 17 exactly, which is the control that the pass rule is the right
+#: one). The baseline-vs-repeat pair is the control that the paired comparison
+#: can report *no* difference: 0 discordant, 0 RMSDs moved.
+#: Independently re-derived 2026-12-30; the same figures were first reported in
+#: docs/reviews/HELD-OUT-58-OVERSIGHT-2026-12-30.md (PR #301).
+SEED_SENSITIVITY: dict[str, Any] = {
+    "measured_on": "2026-12-30",
+    "source": "docs/validation/2026-12-30-selection-levers/",
+    "subset": "the 36-complex TUNING half of casf2013_pose_v1",
+    "policy": "vina_top",
+    "paired_complexes": 35,
+    "baseline_pct": 48.6,
+    "alternative_pct": 34.3,
+    "moved_points": 14.3,
+    "baseline_seed": 42,
+    "alternative_seed": 7,
+    "oracle_moved_points": 2.8,
+    "pass_to_fail": 5,
+    "fail_to_pass": 0,
+    "pass_to_fail_complexes": ["1GPK", "1LOR", "2G70", "3UTU", "4TMN"],
+    "mcnemar_exact_p": 0.0625,
+    "mcnemar_floor_note": (
+        "0.0625 is the smallest p 5 discordant pairs can reach (2 x 0.5^5), so "
+        "this difference cannot be significant at 0.05 however one-sided it is. "
+        "It is also not noise at the threshold: the split is 5-0 and 19 of 35 "
+        "RMSDs moved. Both clauses are required; either alone misleads."
+    ),
+    "rmsds_moved": 19,
+    "rmsd_moved_threshold_angstrom": 0.05,
+    "same_seed_control": {
+        "arms": "baseline vs repeat, both seed 42",
+        "discordant_pairs": 0,
+        "rmsds_moved": 0,
     },
 }
 
@@ -227,50 +295,223 @@ def wilson_pct(passed: int, total: int, z: float = 1.959963984540054) -> list[fl
     return [round(100 * max(0.0, centre - half), 1), round(100 * min(1.0, centre + half), 1)]
 
 
-def _rate_interval(row: dict[str, Any]) -> dict[str, Any]:
-    passed, total = row.get("n_pass"), row.get("n_evaluated")
-    if not isinstance(passed, int) or not isinstance(total, int) or total <= 0:
-        return {
-            "success_rate_ci95_estimator": None,
-            "success_rate_ci95_clopper_pearson_pct": None,
-            "success_rate_ci95_wilson_pct": None,
-        }
-    return {
-        "success_rate_ci95_estimator": "Clopper-Pearson",
-        "success_rate_ci95_clopper_pearson_pct": clopper_pearson_pct(passed, total),
-        "success_rate_ci95_wilson_pct": wilson_pct(passed, total),
+def _rate_interval(row: dict[str, Any], *, n_complexes: int | None = None) -> dict[str, Any]:
+    """Both denominators a redocking rate has, each one labelled.
+
+    A set of N complexes of which only M could be evaluated has **two** success
+    rates, and a sentence naming the set ("X % on the held-out 58") is a claim
+    about N while ``n_pass / n_evaluated`` is a figure about M. Publishing only
+    the second is how the two get written into one sentence, so both go out
+    here with the denominator each was computed over named beside it, and the
+    complexes that are missing from M listed with the reason each was dropped.
+
+    The headline is the rate over the **set size**, because that is the
+    denominator the surrounding prose names. It is the conservative one: an
+    unevaluated complex counts against it, which is right for a figure a lab
+    will read as "how often does this work on a set like mine".
+    """
+    passed, evaluated = row.get("n_pass"), row.get("n_evaluated")
+    excluded = [
+        {"pdb_id": pdb, "status": status}
+        for status, key in (
+            ("no_ligand", "no_ligand_complexes"),
+            ("errored", "errored_complexes"),
+        )
+        for pdb in sorted(row.get(key) or [])
+    ]
+    block: dict[str, Any] = {
+        "success_rate_denominator": "n_evaluated",
+        "success_rate_ci95_estimator": None,
+        "success_rate_ci95_denominator": "n_evaluated",
+        "success_rate_ci95_clopper_pearson_pct": None,
+        "success_rate_ci95_wilson_pct": None,
+        "headline_denominator": "n_complexes (the size of the set the prose names)",
+        "headline_success_rate_pct": None,
+        "headline_success_rate_ci95_estimator": None,
+        "headline_success_rate_ci95_clopper_pearson_pct": None,
+        "excluded_from_evaluation": excluded,
+        "excluded_from_evaluation_unaccounted": None,
     }
+    if not isinstance(passed, int) or not isinstance(evaluated, int) or evaluated <= 0:
+        return block
+    block["success_rate_ci95_estimator"] = "Clopper-Pearson"
+    block["success_rate_ci95_clopper_pearson_pct"] = clopper_pearson_pct(passed, evaluated)
+    block["success_rate_ci95_wilson_pct"] = wilson_pct(passed, evaluated)
+    if isinstance(n_complexes, int) and n_complexes > 0:
+        block["headline_success_rate_pct"] = round(100 * passed / n_complexes, 1)
+        block["headline_success_rate_ci95_estimator"] = "Clopper-Pearson"
+        block["headline_success_rate_ci95_clopper_pearson_pct"] = clopper_pearson_pct(
+            passed, n_complexes
+        )
+        # Every complex of the set is either evaluated or on the excluded list.
+        # A non-zero figure here means the two do not add up and the excluded
+        # list is incomplete, which is published rather than silently dropped.
+        block["excluded_from_evaluation_unaccounted"] = (
+            n_complexes - evaluated - len(excluded)
+        )
+    return block
 
 
-def _set_breadth(set_name: str | None, payload: dict[str, Any]) -> dict[str, Any] | None:
-    """How many distinct receptor proteins the set, and the evaluated part of
-    it, came from. ``None`` for a set whose proteins are not recorded here."""
-    receptors = RECEPTOR_UNIPROT.get(set_name or "")
-    if receptors is None:
-        return None
-    summary = (payload.get("summary") or {}).get("vina") or {}
-    left_out = set(summary.get("no_ligand_complexes") or []) | set(
-        summary.get("errored_complexes") or []
-    )
-    evaluated = [pdb for pdb in receptors if pdb not in left_out]
-    by_protein: dict[str, list[str]] = {}
-    for pdb in evaluated:
-        by_protein.setdefault(receptors[pdb], []).append(pdb)
-    return {
-        "n_complexes": len(receptors),
-        "n_distinct_receptor_proteins": len(set(receptors.values())),
-        "n_evaluated_complexes": len(evaluated),
-        "n_distinct_receptor_proteins_evaluated": len(by_protein),
-        "proteins_with_more_than_one_complex": {
-            acc: sorted(pdbs) for acc, pdbs in sorted(by_protein.items()) if len(pdbs) > 1
-        },
-        "grouped_by": "UniProt accession of each entry's receptor chain, RCSB entity records",
-        "caveat": (
+def _protein_systems(set_name: str | None) -> tuple[dict[str, str] | None, str]:
+    """Each complex's receptor protein system, and where that came from.
+
+    Preferred source is the set file's own per-complex ``protein_system``,
+    which ``scripts/build_pose_benchmark_set.py`` derives from UniProt
+    accessions, so the breadth of a new set needs nothing typed by hand.
+    ``RECEPTOR_UNIPROT`` is the fallback for a set file that predates that
+    field. Returns ``(None, "unknown")`` when neither has it.
+    """
+    if not set_name:
+        return None, "unknown"
+    path = BENCHMARK_SETS / f"{set_name}.json"
+    if path.is_file():
+        try:
+            complexes = (_load(path).get("complexes") or [])
+        except (OSError, json.JSONDecodeError):
+            complexes = []
+        systems = {
+            entry["pdb_id"]: entry["protein_system"]
+            for entry in complexes
+            if isinstance(entry, dict)
+            and entry.get("pdb_id")
+            and entry.get("protein_system")
+        }
+        if systems and len(systems) == len(complexes):
+            return systems, "derived"
+    recorded = RECEPTOR_UNIPROT.get(set_name)
+    if recorded is not None:
+        return dict(recorded), "recorded"
+    return None, "unknown"
+
+
+def _independence_caveat(
+    *, n_evaluated: int, n_distinct: int, repeated: dict[str, list[str]]
+) -> str:
+    """The caveat this set's own structure earns, not a fixed sentence.
+
+    Hardcoding the clustering caveat attaches it to sets where it is false, and
+    a correction that runs in the figure's *favour* is the kind nobody catches:
+    it makes a clean number look dirty, which reads as caution. A set with one
+    complex per protein system gets the caveat that is true of it instead, and
+    that one is larger.
+    """
+    if n_distinct < n_evaluated:
+        return (
             "The evaluated complexes are not independent trials: several are the "
             "same protein. The success-rate interval assumes independence, so it "
             "understates the uncertainty, and the rate describes these proteins, "
             "not proteins in general."
+        )
+    return (
+        "Every evaluated complex is a different protein system, so the clustering "
+        "caveat that applies to a set with repeats does not apply here and the "
+        "interval is not understated on that account. The interval is still not "
+        "the uncertainty of the measurement. On the tuning half of this set, "
+        "changing nothing but the random seed moved the same figure "
+        f"{SEED_SENSITIVITY['moved_points']} points "
+        f"({SEED_SENSITIVITY['baseline_pct']} % to {SEED_SENSITIVITY['alternative_pct']} % "
+        f"for {SEED_SENSITIVITY['policy']}), while the pose-selection oracle over the "
+        f"same poses moved {SEED_SENSITIVITY['oracle_moved_points']}. Read as the "
+        "paired data it is, that was "
+        f"{SEED_SENSITIVITY['pass_to_fail']} complexes going pass-to-fail and "
+        f"{SEED_SENSITIVITY['fail_to_pass']} going the other way "
+        f"(exact McNemar p = {SEED_SENSITIVITY['mcnemar_exact_p']}, the floor for "
+        f"{SEED_SENSITIVITY['pass_to_fail']} discordant pairs): not a statistically "
+        "significant difference, and not noise around the 2.0 A threshold either, "
+        f"since the split is one-sided and {SEED_SENSITIVITY['rmsds_moved']} of "
+        f"{SEED_SENSITIVITY['paired_complexes']} RMSDs moved. Both halves of that "
+        "sentence are needed: quoting either alone misleads. So the interval is "
+        "sampling uncertainty on this set, not the range a re-run would land in."
+    )
+
+
+def _set_breadth(set_name: str | None, payload: dict[str, Any]) -> dict[str, Any]:
+    """How many distinct receptor proteins the set, and the evaluated part of
+    it, came from — and, when that is not recorded, a block that says so.
+
+    Never ``None``. A dropped block reads as *not applicable* (this set has no
+    repeats) when what it means is *unknown*, and the two differ in the
+    direction of the error: the citation rules send a reader to ``set_breadth``
+    for the caveat on every redocking rate, so an absent block silently
+    withdraws a caveat instead of flagging that it could not be derived.
+    """
+    systems, basis = _protein_systems(set_name)
+    engine_summary = (payload.get("summary") or {}).get("vina") or {}
+    left_out = set(engine_summary.get("no_ligand_complexes") or []) | set(
+        engine_summary.get("errored_complexes") or []
+    )
+    if systems is None:
+        return {
+            "known": False,
+            "basis": "unknown",
+            "n_complexes": None,
+            "n_distinct_receptor_proteins": None,
+            "n_evaluated_complexes": None,
+            "n_distinct_receptor_proteins_evaluated": None,
+            "proteins_with_more_than_one_complex": None,
+            "one_complex_per_protein_system": None,
+            "grouped_by": None,
+            "why_unknown": (
+                f"No per-complex protein assignment for set {set_name!r}: its set "
+                "file carries no protein_system field and the set is not in this "
+                "script's RECEPTOR_UNIPROT. How many distinct proteins these "
+                "complexes came from is UNKNOWN, which is not the same as one "
+                "protein per complex."
+            ),
+            "how_to_record": (
+                "Add protein_system to each complex in "
+                "src/docking_pro/validation/benchmark_sets/<set>.json "
+                "(scripts/build_pose_benchmark_set.py derives it from UniProt "
+                "accessions), or add the set to RECEPTOR_UNIPROT in "
+                "scripts/publish_validation_results.py."
+            ),
+            "caveat": (
+                "Whether these complexes are independent trials is not recorded "
+                "for this set, so the framing this figure needs cannot be "
+                "derived. Do not present the interval as the uncertainty, and do "
+                "not read the absence of a clustering caveat as its absence in "
+                "the set."
+            ),
+        }
+    evaluated = [pdb for pdb in systems if pdb not in left_out]
+    by_protein: dict[str, list[str]] = {}
+    for pdb in evaluated:
+        by_protein.setdefault(systems[pdb], []).append(pdb)
+    repeated = {
+        acc: sorted(pdbs) for acc, pdbs in sorted(by_protein.items()) if len(pdbs) > 1
+    }
+    return {
+        "known": True,
+        "basis": (
+            "derived from the set file's per-complex protein_system"
+            if basis == "derived"
+            else "recorded in RECEPTOR_UNIPROT in scripts/publish_validation_results.py"
         ),
+        "n_complexes": len(systems),
+        "n_distinct_receptor_proteins": len(set(systems.values())),
+        "n_evaluated_complexes": len(evaluated),
+        "n_distinct_receptor_proteins_evaluated": len(by_protein),
+        "proteins_with_more_than_one_complex": repeated,
+        "one_complex_per_protein_system": not repeated,
+        "grouped_by": "UniProt accession of each entry's receptor chain, RCSB entity records",
+        # n_complexes and n_distinct_receptor_proteins count the whole set FILE.
+        # A run over a subset of it (the held-out half, say) evaluates fewer, so
+        # those two will not match the run's own set size; the *_evaluated pair
+        # is what describes the run. Said here because two keys spelled
+        # n_complexes, in this block and in the rate block, otherwise read as
+        # the same quantity.
+        "counts_cover": (
+            f"every complex listed in src/docking_pro/validation/benchmark_sets/"
+            f"{set_name}.json; a run over a subset of that file evaluates fewer, "
+            "which is what n_evaluated_complexes counts"
+        ),
+        "caveat": _independence_caveat(
+            n_evaluated=len(evaluated), n_distinct=len(by_protein), repeated=repeated
+        ),
+        # Only the one-complex-per-system caveat cites these, so only that case
+        # carries them: a figure published beside a sentence that does not use
+        # it is the kind of spare number that gets quoted on its own.
+        "seed_sensitivity": None if repeated else SEED_SENSITIVITY,
     }
 
 
@@ -305,7 +546,7 @@ def _docking_power_block(path: Path, *, date: str, results_dir: str) -> dict[str
             "n_evaluated": row.get("n_evaluated"),
             "n_pass": row.get("n_pass"),
             "success_rate_pct": row.get("success_rate_pct"),
-            **_rate_interval(row),
+            **_rate_interval(row, n_complexes=bset.get("n_complexes")),
             "median_rmsd_angstrom": row.get("median_rmsd_angstrom"),
             "mean_rmsd_angstrom": row.get("mean_rmsd_angstrom"),
             "worst_rmsd_angstrom": row.get("worst_rmsd_angstrom"),
