@@ -1577,19 +1577,38 @@ def _run_pipeline_locked(
                             # The return value used to be discarded, which is
                             # how "PLIP was allowed" came to be recorded as
                             # "PLIP ran". None means it produced nothing.
+                            #
+                            # #156: None is not the only way it produces
+                            # nothing. ``run_plip_analysis`` returns None only
+                            # when the PLIP package is absent; with PLIP
+                            # installed it returns the worker's JSON verbatim,
+                            # and the worker's own ``except`` hands back a
+                            # FAILURE dict ("PLIP_Status": "failed") and exits
+                            # 0. Counting that as a profile made
+                            # ``plip_profiled`` True for a run whose every pose
+                            # errored, suppressed the "unavailable" disclosure
+                            # and put "Interaction profiling used PLIP." in a
+                            # methods paragraph over zero contacts. Only "ok"
+                            # counts, with no default: both impl branches set
+                            # the key, so an absent one is a shape nobody has
+                            # enumerated, and the safe reading of an
+                            # unenumerated shape in a published sentence is
+                            # "not profiled". Same test as
+                            # ``plip_backfill.py``.
+                            plip_result = run_plip_analysis(
+                                receptor_pdb_path,
+                                docked_file,
+                                run_id=run_id,
+                                run_timestamp=run_timestamp,
+                                merge_mode=merge_mode,
+                                target_display_name=target_name,
+                                ligand_display_name=str(row["ligand_name"]),
+                                max_poses=plip_max_poses,
+                                plip_weights=plip_weights,
+                            )
                             if (
-                                run_plip_analysis(
-                                    receptor_pdb_path,
-                                    docked_file,
-                                    run_id=run_id,
-                                    run_timestamp=run_timestamp,
-                                    merge_mode=merge_mode,
-                                    target_display_name=target_name,
-                                    ligand_display_name=str(row["ligand_name"]),
-                                    max_poses=plip_max_poses,
-                                    plip_weights=plip_weights,
-                                )
-                                is not None
+                                plip_result is not None
+                                and str(plip_result.get("PLIP_Status")) == "ok"
                             ):
                                 plip_produced += 1
                 # Pose validity: every tier, every row, before the frame is
