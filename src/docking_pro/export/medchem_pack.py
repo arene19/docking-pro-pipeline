@@ -290,12 +290,30 @@ def collect_medchem_assets(
 
 
 def _engine_label(config: dict[str, Any] | None, run_id: str | None) -> str:
+    """The cover's engine, from the same record the methods block names it from.
+
+    ``build_medchem_methods_block`` words the engine with ``_engine_clause`` over
+    ``ctx["scoring_engines_used"]``, the engine(s) the run's own rows say produced
+    them. This cover used to read the *request* (``docking_params.scoring_engine``)
+    instead, so a run that asked for GNINA and recorded Vina put "GNINA" on the
+    cover and "AutoDock Vina" on the methods page, and a covalent run (request
+    ``vina``, rows ``vina_covalent``) had its method left off the cover. A run
+    that recorded nothing (no manifest, or one older than the key) keeps the
+    configured engine, as before.
+    """
     ctx = _resolve_context(config, run_id)
-    engine = str((ctx["docking_params"] or {}).get("scoring_engine") or "vina").lower()
+    recorded = [engine for engine in (ctx.get("scoring_engines_used") or []) if engine]
+    if len(recorded) > 1:
+        return f"Multiple scoring functions ({', '.join(sorted(recorded))})"
+    engine = str(
+        recorded[0] if recorded else ((ctx["docking_params"] or {}).get("scoring_engine") or "vina")
+    ).lower()
     if engine == "gnina":
         return "GNINA"
     if engine == "vina":
         return "AutoDock Vina"
+    if engine == "vina_covalent":
+        return "AutoDock Vina (covalent)"
     return engine.upper()
 
 

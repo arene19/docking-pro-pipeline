@@ -38,7 +38,7 @@ same family as report.pdf / methods exports (`export_data` permission).
 | --- | --- |
 | `*_medchem_pack.zip` (primary) | Landscape PDF + `png/` assets named for PPT insertion |
 | `*_medchem_pack.pdf` (optional) | Same PDF alone |
-| Cover | Station, run id, target(s), date, engine (Vina/GNINA), docking mode if set |
+| Cover | Station, run id, target(s), date, engine the run recorded (Vina/GNINA; "Multiple scoring functions" when more than one ran), docking mode if set |
 | Methods line | Engine, grid box (or auto from native ligand), exhaustiveness/modes when cheap, **redock RMSD** when `results/redocking_validation.json` has it, one-line score disclaimer |
 | Top hits table | Default top **10** (configurable **5–20**): name, affinity (+ CNN if GNINA), target |
 | 2D interaction maps | Best-effort embed of existing PLIP/heatmap PNGs; calm note if missing — pack still succeeds |
