@@ -241,16 +241,33 @@ that probe — and **one caveat withdrawn, because it was false**:
   never changed. A caveat is as citable as a claim, and that one would have
   weakened a true fact with a false reason.
 * **The real limit is the pathspec**, which neither of us stated at first. `-S`
-  scoped to `run_defaults.py` cannot see a seed passed anywhere else that
-  overrides the shipped default, and some callers do pass one:
-  `compliance/pack/evidence.py` and `compliance/pack/iqoq.py` pass
-  `{"random_seed": 1}`, and `pipeline/covalent_prep.py` and
-  `pipeline/ligand_prep.py` carry their own `random_seed: int = 42` defaults.
-  So what is established is **"the shipped default in that file has been 42
-  throughout this history"**, not "42 is what every caller passes". For the
-  arms that is not the binding evidence anyway: each records its own
-  `settings.docking_params.random_seed` — 42, 42 and 7 — so what each arm
-  actually used is a fact about the arm, not an inference from the default.
+  scoped to `run_defaults.py` cannot see a seed passed or defaulted anywhere
+  else. Counted over `src/**/*.py` at `d773c1d`, on content with the
+  `path:lineno:` prefix stripped: **52** `random_seed` occurrences in 13 files;
+  **4** pass a seed of `1` (`compliance/pack/evidence.py` and three sites in
+  `compliance/pack/iqoq.py`); **11** carry a literal `42`, of which **one** is
+  `run_defaults.py` itself and **ten** default to 42 independently of it —
+  `covalent_prep.py` ×2, `ligand_prep.py`, `orchestrator.py`, `prep_policy.py`
+  ×2, `ui/app.py` and `receptor_validation.py` ×3. So what is established is
+  **"the shipped default in that file has been 42 throughout this history"**,
+  not "42 is what every caller passes", and changing that file tomorrow would
+  leave all ten on 42. For the arms it is not the binding evidence anyway: each
+  records its own `settings.docking_params.random_seed` — 42, 42 and 7 — so
+  what each arm used is a fact about the arm, not an inference from a default.
+* **Three undercounts in one exchange, all the same shape.** I first reported
+  the seed-1 callers as *two files* where the quantity is *four sites*. The
+  review's correction of that was itself one short: ten, not nine, because a
+  pattern shaped like `.get("random_seed", 42)` or `= 42` misses
+  `prep_policy.py`'s `random_seed=_int(dock.get("random_seed"), 42)`, where the
+  default sits **outside** the `.get()` in a `_int(value, fallback)` wrapper —
+  a house idiom there, used identically for `num_conformers` and
+  `max_stereoisomers` on the adjacent lines. Those two shapes also miss
+  `run_defaults.py`'s own `"random_seed": 42,`, so a sweep built from them
+  would have lost the defining site. And my own recount matched the string `42`
+  against `git grep -n` output, which counted the **line number** of
+  `ui/app.py:2429`. Three instruments, three wrong answers, none of them empty;
+  the count above is from content with the prefix stripped, controlled against
+  `random_seed` (52, a string no line number can contain).
 * **The re-root:** "first commit of this history" means 2026-12-06 and not
   necessarily the project's true start. This replaces an argument from
 motive — that `seed7` "exists precisely because the seed was questioned" is
