@@ -655,9 +655,14 @@ not test F11 either.
 
 Stated as plainly as what it did.
 
-- **F11.** The guided Academic path docks rigid (`run_enable_flexible: false` in both
-  runs' own files), so the flexible-side-chain condition was never created. Nothing here
-  is evidence about it either way.
+- **F11 — not by this walk, but the gate does cover it.** The guided Academic path docks
+  rigid (`run_enable_flexible: false` in both runs' own files), so neither pass created the
+  flexible-side-chain condition and neither is evidence about F11. `scripts/merge-check.sh`
+  **is**: its `first-hour` step says *"Flexible docking stays ON"* and docks on the Run
+  tab's defaults. On the merged tree it reported
+  `warfarin_S: Pose_Valid=True` and `aspirin: Pose_Valid=True`, and that the downloaded
+  CSV carries the pose-validity columns. So F11's symptom does not reproduce there. That is
+  one run of two compounds on one structure, not a clearance of the finding.
 - **The desktop app.** `bin/Arene Docking.exe` was never launched, and neither was
   `launch-silent.vbs`. `open.bat` is browser mode. The shipped exe is also three `desktop/`
   commits behind the tree; whether any of them matters is not established.
@@ -702,3 +707,33 @@ tar -xOf docking-pro-image.tar index.json          # same digest
 # the step 2 regression, without the machine
 cd web && npx vitest run src/pages/FirstRunPage.step2.test.tsx
 ```
+
+# The gate
+
+`bash scripts/merge-check.sh --session local_21886eba-2ae8-431f-b708-bd00fdcbbef5 --no-lock`
+
+Run on **`2ca534678a6213db429d35666c6057942fdafea1`**, parents
+`d4117588…` (this branch) and `d773c1d2…` (`origin/main`). That matters: `origin/main`
+moved five commits (PR #298, `pose_levers.py` and a validation folder) while the walk was
+running, so main was merged in first and the gate ran on the tree that actually lands
+rather than on a base that no longer existed. The two sides are file-disjoint, established
+by `git diff --name-only`, not by reading briefs.
+
+```
+PASS rules      (from 17:34:01, took 0m1s)
+PASS suite      (from 17:34:02, took 20m27s)
+PASS web        (from 17:54:29, took 0m28s)
+PASS image      (from 17:54:57, took 1m8s)
+PASS first-hour (from 17:56:05, took 0m44s)
+PASS: every step ran and passed. Safe to merge.
+```
+
+`--no-lock` because this session already held the suite lock for the three pack builds and
+the two walks, and the script takes the lock with `mkdir` and would have refused itself. It
+sets neither `ONLY` nor `QUICK`, so the verdict at `merge-check.sh:192-198` is a full one,
+not a *PARTIAL RUN*.
+
+**No CI.** CI is off until 2027-01-01, so the eight checks on the PR die with no runner.
+Nothing here was verified by CI; everything above ran on this machine.
+
+One docs-only commit lands after this gate run: this section and the F11 correction above.
