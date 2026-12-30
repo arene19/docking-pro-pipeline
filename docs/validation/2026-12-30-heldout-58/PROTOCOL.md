@@ -11,13 +11,18 @@ Registered at commit `d773c1d` (`d773c1d2dfe34b04bec98e37bb2b940f681ad1b4`),
 
 ## 1. What runs, exactly
 
-One command, once:
+One command, once. **Amended 2026-12-30 after invocation 1 aborted at complex 1
+of 58: `--no-fail-fast` is part of the registered command, and is the only
+difference.** The reasoning, the two defects the abort exposed and the review that
+confirmed the amendment are at the end of this file; the command registered here is
+the command that runs.
 
 ```
 python scripts/run_pose_levers.py dock \
   --arm heldout58 \
   --subset held-out \
   --held-out-authorisation heldout58-2026-12-30 \
+  --no-fail-fast \
   --workspace workspaces/_heldout58 \
   --out-dir workspaces/_heldout58/arms
 ```
@@ -43,7 +48,7 @@ docker run --rm --name heldout58-a868e5c6-dock \
   -v "$(cygpath -w "$PWD")":/app -w /app \
   docking-pro:1.0.4-dev \
   sh -c 'python scripts/run_pose_levers.py dock --arm heldout58 --subset held-out \
-         --held-out-authorisation heldout58-2026-12-30 \
+         --held-out-authorisation heldout58-2026-12-30 --no-fail-fast \
          --workspace workspaces/_heldout58 --out-dir workspaces/_heldout58/arms'
 ```
 
@@ -782,8 +787,10 @@ invocation does.
 **Answered here so no reviewer has to ask it: was the set run more than once?** The harness
 was invoked twice. Invocation 1 aborted at complex 1 of 58 and computed no RMSD for any
 complex; its log and its one-row checkpoint are committed beside this file, unedited.
-Invocation 2 added `--no-fail-fast` and changed nothing else. No complex was excluded from
-the denominator in either, and nothing was selectable between them. Both logs ship.
+Invocation 2's registered terms are `--no-fail-fast` and nothing else changed. No
+complex is excluded from the denominator by either, and nothing is selectable between
+them. Both logs ship. *(This paragraph states the amendment's terms, not a past run.
+It is rewritten in the past tense only once `invocation-2.txt` exists to support it.)*
 
 ### A second latent defect the abort exposed: the promised run log was gitignored
 
@@ -830,3 +837,43 @@ the answer has to be in the README rather than in whoever ran it.
 This changes no setting and no denominator. It is a constraint on what gets written
 once the rows exist, pre-registered so that it cannot be quietly dropped if the
 decomposition turns out to be unflattering.
+
+### The amendment was reviewed and confirmed, and the review supplied the argument
+
+Confirmed by the held-out oversight session, which verified it at `ea4322b` rather than
+relaying this file. Two things it established that the case above did **not** state, and
+needed:
+
+**There is no resume path, which is what makes the flag safe rather than merely inert.**
+`checkpoint_path` is written after every complex and **never read** — every occurrence in
+`pose_levers.py` and `run_pose_levers.py` is a write, a `mkdir`, a parameter default or a
+pass-through, with no reader anywhere (control: `pdb_ids`, a symbol that is read, occurs 11
+times in the module). `run_arm` always starts from the full `pdb_ids` list. So invocation 2
+re-attempts **all 58, 1IGJ included**, and the checkpoint cannot drop a complex. Had a
+resume path existed, `--no-fail-fast` would have been exactly the lever that silently
+removed 1IGJ from a denominator of 58 while presenting as a stopping-rule change. The
+argument this file first gave — that the flag is innocuous — is the weaker one.
+
+**Zero Bernoulli trials were observed, which is why this is not a second measurement.** A
+58-trial binomial needs 58 trials; invocation 1 produced one row with `top_rmsd_angstrom`
+null, `n_poses` 0, `evaluated` false, and no row at all for the other 57. There is no first
+figure for a second to be selected against. The innocuousness of the flag is a separate and
+weaker argument than that.
+
+**Where the set *would* be spent, stated so the line is explicit:** fixing the DGX chemistry
+and re-running. That is a prep change chosen *because* a held-out complex failed, and it
+converts an observed miss into something else. The line is that, not the invocation count.
+If DGX-style chemistry proves to hit several complexes, that is a finding to publish beside
+the figure, never a licence to repair anything on this half.
+
+### Annotation, not a correction: invocation 1's log header says `subset='tuning'`
+
+`invocation-1-aborted.txt` carries a `provenance:` line ending `subset='tuning'`, and the
+checkpoint beside it says `subset: held_out`. Both are right and the file is not being
+edited. The header line is the **one-complex provenance pass**, computed from the dry-run
+arm (`workspaces/_heldout58_dryrun/arms/dryrun.json`, a single tuning complex, 10GS), and
+`prep_tool_tally={'meeko': 1}` on the same line is what shows it describes one complex.
+
+It is recorded here because a reviewer reading only that file has every reason to take the
+line for the run's own subset, and the artefact that heads a held-out run should not appear
+to declare the tuning half. Invocation 2's header does not carry the line at all.
