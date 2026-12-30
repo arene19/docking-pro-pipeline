@@ -1926,3 +1926,68 @@ def test_every_gate_test_declares_which_direction_it_asserts() -> None:
     # not measuring anything. This is not a balance check -- see the docstring.
     assert directions["refuses"] > 0
     assert directions["accepts"] + directions["accepts and refuses"] > 0
+
+
+def test_an_error_and_a_miss_are_interchangeable_for_the_fixed_58_headline() -> None:
+    """GATE DIRECTION: accepts
+
+    The amendment to the held-out protocol rests on exactly this assertion, so
+    it is asserted rather than argued.
+
+    Invocation 1 of the held-out 58 aborted at complex 1 of 58: ``fail_fast``
+    trips when ``index == 1`` produces no pose, and 1IGJ -- whose DGX ligand the
+    product cannot prepare -- happens to sort first in the registered order.
+    Invocation 2 adds ``--no-fail-fast`` so an un-preparable complex is recorded
+    as a row instead of halting the set.  The claim that this cannot flatter the
+    published figure is the claim here: over the pre-registered denominator of
+    **58**, a complex that ERRORS and a complex that docks far from the crystal
+    pose contribute identically.  Were that false, re-invoking the arm after
+    seeing one error would be a lever on the headline, and the one-shot property
+    would be spent rather than preserved.
+
+    The control is the third payload: a complex that actually docks well MUST
+    move the interval, or this test cannot fail and proves nothing.
+    """
+    ids = [f"X{i:03d}" for i in range(58)]
+
+    def payload_with_first(first_row: dict) -> dict:
+        runs = [first_row] + [
+            {"pdb_id": pid, "status": "pass", "detail": "",
+             "poses": [{"mode_index": 1, "rmsd_angstrom": 1.0, "rescores": {}}]}
+            for pid in ids[1:]
+        ]
+        return {"arm": "t", "set": "casf2013_pose_v1", "pdb_ids": ids, "runs": runs}
+
+    errored = payload_with_first(
+        {"pdb_id": ids[0], "status": "error", "detail": "CCD chemistry", "poses": []})
+    missed = payload_with_first(
+        {"pdb_id": ids[0], "status": "pass", "detail": "",
+         "poses": [{"mode_index": 1, "rmsd_angstrom": 9.0, "rescores": {}}]})
+    hit = payload_with_first(
+        {"pdb_id": ids[0], "status": "pass", "detail": "",
+         "poses": [{"mode_index": 1, "rmsd_angstrom": 0.9, "rescores": {}}]})
+
+    s_err = score_policy(errored, "vina_top")
+    s_miss = score_policy(missed, "vina_top")
+    s_hit = score_policy(hit, "vina_top")
+
+    # An error is never counted as a pass, and never silently dropped.
+    assert s_err["n_pass"] == 57 and s_err["n_errors"] == 1
+    assert s_err["errors"] == [ids[0]]
+    assert s_miss["n_pass"] == 57 and s_miss["n_errors"] == 0
+    assert s_hit["n_pass"] == 58
+
+    # The load-bearing claim: over the fixed denominator of 58 the errored and
+    # the far-docked payloads are the same published figure.
+    headline_err = clopper_pearson_interval(s_err["n_pass"], 58)
+    headline_miss = clopper_pearson_interval(s_miss["n_pass"], 58)
+    assert headline_err == headline_miss
+
+    # Control: a complex that docks well must move it, or nothing above is a test.
+    headline_hit = clopper_pearson_interval(s_hit["n_pass"], 58)
+    assert headline_hit != headline_err
+
+    # And the two differ for the reason claimed -- the denominator the harness
+    # stores is NOT 58 when a complex errors, which is why the README reports
+    # the stored field and the headline as two separate quantities.
+    assert s_err["n_evaluated"] == 57 and s_miss["n_evaluated"] == 58
