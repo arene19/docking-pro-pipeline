@@ -45,12 +45,27 @@ python -I docs/reviews/publication-framing/show_tests_can_fail.py .
 Mutates each thing the new tests guard and checks that the test guarding it goes
 **red**, then restores and checks the tree is green again. This repository has a
 conformance suite that passes with nine live findings in the pages it covers, so
-a test that merely parses the published file is not evidence about it. Ten
-mutations, ten reds, including two that restore the original defects exactly.
+a test that merely parses the published file is not evidence about it. Twelve
+mutations, twelve reds, including two that restore the original defects exactly
+and two that model the held-out result landing from another branch.
 Output: `show_tests_can_fail-output.txt`.
 
-**What is not established here.** Nothing in this change was run against a
-held-out figure, because none exists: the 58 are unmeasured and a held-out set
-measured twice is a tuning set. The held-out branches are exercised by modelling
-a run over that subset of `casf2013_pose_v1`, which tests the derivation and the
-caveat selection — not the measurement.
+**What is not established here.** Nothing in this change was run against a real
+held-out figure. The held-out 58 *was* measured on 2026-12-30, on a branch that
+has not merged, and no figure from it reaches this surface until that lands and
+the publisher is re-run; this change was not run against that result, and the
+benchmark was not re-run to produce one, because a held-out set measured twice is
+a tuning set. The held-out branches here are exercised by modelling a run over
+that subset of `casf2013_pose_v1`, which tests the derivation and the caveat
+selection — not the measurement.
+
+**The staleness this change cannot fix, and reports instead.** `unmeasured` is a
+constant in the publisher, so nothing in it notices the held-out result landing:
+the published file would go on calling a figure unmeasured while the measurement
+sat in the tree beside it.
+`test_a_held_out_result_in_the_tree_cannot_sit_beside_an_unmeasured_entry` reads
+every `docs/validation/*/summary.json`, in both of the two shapes the record uses,
+and fails the moment a complete `held_out` run is committed — naming the fix,
+which is to re-run the publisher and *not* the benchmark. It passes today because
+no such run is on `main`, and its controls assert that it can see the four arm
+records that are there.

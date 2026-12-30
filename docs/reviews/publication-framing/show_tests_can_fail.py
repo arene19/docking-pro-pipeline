@@ -14,6 +14,10 @@ LABS = REPO / "docs" / "VALIDATION_FOR_LABS.md"
 VALIDATION = REPO / "docs" / "VALIDATION.md"
 LATEST = REPO / "docs" / "validation" / "latest.json"
 TESTS = "tests/test_validation_figures_and_caveats.py"
+TESTFILE = REPO / TESTS
+# A one-arm run summary: the only one in the tree with exactly one `subset`, so a
+# substitution on it is unambiguous.
+ONE_ARM = REPO / "docs" / "validation" / "2026-12-28-levers-tuning" / "summary.json"
 
 MUTATIONS = [
     ("1  interval over n_evaluated only (the original defect)", PVR,
@@ -81,14 +85,30 @@ MUTATIONS = [
      '''**And these 19 are the complexes the software was tuned against.**''',
      '''**A note about these 19.**''',
      "test_the_lab_page_discloses_that_the_published_19_are_the_tuning_set"),
+
+    # 10 and 11 guard the staleness the publisher cannot see: `unmeasured` is a
+    # constant, so a held-out result landing from another branch makes the
+    # published file wrong with nobody editing it.
+    ("10 a committed held-out run no longer trips the stale-entry guard", ONE_ARM,
+     '''  "subset": "tuning",''',
+     '''  "subset": "held_out",''',
+     "test_a_held_out_result_in_the_tree_cannot_sit_beside_an_unmeasured_entry"),
+
+    ("11 a dict-shaped run summary read as no arms at all", TESTFILE,
+     '''    if isinstance(data, dict):
+        data = [data]''',
+     '''    if False:
+        data = [data]''',
+     "test_a_run_summary_is_read_in_both_of_the_shapes_the_record_uses"),
 ]
 
 backup = Path(tempfile.mkdtemp(prefix="mutbak-"))
-for p in (PVR, LABS, VALIDATION, LATEST):
+TOUCHED = (PVR, LABS, VALIDATION, LATEST, TESTFILE, ONE_ARM)
+for p in TOUCHED:
     shutil.copy2(p, backup / p.name)
 
 def restore():
-    for p in (PVR, LABS, VALIDATION, LATEST):
+    for p in TOUCHED:
         shutil.copy2(backup / p.name, p)
 
 def run(tests):

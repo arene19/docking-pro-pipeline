@@ -84,19 +84,22 @@ UNMEASURED: list[dict[str, str]] = [
             "(the complexes that influenced no tuning decision)"
         ),
         "why": (
-            "Authorised and queued, not yet run. Every pose-accuracy figure this "
-            "product publishes was measured on complexes the code was tuned "
+            "Measured on 2026-12-30, on a branch that has not merged, so no "
+            "figure from it is published here and this entry stands until one "
+            "is. Every pose-accuracy figure this product publishes today was "
+            "measured on complexes the code was tuned "
             "against: the 19 behind the headline rate are all in the TUNING half "
             "of casf2013_pose_v1_split.json, and that split's own rule puts every "
             "protein system containing one of them wholly on the tuning side. The "
             "held-out 58 is the set that answers how the product does on proteins "
-            "it was not shaped around, and it is deliberately unmeasured until "
-            "then: a held-out set measured twice is a tuning set."
+            "it was not shaped around, and it is measured exactly once: a "
+            "held-out set measured twice is a tuning set."
         ),
         "how_to_measure": (
-            "Once: python scripts/run_pose_levers.py on the held_out subset of "
-            "src/docking_pro/validation/benchmark_sets/casf2013_pose_v1_split.json, "
-            "then publish the result through this script."
+            "Measured already. What is left is publication: when the held-out "
+            "result lands on main, re-run this script and the figure goes out "
+            "through this path with its framing derived from the set. Do not "
+            "re-run the benchmark to publish it."
         ),
     },
     {

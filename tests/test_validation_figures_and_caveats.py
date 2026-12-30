@@ -678,6 +678,78 @@ def test_latest_json_lists_the_held_out_benchmark_as_unmeasured(latest) -> None:
     assert entry["how_to_measure"]
 
 
+def _arm_records(summary: Path) -> list[dict]:
+    """The arm records in a run summary, in whichever of its two shapes it is.
+
+    ``docs/validation/*/summary.json`` is a LIST of arms for a lever sweep and a
+    single OBJECT for a one-arm run; both shapes are in the tree. A reader built
+    for one of them reads the other as "no arms", and a guard whose silence means
+    "nothing to report" must not have that shape.
+    """
+    try:
+        data = json.loads(summary.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if isinstance(data, dict):
+        data = [data]
+    return [rec for rec in data if isinstance(rec, dict)]
+
+
+def test_a_run_summary_is_read_in_both_of_the_shapes_the_record_uses(tmp_path) -> None:
+    """Both shapes, because a guard that reads one of them is blind to the other."""
+    as_list = tmp_path / "a" / "summary.json"
+    as_list.parent.mkdir()
+    as_list.write_text(json.dumps([{"arm": "x", "subset": "tuning"}]), encoding="utf-8")
+    as_dict = tmp_path / "b" / "summary.json"
+    as_dict.parent.mkdir()
+    as_dict.write_text(json.dumps({"arm": "y", "subset": "held_out"}), encoding="utf-8")
+
+    assert [r["arm"] for r in _arm_records(as_list)] == ["x"]
+    assert [r["arm"] for r in _arm_records(as_dict)] == ["y"]
+    assert _arm_records(tmp_path / "c" / "summary.json") == []
+
+
+def test_a_held_out_result_in_the_tree_cannot_sit_beside_an_unmeasured_entry(latest) -> None:
+    """The one way this published file goes stale with nobody editing it.
+
+    The held-out benchmark is measured once, on another branch, and ``unmeasured``
+    is a constant in the publisher: nothing notices when that result lands. So
+    the moment a complete held-out run is committed, the published record calls a
+    figure unmeasured while the measurement sits in the tree beside it. This is
+    the loud failure that says to re-run the publisher - and not the benchmark,
+    because a held-out set measured twice is a tuning set.
+    """
+    summaries = sorted((DOCS / "validation").glob("*/summary.json"))
+    records = [rec for s in summaries for rec in _arm_records(s)]
+    # Controls: the probe must be shown able to see a run, and to read the field
+    # it judges on, before its silence is evidence of anything.
+    assert records, f"no run summary under {DOCS / 'validation'}: this guard reads nothing"
+    assert any(rec.get("subset") for rec in records), "no record carries a subset"
+
+    measured = sorted(
+        {
+            str(s.parent.relative_to(DOCS))
+            for s in summaries
+            for rec in _arm_records(s)
+            if rec.get("subset") == "held_out" and rec.get("complete")
+        }
+    )
+    entries = [e for e in latest["unmeasured"] if "held-out" in e["what"].lower()]
+
+    if measured:
+        assert not entries, (
+            f"a complete held-out run is committed ({', '.join(measured)}) while "
+            "docs/validation/latest.json still lists the held-out 58 as unmeasured. "
+            "Re-run scripts/publish_validation_results.py. Do NOT re-run the "
+            "benchmark: a held-out set measured twice is a tuning set."
+        )
+    else:
+        assert entries, (
+            "no held-out result is in the tree, so the unmeasured entry is the "
+            "honest thing to publish and it has to stay"
+        )
+
+
 @pytest.mark.parametrize(
     "phrase",
     [
@@ -709,7 +781,7 @@ def test_the_lab_page_discloses_that_the_published_19_are_the_tuning_set(
     "phrase",
     [
         "these 19 are the tuning set",
-        "one per protein system, are held out and unmeasured",
+        "one per protein system, are held out",
         "not significant",
         "not noise at the 2",
     ],

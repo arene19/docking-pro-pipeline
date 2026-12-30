@@ -108,9 +108,11 @@ looked at
 ([`casf2013_pose_v1_split.json`](../src/docking_pro/validation/benchmark_sets/casf2013_pose_v1_split.json)):
 every protein system containing one of the 19 went wholly to the 36-complex
 **tuning** half, and the remaining **58 complexes, one per protein system, are
-held out and unmeasured**. That set is in `latest.json`'s `unmeasured` list with
-how to run it. Until it is run, no figure this product publishes was measured on
-proteins the code was not shaped around.
+held out**. That set is in `latest.json`'s `unmeasured` list: it was measured
+once, on 2026-12-30, on a branch that has not merged, and until that result is
+published no figure this product publishes was measured on proteins the code was
+not shaped around. It is measured once and no more — a held-out set measured
+twice is a tuning set.
 
 **And the interval is not the run-to-run spread.** On the tuning half, changing
 only the random seed moved `vina_top` from 48.6 % to 34.3 % — 14.3 points —
