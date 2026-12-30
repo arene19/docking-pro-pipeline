@@ -1804,11 +1804,15 @@ def test_every_gate_test_declares_which_direction_it_asserts() -> None:
 
     A refusal test and an acceptance test read as one test written from either
     side, and they are not: a refusal test passes when the gate is broken SHUT,
-    which on a set measurable once is the unrecoverable state. Nine of these
-    asserted a refusal and one an acceptance before that was noticed, and no
-    count would have surfaced it, because the direction lived only in the
-    bodies. So every test of the held-out gate declares its direction in its
-    first docstring line, and this test fails loudly on one that does not.
+    which on a set measurable once is the unrecoverable state. Before that was
+    noticed the direction lived only in the bodies, and no count would have
+    surfaced it -- nor could the author's. Asked twice how lopsided it was, I
+    answered "six, with one acceptance" once and "nine of thirteen" the other
+    time, and the mechanical count below is a third number. Three hand counts
+    of one file, none agreeing, is the argument for labelling; no single one of
+    those figures is. So every test of the held-out gate declares its direction
+    in its first docstring line, and this test fails loudly on one that does
+    not.
 
     It asserts no ratio -- a threshold here would be invented. It asserts that
     the ratio is READABLE without opening the bodies, and prints it.
