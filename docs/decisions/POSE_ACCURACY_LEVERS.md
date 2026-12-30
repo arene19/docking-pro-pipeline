@@ -381,6 +381,12 @@ the first two columns on the identical poses under `CalcRMS` and gets 48.6 % and
 | Median RMSD | 1.08 A | 0.78 A | - | - |
 | Best / worst | 0.07 / 5.57 A | 0.07 / 5.00 A | - | - |
 
+The two right-hand columns were measured after this arm, under the shipped
+metric rather than this table's withdrawn one, and the answer is negative:
+consensus rescoring and validity filtering each convert no complex, and Vinardo
+alone loses two. See `docs/validation/2026-12-30-selection-levers/` (PR #298).
+They are not a backfill of this table, whose metric is withdrawn.
+
 Denominator 35, not 36: **1Q8U** docked but its RMSD could not be computed
 ("RMSD could not be computed for the redocked pose"), so it is excluded and
 named rather than scored as a failure.
@@ -514,6 +520,19 @@ the 19 is 0.023 A, so most complexes are stable and a few are not.
 runs of the same code on the same inputs - about ten percentage points at
 n=19.** Any lever whose effect is smaller than that cannot be distinguished
 from noise on this subset, however carefully it is measured.
+
+> **[Annotated 2026-12-30, after PR #298.]** The sentence above overstates what
+> was compared. These two runs are three weeks and a differently-shaped tree
+> apart (2026-12-06 against 2026-12-28), so they are not a repeat and they do not
+> isolate run-to-run variance. A controlled repeat has since been run on the
+> 36-complex subset and moves the pass count by **zero**: baseline and repeat at
+> seed 42 give 17/35 each, with no complex differing in top-1 RMSD at all.
+> Changing only `random_seed` to 7 moves it by **five of 35** (17/35 to 12/35,
+> flipping 1GPK, 1LOR, 2G70, 3UTU and 4TMN, with 35 of the 36 getting a different
+> top-1). So the noise floor this section describes is real but misattributed:
+> at a fixed seed this harness is reproducible, and the seed is the variable,
+> by more than this section reported. Re-derived here from the arm files in
+> `docs/validation/2026-12-30-selection-levers/`, not taken from the report.
 
 #### What the December repeat actually shows, which is less than it looks
 
@@ -829,10 +848,18 @@ product reports today, and it is the only part of this page that has been
 re-measured.
 
 **Nothing was re-docked.** The 2026-12-28 arm's 296 poses were still on disk, and
-holding them fixed is the only way to attribute a change to the metric rather
-than to the pose ensemble: 4.3 measured that ensemble alone moving the pass
-count by two complexes between runs of the same code on the same inputs. A fresh
-arm would have changed both at once and answered neither question.
+holding them fixed attributes any change to the metric rather than to the pose
+ensemble, and it cost 50 seconds against roughly 52 minutes for a fresh arm.
+
+An earlier version of this paragraph justified that by citing 4.3 for "the
+ensemble alone moving the pass count by two complexes between runs of the same
+code on the same inputs". That was wrong, and the annotation in 4.3 says why: its
+two runs are three weeks apart, not a repeat. The controlled repeat run since
+(PR #298) moves the pass count by **zero** at a fixed seed, so a fresh arm would
+in fact have reproduced this ensemble and served equally well. Holding the poses
+fixed was still the better choice - it is cheaper, and it makes the comparison
+independent of whether the harness is deterministic, which was not established
+when the choice was made and is now measured.
 
 Measured 2026-12-30 14:23:15-14:24:06 UTC in `docking-pro:1.0.4-dev` with this
 tree mounted at `/app`. The suite lock was held throughout and `docker ps` showed
@@ -872,7 +899,10 @@ nine poses carry no RMSD in any column. The exclusion is inherited rather than
 introduced here - the 2026-12-28 arm already records it as
 `status: "error"`, `detail: "RMSD could not be computed for the redocked pose."`
 - but a reader of this page alone could not tell 35 from 36, so it is stated
-here.
+here. PR #298 reports the mechanism as `Chem.MolFromPDBFile` raising
+`Element 'Cg' not found` on the PDBQT round-trip, which would explain why all
+nine poses are null under every metric; that is their finding, reported without
+diagnosis and not verified here.
 
 C is identical to D on every aggregate and on all 287 poses that carry a value;
 see *The bond-order template* below.
@@ -1036,6 +1066,14 @@ demonstrated in.
 * **`B <= C` holds on all 287 poses that carry a value**, zero violations. It is forced for a fixed
   molecule pair, so a violation would have been a bug in this harness. It does
   **not** police B against D, whose molecules differ.
+* **PR #298 derived the same figures independently** - 48.6 % (17/35), 71.4 %
+  (25/35), the same two intervals, medians 2.81 and 1.28 A, best/worst
+  0.23/9.26 A - with its own scorer, as did `accuracy-oversight` with a third and
+  with SciPy's inverse beta in place of the house estimator. That rules out an
+  arithmetic or symmetry-perception error in any one implementation. It is **not**
+  three measurements: all three read the same stored 2026-12-28 ensemble, so it
+  is one measurement read three times, and a fault in the ensemble would be
+  invisible to all of them.
 * **The interval is the house estimator itself**, `pose_levers.clopper_pearson_interval`,
   not a second implementation of it; cross-checked on nine counts including the
   three this page already prints (54.4-93.9 at 15/19, 66.4-93.4 at 29/35,
@@ -1123,7 +1161,9 @@ the scored output are committed at
 
 * Nothing here is a held-out number. The held-out 58 remain **UNMEASURED**.
 * No lever has been adopted and no shipped default is changed by this branch.
-* Consensus rescoring and validity filtering are **unmeasured on this arm**, not
+* Consensus rescoring and validity filtering were measured after this arm, in
+  PR #298, and convert nothing; what follows describes this arm only. They are
+  **unmeasured on this arm**, not
   ineffective (4.1).
 * The published figure is untouched by this arm. But the subsets are **not
   disjoint**: 19 of these 36 complexes are the ones the published figure is
