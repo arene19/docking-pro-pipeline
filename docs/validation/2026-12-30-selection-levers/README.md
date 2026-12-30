@@ -79,7 +79,19 @@ re-rank, so it was measured rather than noted:
   **0 of 296** values, while the with-template pass reproduces the stored column
   on **36 of 36** complexes. This is `template_check.py` in this directory and
   its output `template_check.json`, committed so the claim can be re-run rather
-  than taken from the page. Controls, all three failing in the right direction:
+  than taken from the page.
+
+  Two precisions on those two figures, both `accuracy-oversight`'s. **The 296 is
+  pose slots, not measured pairs:** nine of them are `1Q8U`'s, null in all three
+  columns, so the evidence is **287 measured pairs** — and the "36 of 36"
+  likewise includes that one complex whose columns are all null. **And the
+  comparison has a resolution floor:** `per_mode_rmsds` rounds to three decimals,
+  so it is blind to any effect below 0.0005 Å. That one closes from the other
+  side rather than by measuring further — the pose nearest the 2.0 Å threshold on
+  this arm is **2XDL mode 9 at 2.002 Å**, 0.002 Å away and four times the
+  resolution, with 1BCU mode 5 at 1.995 next and `seed7`'s nearest at 1.986. So
+  no rounding this instrument could hide is large enough to move a verdict, which
+  is all any figure here depends on. Controls, all three failing in the right direction:
   perturbing one stored value by 0.001 makes the equality test report False;
   comparing a pass against itself shifted by 0.001 makes the change-counter
   report 9 of 9; and 10GS against 1BCU's column compares unequal.
