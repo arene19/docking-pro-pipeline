@@ -64,13 +64,15 @@
     }
   },
   "attribution": {
-    "preparation_path_A_to_B_points": 10.6,
+    "pose_change_A_to_B_points": 10.6,
+    "pose_change_A_to_B_is_a_residual": true,
+    "pose_change_A_to_B_note": "NOT an isolated measurement of the receptor-preparation path. A -> B is the only step here that does not hold the pose fixed: between 2026-12-06 and 2026-12-30 the prep tier changed (ADFR installed, no Open Babel fallbacks) and so did the rest of the image, Python 3.11.16 -> 3.11.18 included. The prep improvement is the documented and most plausible cause and the sign is not in doubt, but isolating it would need the old image, which is not kept. Earlier wordings of this file and of docs/VALIDATION.md attributed the whole +10.6 to the preparation path; that was an overclaim and was corrected before this was published.",
     "metric_B_to_C_points": -36.9,
     "bond_order_assignment_C_to_D_points": 0.0,
-    "note": "The receptor-preparation improvement moved the figure UP by 10.6 points and the de-superimposing metric moved it DOWN by 36.9. Assigning bond orders from the CCD template changed nothing on this set, though the branch was worth fixing: all 19 complexes resolve a CCD template (chemistry_source: ccd), so before 281 that branch could never execute for any published row."
+    "note": "Whatever changed about the poses between the two dates moved the figure UP by 10.6 points and the de-superimposing metric moved it DOWN by 36.9. Assigning bond orders from the CCD template changed nothing on this set, though the branch was worth fixing: all 19 complexes resolve a CCD template (chemistry_source: ccd), so before 281 that branch could never execute for any published row."
   },
   "caveats": [
-    "A -> B is NOT a clean single-variable step: the 2026-12-06 and 2026-12-30 poses differ by receptor-preparation path AND by whatever else moved in the image between those dates. It is the residual, not an isolated measurement of ADFR.",
+    "A -> B is NOT a clean single-variable step and must not be quoted as the value of the receptor-preparation change: the 2026-12-06 and 2026-12-30 poses differ by prep path AND by everything else that moved in the image between those dates. It is the residual.",
     "B -> C IS clean: one fixed pose pair, one fixed molecule pair, only the metric varies.",
     "The B <= C guarantee holds per fixed MOLECULE pair, not merely per fixed pose. The bond-order change alters the graph and so the mapping set, which is why C exists rather than comparing A with D directly.",
     "The --keep-ions arm was NOT re-run. Every --keep-ions figure in docs/VALIDATION.md remains a 2026-12-06 measurement under the withdrawn metric.",

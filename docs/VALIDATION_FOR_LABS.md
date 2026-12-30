@@ -140,15 +140,18 @@ under it and would have counted as a success. We now measure without moving
 either molecule. On this set that change alone takes the success rate from
 89.5 % to 52.6 %.
 
-*The receptor preparation genuinely improved, and it is worth less than the
+*The predicted poses themselves got better, and it was worth less than the
 measurement cost.* On 2026-12-06 the image did not carry `prepare_receptor`
 (the ADFR middle tier of the three-step receptor-preparation fallback), so five
 receptors fell straight through to Open Babel. That tier is in the image now,
 and this page used to say 78.9 % should be read as **a floor** for exactly that
 reason. **That caveat has now been measured rather than asserted, and it was
 right:** re-measured on today's image with the *old* distance routine, this set
-scores 89.5 %, not 78.9 %. The preparation path was worth about 10 points. The
-published figure still fell, because the measurement fix cost nearly 37.
+scores 89.5 %, not 78.9 %. So the poses improved by about 10 points' worth. We
+cannot tell you how much of that was the receptor-preparation change
+specifically: the whole image moved on between those two dates, and isolating
+one part of it would need the old image, which we do not keep. The published
+figure still fell, because the measurement fix cost nearly 37.
 
 **So 52.6 % is not a floor in the way 78.9 % was.** It is measured on the
 preparation path the product actually ships and with a distance that means what

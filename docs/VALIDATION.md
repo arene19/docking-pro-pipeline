@@ -347,11 +347,19 @@ holds the pose fixed and varies only the measurement:
 
 Row **D** is what this page now publishes. Reading the three steps:
 
-- **A → B, the preparation path: +10.6 points.** Measured under the *old*
-  metric, this run's poses would have scored **89.5 %**, not 78.9 %. The prep
-  improvement is real and it moved the number **up**. The page's long-standing
-  caveat that 78.9 % was "a floor, measured on a weaker preparation path" was
-  therefore correct, and is now retired as measured rather than as asserted.
+- **A → B, everything that changed about the poses: +10.6 points.** Measured
+  under the *old* metric, this run's poses would have scored **89.5 %**, not
+  78.9 %. **This step is a residual, not an isolated measurement of the
+  preparation path.** It is the only step here that does *not* hold the pose
+  fixed: between 2026-12-06 and 2026-12-30 the receptor-preparation tier changed
+  (ADFR is installed, so no receptor falls through to Open Babel) and so did
+  everything else about the image, Python 3.11.16 → 3.11.18 included. The prep
+  improvement is the documented and most plausible cause, and the direction is
+  not in doubt — the poses got better — but attributing all 10.6 points to ADFR
+  would assert what has not been measured; isolating it would need the old
+  image, which is not kept. What this step *does* settle is that the page's
+  long-standing caveat — that 78.9 % was "a floor, measured on a weaker
+  preparation path" — was right about the sign and the rough size.
 - **B → C, no longer superimposing: −36.9 points.** This is the whole of the
   drop and more. It is not a regression: it is the measurement starting to
   count a quantity the old one threw away.
@@ -499,7 +507,15 @@ blind spot of that heuristic.
 **Measured on 2026-12-06 under the withdrawn metric, and NOT re-measured.**
 Everything in this subsection is a statement about the 2026-12-06 run; the
 `--keep-ions` arm has not been run again under `CalcRMS`, so no figure here
-is comparable with the 52.6 % above. It is kept because the conclusion it
+is comparable with the 52.6 % above.
+
+> **Do not compare the 78.9 % below with the 52.6 % above.** They are different
+> quantities, not two arms of one experiment: the first superimposes the pose
+> before measuring and the second does not. Read side by side they would suggest
+> that keeping ions *improves* the success rate by 26 points, which is not
+> something anyone measured. The only honest comparison for the ions arm is
+> against the 78.9 % default arm of the same 2026-12-06 run, which is what this
+> subsection does. It is kept because the conclusion it
 reached — that ion handling is not the explanation for the metalloprotein
 misses — was about which receptors changed at all, which the metric does not
 affect.
