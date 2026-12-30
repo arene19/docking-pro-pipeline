@@ -979,6 +979,100 @@ def test_the_refusal_names_the_complexes_and_says_why(split: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
+# The one authorised run, and the gate shutting behind it
+# ---------------------------------------------------------------------------
+
+AUTH = "heldout58-2026-12-30"
+
+
+def _split_measured(split: dict, token: str = AUTH) -> dict:
+    """The committed split as it reads after the authorised run."""
+    return {**split, "held_out_status":
+            f"MEASURED 2026-12-30 by arm {token} at commit deadbee"}
+
+
+def test_held_out_docking_opens_only_while_the_set_is_unmeasured(split: dict) -> None:
+    """The benchmark has to be able to run once, or the seal protects a number
+    that never gets measured."""
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    first = split["held_out"][0]
+    unmeasured = {**split, "held_out_status": "UNMEASURED"}
+    assert refuse_held_out([first], unmeasured, authorisation=AUTH,
+                           require_unmeasured=True) == [first.upper()]
+
+
+def test_a_second_authorised_docking_run_is_refused_by_the_same_token(split: dict) -> None:
+    """The mistake a later chat makes in good faith: re-running the benchmark
+    with the string that authorised it the first time."""
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    with pytest.raises(ValueError) as caught:
+        refuse_held_out([split["held_out"][0]], _split_measured(split),
+                        authorisation=AUTH, require_unmeasured=True)
+    message = str(caught.value)
+    assert "second time" in message
+    assert "tuning subset instead" in message
+
+
+def test_the_rate_gate_stays_open_for_the_arm_the_status_names(split: dict) -> None:
+    """A published rate nobody can re-derive from the committed file is worse
+    than one nobody checked, so summarising the authorised arm must keep
+    working after the flip - and only that arm."""
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    first = split["held_out"][0]
+    measured = _split_measured(split)
+    assert refuse_held_out([first], measured, authorisation=AUTH) == [first.upper()]
+    with pytest.raises(ValueError, match="does not name"):
+        refuse_held_out([first], measured, authorisation="some-other-arm")
+
+
+def test_an_empty_authorisation_is_not_an_authorisation(split: dict) -> None:
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    with pytest.raises(ValueError, match="empty authorisation"):
+        refuse_held_out([split["held_out"][0]], split, authorisation="   ",
+                        require_unmeasured=True)
+
+
+def test_an_unauthorised_payload_is_still_refused_a_rate(split: dict) -> None:
+    """The existing seal, restated against the new keyword: a payload with no
+    authorisation key passes None and must behave exactly as before."""
+    from docking_pro.validation.pose_levers import summarize_arm
+
+    payload = {
+        "arm": "smuggled", "set": "casf2013_pose_v1",
+        "pdb_ids": [split["held_out"][0]],
+        "runs": [{"pdb_id": split["held_out"][0], "status": "pass",
+                  "poses": [{"mode_index": 1, "vina_affinity": -9.0,
+                             "rmsd_angstrom": 0.5}]}],
+    }
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        summarize_arm(payload)
+
+
+def test_before_the_flip_any_token_opens_the_rate_gate(split: dict, monkeypatch) -> None:
+    """Pinned because it is a real window, not because it is desirable.
+
+    While ``held_out_status`` reads UNMEASURED the rate gate accepts any
+    non-empty token: the authorised run has to summarise its own arm before
+    the status can record the commit that summary goes into, so the gate
+    cannot require the flip it precedes.  What closes the window is the flip
+    itself, after which only the named arm is summarizable - and the docking
+    gate, which never accepts a token once the status moves, so nothing new
+    can reach the subset to be summarised in the first place.  Written down
+    here so a later reader finds it as a known shape rather than a hole.
+    """
+    import docking_pro.validation.pose_levers as pl
+
+    monkeypatch.setattr(pl, "load_split", lambda *a, **k: {
+        **split, "held_out_status": "UNMEASURED"})
+    assert pl.refuse_held_out([split["held_out"][0]], authorisation="anything") \
+        == [split["held_out"][0].upper()]
+
+
+# ---------------------------------------------------------------------------
 # The claims finding, checked rather than asserted in prose
 # ---------------------------------------------------------------------------
 

@@ -104,8 +104,75 @@ def load_split(name: str = "casf2013_pose_v1_split") -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _authorise_held_out(
+    authorisation: str,
+    split: dict[str, Any],
+    leaked: Sequence[str],
+    *,
+    require_unmeasured: bool,
+) -> None:
+    """Let the single authorised benchmark through, and nothing else.
+
+    There are two gates on the held-out subset and they must not permit the
+    same thing, because they spend different quantities.
+
+    ``require_unmeasured=True`` is the **docking** gate, in :func:`run_arm`.
+    It is what spends the irreplaceable thing - the set's independence - and
+    it opens only while ``held_out_status`` reads ``UNMEASURED``.  Once this
+    run records its date and commit there, that status is no longer
+    ``UNMEASURED`` and this gate refuses **for good, token or no token**.  So
+    "run it once" is a property of the committed tree rather than of anybody's
+    memory: a second docking run cannot be authorised by passing the same
+    string again, which is exactly the mistake a later chat would make in good
+    faith.
+
+    ``require_unmeasured=False`` is the **rate** gate, in
+    :func:`summarize_arm`.  Recomputing the published figure from the
+    committed arm file has to stay possible forever - a number nobody can
+    re-derive is worse than one nobody checked - so after the flip this gate
+    asks a different question: does the payload carry the authorisation the
+    committed status actually names?  The one published arm does; an arm from
+    another machine, an older harness or a hand edit does not, and a payload
+    with no ``held_out_authorisation`` key at all is refused by the caller
+    before it reaches here.
+    """
+    status = str(split.get("held_out_status") or "").strip()
+    token = str(authorisation).strip()
+    named = ", ".join(leaked)
+    if not token:
+        raise ValueError(
+            "Refusing to touch the HELD-OUT subset: "
+            f"{named}. An empty authorisation is not an authorisation; it is "
+            "the shape a missing one arrives in."
+        )
+    if status.upper() == "UNMEASURED":
+        return
+    if require_unmeasured:
+        raise ValueError(
+            "Refusing to DOCK the HELD-OUT subset a second time: "
+            f"{named}. held_out_status already reads {status!r}, so this set "
+            "has had its one authorised run. Docking it again would turn the "
+            "only independence-clean subset into a tuning set - which is "
+            "precisely what measuring it twice means - and no authorisation "
+            "string re-opens this gate, including the one that opened it. "
+            "Measure a lever on the tuning subset instead."
+        )
+    if token not in status:
+        raise ValueError(
+            "Refusing to compute a rate over the HELD-OUT subset: "
+            f"{named}. This payload carries authorisation {token!r}, which "
+            f"held_out_status ({status!r}) does not name. The committed status "
+            "names the one arm that was authorised to measure this set; a "
+            "payload claiming any other authorisation did not come from it."
+        )
+
+
 def refuse_held_out(
-    pdb_ids: Iterable[str], split: dict[str, Any] | None = None
+    pdb_ids: Iterable[str],
+    split: dict[str, Any] | None = None,
+    *,
+    authorisation: str | None = None,
+    require_unmeasured: bool = False,
 ) -> list[str]:
     """Raise if any id belongs to the held-out subset.  Never skippable.
 
@@ -124,12 +191,23 @@ def refuse_held_out(
     there, and the subset stops being held out while still being called held
     out.  Nobody sees that from the outside, which is exactly why it is checked
     here rather than remembered.
+
+    ``authorisation`` is the one way through, and it is not a bypass: the
+    benchmark itself has to run once, or the seal protects a number that never
+    gets measured.  What makes it safe is that the gate closes behind it
+    mechanically rather than by anybody remembering.  See
+    :func:`_authorise_held_out` for which of the two gates permits what.
     """
     split = split or load_split()
     held_out = {str(p).upper() for p in split["held_out"]}
     wanted = [str(p).upper() for p in pdb_ids]
     leaked = sorted({p for p in wanted if p in held_out})
     if leaked:
+        if authorisation is not None:
+            _authorise_held_out(
+                authorisation, split, leaked, require_unmeasured=require_unmeasured
+            )
+            return wanted
         raise ValueError(
             "Refusing to touch the HELD-OUT subset: "
             f"{', '.join(leaked)}. These complexes must stay unmeasured until "
@@ -371,6 +449,7 @@ def run_arm(
     skip_split_guard: bool = False,
     checkpoint_path: str | Path | None = None,
     fail_fast: bool = True,
+    held_out_authorisation: str | None = None,
 ) -> dict[str, Any]:
     """Redock each complex once and keep every pose it produced.
 
@@ -404,9 +483,22 @@ def run_arm(
     # The held-out refusal runs whatever skip_split_guard says: that flag
     # exists so a stubbed or hand-built run can skip the tuning-membership
     # bookkeeping, not so anything can reach the sealed subset.
-    wanted = refuse_held_out(pdb_ids)
-    if not skip_split_guard:
-        wanted = assert_tuning_only(wanted)
+    #
+    # held_out_authorisation is the benchmark run itself, and it is the only
+    # caller that may name held-out ids. It cannot ride in on skip_split_guard:
+    # it is its own argument, it is recorded in the payload, and the gate it
+    # opens shuts permanently once this run's date and commit land in the split
+    # file (see _authorise_held_out).
+    if held_out_authorisation is not None:
+        wanted = refuse_held_out(
+            pdb_ids, authorisation=held_out_authorisation, require_unmeasured=True
+        )
+        subset = "held_out"
+    else:
+        wanted = refuse_held_out(pdb_ids)
+        subset = "tuning"
+        if not skip_split_guard:
+            wanted = assert_tuning_only(wanted)
     benchmark_set = load_benchmark_set(set_name)
     by_id = {c.pdb_id.upper(): c for c in benchmark_set.complexes}
     missing = [p for p in wanted if p not in by_id]
@@ -555,6 +647,7 @@ def run_arm(
                 arm, set_name, wanted, runs, started, started_monotonic,
                 padding, box_offset_angstrom, box_offset_axis, force_cubic_size,
                 dock_overrides, prep_overrides, workflow, complete=False,
+                subset=subset, held_out_authorisation=held_out_authorisation,
             )
             Path(checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
             atomic_write_text(
@@ -574,6 +667,7 @@ def run_arm(
         arm, set_name, wanted, runs, started, started_monotonic,
         padding, box_offset_angstrom, box_offset_axis, force_cubic_size,
         dock_overrides, prep_overrides, workflow, complete=True,
+        subset=subset, held_out_authorisation=held_out_authorisation,
     )
 
 
@@ -593,6 +687,8 @@ def _arm_payload(
     workflow: dict[str, Any] | None,
     *,
     complete: bool,
+    subset: str = "tuning",
+    held_out_authorisation: str | None = None,
 ) -> dict[str, Any]:
     from docking_pro.pipeline.run_defaults import DEFAULT_DOCKING_PARAMS, DEFAULT_WORKFLOW
     from docking_pro.workflow.run_manager import snapshot_environment_versions
@@ -602,7 +698,13 @@ def _arm_payload(
         "schema_version": 1,
         "arm": arm,
         "set": set_name,
-        "subset": "tuning",
+        # Not hardcoded: an arm that measured the held-out subset and labelled
+        # itself "tuning" would be a published figure wearing the one label
+        # that says it must never be published.
+        "subset": subset,
+        # Present only on the authorised benchmark, and the rate gate in
+        # summarize_arm reads it: see _authorise_held_out.
+        "held_out_authorisation": held_out_authorisation,
         "complete": bool(complete),
         "pdb_ids": list(wanted),
         "n_done": len(runs),
@@ -1468,9 +1570,14 @@ def summarize_arm(payload: dict[str, Any], policies: Sequence[str] = POLICIES) -
     hand edit - and the guard at docking time cannot see it.  This is the last
     point before a held-out complex would become a published-looking number.
     """
+    # A payload with no authorisation key passes None and is refused exactly as
+    # before.  The one authorised arm carries the token, and keeps being
+    # summarizable after the status flip - a published rate nobody can
+    # re-derive from the committed file is worse than one nobody checked.
     refuse_held_out(
         [str(run.get("pdb_id", "")) for run in payload.get("runs", [])
-         if run.get("pdb_id")]
+         if run.get("pdb_id")],
+        authorisation=payload.get("held_out_authorisation"),
     )
     results = {}
     for policy in policies:
