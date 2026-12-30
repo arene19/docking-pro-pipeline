@@ -296,14 +296,15 @@ EOF
   if [[ -f THIRD_PARTY_NOTICES.txt ]]; then
     cp THIRD_PARTY_NOTICES.txt "${release_dir}/"
   fi
-  # Pack entry point (customer-facing), one per tier. Both BETA_SUPPORT.md and the
-  # build's closing note tell the customer to open pack-root START_HERE.md, so a
-  # tier that ships neither file sends them to a file that is not there --
-  # Academic did, through the whole 2026-12-30 first-hour walk. Enterprise still
-  # ships no START_HERE.md: the closing note below is gated on the file, so it
-  # stays quiet for that tier, and BETA_SUPPORT.md now names CUSTOMER_INSTALL.md
-  # beside it, which every pack has. Give Enterprise its own entry point here
-  # rather than copying Pro's, which is titled and badged for Pro.
+  # Pack entry point (customer-facing), one per tier. The build's closing note
+  # tells the customer to open pack-root START_HERE.md, so a tier that ships no
+  # such file sends them to a file that is not there -- Academic did, through the
+  # whole 2026-12-30 first-hour walk. (BETA_SUPPORT.md said the same and no longer
+  # ships at all; see the docs=() note below.) Enterprise still ships no
+  # START_HERE.md: the closing note is gated on the file, so it stays quiet for
+  # that tier, and CUSTOMER_INSTALL.md -- which every pack has -- is what the
+  # shipped pages name instead. Give Enterprise its own entry point here rather
+  # than copying Pro's, which is titled and badged for Pro.
   if [[ "${tier}" == "pro" && -f docs/START_HERE_PRO.md ]]; then
     cp docs/START_HERE_PRO.md "${release_dir}/START_HERE.md"
   elif [[ "${tier}" == "academic" && -f docs/START_HERE_ACADEMIC.md ]]; then

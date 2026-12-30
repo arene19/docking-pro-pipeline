@@ -74,7 +74,7 @@ copy a new pack's `.env` over yours — it holds your key.
 
 Docker Desktop not running is the common cause: start it and double-click `open.bat`
 again. Otherwise `launch.log` in this folder records what happened on the last start, and
-`docs/BETA_SUPPORT.md` says how to send a diagnostic bundle.
+**Support** in `CUSTOMER_INSTALL.md` says how to send a diagnostic bundle, and what the bundle contains.
 
 ## More detail
 
