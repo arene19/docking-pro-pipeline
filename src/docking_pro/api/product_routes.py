@@ -357,6 +357,13 @@ def check_for_update(
             raw = resp.read(MANIFEST_MAX_BYTES + 1)
     except urllib.error.HTTPError as exc:
         return {**base, "status": "error", "message": f"The update server answered HTTP {exc.code}."}
+    except http.client.IncompleteRead as exc:
+        # A reply cut off mid-body, on the manifest or on a redirect's body inside
+        # urlopen. Not an OSError, so left alone it reached the route as a 500.
+        # Answered like a short Content-Length body, which lands on the same
+        # sentence below, so the framing of a cut-off reply does not matter.
+        logger.info("The update manifest from %s was cut short: %s", asked, exc)
+        return {**base, "status": "error", "message": "The version manifest is not valid JSON."}
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
         return {**base, "status": "error", "message": f"The update server could not be reached ({reason})."}
