@@ -473,6 +473,136 @@ red leg above is the evidence that the hoisted version no longer has that hole �
 a test that cannot fail on the unfixed source would have printed the same green
 in the green leg.
 
+### 2.2 The install: **reproduces**, and the image is the pack's own
+
+`docking-pro:fhr-review` was deleted from the daemon by the build script before
+anything was installed, so the launcher had no copy to fall back on. Then, from
+`C:\AreneDocking-review`, `cmd /c .\open.bat`. `launch.log`:
+
+```
+[21:23:26] Starting Arene Docking
+[set-env-image] WARNING: DOCKING_PRO_IMAGE=docking-pro:fhr-review is not a docking-pro:<version> tag; left unchanged.
+[21:23:28] Expected CPU image: docking-pro:fhr-review
+[21:23:28] Loading docking-pro-image.tar.
+Loaded image: docking-pro:fhr-review
+[21:24:28] Running docker compose up.
+ Container arenedocking-review-docking-pro-api-1 Started
+[21:24:33] API healthy; opening http://127.0.0.1:8000/app
+Desktop shortcut ready: C:\Users\Admin\Desktop\Arene Docking.lnk
+```
+
+| claim | result |
+|---|---|
+| **I2** — build id = tar digest = running container's image | **reproduces.** All three are `sha256:0eb0e469a0ee3f5654d3051ea5f083df531d49bc269e99c07fee41f708131dac`: `docker inspect` on the container, `docker image inspect` on the tag, and `tar -xOf docking-pro-image.tar index.json`, whose annotation also names `docker.io/library/docking-pro:fhr-review`. |
+| **I3** — a non-version tag costs one `WARNING` line and nothing else | **reproduces.** One line, quoted above; §1.6's three-arm control is what says the script can act and chose not to. |
+| **I4** — the owner's `docking-pro-api` on `:8010` is untouched | **reproduces.** Container `03ef3ac3…`, `running`, `StartedAt 2026-12-30T09:11:23Z`, `RestartCount 0`, read before the install and again after. §2.3 gives the mechanism. |
+
+**`ui_bundle` is `index-DBUZtCDS.js`** — the same hash the walk's record reports
+for its passes 1 and 2, and not pack A's `index-BaiIaqNd.js`. That is a third,
+independent build of the web bundle on a different clone with a different tag
+arriving at the same digest, which is better evidence that the fix is in this
+image than any statement about what was built.
+
+**N2 reproduces, at a different count.** 16 `ERROR: Input redirection is not
+supported` lines, where the record counted 18. Both are the same defect —
+`open.bat`'s `timeout /t 1` health-wait delay fails when stdin is redirected, so
+the loop spins — and the count is just how many iterations ran before the API
+answered. It changes nothing here: the API was healthy five seconds after
+`docker compose up`.
+
+### 2.3 Why the owner's container survived, as a mechanism rather than a hope
+
+The record says *"`open.bat` refuses to disturb containers it does not own"*.
+That is true, and it is worth saying what makes it true, because `start.sh` in
+the same pack does the opposite (F12) and the difference is not obvious:
+
+- `open.bat` contains **no** `docker rm`, `docker stop` or `docker kill` at all
+  — `git show origin/main:open.bat | grep -iE 'docker (rm|stop|kill)'` returns
+  nothing. Control, so that an empty result is not just a bad pattern: the same
+  file mentions `docker` **44** times.
+- Its port check is `docker ps --no-trunc -q --filter "publish=8000"`, and that
+  filter matches the **host** port. Verified both ways on this machine while the
+  owner's container was running: `--filter publish=8000` returns nothing,
+  `--filter publish=8010` returns `docking-pro-api 127.0.0.1:8010->8000/tcp`. So
+  a container serving the same application on another host port is invisible to
+  the conflict branch, which is exactly the behaviour wanted here.
+
+### 2.4 The five screens: every step the record calls a pass **reproduces**
+
+Driven in the Claude desktop app's browser pane against
+`http://127.0.0.1:8000/app`, the same URL `open.bat` opens.
+
+| # | claim | result |
+|---|---|---|
+| **S1** | the login card appears, key taken from the install's own `.env` | **reproduces.** *"Enter your license API key to continue."*, one password box. The value pasted was `DOCKING_PRO_API_KEY` from `C:\AreneDocking-review\.env`, which is where `CUSTOMER_INSTALL.md` says it is. |
+| **S2** | draft agreement, accept gated on opening the Privacy tab, then the tier line | **reproduces, with a two-state control.** With the box ticked and the Privacy tab unopened, `I accept` reads `disabled: true` and the hint *"Open the Privacy statement tab before accepting."* is on screen; after opening that tab, `disabled: false` and the hint is gone. EULA `draft-2026-12-06`, privacy `draft-2026-12-25`, `[Vendor legal entity name, registered address]`, `[Counsel to confirm …]`, `Contact: [legal contact address / email]` all present. The app then reads `Academic · v1.0.4` and *"No license key is installed, so this is the Academic edition."* |
+| **S3** | step 2 on arrival: Continue disabled, titled *"Find a binding site first"*, Site line already naming SWF | **reproduces.** The button's DOM state is `{text: "Continue", disabled: true, title: "Find a binding site first"}` while `Site: Search box from the bound molecule SWF.` is on the same screen. |
+| **S4** | after *Find the binding area*: 3 candidates, Continue **enabled**, co-crystal explanation shown | **reproduces.** Two seconds after the click the same button is `{text: "Continue", disabled: false}`. On screen: *"Found 3 candidate site(s). 1 overlaps the native ligand or key residues…"*, *"Detected 3 pocket(s) · top score 0.81."*, and the line the record says pack A could not show: *"This structure was solved with SWF in it, so the search box is placed where that molecule sits — an observed site, not a prediction."* |
+| **S5** | step 3 reads `Library: 2 active compound(s).` | **reproduces**, with the demo's two SMILES already in the box. |
+| **S6** | step 4 summary | **reproduces**, field for field: `VKORC1_Human` / `Search box from the bound molecule SWF.` / `2` / `vina · exhaustiveness 4 · 5 poses · PLIP off`. |
+| **S7** | *Dock now* finishes, step 5 ranks warfarin above aspirin | **reproduces.** `run_20261230_182705`, **39 s** from click to *"Docking finished — export your hit table (CSV)."*, then `warfarin_S -10.822` / `aspirin -6.378`, both against `VKORC1_Human`. |
+
+**S4 is the one that matters**, and it is the one with a real before/after on the
+same control: the same `Continue` button, disabled with the Site line already
+naming SWF, enabled two seconds later with nothing else touched. That is the
+record's pack-A blocker not happening, observed rather than inferred from the
+fix being present in the diff.
+
+**The 39 seconds is not a measurement.** `mc-ee3aa55c-suite`, another session's
+container, was running throughout this window. The record's ~40 s and ~23 s were
+taken in its own window and it has since said it did not check `docker ps`
+during them either. Three numbers, none of them solo.
+
+### 2.5 S8 — the exports: **reproduces**, to the byte
+
+Fetched from the API with the install's own key rather than read off the screen,
+because the record's claim is about what a lab opens:
+
+```
+GET /stations/My_first_docking/exports/report.csv?view_scope=selected&timezone=Asia%2FRiyadh&selected_run_id=run_20261230_182705
+200 OK · text/csv; charset=utf-8
+attachment; filename="My_first_docking__results_csv__run_20261230_182705__20261230-212811.csv"
+```
+
+| quantity | record | here |
+|---|---|---|
+| CSV bytes | 18,569 | **18,569** |
+| comment lines | 48 | **48** |
+| columns | 32 | **32** |
+| data rows | 2 | **2** |
+| `warfarin_S` | `-10.822` Strong `Pose_Valid=True` strain `28.81` | **identical** |
+| `aspirin` | `-6.378` Medium `Pose_Valid=True` strain `19.37` | **identical** |
+| PDF | 14,052 B, `%PDF-1.3`, 4 pages, ends `%%EOF` | **14,052 B, `%PDF-1.3`, `/Count 4`, ends `%%EOF`** |
+
+The preamble carries `app_version: 1.0.4`, `tier: academic`,
+`run_id: run_20261230_182705`, `generated_at` with its timezone, and the
+scientific-limitations block, as the record says.
+
+One difference, and it is the request rather than the product: the record's PDF
+is named `…__report_pdf__comparable__…` and mine `…__report_pdf__run_20261230_182705__…`,
+because it exported the comparable view and I exported the selected run. Same
+endpoint, same size, different scope parameter.
+
+**Counting the PDF's pages needs saying.** `grep -ao '/Type /Page'` counts
+**5**, because `/Type /Pages`, the node that holds them, matches the same
+pattern. The number of pages is the `/Count 4` in that node, which is what
+agrees with the record. A probe that counts a container as one of the things it
+contains is the kind that reads as a near-miss and is simply wrong.
+
+### 2.6 The record's own F11 caveat, confirmed independently
+
+The record says neither pass is evidence about F11, because the guided Academic
+path docks rigid. Read from this run's own files inside the running container,
+not from the record and not from the source:
+
+```
+docker exec arenedocking-review-docking-pro-api-1 … .api_jobs.json  →  run_enable_flexible false,  enable_flexible false
+config.yaml / config_master.yaml                                     →  run_enable_flexible: false
+```
+
+So both `Pose_Valid=True` values in §2.5 say nothing about F11 either, for the
+same reason, and the caveat is the record's own and correct.
+
 ---
 
 ## 3. What could not be checked, and why
