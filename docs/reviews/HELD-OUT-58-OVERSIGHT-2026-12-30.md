@@ -29,8 +29,10 @@ artefact are one measurement.
 ## Verdict
 
 **The protocol was reviewed before the first dock and conditionally signed off, with six
-conditions. The held-out 58 are still UNMEASURED: the run had not started when this note was
-written, and nothing here is a statement about held-out accuracy.**
+conditions. The held-out 58 are still UNMEASURED: invocation 1 aborted at complex 1 of 58 with
+no RMSD recorded for any complex, and nothing here is a statement about held-out accuracy.**
+One of the six conditions, C5, has since been retracted as unmeetable — see the correction in
+Part 1, which is a defect in this sign-off and not in the run.
 
 - The split is sound. Every structural claim it makes re-derives exactly, so the per-complex
   binomial interval the held-out figure will carry is justified — subject to F1, which costs
@@ -209,6 +211,105 @@ one-shot run loses whatever is not written down.
 status is the only mechanical bar against a second measurement, and it breaks that test;
 both belong in the run's own PR, or merge-check goes red and the cheap way out is to leave
 the seal reading UNMEASURED on a set that has been spent.
+
+---
+
+### Correction to C5: `.gitignore` would have discarded the one artefact C5 exists for
+
+**C5 of my sign-off asks for the run log to be committed, and the repository made that
+impossible under the obvious filename. I did not check it.** Raised by `heldout-run`
+2026-12-30, after invocation 1 aborted; verified here rather than relayed.
+
+`.gitignore` line 17 is `*.log`. From the main checkout, which is the only tree that can
+answer an ignore question about an untracked file:
+
+    git check-ignore -v docs/validation/2026-12-30-heldout-58/invocation-1.log \
+                        docs/validation/2026-12-30-heldout-58/invocation-1-aborted.txt
+
+returns `.gitignore:17:*.log` for the first path and nothing at all for the second. One
+command that both passes and fails, which is why it is quoted here as the whole instrument.
+`git add -A` stages nothing for an ignored path and exits 0, so the omission is silent.
+
+**Why this is worse than a missing reviewer's convenience, which is how it was first put to
+me.** C5's stated reason is that `calculate_docking_rmsd` has three paths of materially
+different reliability — template-assigned `CalcRMS`, perceived-bond-order `CalcRMS`,
+coordinate fallback — and which one produced a given number survives only in a
+`logger.warning`, because `ligand_chemistry_source` still reads `ccd` when
+`AssignBondOrdersFromTemplate` fails and the fallback runs. So on the happy path the figure
+publishes, the rows publish, and the per-row reliability provenance is destroyed, with no
+error anywhere and nothing in the artefact to indicate a loss. A condition whose whole
+purpose is that *a one-shot run loses whatever is not written down* was defeated by a rule
+that makes the writing down a no-op.
+
+**What this says about the sign-off generally.** C1–C6 were written as conditions on the
+*runner*. Not one of them was checked against the repository for whether it could be met.
+This is the project's recurring shape in a new place: not a check that could only pass, but a
+condition that could only fail, signed off because stating it felt like discharging it. The
+other five have not been audited that way either, and this note does not claim they have.
+
+### Invocation 1 aborted at complex 1 of 58, and the amendment I signed off
+
+**Nothing was measured.** Invocation 1 started 2026-12-30T19:14:49Z at head `6cc6f1a` and
+exited 1 seven seconds later at `[1/58] 1IGJ`. The committed checkpoint holds one row:
+`status` error, `ligand_chemistry_source` `ccd_mismatch`, `top_rmsd_angstrom` null, `n_poses`
+0, `poses` `[]`, `evaluated` false, `complete` false, `n_done` 1. The other 57 have no row.
+`held_out_status` reads `UNMEASURED` at `ea4322b` and on `origin/main`. The failure is at the
+prep stage, in 2.0 s, before any docking: the CCD chemistry for DGX does not match the
+crystal residue. Nothing about where any pose lands has been seen, for 1IGJ or for the rest.
+
+The stop was `run_arm`'s own `if fail_fast and index == 1 and not run.poses`, and 1IGJ is
+`held_out[0]` in the registered order. The protocol pre-registers, at `ec73f7d`, that "an
+`error` row is a pipeline failure: ... a miss, not an exclusion" over a denominator of 58 —
+which requires the arm to carry on past an error. So a stopping rule silently overrode a
+denominator rule, and the ordering is the only reason it was visible: had 1IGJ sorted
+thirtieth, the run would have recorded it as a miss and continued.
+
+**The amendment put to me: add `--no-fail-fast`, change nothing else. I said yes.** The
+reasoning, in the order that matters:
+
+* **Invocation 1 is not a measurement, so there is no first figure for a second to be
+  selected against.** A 58-trial binomial needs 58 Bernoulli trials; zero were observed. This
+  is the load-bearing argument, not the innocuousness of the flag, which is weaker and would
+  not survive a completed run.
+* **What was observed is input chemistry, not pipeline accuracy.** A CCD-vs-crystal mismatch
+  for one ligand constrains nothing about pose placement.
+* **The rule that pins 1IGJ at *miss* predates the run.** `git merge-base --is-ancestor
+  ec73f7d 6cc6f1a` confirms the denominator commit is an ancestor of the head the run used;
+  the control, `ea4322b`, is correctly not an ancestor. And `no-fail-fast` appears **0** times
+  in the protocol at `ec73f7d`, so the rule was not written to cover the amendment.
+* **The flag is inert with respect to science.** `fail_fast` occurs four times in
+  `pose_levers.py` at `ea4322b`: the parameter, the docstring, the single `index == 1` test,
+  and that raise's message. No second use. It is already on `origin/main`, so no code is being
+  added for this run, and `cmd_dock`'s held-out branch does refuse only `--limit` and `--only`.
+* **No resume path exists, which is the part the amendment's case needed and did not state.**
+  `checkpoint_path` is only ever written in `run_arm` and is never read anywhere in the module
+  or the script; `run_arm` starts from the full `pdb_ids` list. So invocation 2 re-attempts all
+  58, 1IGJ included, and the checkpoint cannot drop a complex. **Had a resume path existed,
+  `--no-fail-fast` would have been exactly the lever that silently removed a failing complex
+  from a denominator of 58 while presenting as a stopping-rule change.**
+
+**Where the set would be spent, stated so the line is not left implicit:** fixing the DGX
+chemistry and re-running. That is a prep change chosen because a held-out complex failed, and
+it converts an observed miss into something else. It is being refused, correctly. The line is
+*selection on a held-out outcome*, not the invocation count.
+
+**Conditions attached to the amendment, all checkable from the artefacts afterwards:** amend
+the registered command block before starting rather than after, since at `ea4322b` the flag is
+in appended prose three times and in neither command block; restate as the amendment's terms
+the sentence "Invocation 2 added `--no-fail-fast` and changed nothing else", written in the
+past tense about a run that has not happened; touch no code in the amendment commit, so
+invocation 2's pipeline is byte-identical to invocation 1's — `ea4322b` touched none, 297
+insertions and 0 deletions across `PROTOCOL.md` and the two artefacts; put the exact argv at
+the top of the invocation-2 log, because neither artefact records `fail_fast` otherwise
+(`_arm_payload` carries dock/prep/workflow overrides and not this, and the log header prints
+Workspace/Arm/Complexes/Overrides/Checkpoint but not the command — in *this* failure shape it
+is self-evidencing, since rows 2–58 after an errored row 1 require the flag, but that argument
+does not survive the next shape); and keep `Overrides : dock={} prep={} workflow={}` identical
+with the payload's `docking_params` the 12-key block the protocol registers, which invocation
+1's matched on all twelve, `random_seed` 42 included.
+
+**One prediction of this note held:** `run_location.root_fingerprint` reads `e7de74356211`,
+the value pre-recorded for `workspaces/_heldout58` at `389add9`, before the run. See F6.
 
 ---
 
@@ -425,11 +526,11 @@ set as built, subject to F1.
 ### 2d — The held-out 58 themselves
 
 **Not measured, and therefore not re-derived.** `held_out_status` in the committed split file
-still reads `UNMEASURED` as of this note. The run was queued behind four ready tickets under
-three hours old when this was written, with `heldout-run`'s own ticket correctly marked
-`READY: NOT YET` so as not to starve them. Nothing in Part 2 is a statement about the
-held-out subset's accuracy, and this note must not be cited as though it were: the figure
-does not exist yet.
+reads `UNMEASURED` at `origin/main` and on the runner's branch at `ea4322b`. One invocation has
+been attempted and aborted at complex 1 of 58, recording no RMSD for any complex; Part 1 covers
+it and the amendment that followed. Nothing in Part 2 is a statement about the held-out
+subset's accuracy, and this note must not be cited as though it were: the figure does not exist
+yet.
 
 ### Can these checks fail? Shown, including one that could not
 
@@ -931,6 +1032,24 @@ to whoever next touches that harness, and the fix is the same one applied to the
 refuse and name the keys present, rather than tally nothing.
 
 ---
+
+### F8 — the committed run log's own header states the tuning subset
+
+**Not raised by the runner; found in their artefact.** `invocation-1-aborted.txt` is the
+unedited record of the held-out run, and its provenance header ends `subset='tuning'`. The
+checkpoint beside it records `subset: 'held_out'`.
+
+The header line is the one-complex provenance pass, asserted before the run and necessarily
+on tuning — you cannot assert the toolchain on the held-out set without spending it — and
+`prep_tool_tally={'meeko': 1}` in the same line supports that reading: one complex, not 58.
+So the file is not wrong about what it reports; it is wrong about what a reader will take it
+to report. A reviewer handed this file alone, as the provenance of a published held-out
+figure, has every reason to read `subset='tuning'` as the run's own subset, and the file gives
+them nothing to correct it with.
+
+**Annotate it in `PROTOCOL.md`, beside the file, rather than editing the record** — the
+record's value is that it is unedited. Flagged, not fixed: it is the runner's artefact and
+their branch.
 
 ## What this review did not check
 
