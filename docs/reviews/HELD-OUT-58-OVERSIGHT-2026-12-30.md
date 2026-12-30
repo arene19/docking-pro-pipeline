@@ -584,7 +584,38 @@ at a boundary — which is where one is taught to put it, and where this very no
 checking — would have reported *no difference* and been unable to fail, and I would have read
 that as the comparison being broken or, worse, as agreement. The control worked because of
 the point it happened to be evaluated at, not because it was well chosen. A control is an
-instrument and needs its own control: *at which inputs can this control fail?* The size of the discrepancy,
+instrument and needs its own control: *at which inputs can this control fail?*
+
+**Answered properly, because `heldout-run` sharpened it and the sharpened version is still
+not quite the rule.** They reported the trap as *specific to the denominators this figure
+uses* — coinciding at the edges of n = 58 and n = 57, never at any k for n = 35 or n = 19.
+Every part of that reproduces here. But sweeping n rather than k shows it is not specific to
+this figure at all:
+
+```
+k=0 upper bound     CP      Wilson    gap (points)   round alike at 1 dp
+  n = 10          30.800    27.800        3.000             no
+  n = 19          17.600    16.800        0.800             no
+  n = 35          10.000     9.900        0.100             no
+  n = 38           9.300     9.200        0.100             no
+  n = 39           9.000     9.000        0.000             YES
+  n = 58           6.200     6.200        0.000             YES
+  n = 100          3.600     3.700        0.100             no
+
+n in 1..200 where the edges coincide : 68 values, the smallest being 39
+n below 39 where they coincide       : none
+```
+
+The two edge bounds converge as n grows, so a fixed one-decimal grid merges them from n = 39
+onward and intermittently thereafter — 57 and 58 are two of sixty-eight such values, not a
+peculiarity of this set. **The operational half of their claim survives and is better
+supported by this than by their version:** n = 35 and n = 19 are both *below* the threshold
+where the phenomenon begins, so a control validated on the tuning half or on the published 19
+would have been perfectly well-behaved, and the held-out denominators sit on the other side
+of the line. The rule is therefore sharper than either of us first wrote it — **this control
+can only fail for n < 39, and cannot be relied on to fail at or above it** — and the reason
+it matters here is that the set whose figure the control was guarding is on the wrong side,
+while the set anyone would naturally test it against is on the right one. The size of the discrepancy,
 computed with this review's own Clopper-Pearson rather than theirs, at 28 passes with one
 complex errored:
 
