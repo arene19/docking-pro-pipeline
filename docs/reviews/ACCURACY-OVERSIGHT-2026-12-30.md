@@ -49,10 +49,12 @@ held-out complexes go to the owner directly, from whichever session raises them.
    table of 19. Enumerated from the committed arm: 19, with zero undecided.
    Reported to `selection-levers` with the enumeration before it reached me in
    a document; no rate depends on it.
-9. **The strongest new claim on #300's page is the one a reader cannot check.**
-   The template branch is now closed by measurement rather than by caveat — but
-   the measurement is committed nowhere. Recorded as "could not look", not as
-   agreement.
+9. **The template question is closed, and the artefact that closes it is
+   committed.** #300 now carries `template_check.py` and `template_check.json`.
+   I joined that JSON against the arm myself: 296 poses, the with-template
+   column equal to the committed arm's on all 36 complexes, the template moving
+   **nothing**. Section 3a's bound is lifted for all 36, with two precisions
+   below.
 10. Two release floors remain unmet and unchanged, **by the owner's decision of
    2026-12-30**. Nothing here reopens that.
 
@@ -198,7 +200,8 @@ A green check is evidence only once it has been shown able to go red.
 | #299's partition control, after `e5c388e` | yes — stubbing `parse_table_classes` to return the JSON's own partition leaves the main checks green and fires `CONTROL FAILED`, exit 1 | yes — true tree 0 mismatches, and a page-side edit of 2BRB's class cell turns the main check red while the control stays green | me |
 | #300's unscored-pose, chemistry and clash counts | yes — nulling 10GS mode 1's Vinardo takes 6 → 7, its `native_smiles` 36 → 35, its `receptor_clash` undecided 0 → 1 | yes — each count reproduces as an exact set | me |
 | #300's "rejects **20**" | **there is no instrument** — the count lives only in prose, `summary.json` records none, and the table printed beneath it is its only check: it lists **19** | — | me |
-| #300's template measurement (0 of 296 RMSDs change) | — | — | **could not look — no artefact committed** |
+| #300's template measurement (0 of 296 RMSDs change) | yes — its own controls: a 0.001 perturbation flips the equality test, a shifted column makes the change-counter report 9 of 9, and 1BCU's column compares unequal to 10GS's | yes — and **I joined its JSON to the arm independently**: 296 poses, with-template column equal to the arm's on 36 of 36 | #300, re-derived by me |
+| that the comparison could have seen a small change | **partly — `per_mode_rmsds` rounds to 3 dp**, so an effect below 0.0005 Å is invisible | the bound is closed another way: the pose nearest the 2.0 Å threshold on this arm is 2XDL mode 9 at 0.002 Å, four times the resolution | me |
 | the claim that RDKit's warning bypasses Python logging | yes — control: `logging.getLogger("x")` *is* a `logging.Logger` | yes — `AllChem.logger` is an `rdkit.RDLogger.logger`; and the product's own fallback warning *does* go through `logging.getLogger` | me |
 | #298's posted verdict is the gate's own output | **no — the block is column-aligned and drops the header; the script pads nothing**, so it was reflowed by hand | the strings, step set and order are the script's own | me |
 | the gate stub cannot impersonate a pass | yes — exit 3 and "THIS WAS A FAKE RUN", never "Safe to merge" | — | me, re-run today (control: the live lock's owner file was untouched) |
@@ -638,14 +641,43 @@ same filter data. Both halves reproduce.
    mechanism. The workspace is not reachable from this worktree (control: a
    `find` for a known file succeeds, so the probe can find things). The
    mechanism is recorded as theirs.
-2. **The template measurement, which is the page's strongest new claim.** "Every
-   pose re-measured twice on the host … the template changes **0 of 296**
-   RMSDs" would close section 3a's gap for all 36 complexes. Nothing in the diff
-   carries it: no per-pose table, no script, no output, and the three controls
-   exist only in their scratchpad, which is cleared on reboot. I asked them to
-   commit it the way #299 committed its JSONs. I cannot re-run it meanwhile —
-   the poses are in the unreachable workspace and a host leg needs the lock.
-   **So section 3a's bound stands as written** until an artefact lands.
+2. **The template measurement — committed since, and it reproduces.** When I
+   first read #300 this was prose only, with the controls in a scratchpad that
+   a reboot clears. `0592c4e` commits `template_check.py` and
+   `template_check.json` beside the arms, and the arithmetic is checkable from
+   the JSON without the poses, which is what I asked for and what the project's
+   own rule asks for. Verified below.
+
+### The template question, closed
+
+`0592c4e` is the artefact. What I checked, by joining it to `baseline_arm.json`
+rather than by reading its own summary fields:
+
+* **36 complexes, 296 poses, the same ids and the same per-complex pose counts
+  as the arm** — no complex or mode silently dropped.
+* **Its `stored` column is the arm**, pose for pose: 0 differences across all
+  296. That is the check that matters, because a `stored` column read from
+  anywhere else would make the agreement vacuous.
+* **Its `with_template` column equals the arm's RMSDs on 36 of 36 complexes**,
+  computed by my own join and not read off its `reproduces_stored` flag.
+* **`with_template` and `without_template` agree on every pose**, so the branch
+  moves nothing. The script calls the product's own `per_mode_rmsds` — which
+  calls `calculate_docking_rmsd` — twice with `ref_smiles` set and `None`,
+  rather than reimplementing the measurement, which is why it is comparable
+  with the published figures at all.
+* Its six controls are committed as values, including the one that answers my
+  own earlier proposal: `handler_can_see_a_fallback_warning: true`.
+
+**Two precisions, neither of which weakens it.** The headline "0 of 296" counts
+nine `1Q8U` poses that are `None` in every column, so the real evidence is
+**287 measured pairs** and "36 of 36" includes one complex whose three columns
+are all null — the same arithmetic as #299's "296 of 296", and worth stating the
+same way. And `per_mode_rmsds` rounds to three decimals (`round(float(value), 3)`
+on `origin/main`), so the comparison is blind to an effect below 0.0005 Å.
+**That gap is closed from the other side:** the pose nearest the 2.0 Å threshold
+on this arm is 2XDL mode 9 at 2.002, 0.002 Å away — four times the resolution —
+with 1BCU mode 5 at 1.995 next. So no rounding this measurement can hide is
+large enough to move a verdict, which is the only thing the figures depend on.
 
 **Their exclusion of the warning count is right, and now verified for the stated
 reason.** `AllChem.logger` is an `rdkit.RDLogger.logger`, not a
@@ -655,7 +687,16 @@ cannot see `Chem/AllChem.py:457`. One refinement in their favour, from reading
 fallback through `get_logger` → `logging.getLogger`, so zero captured warnings
 **does** rule out the `except` branch firing. The route silence can never cover
 is `if template is not None` with no `else`, which logs nothing at all; that one
-is ruled out only by the RMSD equality they measured and did not commit.
+is ruled out only by the RMSD equality — which is now committed, and by
+`MolFromSmiles` returning `None` for no complex on this arm.
+
+**The rejection count is corrected in both durable places.** The page now says
+19 twice at `0592c4e`, and #298's merged body — which cannot be fixed by editing
+without destroying the record — carries a correction comment timed 16:28:54Z
+that states the count, the enumeration, the histogram cause and that no rate
+moves. That is the right shape: the wrong number stays visible and the
+correction is attached to it. Verified by reading the comment, not by being
+told about it.
 
 ---
 
