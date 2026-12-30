@@ -658,7 +658,21 @@ false while that was open.
   breaks. Negative controls: the two *estimators* must and do differ at 15/19
   (CP 54.4–93.9 vs Wilson 56.7–91.5), and a shifted denominator must and does
   move the answer (`cp(28,58)` 35.0–61.8 vs `cp(28,57)` 35.6–62.7). So no
-  published number is wrong from this. The hazard is drift: two implementations
+  published number is wrong from this.
+* **Do not move that first control to an edge — a control needs its own
+  control.** "CP must differ from Wilson" is sound at 15/19 and is **unable to
+  fail** at exactly the points a careful person would pick for a boundary test.
+  Swept over every k: in **n = 58** the two estimators agree to the printed
+  precision at `k = 0` (both 0.0–6.2) and `k = 58` (both 93.8–100.0) and
+  nowhere else — `k = 1` is already 0.0–9.2 against 0.3–9.1, `k = 57` is
+  90.8–100.0 against 90.9–99.7. Same in **n = 57** (edges only), and **never**
+  in n = 35 or n = 19, so the trap is specific to the denominators this figure
+  actually uses. Placed at `0/58` or `58/58` that control reports no difference,
+  which reads as the comparison being broken or as the estimators agreeing. The
+  denominator-shift control does not have this property, because it moves the
+  *input* rather than comparing two methods, and two methods that coincide at a
+  point cannot satisfy it. Found by the oversight review asking where its own
+  control could have failed; re-derived here. The hazard is drift: two implementations
   of one definition are one measurement, nothing tests that they agree, and the
   house rule is to use `pose_levers.clopper_pearson_interval` rather than
   reimplement it, and this check lives in a protocol note rather than the suite,
