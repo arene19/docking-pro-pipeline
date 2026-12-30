@@ -161,8 +161,9 @@ def test_beta_support_does_not_promise_gnina_signal_from_the_cpu_pack() -> None:
     assert not (bad := gnina_sentences_without_an_edition(text)), bad
     assert "Best signal on GNINA," not in text, "retired: the recommended CPU pack has no GNINA"
     pro_item = _flat(_between(text, "1. **Pro**", "2. **Academic**"))
-    assert "GNINA (GPU edition only" in pro_item
-    assert "carries no GNINA" in pro_item
+    # The whole clause, not fragments: "carries no GNINA binary but GNINA still runs
+    # there" would keep both fragments and retire nothing.
+    assert "GNINA (GPU edition only: the **CPU** pack carries no GNINA and docks with Vina)" in pro_item
 
 
 def test_first_paid_hour_does_not_say_pro_docks_with_gnina_everywhere() -> None:
@@ -170,8 +171,11 @@ def test_first_paid_hour_does_not_say_pro_docks_with_gnina_everywhere() -> None:
     assert not (bad := gnina_sentences_without_an_edition(text)), bad
     row = next(line for line in text.split("\n") if line.startswith("| 4 |"))
     assert "Pro uses **GNINA CNN + PLIP** (slower" not in row, "retired: that is the GPU edition only"
-    assert "GPU edition" in row and "standard CPU edition" in row
-    assert "Vina + PLIP" in row, "the standard edition docks with Vina; FirstRunPage.tsx guidedDocking"
+    # The standard-edition clause whole: the edition rule is already satisfied by "GPU
+    # edition" earlier in the same row, so "..., where GNINA also runs" would pass it.
+    # The standard edition docks with Vina; FirstRunPage.tsx guidedDocking.
+    assert "in the GPU edition (slower)" in row
+    assert "**Vina + PLIP** in the standard CPU edition (no GNINA there)" in row
 
 
 def test_install_options_does_not_list_a_cpu_gnina_build() -> None:
@@ -179,4 +183,5 @@ def test_install_options_does_not_list_a_cpu_gnina_build() -> None:
     bullet = _flat(_between(text, "- **Linux-only science tools.**", "- **Scientific parity.**"))
     assert "CPU and CUDA" not in bullet, "retired: no GNINA build runs without NVIDIA CUDA/cuDNN"
     assert not (bad := gnina_sentences_without_an_edition(bullet)), bad
-    assert "GPU edition" in bullet
+    # The clause whole: "it runs in the GPU edition and on CPU too" contains "GPU edition".
+    assert "so it runs only in the GPU edition" in bullet
