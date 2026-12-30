@@ -34,8 +34,10 @@ fi
 if ! command -v docker &>/dev/null; then
   error "Docker is not installed."
   echo ""
-  echo "  Install Docker Desktop, or run without Docker:"
-  echo "    ./run_local.sh"
+  echo "  Install Docker Desktop, then run ./start.sh again."
+  if [[ -f ./run_local.sh ]]; then
+    echo "  Or run without Docker:  ./run_local.sh"
+  fi
   echo ""
   exit 1
 fi
@@ -52,7 +54,9 @@ if ! docker_ok; then
   echo "    1. Open Docker Desktop on Windows → wait for Engine running"
   echo "    2. sg docker -c './start.sh'"
   echo "    3. newgrp docker    # then ./start.sh again in same terminal"
-  echo "    4. ./run_local.sh   # no Docker required"
+  if [[ -f ./run_local.sh ]]; then
+    echo "    4. ./run_local.sh   # no Docker required"
+  fi
   echo ""
   exit 1
 fi
@@ -262,14 +266,14 @@ seed_from_image() {
       rm -f config/default.yaml
     fi
   fi
-  if [[ ! -d data/examples/sample_report_pack ]]; then
-    mkdir -p data/examples
-    if docker run --rm --entrypoint sh "${image}" -c \
-      'test -d /app/data/examples/sample_report_pack && tar -C /app/data/examples -cf - sample_report_pack' \
-      2>/dev/null | tar -C data/examples -xf - 2>/dev/null; then
-      info "Seeded data/examples/sample_report_pack from ${image}"
-    fi
-  fi
+  # No sample_report_pack is seeded any more. It was deleted on purpose in
+  # 9a1f451 ("Ship real aspirin in the demo") because it printed molecular
+  # weights that did not match the SMILES beside them, and it is absent from
+  # the tree, the image and every pack built since. Looking for it started one
+  # container per launch that could only find nothing.
+  # demo_loader.load_demo_project already handles its absence: the demo station
+  # is configuration only, and the Results tab opens empty.
+  mkdir -p data/examples
 }
 seed_from_image
 
@@ -298,17 +302,29 @@ port_in_use() {
 # Customer packs and leftover compose projects often hold :8000 after a crash.
 # Take those Arene containers back so this stack can bind (same idea as the
 # desktop launcher). Unrelated host processes are left alone.
+# Only this install's own containers are reclaimed. `docker compose ps -aq`
+# answers for the project rooted here; anything else holding the port is
+# reported and left alone. The earlier version removed every container
+# publishing 8000/8501 and then force-removed five fixed names unconditionally,
+# so a second install -- or a docking-pro-api this script never created -- was
+# deleted by a launcher that does not own it.
 reclaim_arene_ports() {
-  local port id
+  local port id name own
+  own="$(docker compose -f "${COMPOSE_FILE}" ps -aq 2>/dev/null || true)"
   for port in 8000 8501; do
     while IFS= read -r id; do
       [[ -z "${id}" ]] && continue
-      info "Stopping leftover container on :${port} (${id:0:12})"
-      docker rm -f "${id}" >/dev/null 2>&1 || true
+      # `docker ps -aq` prints short ids and `compose ps -aq` full ones, so the
+      # short id is matched as a prefix.
+      if [[ -n "${own}" ]] && grep -q "^${id}" <<<"${own}"; then
+        info "Stopping this install's leftover container on :${port} (${id:0:12})"
+        docker rm -f "${id}" >/dev/null 2>&1 || true
+      else
+        name="$(docker inspect --format '{{.Name}}' "${id}" 2>/dev/null | sed 's|^/||')"
+        warn "Port ${port} is held by ${name:-${id:0:12}}, which this install does not own - leaving it alone."
+      fi
     done < <(docker ps -aq --filter "publish=${port}" 2>/dev/null || true)
   done
-  docker rm -f docking-pro-api docking-pro pro-docking-pro-api-1 \
-    academic-docking-pro-api-1 enterprise-docking-pro-api-1 >/dev/null 2>&1 || true
 }
 
 preflight_ports() {
