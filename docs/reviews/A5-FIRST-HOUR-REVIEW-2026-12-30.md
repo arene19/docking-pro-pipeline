@@ -82,9 +82,90 @@ The reasoning, each half checked at that commit:
 So this is not a guess about an untested path: it is a gate with its own tests,
 and the question is only whether a build on this machine meets it.
 
-### 1.2 The build
+### 1.2 The build: the prediction holds, in all three arms
 
-*(results — filled in from the run)*
+Run 18:03–18:21 UTC in a fresh `git clone --no-hardlinks` of the main checkout,
+detached at **2a01b2f**, on ext4 under WSL Ubuntu (releases are not cut on the
+Windows host), holding the suite lock, with
+`DOCKING_PRO_IMAGE=docking-pro:fhr-review`. The clone's own report, so that
+"fresh" is a measurement and not a word: `bin/` **0 files**, `vendor.env`
+**absent**, `.env` **absent**, image tar **absent**.
+
+| arm | command | exit | time |
+|---|---|---|---|
+| 1 — a clean clone, nothing staged | `./scripts/update-customer.sh 1.0.4 --tier=academic` | **1** | 14m10s |
+| 2 — the same, plus the main checkout's untracked Windows exe | `… --skip-image` | **0** | 13s |
+| 3 — no exe, the documented way past | `… --skip-image --browser-only` | **0** | — |
+
+**Arm 1 failed on exactly the predicted line, and on nothing else:**
+
+```
+[assert-customer-pack] FAIL: pack has launch-silent.vbs but no bin/Arene Docking.exe:
+the desktop shortcut would stop with 'desktop app is missing'. Build the Windows
+desktop app first, or assemble with --browser-only.
+```
+
+Everything else in that same gate run passed, which is what makes the failure
+specific rather than a pack that is broadly wrong: *no license mint script*,
+*.env has no signing secrets*, *.env not world-readable*, *Academic has no GPU
+artifacts*, *start.sh has fail-closed banner*, *CPU image has Ed25519
+licensing*, *customer compose has no LICENSE_SECRET passthrough*, *open.bat safe
+ports + dynamic image + no Python + image self-heal*, *start-windows.bat is a
+compatibility alias*, *launch-silent.vbs present*. The image itself was built
+and smoke-tested before any of that:
+`[smoke-test-image] PASS docking-pro:fhr-review: customer build of 1.0.4, smoke
+suite green, API boots in the customer env.`
+
+**So F1 of 2026-12-29 is fixed and the gate's exe requirement is live, at the
+same time.** The walk's record says *"`main` builds a customer pack, in one
+command, with nothing from the owner, and the pack passes its own release
+gate"*, and reports `[assert-customer-pack] PASS`. Both records are right about
+what they ran, and the difference between them is one file: the walk's record
+states, under its own second deviation, that `update-customer.sh` copies
+`bin/Arene Docking.exe` from the repo root's untracked `bin/`, and it staged
+that file into its build tree. **This is the experiment that deviation implies
+and does not run.** With the file, exit 0; without it, exit 1. On a machine that
+has never built the Windows desktop app — which is every machine except this one
+— the one command does not produce a shippable Academic pack, and `--browser-only`
+is the documented way past, which is arm 3.
+
+**One honest deviation in arm 1, disclosed because it is the same class of
+thing.** The clone carried nothing from the main checkout, but the build still
+found Linux desktop artefacts outside the repo, in this machine's WSL cache:
+
+```
+[update-customer] Linux deb: /home/amar/.cache/docking-pro/desktop-target/release/bundle/deb/Arene Docking_1.0.4_amd64.deb
+[update-customer] Linux AppImage: /home/amar/.cache/docking-pro/desktop-target/release/bundle/appimage/Arene Docking_1.0.4_amd64.AppImage
+```
+
+so arm 1's `bin/` holds `Arene Docking_1.0.4_amd64.AppImage`,
+`Arene Docking_1.0.4_amd64.deb` and `docking-pro-desktop` — three Linux
+artefacts and no Windows one. It does not change the verdict (the gate asks for
+the Windows exe, which no arm-1 path produced) but "a clean clone" means a clean
+clone **plus whatever `${DESKTOP_LINUX_TARGET_DIR:-$HOME/.cache/docking-pro/desktop-target}`
+already holds**, and on a lab's machine that is empty too.
+
+#### The arm-2 pack, as a lab receives it
+
+Read on ext4, so the modes are the real ones rather than what NTFS invents.
+23 entries at the pack root, 1.3 G, of which `docking-pro-image.tar` is
+**1,226,584,064 bytes**.
+
+- `.env` is **600** and `docking-pro-image.tar` is **600**; the five shipped
+  `*.sh` are 755.
+- `grep -c '^DOCKING_PRO_LICENSE_KEY=' .env` → **0**, and the three lines that
+  are there are `DOCKING_PRO_USE_PREBUILT=true`,
+  `DOCKING_PRO_IMAGE=docking-pro:fhr-review`, `DOCKING_PRO_TIER=academic`.
+  Correct for Academic, and it matches the walk's record.
+- `docs/` holds eight files: `BETA_SUPPORT.md`, `CLI_QUICKSTART.md`,
+  `DUAL_TRACK.md`, `FIRST_PAID_HOUR.md`, `SCIENTIFIC_LIMITATIONS.md`,
+  `TIER_COMPARISON.md`, `UPDATES.md`, `VALIDATION_CHECKLIST.md`.
+- **`START_HERE.md`: absent.** **`data/examples/sample_report_pack`: absent.**
+
+Those last two are §1.4a and F16 confirmed **in a pack**, not in the script that
+builds one: the two documents that tell a professor to open `START_HERE.md`
+(`BETA_SUPPORT.md`, `FIRST_PAID_HOUR.md`) are both in that list of eight, and the
+file they name is not in the pack beside them.
 
 ### 1.3 The Windows desktop app a pack would ship
 
