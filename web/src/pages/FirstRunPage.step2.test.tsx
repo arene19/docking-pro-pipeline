@@ -25,6 +25,7 @@ vi.mock("../api", async (importOriginal) => {
       firstRunStatus: vi.fn(),
       getConfig: vi.fn(),
       tierComparison: vi.fn(),
+      detectPockets: vi.fn(),
     },
   };
 });
@@ -147,6 +148,49 @@ describe("guided wizard, step 2", () => {
     );
     await screen.findByRole("heading", { name: /Review & dock/i });
     expect(screen.getByRole("button", { name: "Dock now" })).not.toBeDisabled();
+  });
+
+  it("enables Continue once the structure is on disk, with no page reload", async () => {
+    // The state above is the one a fresh demo project is NOT in. `config/default.yaml`
+    // names SWF, but the PDB is downloaded by this very button, and until it lands
+    // the server cannot confirm the residue — so the status opens with
+    // `binding_site_targets: []`. That is the screen the professor meets, and the
+    // other tests in this file skip it by starting from the populated status.
+    const beforeDownload = status({ has_binding_site: false, binding_site_targets: [] });
+    const afterDownload = status({
+      has_binding_site: true,
+      binding_site_targets: ["VKORC1_Human"],
+    });
+
+    vi.mocked(api.firstRunStatus).mockResolvedValue(beforeDownload);
+    vi.mocked(api.getConfig).mockResolvedValue({ station_id: "demo", master: DEMO_MASTER });
+    vi.mocked(api.tierComparison).mockResolvedValue({ upgrade_url: "" } as never);
+    vi.mocked(api.detectPockets).mockImplementation((async () => {
+      // `download_if_missing: true` put 6WV3 on disk; from here the server sees SWF.
+      vi.mocked(api.firstRunStatus).mockResolvedValue(afterDownload);
+      return {
+        pockets: [{ pocket_id: 1, score: 0.81, method: "fpocket" }],
+        recommended_pocket_id: 1,
+      };
+    }) as never);
+
+    render(
+      <MemoryRouter>
+        <FirstRunPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await screen.findByRole("heading", { name: /Choose the binding area/i });
+
+    // Nothing is downloaded yet, so refusing to continue is correct here.
+    expect(continueButton()).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Find the binding area" }));
+
+    // Every pocket 6WV3 yields is larger than the 28 A limit, so applying one is
+    // not a way out. If this button stays disabled the guided path is a dead end
+    // that only a page reload escapes.
+    await waitFor(() => expect(continueButton()).not.toBeDisabled());
   });
 
   it("still blocks a target with no site at all", async () => {
