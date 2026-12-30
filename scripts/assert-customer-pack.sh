@@ -120,6 +120,11 @@ check_doc_refs() {
   #     page name written without a path -- `getting-started.md`. Add such a
   #     page and this check will not see bare references to it; name it
   #     UPPER_SNAKE_CASE, or write the reference as a link, and it will.
+  #   - a *.md shipped anywhere else in the pack. Only the pack root and
+  #     ${PACK}/docs are enumerated, so sdk/python/README.md -- which Pro and
+  #     Enterprise packs do ship -- is never scanned. "A newly shipped page is
+  #     in scope" above means a page added to a tier's docs=() array, not one
+  #     copied in under a directory of its own.
   # So this does not certify that every path in every page resolves. It certifies
   # that every PAGE a shipped page points the reader at is in the pack.
   doc_refs_rc=0
