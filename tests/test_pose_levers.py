@@ -1110,6 +1110,43 @@ def test_score_policy_is_gated_not_just_summarize_arm(split: dict) -> None:
         score_policy(payload, "vina_top")
 
 
+def test_the_authorised_arm_can_still_be_scored_and_tabulated(split: dict, monkeypatch) -> None:
+    """The ACCEPTING direction of the gate the write-up depends on.
+
+    Every other test of this gate asks whether something wrong gets through.
+    This asks the opposite, which on a set measurable once is the direction
+    with no remedy: if ``score_policy`` refuses the authorised arm after the
+    seal, the published figure and the per-complex table cannot be produced at
+    all, and the run cannot be repeated to fix it.
+    """
+    import docking_pro.validation.pose_levers as pl
+
+    measured = _split_measured(split)
+    monkeypatch.setattr(pl, "load_split", lambda *a, **k: measured)
+    ids = [p.upper() for p in split["held_out"][:3]]
+    payload = {
+        "arm": "heldout58", "set": "casf2013_pose_v1", "subset": "held_out",
+        "held_out_authorisation": AUTH, "pdb_ids": ids,
+        "runs": [{"pdb_id": i, "status": "pass", "seconds": 50.0,
+                  "native_ligand_resname": "LIG",
+                  "poses": [{"mode_index": 1, "vina_affinity": -9.0,
+                             "rmsd_angstrom": 1.5}]} for i in ids],
+    }
+    scored = pl.score_policy(payload, "vina_top")
+    assert scored["n_evaluated"] == 3 and scored["n_pass"] == 3
+
+    table = pl.render_per_complex_table(payload)
+    assert table.startswith("| PDB |")
+    for i in ids:
+        assert i in table
+
+    # And the same payload claiming a token the status does not name is still
+    # refused, so this is not the gate simply being open.
+    denied = {**payload, "held_out_authorisation": "heldout58"}
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        pl.score_policy(denied, "vina_top")
+
+
 def test_an_empty_authorisation_is_not_an_authorisation(split: dict) -> None:
     from docking_pro.validation.pose_levers import refuse_held_out
 
