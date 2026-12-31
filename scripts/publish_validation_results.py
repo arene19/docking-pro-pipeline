@@ -514,6 +514,55 @@ def _results_dir(path: Path) -> str:
         return str(path.parent).replace("\\", "/") + "/"
 
 
+HELD_OUT_UNMEASURED: dict[str, str] = {
+    "what": (
+        "Pose accuracy on the held-out 58 of casf2013_pose_v1 "
+        "(the complexes that influenced no tuning decision)"
+    ),
+    "why": (
+        "No result for this set is in the tree, so every pose-accuracy figure "
+        "this product publishes was measured on complexes the code was tuned "
+        "against: the 19 behind the headline rate are all in the TUNING half of "
+        "casf2013_pose_v1_split.json, and that split's own rule puts every "
+        "protein system containing one of them wholly on the tuning side. The "
+        "held-out 58 is the set that answers how the product does on proteins it "
+        "was not shaped around."
+    ),
+    "how_to_measure": (
+        "Run the benchmark against the held-out half ONCE and commit the arm "
+        "under docs/validation/, which is where this script looks for it. Once "
+        "a complete run is there this entry is replaced automatically by the "
+        "held_out_pose_accuracy block. A held-out set measured twice is a "
+        "tuning set, so it is measured once and no more."
+    ),
+}
+
+
+def _unmeasured_list(held_out_block: dict[str, Any] | None) -> list[dict[str, str]]:
+    """``UNMEASURED``, plus the held-out caveat when there is no figure yet.
+
+    The caveat and the figure are the two halves of one invariant: exactly one
+    of them is published, never neither and never both. Keeping the caveat in
+    the ``UNMEASURED`` constant could not express that -- a constant cannot know
+    whether a result exists -- so a tree holding this code and no result file
+    published neither, and the guard in
+    ``tests/test_validation_figures_and_caveats.py`` then demanded an entry this
+    script could no longer produce. ``git revert`` of the publishing change is
+    an ordinary operation and lands in exactly that state.
+    """
+    if held_out_block is not None:
+        return list(UNMEASURED)
+    # Back in the same place it sat before the set was measured: after
+    # cross-docking, before pocket detection.
+    out = list(UNMEASURED)
+    for index, entry in enumerate(out):
+        if "pocket" in entry["what"].lower():
+            out.insert(index, dict(HELD_OUT_UNMEASURED))
+            return out
+    out.append(dict(HELD_OUT_UNMEASURED))
+    return out
+
+
 def _held_out_pose_accuracy_block() -> dict[str, Any] | None:
     """Pose accuracy on complexes that influenced no tuning decision.
 
@@ -863,6 +912,10 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     version_file = REPO_ROOT / "VERSION"
+    # Resolved before the dict, not inside it: the figure and the caveat are two
+    # halves of one invariant, and binding this in a dict literal would make
+    # publishing the right one depend on the order the keys happen to be in.
+    held_out_block = _held_out_pose_accuracy_block()
     latest: dict[str, Any] = {
         "schema_version": 1,
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -884,8 +937,8 @@ def main(argv: list[str] | None = None) -> int:
         "reproducibility": None,
         "screening_wall_clock": None,
         "vinardo_consensus": _vinardo_consensus_block(),
-        "held_out_pose_accuracy": _held_out_pose_accuracy_block(),
-        "unmeasured": UNMEASURED,
+        "held_out_pose_accuracy": held_out_block,
+        "unmeasured": _unmeasured_list(held_out_block),
         "citation_rules": CITATION_RULES,
     }
 

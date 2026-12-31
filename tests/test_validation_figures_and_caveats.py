@@ -678,7 +678,23 @@ def test_latest_json_publishes_the_held_out_figure_with_its_framing(latest) -> N
     block now. Deleting it outright would have dropped the coverage with it.
     """
     block = latest["held_out_pose_accuracy"]
-    assert block, "the held-out figure is measured and sealed; it has to be published"
+    entries = [e for e in latest["unmeasured"] if "held-out" in e["what"].lower()]
+
+    # The figure and the caveat are two halves of ONE invariant: exactly one of
+    # them is published, never neither and never both. Asserting only that the
+    # figure is present would straddle the same moved constant as the test this
+    # replaced -- a tree holding the publishing code with the result files
+    # reverted away publishes neither, and `git revert` lands exactly there.
+    assert bool(block) != bool(entries), (
+        "exactly one of the held-out figure and the held-out caveat belongs in "
+        f"latest.json; figure={'present' if block else 'absent'}, "
+        f"caveat={'present' if entries else 'absent'}"
+    )
+    if block is None:
+        # No result in the tree, so the caveat is the honest thing to publish
+        # and its sibling guard below is what checks it. Nothing here to assert
+        # about a figure that does not exist.
+        return
 
     # The denominator is the whole claim. A sentence reading "X % on the held-out
     # 58" is about 58, so the headline is computed over the SET SIZE and the
