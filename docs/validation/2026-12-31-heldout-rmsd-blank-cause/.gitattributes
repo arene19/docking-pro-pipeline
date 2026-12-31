@@ -1,0 +1,5 @@
+# Byte-exact on every platform: reproduce.py hashes these against the sealed originals,
+# and the run outputs are compared with cmp.  core.autocrlf must not touch them.
+inputs/* -text
+output-run-*.txt -text
+scan-58-run-*.txt -text

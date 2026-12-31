@@ -848,12 +848,20 @@ def _run_with_rmsd(
     chemistry=("CCO", "ccd"),
     pose_note="pose atoms do not match the docked ligand's SMILES (ValueError: No matching found)",
     native_resname: str | None = "LIG",
+    pose_body: str = "REMARK pose\n",
+    reread_mol: object = None,
 ):
     """Drive one run whose single ligand is a reference, and return its artefacts.
 
     ``pose_parsed`` is stamped into the frame through the real
     :func:`encode_checks`, so the column holds what ``annotate_screening_frame``
     would really have written rather than a hand-rolled string.
+
+    ``pose_body`` is the docked pose file's text, so a test can plant the atom
+    types a real Meeko macrocycle pose carries.  ``reread_mol`` is what the
+    live pose reader hands back: ``None`` (the default) is a read that failed,
+    and any object is one that succeeded, which is how a stored verdict and a
+    fresh read come to disagree.
     """
     from docking_pro.pipeline.pose_validity import (
         POSE_STRAIN_COLUMN,
@@ -880,7 +888,7 @@ def _run_with_rmsd(
     root = tmp_path / "workspaces" / station_id
     pose = root / "results" / "docked_poses" / "TargetA" / "lig_one_ref_docked.pdbqt"
     pose.parent.mkdir(parents=True, exist_ok=True)
-    pose.write_text("REMARK pose\n", encoding="utf-8")
+    pose.write_text(pose_body, encoding="utf-8")
     screening = pd.DataFrame(
         [{"ligand_name": "lig_one_ref", "best_affinity": -8.0, "docked_pdbqt": str(pose)}]
     )
@@ -912,7 +920,7 @@ def _run_with_rmsd(
         "docking_pro.pipeline.orchestrator.calculate_docking_rmsd", return_value=rmsd_value
     ), patch(
         "docking_pro.pipeline.pose_validity.pose_mol_from_pdbqt",
-        return_value=(None, pose_note),
+        return_value=(reread_mol, pose_note),
     ), patch(
         "docking_pro.validation.receptor_validation.resolve_native_ligand_chemistry",
         return_value=chemistry,
@@ -1038,3 +1046,65 @@ def test_the_reason_reaches_the_lines_the_screens_render(station) -> None:
     )
     assert rv.POSE_UNREADABLE_REASON in stated[0], stated
     assert "lig_one_ref" in stated[0], stated
+
+
+_GLUE_POSE_BODY = (
+    "MODEL 1\n"
+    "HETATM    1  C1  LIG A   1       1.100   0.000   0.000  1.00  0.00     0.000 C\n"
+    "HETATM    2  G1  LIG A   1       4.100   0.000   0.000  1.00  0.00     0.000 CG0\n"
+    "ENDMDL\n"
+)
+
+
+def test_the_run_names_macrocycle_glue_atoms_on_the_manifest(station) -> None:
+    """The named cause has to survive the trip to the screens, not just exist.
+
+    Every wording in ``rmsd_verdict`` had a unit test, and the glue clause was
+    reachable through the orchestrator — but nothing asserted the orchestrator
+    still *passes* the atom types it reads off the pose file. Handing it an
+    empty tuple left all 24 of these tests green, which is a test suite
+    agreeing that the product may stop naming the one cause it can name.
+    """
+    warnings, summary = _run_with_rmsd(
+        station, rmsd_value=None, pose_parsed=True, pose_body=_GLUE_POSE_BODY
+    )
+
+    stated = [w for w in warnings if "ring-closure pseudo-atoms (CG0)" in w]
+    assert stated, f"the manifest never named the glue atoms: {warnings}"
+    assert "lig_one_ref" in stated[0] and "TargetA" in stated[0], stated
+    assert "ring-closure pseudo-atoms (CG0)" in summary, (
+        "the summary report did not name them either:\n" + summary
+    )
+
+    # Control: the same run on a pose with no glue atoms must not say it.
+    plain, plain_summary = _run_with_rmsd(station, rmsd_value=None, pose_parsed=True)
+    assert not [w for w in plain if "ring-closure" in w], plain
+    assert "ring-closure" not in plain_summary, plain_summary
+
+
+def test_a_stale_pose_verdict_the_live_read_contradicts_is_reported_as_one(station) -> None:
+    """Stored "unreadable" plus a live read that works is not a fact about the pose.
+
+    The orchestrator re-reads the pose itself and hands both answers to the
+    wording function, which refuses to pick one. Nothing asserted that it
+    passes the live answer at all: dropping it left these 24 tests green while
+    the product went back to stating a stale verdict as the reason.
+    """
+    from docking_pro.pipeline import rmsd_verdict as rv
+
+    warnings, summary = _run_with_rmsd(
+        station, rmsd_value=None, pose_parsed=False, reread_mol=object()
+    )
+
+    stated = [w for w in warnings if rv.POSE_VERDICT_DISAGREEMENT_REASON in w]
+    assert stated, f"a contradicted verdict was not reported as a disagreement: {warnings}"
+    assert rv.POSE_UNREADABLE_REASON not in stated[0], (
+        "the stale verdict is still being stated as the reason: " + stated[0]
+    )
+    assert rv.POSE_VERDICT_DISAGREEMENT_REASON in summary, summary
+
+    # Control: with the live read failing too, the verdicts agree and the
+    # ordinary unreadable-pose reason is what comes out.
+    agreed, _ = _run_with_rmsd(station, rmsd_value=None, pose_parsed=False)
+    assert [w for w in agreed if rv.POSE_UNREADABLE_REASON in w], agreed
+    assert not [w for w in agreed if rv.POSE_VERDICT_DISAGREEMENT_REASON in w], agreed
