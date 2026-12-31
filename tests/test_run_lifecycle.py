@@ -468,7 +468,10 @@ def test_one_failed_covalent_conjugate_does_not_abort_the_target(station) -> Non
     station_id, tmp_path = station
     receptors = (
         "receptors:\n  TargetA:\n    active: true\n    pdb_id: '6WV3'\n    chain: A\n"
-        "    covalent_residue: CYS91\n"
+        # A parseable chain:resnum token for the one residue the fixture receptor has.
+        # This read "CYS91", which no caller can parse; the covalent prep that would have
+        # rejected it is patched out below, so nothing in this test ever looked at it.
+        "    covalent_residue: A:1\n"
     )
     config_path = _seed_run_station(station_id, tmp_path, receptors=receptors)
     config_path.write_text(
@@ -535,6 +538,120 @@ def test_one_failed_covalent_conjugate_does_not_abort_the_target(station) -> Non
     assert "TargetA" in results
     warnings = _latest_manifest().get("warnings") or []
     assert any("lig_bad" in str(w) for w in warnings), warnings
+
+
+# ---------------------------------------------------------------------------
+# Tier test 2.09 — the picked covalent site must be found in the PREPARED receptor
+# ---------------------------------------------------------------------------
+
+
+def _pdb_with(path: Path, residues: list[tuple[str, int]]) -> Path:
+    """A receptor with one CA per residue, 3.8 A apart along x."""
+    lines = []
+    for index, (resname, resnum) in enumerate(residues):
+        lines.append(
+            f"ATOM  {index + 1:>5d}  CA  {resname:>3s} A{resnum:>4d}    "
+            f"{index * 3.8:>8.3f}{0.0:>8.3f}{0.0:>8.3f}  1.00  0.00           C\n"
+        )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(lines) + "TER\nEND\n", encoding="utf-8")
+    return path
+
+
+def _covalent_run(station_id, tmp_path, *, token: str, prepared: list[tuple[str, int]] | None):
+    """Drive one covalent run; returns (prep calls, virtual_screening mock, results)."""
+    receptors = (
+        "receptors:\n  TargetA:\n    active: true\n    pdb_id: '6WV3'\n    chain: A\n"
+        f"    covalent_residue: {token}\n"
+    )
+    config_path = _seed_run_station(station_id, tmp_path, receptors=receptors)
+    config_path.write_text(
+        config_path.read_text(encoding="utf-8").replace(
+            "docking_params:\n", "docking_params:\n  docking_mode: covalent\n"
+        ),
+        encoding="utf-8",
+    )
+    root = tmp_path / "workspaces" / station_id
+    # The structure the lab picked the residue on: crystal numbering, with a gap.
+    raw = _pdb_with(root / "proteins" / "raw" / "6WV3.pdb", [("ALA", 5), ("CYS", 8), ("ALA", 9)])
+    protonated = (
+        _pdb_with(root / "proteins" / "protonated" / "TargetA_A_protonated.pdb", prepared)
+        if prepared is not None
+        else raw
+    )
+    calls: list[dict] = []
+
+    def fake_prep(ligand_name, *args, **kwargs):
+        calls.append({"ligand": ligand_name, **kwargs})
+        return root / "pdbqt_ligands" / f"{ligand_name}.pdbqt"
+
+    screening = pd.DataFrame(
+        [{"ligand_name": "lig_one", "best_affinity": -8.0, "docked_pdbqt": "/fake/g.pdbqt"}]
+    )
+    with patch(
+        "docking_pro.pipeline.orchestrator.prepare_covalent_ligand_for_target", side_effect=fake_prep
+    ), patch(
+        "docking_pro.pipeline.orchestrator.virtual_screening", return_value=screening.copy()
+    ) as mock_vs, patch(
+        "docking_pro.pipeline.orchestrator.resolve_docking_box",
+        return_value={"center": [11.0, 10.0, 10.0], "size": [20.0, 20.0, 20.0]},
+    ), patch(
+        "docking_pro.pipeline.orchestrator._prepare_receptor_conformer",
+        return_value=(
+            root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt",
+            protonated,
+            raw,
+            ReceptorPrepResult(
+                pdbqt_path=str(root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt"),
+                tool="openbabel",
+            ),
+        ),
+    ), patch(
+        "docking_pro.pipeline.orchestrator.compute_admet_profile", return_value=pd.DataFrame()
+    ), patch(
+        "docking_pro.pipeline.orchestrator.plot_binding_affinities"
+    ), patch(
+        "docking_pro.pipeline.orchestrator.generate_interaction_heatmap"
+    ):
+        results = orch.run_pipeline(config_path=config_path, enable_flexible=False)
+    return calls, mock_vs, results
+
+
+def test_the_covalent_site_is_resolved_against_the_prepared_receptor(station) -> None:
+    """Tier test 2.09: preparation renumbers, so A:8 of the lab's structure is A:2 here."""
+    station_id, tmp_path = station
+    calls, mock_vs, results = _covalent_run(
+        station_id, tmp_path, token="A:8", prepared=[("ALA", 1), ("CYS", 2), ("ALA", 3)]
+    )
+
+    assert [call["ligand"] for call in calls] == ["lig_one"]
+    assert calls[0]["covalent_residue"] == "A:2"  # not A:8, which is an ALA after preparation
+    assert calls[0]["covalent_residue_type"] == "CYS"
+    # The tether check compares this with the BEGIN_RES marker Meeko writes, so it must agree.
+    assert mock_vs.call_args.kwargs["covalent_residue"] == "A:2"
+    assert "TargetA" in results
+
+
+def test_a_prepared_receptor_that_kept_the_numbering_changes_nothing(station) -> None:
+    """Control: with no renumbering the lab's own token is what reaches the prep."""
+    station_id, tmp_path = station
+    calls, mock_vs, _results = _covalent_run(
+        station_id, tmp_path, token="A:8", prepared=[("ALA", 5), ("CYS", 8), ("ALA", 9)]
+    )
+    assert calls[0]["covalent_residue"] == "A:8"
+    assert mock_vs.call_args.kwargs["covalent_residue"] == "A:8"
+
+
+def test_an_unidentifiable_site_drops_its_ligands_with_the_reason(station) -> None:
+    """06#5 still holds for a bad site: the target carries on, the warning says why."""
+    station_id, tmp_path = station
+    calls, mock_vs, _results = _covalent_run(
+        station_id, tmp_path, token="A:999", prepared=[("ALA", 1), ("CYS", 2), ("ALA", 3)]
+    )
+    assert calls == []  # nothing was tethered
+    assert mock_vs.call_args.kwargs["conjugate_paths"] == {}
+    warnings = _latest_manifest().get("warnings") or []
+    assert any("A:999" in str(w) and "lig_one" in str(w) for w in warnings), warnings
 
 
 # ---------------------------------------------------------------------------

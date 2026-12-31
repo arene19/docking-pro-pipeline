@@ -312,9 +312,13 @@ export function SettingsPage() {
               </tbody>
             </table>
           )}
-          <p style={{ marginTop: "0.75rem" }}>
-            <a href={upgradeUrl}>Upgrade to Pro — contact sales</a>
-          </p>
+          {tierHint !== "enterprise" && (
+            <p style={{ marginTop: "0.75rem" }}>
+              <a href={upgradeUrl}>
+                {tierHint === "pro" ? "Upgrade to Enterprise — contact sales" : "Upgrade to Pro — contact sales"}
+              </a>
+            </p>
+          )}
         </div>
       )}
       {tierHint !== "academic" && !showPlans && (

@@ -38,7 +38,7 @@ SMOKE_TESTS=(
   tests/test_tier_manager.py
   tests/test_customer_deploy_boot.py::test_production_academic_boots_without_signing_secret
   tests/test_customer_deploy_boot.py::test_production_rejects_license_secret
-  tests/test_customer_deploy_boot.py::test_production_pro_requires_license_key
+  tests/test_customer_deploy_boot.py::test_production_pro_without_license_key_starts_as_academic_and_says_why
   tests/test_customer_deploy_boot.py::test_production_pro_boots_with_valid_license
 )
 

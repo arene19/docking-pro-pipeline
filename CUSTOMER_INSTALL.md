@@ -149,6 +149,8 @@ DOCKING_PRO_API_REDACT_JOBS=1       # strip SMILES from REST job responses
 DOCKING_PRO_STATION_ZIP_MAX_MB=500  # max station zip import size (default 500 MB)
 ```
 
+The pack's compose file also passes these Enterprise settings from `.env` to the container, so adding them there takes effect after a restart: `DOCKING_PRO_ESIGN_REAUTH_SECRET` (e-signature PIN), `DOCKING_PRO_WEBHOOK_URL` / `DOCKING_PRO_WEBHOOK_SECRET` / `DOCKING_PRO_WEBHOOK_ALLOWLIST`, `DOCKING_PRO_SCIM_TOKEN`, `DOCKING_PRO_RETENTION_DAYS`, `DOCKING_PRO_ELN_ENABLED` with the connector settings it names, `DOCKING_PRO_LICENSE_SEATS`, and `DOCKING_PRO_FORCE_DOWNGRADE` (support only). Leave a name out, or empty, and it stays off. Cloud batch (AWS Batch, Slurm) settings are not passed.
+
 When **`DOCKING_PRO_SSO_ENABLED=1`**, do **not** use the shared `DOCKING_PRO_API_KEY` — the API rejects it. Mint per-user keys in **Admin → API Keys** (see the API quick start included with the Pro and Enterprise packs).
 
 ### Enterprise without SSO (single shared user)

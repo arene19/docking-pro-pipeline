@@ -90,6 +90,16 @@ def test_audit_prepare_empty_range(enterprise_client) -> None:
     body = res.json()
     assert body["total"] == 0
     assert body["integrity_error"] is None
+    # An empty range is not a failed verification: nothing in it can fail to verify.
+    assert body["ok"] is True
+    assert body["empty"] is True
+
+
+def test_the_saml_route_names_itself_when_the_tier_refuses(pro_client) -> None:
+    res = pro_client.get("/admin/identity/saml-readiness", headers=HEADERS)
+    assert res.status_code == 403, res.text
+    assert "SAML readiness" in res.text
+    assert "Identity metering" not in res.text
 
 
 def test_eln_connectors_list(enterprise_client) -> None:

@@ -318,8 +318,9 @@ def test_customer_editing_compose_file_cannot_bypass_baked_marker(monkeypatch, t
     (as if they deleted the DOCKING_PRO_DEPLOY=customer line from their
     docker-compose.customer.yml), a genuine customer build still enforces
     production licensing via the baked marker, so an unlicensed tier claim
-    is rejected instead of silently granted."""
-    from docking_pro.licensing.license_manager import ProductionDeployError, enforce_production_deploy
+    is refused instead of silently granted: the install starts as Academic and
+    the licence notice says the key is missing (it no longer refuses to boot)."""
+    from docking_pro.licensing.license_manager import enforce_production_deploy, license_status
     from docking_pro.paths import clear_paths_cache
 
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
@@ -328,11 +329,18 @@ def test_customer_editing_compose_file_cannot_bypass_baked_marker(monkeypatch, t
     monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
     monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY", raising=False)
     monkeypatch.delenv("DOCKING_PRO_LICENSE_SECRET", raising=False)
+    # The module's autouse fixture installs a test signing key. A customer pack never
+    # carries one, and enforce_production_deploy refuses any that does: with it left in
+    # place the old bare ``pytest.raises(ProductionDeployError)`` here passed for that
+    # reason and not for the missing key it was written about.
+    monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
     clear_paths_cache()
     try:
         _bake_marker(monkeypatch, tmp_path)
-        with pytest.raises(ProductionDeployError):
-            enforce_production_deploy()
+        enforce_production_deploy()
+        assert TierManager.from_env().tier == ProductTier.ACADEMIC
+        status = license_status()
+        assert (status["state"], status["severity"]) == ("missing", "error")
     finally:
         clear_paths_cache()
 
@@ -385,7 +393,7 @@ def test_force_downgrade_allows_academic_boot_with_stale_pro_key(monkeypatch) ->
 
 def test_customer_deploy_pro_tier_requires_valid_license(monkeypatch) -> None:
     """P4-001/P4-003: Pro tier in a customer deploy still requires a verified license."""
-    from docking_pro.licensing.license_manager import ProductionDeployError, enforce_production_deploy
+    from docking_pro.licensing.license_manager import enforce_production_deploy, license_status
 
     install_test_keypair(monkeypatch)
     monkeypatch.delenv("DOCKING_PRO_LICENSE_SECRET", raising=False)
@@ -393,8 +401,12 @@ def test_customer_deploy_pro_tier_requires_valid_license(monkeypatch) -> None:
     monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
     monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", "not-a-valid-key")
     monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
-    with pytest.raises(ProductionDeployError, match="invalid"):
-        enforce_production_deploy()
+    # Tier test 6.06: an unverifiable key is refused by running as Academic with the
+    # reason on screen, not by refusing to start (a dead page).
+    enforce_production_deploy()
+    assert TierManager.from_env().tier == ProductTier.ACADEMIC
+    status = license_status()
+    assert (status["state"], status["severity"]) == ("invalid", "error")
 
     install_test_keypair(monkeypatch)
     valid_key = generate_license_key(ProductTier.PRO)

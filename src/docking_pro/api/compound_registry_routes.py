@@ -8,10 +8,24 @@ cross-run view require ``Feature.COMPOUND_REGISTRY`` (Pro+).
 chemist that a ligand they are about to dock has been docked here before, and
 charging for that would mean selling a tier that re-docks its own work. It
 reads the registry the station already has and never writes to it.
+
+Keeping the registry current
+----------------------------
+Nothing records a run into the registry when it finishes; the registry is filled by
+:func:`docking_pro.registry.backfill.backfill_station`. A lab that never found the
+"Index existing runs" button therefore saw "0 compound(s)" after a month of work, and
+"already docked here" said no (tier test 2.23). Where the registry is a paid feature
+(Pro+), the list and the seen-before check now bring it up to date first
+(:func:`refresh_registry`): the backfill is idempotent and skips a run whose results have
+not changed, and a short throttle keeps a burst of calls (a search box, a paste box) from
+walking every run folder each time. The Academic tier is not touched: it has no registry
+list, and the seen-before check there keeps reading what the station already has.
 """
 
 from __future__ import annotations
 
+import threading
+import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
@@ -49,6 +63,28 @@ logger = get_logger(__name__)
 
 _MAX_BULK_COMPOUNDS = 2000
 _MAX_SEEN_BEFORE_LIGANDS = 500
+
+# At most one catch-up pass per station in this many seconds.
+_REFRESH_MIN_INTERVAL_S = 5.0
+_refresh_lock = threading.Lock()
+_last_refresh: dict[str, float] = {}
+
+
+def refresh_registry(station_id: str, *, force: bool = False) -> None:
+    """Index runs finished since the last look. Never raises: a stale answer beats a 500.
+
+    Call inside ``active_station_context(station_id)``. ``force`` skips the throttle.
+    """
+    now = time.monotonic()
+    with _refresh_lock:
+        last = _last_refresh.get(station_id)
+        if not force and last is not None and now - last < _REFRESH_MIN_INTERVAL_S:
+            return
+        _last_refresh[station_id] = now
+    try:
+        backfill_module.backfill_station(station_id)
+    except Exception:  # noqa: BLE001 - the caller's own answer must still go out
+        logger.warning("Compound registry catch-up failed for %s", station_id, exc_info=True)
 
 
 def _require_workspace_api() -> None:
@@ -164,6 +200,7 @@ def create_compound_registry_router() -> APIRouter:
         _require_registry_feature()
         with active_station_context(resolved):
             clear_paths_cache()
+            refresh_registry(resolved)
             if not registry_exists(resolved):
                 return {
                     "station_id": resolved,
@@ -228,6 +265,8 @@ def create_compound_registry_router() -> APIRouter:
             )
         with active_station_context(resolved):
             clear_paths_cache()
+            if get_tier_manager().is_feature_enabled(Feature.COMPOUND_REGISTRY):
+                refresh_registry(resolved)
             if len(ligands) == 1 and body.smiles and not body.ligands:
                 answer = seen_before(resolved, body.smiles)
                 return {"station_id": resolved, "checked": [answer], "known_count": int(answer["known"])}

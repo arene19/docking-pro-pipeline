@@ -70,12 +70,18 @@ def test_production_rejects_license_secret(monkeypatch) -> None:
         enforce_production_deploy()
 
 
-def test_production_pro_requires_license_key(monkeypatch) -> None:
+def test_production_pro_without_license_key_starts_as_academic_and_says_why(monkeypatch) -> None:
+    """Tier test 6.05: no key must not mean no page. It means Academic plus a reason."""
     monkeypatch.setenv("DOCKING_PRO_USE_PREBUILT", "true")
     monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
     monkeypatch.delenv("DOCKING_PRO_LICENSE_KEY", raising=False)
-    with pytest.raises(ProductionDeployError, match="DOCKING_PRO_LICENSE_KEY"):
-        enforce_production_deploy()
+    enforce_production_deploy()  # no longer raises
+    assert TierManager.resolve_tier() == ProductTier.ACADEMIC
+    from docking_pro.licensing.license_manager import license_status
+
+    status = license_status()
+    assert (status["state"], status["severity"]) == ("missing", "error")
+    assert "DOCKING_PRO_LICENSE_KEY" in str(status["message"])
 
 
 def test_production_pro_boots_with_valid_license(monkeypatch) -> None:
