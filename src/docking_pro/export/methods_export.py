@@ -950,9 +950,18 @@ def _ligand_prep_clause(
     ph = workflow.get("physiological_ph", 7.4)
     if protonation_applied is True:
         if protonation_n_skipped:
-            # Partial: some compounds were docked as supplied. Naming the count
+            # Partial: some structures were docked as supplied. Naming the count
             # is the point -- "ligands were protonated" over a run that skipped
             # a third of them is the same false claim in smaller print.
+            #
+            # Both counts are STRUCTURES offered to the protonation step, not
+            # library compounds: the skip list is per-structure and a compound
+            # with one stereoisomer skipped and another protonated is neither
+            # skipped nor done. "input" scopes the denominator, because tautomer
+            # expansion and canonical-SMILES dedupe run after protonation, so
+            # ``n_docked_structures`` in the same manifest is a different number
+            # and a reader comparing the two would see a contradiction that is
+            # not one.
             total = (
                 f" of {protonation_n_inputs}"
                 if isinstance(protonation_n_inputs, int) and protonation_n_inputs
@@ -960,8 +969,8 @@ def _ligand_prep_clause(
             )
             bits.append(
                 f"ligands were protonated at pH {ph}, except for "
-                f"{protonation_n_skipped}{total} compound(s) for which protonation "
-                "did not run and which were docked as supplied"
+                f"{protonation_n_skipped}{total} input structure(s) for which "
+                "protonation did not run and which were docked as supplied"
             )
         else:
             bits.append(f"ligands were protonated at pH {ph}")

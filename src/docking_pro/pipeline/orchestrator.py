@@ -193,6 +193,7 @@ def _build_ligand_prep_summary(
     pdbqt_dir: Path,
     protonation_requested: bool,
     protonation_skipped: Sequence[str],
+    protonation_n_inputs: int,
 ) -> dict[str, Any]:
     """Assemble the manifest's ``ligand_prep`` block.
 
@@ -245,10 +246,25 @@ def _build_ligand_prep_summary(
     # What protonation actually did, as opposed to ``policy.protonation``, which
     # is what the config asked for. ``engine`` is None whenever nothing was
     # protonated, so the manifest never names dimorphite-dl for a run it did not
-    # touch. ``skipped`` carries the names so a reviewer can see which compounds
-    # were docked as their input species.
+    # touch. ``skipped`` carries the names so a reviewer can see which
+    # structures were docked as their input species.
+    #
+    # Both sides of this record are STRUCTURES, as handed to the protonation
+    # step, and ``protonation_n_inputs`` is passed in because only the caller
+    # knows that count. ``parent_smiles`` is ``smiles_before_expansion``, taken
+    # before stereoisomer expansion, so it counts library COMPOUNDS, while
+    # ``protonation_skipped`` names the keys the protonation step was handed --
+    # post-expansion structures. Counting one against the other printed
+    # "except for 3 of 2 compound(s)" and, worse, flipped ``applied`` to False
+    # whenever skipped structures reached the parent count while structures
+    # were still being protonated, which made the methods paragraph say every
+    # compound was docked as supplied over a run that protonated some of them.
+    # A compound is not wholly skipped or wholly done -- one stereoisomer can be
+    # skipped while another is protonated -- so the skip list cannot be
+    # converted to compounds and the denominator joins it instead.
+    # ``n_library_compounds`` below still records the compound count.
     skipped_names = sorted({str(name) for name in protonation_skipped})
-    n_inputs = len(parent_smiles)
+    n_inputs = int(protonation_n_inputs)
     applied = protonation_requested and len(skipped_names) < n_inputs
     protonation_record = {
         "requested": bool(protonation_requested),
@@ -937,6 +953,15 @@ def _run_pipeline_locked(
     # request as a thing that happened.
     protonation_requested = bool(workflow_cfg.get("physiological_protonation", True))
     protonation_skipped: list[str] = []
+    # The denominator for ``protonation_skipped``, counted HERE: after the
+    # stereoisomer expansion above and before the call below, so it is the
+    # number of structures the protonation step was offered and is in the same
+    # unit as the names that step reports back. Unconditional, so a run that
+    # never asked still records a coherent pair. Not derived from
+    # ``stereo_base_map``, which is ``{}`` when the tier refuses stereoisomers
+    # and would tie this record to an unrelated feature gate; not
+    # ``len(smiles_before_expansion)``, which counts compounds.
+    protonation_n_inputs = len(flat_ligands)
     if protonation_requested:
         flat_ligands, protonation_skipped = expand_ligands_with_protonation_detailed(
             flat_ligands,
@@ -1200,6 +1225,7 @@ def _run_pipeline_locked(
             pdbqt_dir=ligand_pdbqt_dir,
             protonation_requested=protonation_requested,
             protonation_skipped=protonation_skipped,
+            protonation_n_inputs=protonation_n_inputs,
         )
         for name, cache_key in ligand_cache_keys.items():
             pdbqt_path = ligand_pdbqt_dir / f"{name}.pdbqt"
@@ -1603,19 +1629,53 @@ def _run_pipeline_locked(
                             # The return value used to be discarded, which is
                             # how "PLIP was allowed" came to be recorded as
                             # "PLIP ran". None means it produced nothing.
-                            if (
-                                run_plip_analysis(
-                                    receptor_pdb_path,
-                                    docked_file,
-                                    run_id=run_id,
-                                    run_timestamp=run_timestamp,
-                                    merge_mode=merge_mode,
-                                    target_display_name=target_name,
-                                    ligand_display_name=str(row["ligand_name"]),
-                                    max_poses=plip_max_poses,
-                                    plip_weights=plip_weights,
-                                )
-                                is not None
+                            #
+                            # #156: None is not the only way it produces
+                            # nothing. ``run_plip_analysis`` returns None only
+                            # when the PLIP package is absent; with PLIP
+                            # installed it returns the worker's JSON verbatim,
+                            # and the worker's own ``except`` hands back a
+                            # FAILURE dict ("PLIP_Status": "failed") and exits
+                            # 0. Counting that as a profile made
+                            # ``plip_profiled`` True for a run whose every pose
+                            # errored, suppressed the "unavailable" disclosure
+                            # and put "Interaction profiling used PLIP." in a
+                            # methods paragraph over zero contacts. Only "ok"
+                            # counts, with no default: both impl branches set
+                            # the key, so an absent one is a shape nobody has
+                            # enumerated, and the safe reading of an
+                            # unenumerated shape in a published sentence is
+                            # "not profiled". Same test as
+                            # ``plip_backfill.py``.
+                            plip_result = run_plip_analysis(
+                                receptor_pdb_path,
+                                docked_file,
+                                run_id=run_id,
+                                run_timestamp=run_timestamp,
+                                merge_mode=merge_mode,
+                                target_display_name=target_name,
+                                ligand_display_name=str(row["ligand_name"]),
+                                max_poses=plip_max_poses,
+                                plip_weights=plip_weights,
+                            )
+                            # ``isinstance`` rather than ``is not None``: the
+                            # subprocess path returns ``json.loads`` of the
+                            # child's last stdout line, and PLIP and OpenBabel
+                            # both write to that stream from C/C++, so a
+                            # trailing line that is valid JSON but not an object
+                            # (``0``, ``true``) would reach ``.get`` and raise
+                            # AttributeError. Neither I nor the overseer could
+                            # show that line is reachable, but the cost of being
+                            # wrong is asymmetric: this loop runs inside the
+                            # per-target ``try`` whose ``except Exception``
+                            # logs "Target ... failed", sets ``pipeline_error``
+                            # and continues, and PLIP runs before
+                            # ``annotate_screening_frame`` and the frame write,
+                            # so the raise would discard that target's finished
+                            # DOCKING, not merely its profile. Before this
+                            # commit a non-dict only inflated a count.
+                            if isinstance(plip_result, dict) and (
+                                str(plip_result.get("PLIP_Status")) == "ok"
                             ):
                                 plip_produced += 1
                 # Pose validity: every tier, every row, before the frame is
