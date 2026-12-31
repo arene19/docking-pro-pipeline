@@ -234,7 +234,9 @@ DOCKING_PRO_API_REDACT_JOBS=0   # force off on Enterprise SSO
 
 When enabled, `GET /jobs/{id}` replaces every SMILES value in the stored `request.ligands` map
 with `"[redacted]"`, and `GET /jobs/{id}/results/screening` redacts columns whose names contain
-`smiles`. Job status, `run_id`, and errors are unchanged — use this on shared or multi-tenant API
+`smiles`. Job status and `run_id` are unchanged. Error and warning text is scrubbed too: a submitted SMILES,
+the value after `SMILES:`, and anything that looks like a file path (it starts with `/` or a drive letter) become
+`[redacted]` or `[REDACTED]`. Use this on shared or multi-tenant API
 hosts when responses must not echo proprietary structures.
 
 ---
