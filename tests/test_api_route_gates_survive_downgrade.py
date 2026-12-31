@@ -14,6 +14,12 @@ longer verifies, they read a resolved chemist as unrestricted:
 * the compound registry recorded the host's run user, not the chemist, as the
   author of a triage decision.
 
+One qualification on ``lapsed``: Academic has no station zip import, so the
+restore itself is refused by the tier there (403 "requires Pro or Enterprise")
+and ``import-zip`` leaks nothing in that state. Its ``lapsed`` cases pin only
+that the gate answers with its own Admin-only message; the leak is the ``pro``
+downgrade, where the restore is reached.
+
 ``licence`` below is the state of the install when the request arrives:
 ``enterprise`` is the licensed control (the gates already held), ``pro`` is the
 downgrade, ``lapsed`` is a key that no longer verifies, which drops the tier to

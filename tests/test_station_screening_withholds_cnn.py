@@ -36,10 +36,20 @@ from test_api_identity_survives_license_lapse import (
 STATION = "station-a"
 WITHHELD = ["lapsed", "keyless-academic"]
 SHOWN = ["enterprise", "keyless-pro"]
-CNN_COLUMNS = ["best_cnn_score", "best_cnn_affinity", "all_cnn_scores", "all_cnn_affinities"]
+# The last two are the spellings the export layer uses (``CNN_Affinity_pK``) and
+# the pose-level column (``Pose_CNN_Score``): upper case, so the filter has to
+# match "cnn" case-insensitively, as ``_redact_screening_rows`` does.
+CNN_COLUMNS = [
+    "best_cnn_score",
+    "best_cnn_affinity",
+    "all_cnn_scores",
+    "all_cnn_affinities",
+    "CNN_Affinity_pK",
+    "Pose_CNN_Score",
+]
 # Values distinctive enough that "the column is gone" and "the number is gone"
 # can be asserted separately on the CSV text.
-CNN_VALUES = ["0.8234", "-9.1234", "0.7711", "-8.9876"]
+CNN_VALUES = ["0.8234", "-9.1234", "0.7711", "-8.9876", "7.4321", "0.6543", "7.1234", "0.5432"]
 
 
 @pytest.fixture(autouse=True)
@@ -66,6 +76,8 @@ def _write_screening_csv():
                     "best_cnn_affinity": -9.1234,
                     "all_cnn_scores": "[0.8234]",
                     "all_cnn_affinities": "[-9.1234]",
+                    "CNN_Affinity_pK": 7.4321,
+                    "Pose_CNN_Score": 0.6543,
                 },
                 {
                     "run_id": "run_1",
@@ -75,6 +87,8 @@ def _write_screening_csv():
                     "best_cnn_affinity": -8.9876,
                     "all_cnn_scores": "[0.7711]",
                     "all_cnn_affinities": "[-8.9876]",
+                    "CNN_Affinity_pK": 7.1234,
+                    "Pose_CNN_Score": 0.5432,
                 },
             ]
         ).to_csv(path, index=False)
