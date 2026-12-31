@@ -22,7 +22,7 @@ flowchart LR
   Desktop --> UI
 ```
 
-The Desktop shortcut runs [`bin/Arene Docking.exe`](../bin/Arene Docking.exe) directly (no Command Prompt window). If the exe is missing, it falls back to [`start-desktop-dev.vbs`](../start-desktop-dev.vbs), which also launches silently.
+The Desktop shortcut runs [`bin/Arene Docking.exe`](../bin/Arene Docking.exe) directly (no Command Prompt window). If the exe is missing, it falls back to the development launcher `start-desktop-dev.vbs` in the vendor's repository, which also launches silently.
 
 Dev mode is detected via `%LOCALAPPDATA%\DockingProBuild\dev-root.txt` — no env wrapper required when launching the exe directly.
 
@@ -136,7 +136,7 @@ to “avoid” CSP.
   local-Docker-only tools and don't apply to a thin-client install pointed at
   someone else's server.
 
-See also `docs/adr/ADR-001-desktop-sso.md` for why the SSO handshake works
+See also the desktop-SSO architecture decision record in the vendor's repository for why the SSO handshake works
 identically in both modes (`EFFECTIVE_SERVER_URL` makes it transport-agnostic).
 
 ---
