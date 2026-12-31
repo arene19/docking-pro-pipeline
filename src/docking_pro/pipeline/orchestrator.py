@@ -79,6 +79,7 @@ from docking_pro.pipeline.docking_engine import (
 from docking_pro.pipeline.grid_box import resolve_docking_box
 from docking_pro.pipeline.pose_validity import annotate_screening_frame
 from docking_pro.pipeline.rmsd_verdict import (
+    pose_glue_atom_types,
     pose_read_back,
     rmsd_unavailable_reason,
     rmsd_unavailable_warning,
@@ -1892,6 +1893,7 @@ def _run_pipeline_locked(
                                     resname=str(native_res),
                                     pose_check_possible=bool(pose_smiles),
                                     pose_reread_parsed=reread_parsed,
+                                    pose_glue_atoms=pose_glue_atom_types(docked_file),
                                     recorded_note=reread_note,
                                     template=template_state,
                                 ),

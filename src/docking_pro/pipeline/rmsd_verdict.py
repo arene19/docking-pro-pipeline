@@ -38,6 +38,10 @@ exact set rather than "some reason came back".
 
 from __future__ import annotations
 
+import re
+from collections.abc import Sequence
+from pathlib import Path
+
 #: Opens every line this module produces, so one grep finds them all.
 RMSD_NOT_COMPUTED_PREFIX = "RMSD not computed"
 
@@ -112,6 +116,24 @@ TEMPLATE_NOT_LOOKED_UP_CLAUSE = (
 #: Accepted values for ``template``.
 TEMPLATE_STATES = ("resolved", "unresolved", "not_looked_up", "unknown")
 
+#: Meeko writes ring-closure pseudo-atoms for a macrocycle it does not keep
+#: rigid (``ligand_prep`` passes ``rigid_macrocycles=False``), typed ``G0``-``G9``
+#: and ``CG0``-``CG9``. ``viz/pose_interactions`` already maps them to carbon for
+#: the same reason: nothing else knows what they are.
+GLUE_ATOM_TYPE_PATTERN = re.compile(r"^C?G[0-9]$")
+
+#: Named on the pose rather than blamed for the failure. Measured: one ``CG0``
+#: atom added to a pose takes ``calculate_docking_rmsd`` from 0.100 A (control,
+#: same pose without it) to ``None``, RDKit raising *Element 'Cg' not found*,
+#: while ``pose_mol_from_pdbqt`` parses both and records ``pose_parsed: True``.
+#: So this is the one case where the pose side can be pointed at even though
+#: the comparison recorded nothing -- but "carries" is the claim, not "failed
+#: because of", because a pose can carry these and fail for another reason too.
+GLUE_ATOMS_CLAUSE = (
+    "the docked pose carries macrocycle ring-closure pseudo-atoms ({types}), which the "
+    "RMSD comparison's reader cannot interpret"
+)
+
 
 def rmsd_unavailable_reason(
     *,
@@ -122,6 +144,7 @@ def rmsd_unavailable_reason(
     pose_present: bool = True,
     pose_check_possible: bool = True,
     pose_reread_parsed: bool | None = None,
+    pose_glue_atoms: Sequence[str] = (),
     recorded_note: str | None = None,
     template: str = "unknown",
 ) -> str:
@@ -140,6 +163,8 @@ def rmsd_unavailable_reason(
             SMILES says, when one was made. When it contradicts *pose_parsed*
             neither is reported: picking the stored one would assert a pose is
             unreadable in a run whose only live read succeeded.
+        pose_glue_atoms: Ring-closure pseudo-atom types found in the pose file,
+            from :func:`pose_glue_atom_types`. A text fact about the file.
         pose_check_possible: Whether the pose could be checked at all — ``False``
             when no SMILES is stored for the compound, which leaves the validity
             reader with no template and is not a fact about the pose.
@@ -173,12 +198,27 @@ def rmsd_unavailable_reason(
             else POSE_UNREADABLE_REASON
         )
 
+    glue = (
+        GLUE_ATOMS_CLAUSE.format(types=", ".join(sorted(set(pose_glue_atoms))))
+        if pose_glue_atoms and pose_present
+        else ""
+    )
+
     if settled:
-        return "; ".join(settled)
+        # A pose file's atom types are a fact about the file, true alongside
+        # whatever else is wrong, so it is reported as its own finding rather
+        # than as an explanation of the others: the validity reader maps these
+        # pseudo-atoms to carbon and fails for its own reasons, and only the
+        # RMSD comparison's reader chokes on them by name.
+        return "; ".join([*settled, glue] if glue else settled)
 
     # The comparison was attempted and produced nothing. Report the pair, not a
     # guess about which half, and add only what was actually recorded.
-    if pose_parsed is True:
+    if glue:
+        # The only thing that can be pointed at here, and it is read off the
+        # pose file rather than inferred from another reader's verdict.
+        which = glue
+    elif pose_parsed is True:
         which = WHICH_SIDE_UNRECORDED_CHECKED
     elif not pose_check_possible:
         which = WHICH_SIDE_UNRECORDED_NO_SMILES
@@ -239,3 +279,26 @@ def pose_read_back(
         return True, None
     note = str(reason).strip()
     return False, (note or None)
+
+
+def pose_glue_atom_types(pose_path: object) -> list[str]:
+    """Ring-closure pseudo-atom types present in a docked PDBQT, from its text.
+
+    No chemistry and no second reader: the AutoDock type is the last field of
+    an ``ATOM``/``HETATM`` line, and :data:`GLUE_ATOM_TYPE_PATTERN` says which
+    of those are Meeko's macrocycle glue.  Returns ``[]`` for a pose with none
+    and for a file that cannot be read, so a caller gets "not present" rather
+    than an exception on a path that is already reporting a failure.
+    """
+    found: set[str] = set()
+    try:
+        with Path(str(pose_path)).open(encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if not line.startswith(("ATOM", "HETATM")):
+                    continue
+                fields = line.split()
+                if fields and GLUE_ATOM_TYPE_PATTERN.match(fields[-1].strip()):
+                    found.add(fields[-1].strip())
+    except OSError:
+        return []
+    return sorted(found)

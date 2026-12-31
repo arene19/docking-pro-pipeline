@@ -1056,6 +1056,7 @@ def _validate_target_redocking(
         # held-out set recorded exactly the old sentence, which says neither.
         from docking_pro.pipeline.rmsd_verdict import (
             RMSD_NOT_COMPUTED_PREFIX,
+            pose_glue_atom_types,
             pose_read_back,
             rmsd_unavailable_reason,
         )
@@ -1071,6 +1072,7 @@ def _validate_target_redocking(
                 pose_parsed=pose_parsed,
                 resname=native["resname"],
                 pose_check_possible=bool(native_smiles),
+                pose_glue_atoms=pose_glue_atom_types(docked_pose),
                 recorded_note=pose_note,
                 template="resolved" if native_smiles else "unresolved",
             ),
@@ -1415,6 +1417,7 @@ def validate_receptor(
             # about the template lookup, which this path does not perform.
             from docking_pro.pipeline.rmsd_verdict import (
                 RMSD_NOT_COMPUTED_PREFIX,
+                pose_glue_atom_types,
                 pose_read_back,
                 rmsd_unavailable_reason,
             )
@@ -1424,6 +1427,7 @@ def validate_receptor(
                 pose_parsed=pose_parsed,
                 resname=native_res,
                 pose_check_possible=bool(ref_ligand_smiles),
+                pose_glue_atoms=pose_glue_atom_types(pose_path),
                 recorded_note=pose_note,
                 template="unknown",
             )

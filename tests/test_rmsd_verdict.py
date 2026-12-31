@@ -251,3 +251,103 @@ def test_pose_read_back_reports_the_readers_own_sentence() -> None:
         return_value=(None, "pose has no heavy atoms"),
     ):
         assert rv.pose_read_back("pose.pdbqt", "CCO") == (False, "pose has no heavy atoms")
+
+
+# ---------------------------------------------------------------------------
+# Macrocycle ring-closure pseudo-atoms: the one cause that can be named
+# ---------------------------------------------------------------------------
+
+_POSE_HEAD = """MODEL 1
+HETATM    1  C1  LIG A   1       1.100   0.000   0.000  1.00  0.00     0.000 C
+HETATM    2  O1  LIG A   1       3.100   0.000   0.000  1.00  0.00     0.000 O
+"""
+_GLUE_LINE = (
+    "HETATM    4  G1  LIG A   1       4.100   0.000   0.000  1.00  0.00     0.000 CG0\n"
+)
+
+
+def test_glue_atoms_are_read_off_the_file_both_ways(tmp_path) -> None:
+    """The probe must be shown able to find them AND to report none.
+
+    A detector that always answers "none" would quietly remove the only cause
+    this module can name, and nothing else would notice.
+    """
+    clean = tmp_path / "clean.pdbqt"
+    clean.write_text(_POSE_HEAD + "ENDMDL\n", encoding="utf-8")
+    glued = tmp_path / "glued.pdbqt"
+    glued.write_text(_POSE_HEAD + _GLUE_LINE + "ENDMDL\n", encoding="utf-8")
+
+    assert rv.pose_glue_atom_types(clean) == []
+    assert rv.pose_glue_atom_types(glued) == ["CG0"]
+    assert rv.pose_glue_atom_types(tmp_path / "does-not-exist.pdbqt") == []
+
+    # The pattern covers both families Meeko emits, and nothing else.
+    for atom_type in ("G0", "G9", "CG0", "CG9"):
+        assert rv.GLUE_ATOM_TYPE_PATTERN.match(atom_type), atom_type
+    for atom_type in ("C", "CL", "GG0", "G10", "CG", "NA+"):
+        assert not rv.GLUE_ATOM_TYPE_PATTERN.match(atom_type), atom_type
+
+
+def test_a_pose_with_glue_atoms_names_them_instead_of_shrugging(tmp_path) -> None:
+    """Measured, not guessed: one CG0 atom defeats the RMSD reader.
+
+    Control: the same pose without it measures 0.100 A against a 3-atom crystal
+    ligand, and ``pose_mol_from_pdbqt`` parses BOTH — which is why the recorded
+    ``pose_parsed`` is ``True`` here and why the wording may not lean on it.
+    """
+    with_glue = rv.rmsd_unavailable_reason(
+        pose_parsed=True, resname="M1S", template="resolved", pose_glue_atoms=["CG0", "G1"]
+    )
+    assert "ring-closure pseudo-atoms (CG0, G1)" in with_glue
+    assert rv.WHICH_SIDE_UNRECORDED_CHECKED not in with_glue, (
+        "a named cause must replace the shrug, not sit beside it: " + with_glue
+    )
+
+    without = rv.rmsd_unavailable_reason(
+        pose_parsed=True, resname="M1S", template="resolved", pose_glue_atoms=[]
+    )
+    assert rv.WHICH_SIDE_UNRECORDED_CHECKED in without
+    assert "ring-closure" not in without
+    assert with_glue != without
+
+
+def test_glue_atoms_do_not_override_a_settled_finding(tmp_path) -> None:
+    """They explain a comparison that ran, not one that never happened."""
+    settled = rv.rmsd_unavailable_reason(
+        pose_parsed=None,
+        resname="M1S",
+        pose_present=False,
+        pose_glue_atoms=["CG0"],
+    )
+    assert settled == rv.POSE_MISSING_REASON
+    assert "ring-closure" not in settled
+
+
+def test_glue_atoms_are_named_beside_an_unreadable_pose() -> None:
+    """Two true things about one file, so both are said.
+
+    The validity reader maps these pseudo-atoms to carbon and fails for its own
+    reasons, so the glue clause is not offered as the explanation of its
+    verdict — only as what the RMSD comparison's own reader cannot take. The
+    setup checklist reaches exactly this combination: it re-reads the pose
+    live, and a pose that fails that read can still carry glue atoms.
+    """
+    both = rv.rmsd_unavailable_reason(
+        pose_parsed=False,
+        resname="M1S",
+        recorded_note="pose atoms do not match the docked ligand's SMILES",
+        pose_glue_atoms=["CG0"],
+    )
+    assert rv.POSE_UNREADABLE_REASON in both, both
+    assert "ring-closure pseudo-atoms (CG0)" in both, both
+    assert "pose atoms do not match" in both, both
+
+    # Control: the same facts without the glue atoms say one thing, not two.
+    one = rv.rmsd_unavailable_reason(
+        pose_parsed=False,
+        resname="M1S",
+        recorded_note="pose atoms do not match the docked ligand's SMILES",
+        pose_glue_atoms=[],
+    )
+    assert "ring-closure" not in one, one
+    assert both != one
