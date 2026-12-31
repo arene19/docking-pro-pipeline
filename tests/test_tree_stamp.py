@@ -60,17 +60,26 @@ SESSION = "local_abcd1234-0000-0000-0000-000000000000"
 
 
 # ------------------------------------------------------------------ scaffolding ---
+# What CLAUDE.md has a Git Bash shell export before `docker exec`. Set, they stop MSYS turning
+# `/c/Users/x` into `C:/Users/x` for a native program, so a native git.exe is handed a path it
+# cannot open. On Linux they do nothing, which is why a test sets them rather than skips.
+MSYS_OFF = {"MSYS_NO_PATHCONV": "1", "MSYS2_ARG_CONV_EXCL": "*"}
+
+
 def git_env(base: Path, **extra: str) -> dict[str, str]:
     """A clean environment for every git and bash command a test starts.
 
     Every ``GIT_*`` and ``MERGE_CHECK_*`` variable the run inherited is dropped (a stray
     ``GIT_DIR`` from a git hook would aim every command at another repository), then a
-    private empty global config, a fixed identity and no prompts are set.
+    private empty global config, a fixed identity and no prompts are set. The two MSYS
+    path-conversion switches are dropped as well, so a test's result does not depend on the
+    shell it was started from; ``MSYS_OFF`` sets them back, on purpose, where a test needs them.
     """
     config = base / "empty.gitconfig"
     if not config.exists():
         config.write_text("", encoding="utf-8")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "MERGE_CHECK_"))}
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("GIT_", "MERGE_CHECK_")) and k not in MSYS_OFF}
     env.update(
         GIT_CONFIG_GLOBAL=config.as_posix(), GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
         GIT_AUTHOR_NAME="tester", GIT_AUTHOR_EMAIL="tester@example.invalid",
@@ -459,7 +468,10 @@ def test_an_unborn_head_is_unknown_not_a_sha(scratch: Scratch) -> None:
 
 def test_a_shallow_clone_counts_behind_exactly(scratch: Scratch) -> None:
     scratch.advance()
-    tree = scratch.clone("shallow", "--depth", "1", url=scratch.origin.as_uri())
+    # `file://` + the posix path, not `Path.as_uri()`: under Git for Windows with MSYS path
+    # conversion off, `file:///C:/x` reaches git as `/C:/x` and the clone dies, while
+    # `file://C:/x` (and, on Linux, `file:///tmp/x`) works with the conversion on or off.
+    tree = scratch.clone("shallow", "--depth", "1", url="file://" + scratch.origin.as_posix())
     assert scratch.git(tree, "rev-parse", "--is-shallow-repository") == "true", "not shallow"
     assert scratch.stamp(tree, "--require-current").tree["behind"] == "0"
     scratch.advance()
@@ -1058,6 +1070,25 @@ def test_a_head_that_moves_while_the_gate_runs_is_a_fail_never_a_pass(
     # The same moving HEAD cannot turn a partial run's green into an exit 2 either.
     again = gate(tree, "--only", "rules", STUB_COMMIT="1")
     assert again.rc == 1 and "PARTIAL RUN" not in again.out
+
+
+def test_the_gate_reads_its_end_head_with_msys_path_conversion_off(
+    scratch: Scratch, gate: Gate,
+) -> None:
+    """Found by the first host run: with ``MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'`` exported,
+    ``git -C "$REPO"`` got ``/c/...`` and returned nothing, so EVERY real PASS ended
+    ``FAIL: HEAD moved ... now UNREADABLE``. The end-of-run read must work with them set."""
+    tree = scratch.clone("t")
+    done = gate(tree, **MSYS_OFF)
+    assert done.rc == 0 and "UNREADABLE" not in done.out, done.out + done.err
+    assert any(ln.startswith("PASS: ") and "Safe to merge." in ln for ln in done.out.splitlines())
+    start = scratch.head12(tree)
+    moved = gate(tree, STUB_COMMIT="1", **MSYS_OFF)
+    assert moved.rc == 1 and "UNREADABLE" not in moved.out, moved.out + moved.err
+    # It READ the new head: a read that failed would print UNREADABLE, not a sha.
+    assert f"now {scratch.head12(tree)}" in moved.out and scratch.head12(tree) != start
+    partial = gate(tree, "--only", "rules", **MSYS_OFF)
+    assert partial.rc == 2 and "PARTIAL RUN" in partial.out, partial.out + partial.err
 
 
 def test_a_failing_step_fails_the_gate_and_the_verdict_still_names_the_commit(
