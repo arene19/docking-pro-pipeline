@@ -162,9 +162,11 @@ exec "$REAL_GIT" "$@"
 
 # Stand-ins for the tools merge-check's steps call. Every call is logged, so "nothing was
 # run" is a fact about an empty log, not about an exit code. The python stub moves HEAD
-# when asked to, the way an agent committing in a tree the gate is testing would.
+# when asked to (STUB_COMMIT), the way an agent committing in a tree the gate is testing would,
+# and fails when asked to (STUB_FAIL), so a step goes red.
 STUB_LOGGER = 'echo "$(basename "$0") $*" >> "$STUB_LOG"\n'
-PYTHON_STUB = "#!/usr/bin/env bash\n" + STUB_LOGGER + r"""if [ -n "${STUB_COMMIT:-}" ]; then
+PYTHON_STUB = "#!/usr/bin/env bash\n" + STUB_LOGGER + r"""[ -z "${STUB_FAIL:-}" ] || exit 1
+if [ -n "${STUB_COMMIT:-}" ]; then
   git -c commit.gpgsign=false -c core.autocrlf=false -C "$STUB_REPO" commit -q --allow-empty -m "moved during the run"
 fi
 exit 0
@@ -497,10 +499,57 @@ def test_a_stray_git_dir_in_the_environment_does_not_redirect_the_stamp(scratch:
 
 def test_an_unknown_argument_is_64_and_prints_no_stamp(scratch: Scratch) -> None:
     tree = scratch.clone("t")
-    for args in (("--bogus",), ("--image",), ("--image", "--no-fetch")):
+    for args in (("--bogus",), ("--image",), ("--image", "--no-fetch"), ("--tree",), ("--tree", "--no-fetch")):
         done = scratch.stamp(tree, *args)
         assert done.rc == 64, (args, done.out, done.err)
         assert done.out == "" and "tree-stamp:" in done.err
+
+
+def test_an_untracked_file_counts_even_when_the_repo_config_hides_untracked_files(
+    scratch: Scratch,
+) -> None:
+    """status.showUntrackedFiles=no made `git status` blind to a new file, so dirty read 0."""
+    tree = scratch.clone("t")
+    scratch.git(tree, "config", "status.showUntrackedFiles", "no")
+    (tree / "new.txt").write_text("new\n", encoding="utf-8")
+    assert scratch.git(tree, "status", "--porcelain") == "", "control: the config does hide it"
+    done = scratch.stamp(tree, "--require-clean")
+    assert done.rc == 4, done.out + done.err
+    assert done.tree["dirty"] == "1"
+
+
+def nested_copy(scratch: Scratch, tree: Path) -> Path:
+    """A directory INSIDE `tree` that is not a git root and that git ignores, so the parent
+    stays clean and current: the shape of an exported copy unpacked under a checkout."""
+    (tree / ".git" / "info").mkdir(exist_ok=True)
+    with open(tree / ".git" / "info" / "exclude", "a", encoding="utf-8", newline="\n") as out:
+        out.write("nested/\n")
+    nested = tree / "nested"
+    for name in ("merge-check.sh", "tree-stamp.sh", "write-lock-owner.sh"):
+        Scratch._put(nested / "scripts" / name, (SCRIPTS / name).read_bytes())
+    return nested
+
+
+def test_a_directory_nested_in_another_repo_is_unknown_with_tree_never_the_parents_stamp(
+    scratch: Scratch,
+) -> None:
+    tree = scratch.clone("t")
+    nested = nested_copy(scratch, tree)
+    parent = scratch.stamp(tree, "--require-current", "--require-clean")
+    assert parent.rc == 0, "control: the parent is current and clean"
+    # git's own rule without --tree: a subdirectory stamps the repository it is in.
+    assert scratch.stamp(nested).tree["head"] == scratch.head12(tree)
+    done = scratch.stamp(nested, "--tree", nested.as_posix(), "--require-current", "--require-clean")
+    assert done.rc == 3, done.out + done.err
+    line = done.tree
+    assert (line["head"], line["behind"], line["dirty"], line["fetched"]) == (
+        "UNKNOWN", "?", "?", "FAILED")
+    assert line["path"].endswith("/nested"), f"path= must be the tree asked for: {line['path']}"
+    assert "not its root" in done.err and "STALE:" in done.err
+    # --tree at the real root works from any directory below it, and says the same as the parent.
+    below = scratch.stamp(tree / "web", "--tree", tree.as_posix(), "--require-current")
+    assert below.rc == 0 and below.tree["head"] == scratch.head12(tree), below.out + below.err
+    assert scratch.stamp(tree, "--tree", (tree / "nodir").as_posix(), "--require-current").rc == 3
 
 
 def test_the_script_is_executable_in_the_git_index() -> None:
@@ -847,6 +896,9 @@ def test_a_stale_and_dirty_tree_is_refused_as_stale_first(scratch: Scratch, gate
 
 @pytest.mark.parametrize("stub, why", [
     ("#!/usr/bin/env bash\nexit 0\n", "prints nothing and exits 0"),
+    ("#!/usr/bin/env bash\necho 'TREE-STAMP path=/x head=UNKNOWN branch=main "
+     "origin_main=0123456789ab behind=0 ahead=0 dirty=0 fetched=2026-01-01T00:00:00Z'\nexit 0\n",
+     "a perfect line that cannot name the commit"),
     ("#!/usr/bin/env bash\necho 'TREE-STAMP junk behind=0'\nexit 0\n", "garbled line"),
     ("#!/usr/bin/env bash\necho 'TREE-STAMP path=/x head=0123456789ab branch=main "
      "origin_main=0123456789ab behind=0 ahead=0 dirty=0 fetched=SKIPPED'\nexit 0\n",
@@ -873,6 +925,21 @@ def test_the_decision_is_made_from_the_stamp_line_not_from_its_exit_code(
     gate.assert_refused(done, 76, "STALE:", "--allow-behind")
 
 
+def test_the_dirty_decision_is_made_from_the_stamp_line_too(scratch: Scratch, gate: Gate) -> None:
+    """A stamp that says dirty=3 and exits 0 is dirty: --allow-behind does not waive it."""
+    tree = scratch.clone("t")
+    write_stub(tree / "scripts", "tree-stamp.sh", (
+        "#!/usr/bin/env bash\necho 'TREE-STAMP path=/x head=0123456789ab branch=main "
+        "origin_main=0123456789ab behind=0 ahead=0 dirty=3 fetched=2026-01-01T00:00:00Z'\nexit 0\n"))
+    scratch.git(tree, "add", "-A")
+    scratch.git(tree, "commit", "-q", "-m", "a stamp that reports three dirty paths")
+    gate.hold()
+    gate.assert_refused(gate(tree), 77, "DIRTY:", "--allow-dirty")
+    gate.assert_refused(gate(tree, "--allow-behind"), 77, "--allow-dirty")
+    waived = gate(tree, "--allow-dirty")
+    assert waived.rc == 75, waived.out + waived.err  # reached the lock: that is what waiving means
+
+
 def test_a_worktree_path_containing_behind_equals_is_not_mistaken_for_the_field(
     scratch: Scratch, gate: Gate,
 ) -> None:
@@ -884,6 +951,20 @@ def test_a_worktree_path_containing_behind_equals_is_not_mistaken_for_the_field(
     gate.hold()
     refused = gate(tree)
     gate.assert_refused(refused, 76, "1 commit(s) behind")  # the real number, not the path's 9
+
+
+def test_a_copy_of_the_gate_nested_in_another_repo_is_refused_not_stamped_as_the_parent(
+    scratch: Scratch, gate: Gate,
+) -> None:
+    tree = scratch.clone("t")
+    nested = nested_copy(scratch, tree)
+    gate.hold()
+    done = gate(nested)
+    gate.assert_refused(done, 76, "STALE:", "not its root", "--allow-behind")
+    assert done.out.split("TREE-STAMP ", 1)[1].split()[0].endswith("/nested")
+    assert "head=UNKNOWN" in done.out
+    # The control that gives 76 its meaning: the parent itself, current and clean, is not refused.
+    assert gate(tree).rc == 75
 
 
 def test_a_tree_without_the_stamp_script_or_not_a_git_tree_is_refused(
@@ -955,6 +1036,9 @@ def test_a_full_pass_carries_the_commit_it_tested_and_takes_and_frees_the_lock(
     assert suffix(scratch, tree) in verdict[0], verdict
     # Every step really ran: the stubs saw the test runner, the image build and the container.
     assert any(c.startswith("python -m pytest") for c in gate.calls), gate.calls
+    # The rules step really runs this file: dropping it from run_rules must turn this red.
+    assert any(c.startswith("python -m pytest") and "tests/test_tree_stamp.py" in c
+               for c in gate.calls), gate.calls
     assert any(c.startswith("docker build") for c in gate.calls), gate.calls
 
 
@@ -968,6 +1052,7 @@ def test_a_head_that_moves_while_the_gate_runs_is_a_fail_never_a_pass(
     assert "Safe to merge" not in done.out and "PASS:" not in done.out
     moved = [ln for ln in done.out.splitlines() if ln.startswith("FAIL: HEAD moved")]
     assert len(moved) == 1 and f"started at {start}" in moved[0], done.out
+    assert f"tested tree at start: head={start} behind=0 dirty=0 fetched=" in moved[0], moved
     assert f"now {scratch.head12(tree)}" in moved[0] and scratch.head12(tree) != start
     assert not gate.lock.exists(), "the lock must still be released"
     # The same moving HEAD cannot turn a partial run's green into an exit 2 either.
@@ -975,7 +1060,21 @@ def test_a_head_that_moves_while_the_gate_runs_is_a_fail_never_a_pass(
     assert again.rc == 1 and "PARTIAL RUN" not in again.out
 
 
-@pytest.mark.parametrize("make_stale, make_dirty", [(True, False), (False, True), (True, True)])
+def test_a_failing_step_fails_the_gate_and_the_verdict_still_names_the_commit(
+    scratch: Scratch, gate: Gate,
+) -> None:
+    tree = scratch.clone("t")
+    done = gate(tree, STUB_FAIL="1")
+    assert done.rc == 1, done.out + done.err
+    assert "FAIL rules" in done.out and "Safe to merge" not in done.out
+    verdict = [ln for ln in done.out.splitlines() if ln.startswith("FAIL: do not merge")]
+    assert len(verdict) == 1, done.out
+    assert suffix(scratch, tree) in verdict[0], verdict
+    assert not gate.lock.exists(), "the lock must still be released"
+
+
+@pytest.mark.parametrize("make_stale, make_dirty", [
+    (False, False), (True, False), (False, True), (True, True)])
 def test_partial_runs_on_a_stale_or_dirty_tree_are_not_refused_and_say_so(
     scratch: Scratch, gate: Gate, make_stale: bool, make_dirty: bool,
 ) -> None:
@@ -987,7 +1086,11 @@ def test_partial_runs_on_a_stale_or_dirty_tree_are_not_refused_and_say_so(
     done = gate(tree, "--only", "rules")
     assert done.rc == 2 and "PARTIAL RUN" in done.out, done.out + done.err
     assert "this is not a merge-check pass" in done.out
-    assert "NOTE:" in done.out
+    verdict = [ln for ln in done.out.splitlines() if ln.startswith("PARTIAL RUN")]
+    assert len(verdict) == 1, done.out
+    assert suffix(scratch, tree, behind="1" if make_stale else "0",
+                  dirty="1" if make_dirty else "0") in verdict[0], verdict
+    assert ("NOTE:" in done.out) == (make_stale or make_dirty), done.out
     if make_stale:
         assert "NOTE: this tree is 1 commit(s) behind origin/main" in done.out
     if make_dirty:

@@ -6,6 +6,7 @@
 #   bash scripts/tree-stamp.sh --require-clean       # exit 4 if any change or untracked file
 #   bash scripts/tree-stamp.sh --image docking-pro:1.0.4 --image docking-pro:merge-check
 #   bash scripts/tree-stamp.sh --no-fetch            # no network: behind=? and --require-current refuses
+#   bash scripts/tree-stamp.sh --tree DIR            # DIR must be a git work tree's ROOT, else UNKNOWN
 #
 # TREE-STAMP  path= head= branch= origin_main= behind= ahead= dirty= fetched=
 # IMAGE-STAMP tag= id= created= revision= older_than_head=
@@ -29,7 +30,13 @@
 #   * `dirty` counts tracked changes AND untracked files git does not ignore (a container that
 #     mounts the tree sees both). Paths git is told to ignore, `assume-unchanged` and
 #     sparse-checkout paths are invisible to it.
-#   * The caller's git environment is not trusted: GIT_DIR and friends are unset.
+#   * The caller's git environment is not trusted: GIT_DIR and friends are unset, and the
+#     untracked-files setting of the repo's own config is overridden (status.showUntrackedFiles=no
+#     would otherwise make an untracked file read dirty=0).
+#   * With --tree DIR (merge-check passes its own root) the stamp is of DIR or of nothing: a
+#     directory that sits INSIDE another repository without being its root (an exported copy
+#     under a checkout) prints head=UNKNOWN, never the parent repository's stamp. Without
+#     --tree a subdirectory stamps the repository it is in, as git does.
 #   * A missing image prints id=MISSING; a docker that cannot be asked (not installed, daemon
 #     down, unreadable answer) prints id=UNAVAILABLE. Those are different facts.
 #   * older_than_head=yes means the image was created before HEAD's commit time, so it cannot
@@ -45,7 +52,7 @@ export LC_ALL=C GIT_TERMINAL_PROMPT=0
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
       GIT_COMMON_DIR GIT_NAMESPACE GIT_CEILING_DIRECTORIES
 
-REQUIRE_CURRENT=0; REQUIRE_CLEAN=0; FETCH=1; IMAGES=()
+REQUIRE_CURRENT=0; REQUIRE_CLEAN=0; FETCH=1; IMAGES=(); TREE_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --require-current) REQUIRE_CURRENT=1 ;;
@@ -54,7 +61,10 @@ while [ $# -gt 0 ]; do
     --image)
       case "${2:-}" in ''|-*) echo "tree-stamp: --image needs a tag" >&2; exit 64 ;; esac
       IMAGES+=("$2"); shift ;;
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --tree)
+      case "${2:-}" in ''|-*) echo "tree-stamp: --tree needs a directory" >&2; exit 64 ;; esac
+      TREE_ARG="$2"; shift ;;
+    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "tree-stamp: unknown argument $1" >&2; exit 64 ;;
   esac
   shift
@@ -68,11 +78,24 @@ is_sha() { case "$1" in ''|*[!0-9a-f]*) return 1 ;; esac; [ "${#1}" -ge 40 ]; }
 HEAD12=UNKNOWN; HEAD_FULL=""; BRANCH=UNKNOWN; ORIGIN=UNKNOWN; BEHIND='?'; AHEAD='?'; DIRTY='?'
 if [ "$FETCH" = 1 ]; then FETCHED=FAILED; else FETCHED=SKIPPED; fi
 FETCH_ERR=""
-TOP="$(git rev-parse --show-toplevel 2>/dev/null)"
+NOT_TREE="not inside a git work tree"; TOP=""; PREFIX=""
+if [ -n "$TREE_ARG" ] && ! { [ -d "$TREE_ARG" ] && cd "$TREE_ARG" 2>/dev/null; }; then
+  NOT_TREE="$TREE_ARG is not a directory"
+else
+  # Root and prefix in one call: the prefix is empty exactly when the current directory IS the root.
+  rt="$(git rev-parse --show-toplevel --show-prefix 2>/dev/null)"
+  TOP="${rt%%$'\n'*}"
+  case "$rt" in *$'\n'*) PREFIX="${rt#*$'\n'}" ;; esac
+  if [ -n "$TREE_ARG" ] && [ -n "$TOP" ] && [ -n "$PREFIX" ]; then
+    NOT_TREE="$(pwd) is inside the git work tree $TOP but is not its root"; TOP=""
+  fi
+fi
+TREE_OK=0
 if [ -n "$TOP" ] && [ -d "$TOP" ]; then
+  TREE_OK=1
   g() { git --no-optional-locks -C "$TOP" "$@"; }
   # One call gives the head, the branch and every changed or untracked path.
-  if st="$(g status --porcelain=v2 --branch 2>/dev/null)"; then
+  if st="$(g status --porcelain=v2 --branch --untracked-files=normal 2>/dev/null)"; then
     case "$st" in
       *'# branch.oid '*) o="${st#*'# branch.oid '}"; o="${o%%$'\n'*}"; is_sha "$o" && { HEAD_FULL="$o"; HEAD12="${o:0:12}"; } ;;
     esac
@@ -109,7 +132,8 @@ if [ -n "$TOP" ] && [ -d "$TOP" ]; then
       fi ;;
   esac
 else
-  TOP="$(pwd)"; FETCH_ERR="not inside a git work tree"
+  if [ -n "$TREE_ARG" ] && [ -d "$TREE_ARG" ]; then TOP="$(pwd)"; elif [ -n "$TREE_ARG" ]; then TOP="$TREE_ARG"; else TOP="$(pwd)"; fi
+  FETCH_ERR="$NOT_TREE"
 fi
 echo "TREE-STAMP path=$(tidy "$TOP") head=$HEAD12 branch=$(tidy "$BRANCH") origin_main=$ORIGIN behind=$BEHIND ahead=$AHEAD dirty=$DIRTY fetched=$FETCHED"
 
@@ -162,6 +186,8 @@ rc=0
 if [ "$REQUIRE_CURRENT" = 1 ]; then
   if [ "$FETCHED" = SKIPPED ]; then
     echo "STALE: --no-fetch with --require-current proves nothing; drop --no-fetch" >&2; rc=3
+  elif [ "$TREE_OK" = 0 ]; then
+    echo "STALE: no git work tree to stamp (${FETCH_ERR%%$'\n'*}); cannot say whether this tree is current" >&2; rc=3
   elif [ "$FETCHED" = FAILED ]; then
     echo "STALE: could not fetch origin/main (${FETCH_ERR%%$'\n'*}); cannot say whether this tree is current" >&2; rc=3
   elif [ "$ORIGIN" = UNKNOWN ]; then

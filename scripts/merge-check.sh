@@ -123,14 +123,16 @@ fi
 # The decision is made from the PARSED stamp line, not from the stamp's exit status alone:
 # a stamp script that is missing, empty, garbled or `exit 0` is STALE, not "fine". A key is
 # read only from a whole token that starts with `key=` and occurs once, so a worktree path
-# that happens to contain `behind=9` cannot be mistaken for the field.
+# that happens to contain `behind=9` cannot be mistaken for the field. `--tree "$REPO"` makes
+# the stamp this tree's or nothing: a copy of the scripts sitting inside ANOTHER repository
+# (not its root) is UNKNOWN, never the parent's stamp.
 #   STALE = stamp exit not 0/4, or head is not a hex sha, or behind is not the integer 0,
 #           or fetched is not a UTC timestamp (FAILED / SKIPPED / missing).
 #   DIRTY = dirty is not the integer 0, or the stamp exited 4.
 # Partial runs (--quick, --only) never print a pass, and a dirty tree is the normal state of
 # a fast mid-work run, so they print the stamp and a NOTE and are not refused.
 FULL=1; if [ -n "$ONLY" ] || [ "$QUICK" = 1 ]; then FULL=0; fi
-STAMP_ARGS=(--require-current --require-clean)
+STAMP_ARGS=(--require-current --require-clean --tree "$REPO")  # --tree: this root, or nothing
 [ "${MERGE_CHECK_STAMP_NO_FETCH:-0}" = 1 ] && STAMP_ARGS+=(--no-fetch)
 if [ -f scripts/tree-stamp.sh ]; then
   STAMP_OUT="$(bash scripts/tree-stamp.sh "${STAMP_ARGS[@]}" 2>&1)"
