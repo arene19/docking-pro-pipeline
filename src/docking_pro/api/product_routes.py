@@ -39,6 +39,7 @@ Rules this module keeps:
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -530,8 +531,8 @@ def _post_json(
 
     The answer matters because the report endpoint allocates the customer's
     ticket number and returns it. It is ``None`` whenever we cannot trust it —
-    not JSON, not an object, or too big — so a caller never has to tell a
-    malformed answer from an absent one.
+    not JSON, not an object, too big, or cut short — so a caller never has to
+    tell a malformed answer from an absent one.
     """
     body = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
@@ -542,7 +543,13 @@ def _post_json(
     )
     with urllib.request.urlopen(request, timeout=timeout_s) as resp:  # noqa: S310 - http(s) only
         status = int(resp.status)
-        raw = resp.read(MAX_RESPONSE_BYTES + 1)
+        try:
+            raw = resp.read(MAX_RESPONSE_BYTES + 1)
+        except http.client.IncompleteRead:
+            # The endpoint took the post and answered 2xx; only its body was cut
+            # short. Same as a body we cannot parse: delivered, no answer. It is
+            # not an OSError, so left alone it would reach the caller as a 500.
+            return status, None
     if len(raw) > MAX_RESPONSE_BYTES:
         return status, None
     try:
