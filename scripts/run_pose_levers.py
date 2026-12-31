@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Run one pose-accuracy lever arm, or score the arms already run.
 
-Every arm runs on the **tuning** subset of ``casf2013_pose_v1`` and nothing
-else; the harness refuses a held-out id rather than warning about it.
+Every arm runs on the **tuning** subset of ``casf2013_pose_v1``; the harness
+refuses a held-out id rather than warning about it.  The one exception is the
+benchmark itself, ``dock --subset held-out``, which needs an explicit
+authorisation token and can run only while the split still records the
+held-out half as ``UNMEASURED`` - afterwards that gate is shut for good.
 
 Like ``scripts/run_validation_benchmark.py``, this points ``DOCKING_PRO_ROOT``
 at an isolated workspace so a lever run never touches a user's projects.
@@ -51,7 +54,26 @@ def cmd_dock(args: argparse.Namespace) -> int:
     from docking_pro.validation.pose_levers import atomic_write_text, load_split, run_arm
 
     split = load_split()
-    pdb_ids = [p.upper() for p in split["tuning"]]
+    if args.subset == "held-out":
+        # The held-out subset is the benchmark, and it gets exactly one run.
+        # --limit and --only are refused rather than honoured: a partial run
+        # spends the set's independence as finally as a whole one does, and
+        # "just the first five, to check the harness" is the most plausible
+        # way this gets spent by accident. Check the harness on tuning.
+        if not args.held_out_authorisation:
+            print("The held-out subset needs --held-out-authorisation: it is "
+                  "the owner's one authorised benchmark run, not an arm.",
+                  file=sys.stderr)
+            return 2
+        if args.limit or args.only:
+            print("--limit and --only are refused on the held-out subset: a "
+                  "partial run spends its independence as finally as a whole "
+                  "one. Exercise the harness on --subset tuning.",
+                  file=sys.stderr)
+            return 2
+        pdb_ids = [p.upper() for p in split["held_out"]]
+    else:
+        pdb_ids = [p.upper() for p in split["tuning"]]
     if args.limit:
         pdb_ids = pdb_ids[: args.limit]
     if args.only:
@@ -89,6 +111,7 @@ def cmd_dock(args: argparse.Namespace) -> int:
         progress=lambda message: print(message, flush=True),
         checkpoint_path=path,
         fail_fast=not args.no_fail_fast,
+        held_out_authorisation=args.held_out_authorisation or None,
     )
     atomic_write_text(path, json.dumps(payload, indent=1) + "\n")
     print(f"\nwrote {path}")
@@ -216,6 +239,14 @@ def main() -> int:
     dock = sub.add_parser("dock", parents=[common],
                           help="Dock the tuning subset once and keep every pose")
     dock.add_argument("--arm", required=True)
+    dock.add_argument("--subset", default="tuning", choices=["tuning", "held-out"],
+                      help="Which half of the split to dock. held-out is the "
+                           "benchmark itself and runs once, ever.")
+    dock.add_argument("--held-out-authorisation", default=None,
+                      help="Required for --subset held-out: the owner's "
+                           "authorisation token for the single benchmark run, "
+                           "recorded in the arm file and afterwards in the "
+                           "split's held_out_status.")
     dock.add_argument("--padding", type=float, default=6.0)
     dock.add_argument("--box-offset", type=float, default=0.0,
                       help="Displace the box centre off the co-crystal ligand, in A")

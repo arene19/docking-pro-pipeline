@@ -1,0 +1,2727 @@
+{
+ "arm": "heldout58",
+ "set": "casf2013_pose_v1",
+ "subset": "held_out",
+ "complete": true,
+ "n_done": 58,
+ "settings": {
+  "padding_angstrom": 6.0,
+  "box_offset_angstrom": 0.0,
+  "box_offset_axis": "x",
+  "force_cubic_size": null,
+  "docking_params": {
+   "docking_mode": "standard",
+   "exhaustiveness": 16,
+   "num_modes": 9,
+   "energy_range": 3.0,
+   "min_rmsd": 1.0,
+   "num_conformers": 20,
+   "random_seed": 42,
+   "n_cpu": null,
+   "dock_timeout_s": 900,
+   "scoring_engine": "vina",
+   "cnn_scoring": "rescore",
+   "cnn_model": "default"
+  },
+  "receptor_prep_overrides": {},
+  "workflow_overrides": {},
+  "default_workflow": {
+   "results_policy": "additive",
+   "physiological_protonation": true,
+   "physiological_ph": 7.4,
+   "prep_waters": "remove",
+   "prep_ions": "remove",
+   "prep_cofactors": "remove",
+   "prep_rebuild_missing_loops": true,
+   "prep_complete_side_chains": true,
+   "max_protonation_states": 2,
+   "protonation_dominant_only": false,
+   "tautomer_enum": false,
+   "max_tautomers": 3,
+   "stereo_enum": false,
+   "max_stereoisomers": 8,
+   "stereo_only_undefined": true,
+   "cloud_backend": "local",
+   "pre_dock_filter_pains": true,
+   "pre_dock_filter_sa": true,
+   "pre_dock_max_sa": 6.0,
+   "required_hbond_residues": [],
+   "post_dock_enforce_hbond": false,
+   "allow_flexible_rigid_fallback": false,
+   "run_enable_flexible": true,
+   "run_enable_plip": false,
+   "run_force_reprotonation": false,
+   "run_report_current_only": true
+  },
+  "success_rmsd_angstrom": 2.0
+ },
+ "cost": {
+  "dock_seconds_total": 2023.4,
+  "dock_seconds_median_per_complex": 22.5,
+  "rescore_seconds_total": 115.9,
+  "validity_seconds_total": 110.9,
+  "wall_clock_seconds": 2138.4,
+  "monotonic_seconds": 2138.5,
+  "median_poses_per_complex": 9
+ },
+ "policies": {
+  "vina_top": {
+   "policy": "vina_top",
+   "n_complexes": 58,
+   "n_evaluated": 53,
+   "n_protein_systems": 58,
+   "n_pass": 34,
+   "success_rate_pct": 64.2,
+   "median_rmsd_angstrom": 1.39,
+   "mean_rmsd_angstrom": 2.76,
+   "best_rmsd_angstrom": 0.27,
+   "worst_rmsd_angstrom": 11.32,
+   "n_errors": 5,
+   "errors": [
+    "1IGJ",
+    "2IWX",
+    "2XYS",
+    "3GNW",
+    "3SU3"
+   ],
+   "n_no_ligand": 0,
+   "no_ligand": [],
+   "per_complex": [
+    {
+     "pdb_id": "1IGJ",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "CCD chemistry for DGX does not match the crystal residue (atom count / bond assignment failed). Refusing PDB bond-guessing because it saturates aromatic rings."
+    },
+    {
+     "pdb_id": "1KEL",
+     "rmsd_angstrom": 1.388,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1LBK",
+     "rmsd_angstrom": 8.217,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "1O5B",
+     "rmsd_angstrom": 0.425,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1R5Y",
+     "rmsd_angstrom": 0.27,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1VSO",
+     "rmsd_angstrom": 1.674,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1Z95",
+     "rmsd_angstrom": 0.632,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2D3U",
+     "rmsd_angstrom": 0.401,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2HB1",
+     "rmsd_angstrom": 0.929,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2IWX",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2J78",
+     "rmsd_angstrom": 9.196,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2JDU",
+     "rmsd_angstrom": 0.371,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2PCP",
+     "rmsd_angstrom": 4.179,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2QFT",
+     "rmsd_angstrom": 0.356,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2V7A",
+     "rmsd_angstrom": 2.253,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2VOT",
+     "rmsd_angstrom": 3.629,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2VVN",
+     "rmsd_angstrom": 0.701,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2WTV",
+     "rmsd_angstrom": 0.607,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X0Y",
+     "rmsd_angstrom": 0.571,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X97",
+     "rmsd_angstrom": 11.324,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XY9",
+     "rmsd_angstrom": 9.189,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XYS",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2Y5H",
+     "rmsd_angstrom": 2.337,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2ZXD",
+     "rmsd_angstrom": 0.457,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ACW",
+     "rmsd_angstrom": 1.215,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3AO4",
+     "rmsd_angstrom": 0.478,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3BFU",
+     "rmsd_angstrom": 2.341,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3CJ2",
+     "rmsd_angstrom": 1.681,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3CYX",
+     "rmsd_angstrom": 0.633,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DD0",
+     "rmsd_angstrom": 0.573,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DXG",
+     "rmsd_angstrom": 5.085,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3EBP",
+     "rmsd_angstrom": 0.598,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3F17",
+     "rmsd_angstrom": 3.815,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3F3E",
+     "rmsd_angstrom": 10.247,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3FV1",
+     "rmsd_angstrom": 0.4,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3G0W",
+     "rmsd_angstrom": 0.48,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3GNW",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3HUC",
+     "rmsd_angstrom": 1.354,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3IVG",
+     "rmsd_angstrom": 1.516,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3K5V",
+     "rmsd_angstrom": 0.71,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3KV2",
+     "rmsd_angstrom": 1.388,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3L4U",
+     "rmsd_angstrom": 8.146,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3MUZ",
+     "rmsd_angstrom": 0.622,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3N86",
+     "rmsd_angstrom": 2.836,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3NOX",
+     "rmsd_angstrom": 1.097,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3NQ3",
+     "rmsd_angstrom": 1.48,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3OWJ",
+     "rmsd_angstrom": 6.735,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3OZT",
+     "rmsd_angstrom": 1.58,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PWW",
+     "rmsd_angstrom": 1.883,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PXF",
+     "rmsd_angstrom": 8.693,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3SU3",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3U9Q",
+     "rmsd_angstrom": 7.46,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3UDH",
+     "rmsd_angstrom": 0.281,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ZSO",
+     "rmsd_angstrom": 2.118,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "4DE1",
+     "rmsd_angstrom": 0.93,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4DES",
+     "rmsd_angstrom": 8.725,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "4DJR",
+     "rmsd_angstrom": 1.095,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4GQQ",
+     "rmsd_angstrom": 1.242,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    }
+   ],
+   "success_rate_ci95_wilson_pct": [
+    50.7,
+    75.7
+   ],
+   "success_rate_ci95_clopper_pearson_pct": [
+    49.8,
+    76.9
+   ],
+   "success_rate_ci95_pct": [
+    49.8,
+    76.9
+   ],
+   "success_rate_ci95_estimator": "Clopper-Pearson"
+  },
+  "vinardo_top": {
+   "policy": "vinardo_top",
+   "n_complexes": 58,
+   "n_evaluated": 53,
+   "n_protein_systems": 58,
+   "n_pass": 31,
+   "success_rate_pct": 58.5,
+   "median_rmsd_angstrom": 1.3,
+   "mean_rmsd_angstrom": 2.84,
+   "best_rmsd_angstrom": 0.27,
+   "worst_rmsd_angstrom": 10.25,
+   "n_errors": 5,
+   "errors": [
+    "1IGJ",
+    "2IWX",
+    "2XYS",
+    "3GNW",
+    "3SU3"
+   ],
+   "n_no_ligand": 0,
+   "no_ligand": [],
+   "per_complex": [
+    {
+     "pdb_id": "1IGJ",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "CCD chemistry for DGX does not match the crystal residue (atom count / bond assignment failed). Refusing PDB bond-guessing because it saturates aromatic rings."
+    },
+    {
+     "pdb_id": "1KEL",
+     "rmsd_angstrom": 1.388,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1LBK",
+     "rmsd_angstrom": 8.217,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "1O5B",
+     "rmsd_angstrom": 0.425,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1R5Y",
+     "rmsd_angstrom": 0.27,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1VSO",
+     "rmsd_angstrom": 1.674,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1Z95",
+     "rmsd_angstrom": 0.632,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2D3U",
+     "rmsd_angstrom": 0.401,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2HB1",
+     "rmsd_angstrom": 4.212,
+     "mode_index": 3,
+     "success": false,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2IWX",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2J78",
+     "rmsd_angstrom": 9.277,
+     "mode_index": 3,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2JDU",
+     "rmsd_angstrom": 0.371,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2PCP",
+     "rmsd_angstrom": 4.179,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2QFT",
+     "rmsd_angstrom": 0.356,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2V7A",
+     "rmsd_angstrom": 2.253,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2VOT",
+     "rmsd_angstrom": 2.647,
+     "mode_index": 2,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2VVN",
+     "rmsd_angstrom": 0.701,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2WTV",
+     "rmsd_angstrom": 0.607,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X0Y",
+     "rmsd_angstrom": 0.571,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X97",
+     "rmsd_angstrom": 6.809,
+     "mode_index": 8,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XY9",
+     "rmsd_angstrom": 9.564,
+     "mode_index": 2,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XYS",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2Y5H",
+     "rmsd_angstrom": 2.337,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2ZXD",
+     "rmsd_angstrom": 0.457,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ACW",
+     "rmsd_angstrom": 1.215,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3AO4",
+     "rmsd_angstrom": 0.478,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3BFU",
+     "rmsd_angstrom": 0.456,
+     "mode_index": 2,
+     "success": true,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3CJ2",
+     "rmsd_angstrom": 5.645,
+     "mode_index": 2,
+     "success": false,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3CYX",
+     "rmsd_angstrom": 0.633,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DD0",
+     "rmsd_angstrom": 0.573,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DXG",
+     "rmsd_angstrom": 2.897,
+     "mode_index": 2,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3EBP",
+     "rmsd_angstrom": 0.598,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3F17",
+     "rmsd_angstrom": 2.338,
+     "mode_index": 3,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3F3E",
+     "rmsd_angstrom": 10.247,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3FV1",
+     "rmsd_angstrom": 0.4,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3G0W",
+     "rmsd_angstrom": 0.48,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3GNW",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3HUC",
+     "rmsd_angstrom": 5.962,
+     "mode_index": 4,
+     "success": false,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3IVG",
+     "rmsd_angstrom": 1.516,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3K5V",
+     "rmsd_angstrom": 0.71,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3KV2",
+     "rmsd_angstrom": 2.443,
+     "mode_index": 2,
+     "success": false,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3L4U",
+     "rmsd_angstrom": 1.304,
+     "mode_index": 2,
+     "success": true,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3MUZ",
+     "rmsd_angstrom": 0.622,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3N86",
+     "rmsd_angstrom": 2.836,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3NOX",
+     "rmsd_angstrom": 1.097,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3NQ3",
+     "rmsd_angstrom": 1.143,
+     "mode_index": 4,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3OWJ",
+     "rmsd_angstrom": 5.643,
+     "mode_index": 5,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3OZT",
+     "rmsd_angstrom": 9.868,
+     "mode_index": 4,
+     "success": false,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PWW",
+     "rmsd_angstrom": 1.883,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PXF",
+     "rmsd_angstrom": 8.693,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3SU3",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3U9Q",
+     "rmsd_angstrom": 1.18,
+     "mode_index": 2,
+     "success": true,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3UDH",
+     "rmsd_angstrom": 0.281,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ZSO",
+     "rmsd_angstrom": 4.953,
+     "mode_index": 9,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "4DE1",
+     "rmsd_angstrom": 0.93,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4DES",
+     "rmsd_angstrom": 8.725,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "4DJR",
+     "rmsd_angstrom": 1.095,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4GQQ",
+     "rmsd_angstrom": 6.461,
+     "mode_index": 3,
+     "success": false,
+     "status": "pass"
+    }
+   ],
+   "success_rate_ci95_wilson_pct": [
+    45.1,
+    70.7
+   ],
+   "success_rate_ci95_clopper_pearson_pct": [
+    44.1,
+    71.9
+   ],
+   "success_rate_ci95_pct": [
+    44.1,
+    71.9
+   ],
+   "success_rate_ci95_estimator": "Clopper-Pearson"
+  },
+  "consensus": {
+   "policy": "consensus",
+   "n_complexes": 58,
+   "n_evaluated": 53,
+   "n_protein_systems": 58,
+   "n_pass": 33,
+   "success_rate_pct": 62.3,
+   "median_rmsd_angstrom": 1.39,
+   "mean_rmsd_angstrom": 2.87,
+   "best_rmsd_angstrom": 0.27,
+   "worst_rmsd_angstrom": 11.32,
+   "n_errors": 5,
+   "errors": [
+    "1IGJ",
+    "2IWX",
+    "2XYS",
+    "3GNW",
+    "3SU3"
+   ],
+   "n_no_ligand": 0,
+   "no_ligand": [],
+   "per_complex": [
+    {
+     "pdb_id": "1IGJ",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "CCD chemistry for DGX does not match the crystal residue (atom count / bond assignment failed). Refusing PDB bond-guessing because it saturates aromatic rings."
+    },
+    {
+     "pdb_id": "1KEL",
+     "rmsd_angstrom": 1.388,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1LBK",
+     "rmsd_angstrom": 8.217,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "1O5B",
+     "rmsd_angstrom": 0.425,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1R5Y",
+     "rmsd_angstrom": 0.27,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1VSO",
+     "rmsd_angstrom": 1.674,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1Z95",
+     "rmsd_angstrom": 0.632,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2D3U",
+     "rmsd_angstrom": 0.401,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2HB1",
+     "rmsd_angstrom": 0.929,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2IWX",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2J78",
+     "rmsd_angstrom": 9.277,
+     "mode_index": 3,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2JDU",
+     "rmsd_angstrom": 0.371,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2PCP",
+     "rmsd_angstrom": 4.179,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2QFT",
+     "rmsd_angstrom": 0.356,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2V7A",
+     "rmsd_angstrom": 2.253,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2VOT",
+     "rmsd_angstrom": 2.647,
+     "mode_index": 2,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2VVN",
+     "rmsd_angstrom": 0.701,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2WTV",
+     "rmsd_angstrom": 0.607,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X0Y",
+     "rmsd_angstrom": 0.571,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X97",
+     "rmsd_angstrom": 11.324,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XY9",
+     "rmsd_angstrom": 9.564,
+     "mode_index": 2,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XYS",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2Y5H",
+     "rmsd_angstrom": 2.337,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2ZXD",
+     "rmsd_angstrom": 0.457,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ACW",
+     "rmsd_angstrom": 1.215,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3AO4",
+     "rmsd_angstrom": 0.478,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3BFU",
+     "rmsd_angstrom": 2.341,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3CJ2",
+     "rmsd_angstrom": 1.681,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3CYX",
+     "rmsd_angstrom": 0.633,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DD0",
+     "rmsd_angstrom": 0.573,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DXG",
+     "rmsd_angstrom": 5.085,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3EBP",
+     "rmsd_angstrom": 0.598,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3F17",
+     "rmsd_angstrom": 2.509,
+     "mode_index": 2,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3F3E",
+     "rmsd_angstrom": 10.247,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3FV1",
+     "rmsd_angstrom": 0.4,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3G0W",
+     "rmsd_angstrom": 0.48,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3GNW",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3HUC",
+     "rmsd_angstrom": 1.354,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3IVG",
+     "rmsd_angstrom": 1.516,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3K5V",
+     "rmsd_angstrom": 0.71,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3KV2",
+     "rmsd_angstrom": 1.388,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3L4U",
+     "rmsd_angstrom": 8.146,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3MUZ",
+     "rmsd_angstrom": 0.622,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3N86",
+     "rmsd_angstrom": 2.836,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3NOX",
+     "rmsd_angstrom": 1.097,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3NQ3",
+     "rmsd_angstrom": 1.48,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3OWJ",
+     "rmsd_angstrom": 5.532,
+     "mode_index": 4,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3OZT",
+     "rmsd_angstrom": 10.343,
+     "mode_index": 2,
+     "success": false,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PWW",
+     "rmsd_angstrom": 1.883,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PXF",
+     "rmsd_angstrom": 8.693,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3SU3",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3U9Q",
+     "rmsd_angstrom": 7.46,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3UDH",
+     "rmsd_angstrom": 0.281,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ZSO",
+     "rmsd_angstrom": 2.118,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "4DE1",
+     "rmsd_angstrom": 0.93,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4DES",
+     "rmsd_angstrom": 8.725,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "4DJR",
+     "rmsd_angstrom": 1.095,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4GQQ",
+     "rmsd_angstrom": 1.242,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    }
+   ],
+   "success_rate_ci95_wilson_pct": [
+    48.8,
+    74.1
+   ],
+   "success_rate_ci95_clopper_pearson_pct": [
+    47.9,
+    75.2
+   ],
+   "success_rate_ci95_pct": [
+    47.9,
+    75.2
+   ],
+   "success_rate_ci95_estimator": "Clopper-Pearson"
+  },
+  "valid_vina_top": {
+   "policy": "valid_vina_top",
+   "n_complexes": 58,
+   "n_evaluated": 53,
+   "n_protein_systems": 58,
+   "n_pass": 33,
+   "success_rate_pct": 62.3,
+   "median_rmsd_angstrom": 1.39,
+   "mean_rmsd_angstrom": 2.86,
+   "best_rmsd_angstrom": 0.27,
+   "worst_rmsd_angstrom": 11.32,
+   "n_errors": 5,
+   "errors": [
+    "1IGJ",
+    "2IWX",
+    "2XYS",
+    "3GNW",
+    "3SU3"
+   ],
+   "n_no_ligand": 0,
+   "no_ligand": [],
+   "per_complex": [
+    {
+     "pdb_id": "1IGJ",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "CCD chemistry for DGX does not match the crystal residue (atom count / bond assignment failed). Refusing PDB bond-guessing because it saturates aromatic rings."
+    },
+    {
+     "pdb_id": "1KEL",
+     "rmsd_angstrom": 1.388,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1LBK",
+     "rmsd_angstrom": 8.217,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "1O5B",
+     "rmsd_angstrom": 0.425,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1R5Y",
+     "rmsd_angstrom": 0.27,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1VSO",
+     "rmsd_angstrom": 1.674,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1Z95",
+     "rmsd_angstrom": 0.632,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2D3U",
+     "rmsd_angstrom": 0.401,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2HB1",
+     "rmsd_angstrom": 0.929,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2IWX",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2J78",
+     "rmsd_angstrom": 9.196,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2JDU",
+     "rmsd_angstrom": 0.371,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2PCP",
+     "rmsd_angstrom": 4.179,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2QFT",
+     "rmsd_angstrom": 0.356,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2V7A",
+     "rmsd_angstrom": 2.253,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2VOT",
+     "rmsd_angstrom": 3.629,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2VVN",
+     "rmsd_angstrom": 0.701,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2WTV",
+     "rmsd_angstrom": 0.607,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X0Y",
+     "rmsd_angstrom": 0.571,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X97",
+     "rmsd_angstrom": 11.324,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XY9",
+     "rmsd_angstrom": 9.189,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XYS",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2Y5H",
+     "rmsd_angstrom": 2.337,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2ZXD",
+     "rmsd_angstrom": 0.457,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ACW",
+     "rmsd_angstrom": 1.215,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3AO4",
+     "rmsd_angstrom": 0.478,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3BFU",
+     "rmsd_angstrom": 2.341,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3CJ2",
+     "rmsd_angstrom": 1.681,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3CYX",
+     "rmsd_angstrom": 0.633,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DD0",
+     "rmsd_angstrom": 0.573,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DXG",
+     "rmsd_angstrom": 5.085,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3EBP",
+     "rmsd_angstrom": 0.598,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3F17",
+     "rmsd_angstrom": 3.815,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3F3E",
+     "rmsd_angstrom": 10.247,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3FV1",
+     "rmsd_angstrom": 0.4,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3G0W",
+     "rmsd_angstrom": 0.48,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3GNW",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3HUC",
+     "rmsd_angstrom": 1.354,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3IVG",
+     "rmsd_angstrom": 1.516,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3K5V",
+     "rmsd_angstrom": 0.71,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3KV2",
+     "rmsd_angstrom": 1.388,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3L4U",
+     "rmsd_angstrom": 8.146,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3MUZ",
+     "rmsd_angstrom": 0.622,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3N86",
+     "rmsd_angstrom": 2.836,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3NOX",
+     "rmsd_angstrom": 1.097,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3NQ3",
+     "rmsd_angstrom": 1.48,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3OWJ",
+     "rmsd_angstrom": 6.735,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3OZT",
+     "rmsd_angstrom": 1.58,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PWW",
+     "rmsd_angstrom": 1.883,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PXF",
+     "rmsd_angstrom": 8.693,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3SU3",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3U9Q",
+     "rmsd_angstrom": 7.46,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3UDH",
+     "rmsd_angstrom": 0.281,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ZSO",
+     "rmsd_angstrom": 2.118,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "4DE1",
+     "rmsd_angstrom": 0.93,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4DES",
+     "rmsd_angstrom": 8.725,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "4DJR",
+     "rmsd_angstrom": 1.095,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4GQQ",
+     "rmsd_angstrom": 6.461,
+     "mode_index": 3,
+     "success": false,
+     "status": "pass"
+    }
+   ],
+   "success_rate_ci95_wilson_pct": [
+    48.8,
+    74.1
+   ],
+   "success_rate_ci95_clopper_pearson_pct": [
+    47.9,
+    75.2
+   ],
+   "success_rate_ci95_pct": [
+    47.9,
+    75.2
+   ],
+   "success_rate_ci95_estimator": "Clopper-Pearson"
+  },
+  "valid_consensus": {
+   "policy": "valid_consensus",
+   "n_complexes": 58,
+   "n_evaluated": 53,
+   "n_protein_systems": 58,
+   "n_pass": 32,
+   "success_rate_pct": 60.4,
+   "median_rmsd_angstrom": 1.39,
+   "mean_rmsd_angstrom": 3.03,
+   "best_rmsd_angstrom": 0.27,
+   "worst_rmsd_angstrom": 12.44,
+   "n_errors": 5,
+   "errors": [
+    "1IGJ",
+    "2IWX",
+    "2XYS",
+    "3GNW",
+    "3SU3"
+   ],
+   "n_no_ligand": 0,
+   "no_ligand": [],
+   "per_complex": [
+    {
+     "pdb_id": "1IGJ",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "CCD chemistry for DGX does not match the crystal residue (atom count / bond assignment failed). Refusing PDB bond-guessing because it saturates aromatic rings."
+    },
+    {
+     "pdb_id": "1KEL",
+     "rmsd_angstrom": 1.388,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1LBK",
+     "rmsd_angstrom": 8.217,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "1O5B",
+     "rmsd_angstrom": 0.425,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1R5Y",
+     "rmsd_angstrom": 0.27,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1VSO",
+     "rmsd_angstrom": 1.674,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1Z95",
+     "rmsd_angstrom": 0.632,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2D3U",
+     "rmsd_angstrom": 0.401,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2HB1",
+     "rmsd_angstrom": 0.929,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2IWX",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2J78",
+     "rmsd_angstrom": 9.277,
+     "mode_index": 3,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2JDU",
+     "rmsd_angstrom": 0.371,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2PCP",
+     "rmsd_angstrom": 4.179,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2QFT",
+     "rmsd_angstrom": 0.356,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2V7A",
+     "rmsd_angstrom": 2.253,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2VOT",
+     "rmsd_angstrom": 2.647,
+     "mode_index": 2,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2VVN",
+     "rmsd_angstrom": 0.701,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2WTV",
+     "rmsd_angstrom": 0.607,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X0Y",
+     "rmsd_angstrom": 0.571,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X97",
+     "rmsd_angstrom": 11.324,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XY9",
+     "rmsd_angstrom": 12.435,
+     "mode_index": 3,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XYS",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2Y5H",
+     "rmsd_angstrom": 2.337,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2ZXD",
+     "rmsd_angstrom": 0.457,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ACW",
+     "rmsd_angstrom": 1.215,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3AO4",
+     "rmsd_angstrom": 0.478,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3BFU",
+     "rmsd_angstrom": 2.341,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3CJ2",
+     "rmsd_angstrom": 1.681,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3CYX",
+     "rmsd_angstrom": 0.633,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DD0",
+     "rmsd_angstrom": 0.573,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DXG",
+     "rmsd_angstrom": 5.085,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3EBP",
+     "rmsd_angstrom": 0.598,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3F17",
+     "rmsd_angstrom": 2.509,
+     "mode_index": 2,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3F3E",
+     "rmsd_angstrom": 10.247,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3FV1",
+     "rmsd_angstrom": 0.4,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3G0W",
+     "rmsd_angstrom": 0.48,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3GNW",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3HUC",
+     "rmsd_angstrom": 1.354,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3IVG",
+     "rmsd_angstrom": 1.516,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3K5V",
+     "rmsd_angstrom": 0.71,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3KV2",
+     "rmsd_angstrom": 1.388,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3L4U",
+     "rmsd_angstrom": 8.146,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3MUZ",
+     "rmsd_angstrom": 0.622,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3N86",
+     "rmsd_angstrom": 2.836,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3NOX",
+     "rmsd_angstrom": 1.097,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3NQ3",
+     "rmsd_angstrom": 1.48,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3OWJ",
+     "rmsd_angstrom": 5.532,
+     "mode_index": 4,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3OZT",
+     "rmsd_angstrom": 10.343,
+     "mode_index": 2,
+     "success": false,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PWW",
+     "rmsd_angstrom": 1.883,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PXF",
+     "rmsd_angstrom": 8.693,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3SU3",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3U9Q",
+     "rmsd_angstrom": 7.46,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3UDH",
+     "rmsd_angstrom": 0.281,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ZSO",
+     "rmsd_angstrom": 2.118,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "4DE1",
+     "rmsd_angstrom": 0.93,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4DES",
+     "rmsd_angstrom": 8.725,
+     "mode_index": 1,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "4DJR",
+     "rmsd_angstrom": 1.095,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4GQQ",
+     "rmsd_angstrom": 6.461,
+     "mode_index": 3,
+     "success": false,
+     "status": "pass"
+    }
+   ],
+   "success_rate_ci95_wilson_pct": [
+    46.9,
+    72.4
+   ],
+   "success_rate_ci95_clopper_pearson_pct": [
+    46.0,
+    73.5
+   ],
+   "success_rate_ci95_pct": [
+    46.0,
+    73.5
+   ],
+   "success_rate_ci95_estimator": "Clopper-Pearson"
+  },
+  "oracle": {
+   "policy": "oracle",
+   "n_complexes": 58,
+   "n_evaluated": 53,
+   "n_protein_systems": 58,
+   "n_pass": 42,
+   "success_rate_pct": 79.2,
+   "median_rmsd_angstrom": 1.09,
+   "mean_rmsd_angstrom": 1.62,
+   "best_rmsd_angstrom": 0.27,
+   "worst_rmsd_angstrom": 7.59,
+   "n_errors": 5,
+   "errors": [
+    "1IGJ",
+    "2IWX",
+    "2XYS",
+    "3GNW",
+    "3SU3"
+   ],
+   "n_no_ligand": 0,
+   "no_ligand": [],
+   "per_complex": [
+    {
+     "pdb_id": "1IGJ",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "CCD chemistry for DGX does not match the crystal residue (atom count / bond assignment failed). Refusing PDB bond-guessing because it saturates aromatic rings."
+    },
+    {
+     "pdb_id": "1KEL",
+     "rmsd_angstrom": 0.895,
+     "mode_index": 3,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1LBK",
+     "rmsd_angstrom": 5.587,
+     "mode_index": 5,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "1O5B",
+     "rmsd_angstrom": 0.425,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1R5Y",
+     "rmsd_angstrom": 0.27,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1VSO",
+     "rmsd_angstrom": 1.674,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "1Z95",
+     "rmsd_angstrom": 0.632,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2D3U",
+     "rmsd_angstrom": 0.401,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2HB1",
+     "rmsd_angstrom": 0.485,
+     "mode_index": 2,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2IWX",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2J78",
+     "rmsd_angstrom": 4.398,
+     "mode_index": 8,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2JDU",
+     "rmsd_angstrom": 0.371,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2PCP",
+     "rmsd_angstrom": 0.912,
+     "mode_index": 3,
+     "success": true,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2QFT",
+     "rmsd_angstrom": 0.356,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2V7A",
+     "rmsd_angstrom": 2.253,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2VOT",
+     "rmsd_angstrom": 2.371,
+     "mode_index": 4,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2VVN",
+     "rmsd_angstrom": 0.701,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2WTV",
+     "rmsd_angstrom": 0.607,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X0Y",
+     "rmsd_angstrom": 0.571,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "2X97",
+     "rmsd_angstrom": 6.809,
+     "mode_index": 8,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XY9",
+     "rmsd_angstrom": 7.593,
+     "mode_index": 8,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "2XYS",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "2Y5H",
+     "rmsd_angstrom": 2.337,
+     "mode_index": 1,
+     "success": false,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "2ZXD",
+     "rmsd_angstrom": 0.457,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ACW",
+     "rmsd_angstrom": 1.122,
+     "mode_index": 4,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3AO4",
+     "rmsd_angstrom": 0.478,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3BFU",
+     "rmsd_angstrom": 0.456,
+     "mode_index": 2,
+     "success": true,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3CJ2",
+     "rmsd_angstrom": 1.681,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3CYX",
+     "rmsd_angstrom": 0.633,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DD0",
+     "rmsd_angstrom": 0.573,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3DXG",
+     "rmsd_angstrom": 2.897,
+     "mode_index": 2,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3EBP",
+     "rmsd_angstrom": 0.598,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3F17",
+     "rmsd_angstrom": 1.754,
+     "mode_index": 9,
+     "success": true,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3F3E",
+     "rmsd_angstrom": 6.196,
+     "mode_index": 9,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3FV1",
+     "rmsd_angstrom": 0.4,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3G0W",
+     "rmsd_angstrom": 0.48,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3GNW",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3HUC",
+     "rmsd_angstrom": 1.119,
+     "mode_index": 5,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3IVG",
+     "rmsd_angstrom": 1.516,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3K5V",
+     "rmsd_angstrom": 0.71,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3KV2",
+     "rmsd_angstrom": 1.352,
+     "mode_index": 3,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3L4U",
+     "rmsd_angstrom": 1.304,
+     "mode_index": 2,
+     "success": true,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3MUZ",
+     "rmsd_angstrom": 0.622,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3N86",
+     "rmsd_angstrom": 0.985,
+     "mode_index": 2,
+     "success": true,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "3NOX",
+     "rmsd_angstrom": 1.097,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3NQ3",
+     "rmsd_angstrom": 1.143,
+     "mode_index": 4,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3OWJ",
+     "rmsd_angstrom": 0.716,
+     "mode_index": 2,
+     "success": true,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3OZT",
+     "rmsd_angstrom": 1.58,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PWW",
+     "rmsd_angstrom": 1.883,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3PXF",
+     "rmsd_angstrom": 4.634,
+     "mode_index": 5,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3SU3",
+     "rmsd_angstrom": null,
+     "mode_index": null,
+     "status": "error",
+     "detail": "RMSD could not be computed for the redocked pose."
+    },
+    {
+     "pdb_id": "3U9Q",
+     "rmsd_angstrom": 1.18,
+     "mode_index": 2,
+     "success": true,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "3UDH",
+     "rmsd_angstrom": 0.281,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "3ZSO",
+     "rmsd_angstrom": 1.449,
+     "mode_index": 5,
+     "success": true,
+     "status": "marginal"
+    },
+    {
+     "pdb_id": "4DE1",
+     "rmsd_angstrom": 0.765,
+     "mode_index": 2,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4DES",
+     "rmsd_angstrom": 3.673,
+     "mode_index": 7,
+     "success": false,
+     "status": "fail"
+    },
+    {
+     "pdb_id": "4DJR",
+     "rmsd_angstrom": 1.095,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    },
+    {
+     "pdb_id": "4GQQ",
+     "rmsd_angstrom": 1.242,
+     "mode_index": 1,
+     "success": true,
+     "status": "pass"
+    }
+   ],
+   "success_rate_ci95_wilson_pct": [
+    66.5,
+    88.0
+   ],
+   "success_rate_ci95_clopper_pearson_pct": [
+    65.9,
+    89.2
+   ],
+   "success_rate_ci95_pct": [
+    65.9,
+    89.2
+   ],
+   "success_rate_ci95_estimator": "Clopper-Pearson"
+  }
+ }
+}
