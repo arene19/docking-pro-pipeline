@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-30T10:28:19Z",
+  "generated_at": "2026-12-31T07:53:17Z",
   "product": "Arene Docking",
   "product_version": "1.0.4",
   "generated_by": "scripts/publish_validation_results.py",
@@ -10,6 +10,8 @@
     "set": "casf2013_core_subset20",
     "n_complexes": 20,
     "set_breadth": {
+      "known": true,
+      "basis": "recorded in RECEPTOR_UNIPROT in scripts/publish_validation_results.py",
       "n_complexes": 20,
       "n_distinct_receptor_proteins": 14,
       "n_evaluated_complexes": 19,
@@ -37,8 +39,11 @@
           "2GSS"
         ]
       },
+      "one_complex_per_protein_system": false,
       "grouped_by": "UniProt accession of each entry's receptor chain, RCSB entity records",
-      "caveat": "The evaluated complexes are not independent trials: several are the same protein. The success-rate interval assumes independence, so it understates the uncertainty, and the rate describes these proteins, not proteins in general."
+      "counts_cover": "every complex listed in src/docking_pro/validation/benchmark_sets/casf2013_core_subset20.json; a run over a subset of that file evaluates fewer, which is what n_evaluated_complexes counts",
+      "caveat": "The evaluated complexes are not independent trials: several are the same protein. The success-rate interval assumes independence, so it understates the uncertainty, and the rate describes these proteins, not proteins in general.",
+      "seed_sensitivity": null
     },
     "success_criterion": "top-ranked pose RMSD < 2.0 A vs. the crystal pose, symmetry-corrected",
     "protocol": {
@@ -76,7 +81,9 @@
         "n_evaluated": 19,
         "n_pass": 10,
         "success_rate_pct": 52.6,
+        "success_rate_denominator": "n_evaluated",
         "success_rate_ci95_estimator": "Clopper-Pearson",
+        "success_rate_ci95_denominator": "n_evaluated",
         "success_rate_ci95_clopper_pearson_pct": [
           28.9,
           75.6
@@ -85,6 +92,20 @@
           31.7,
           72.7
         ],
+        "headline_denominator": "n_complexes (the size of the set the prose names)",
+        "headline_success_rate_pct": 50.0,
+        "headline_success_rate_ci95_estimator": "Clopper-Pearson",
+        "headline_success_rate_ci95_clopper_pearson_pct": [
+          27.2,
+          72.8
+        ],
+        "excluded_from_evaluation": [
+          {
+            "pdb_id": "1A30",
+            "status": "no_ligand"
+          }
+        ],
+        "excluded_from_evaluation_unaccounted": 0,
         "median_rmsd_angstrom": 1.65,
         "mean_rmsd_angstrom": 2.82,
         "worst_rmsd_angstrom": 7.82,
@@ -338,6 +359,68 @@
     "finding": "Negative on the one target tested: Vinardo ranked worse than Vina, lost the native pose, and the consensus matched Vina without improving on it.",
     "warning": "One target, fourteen ligands, seven hand-picked decoys that are not property-matched. It shows that the two functions differ and roughly how much they agree; it is not an enrichment measurement."
   },
+  "held_out_pose_accuracy": {
+    "measured_on": "2026-12-30",
+    "sealed_as": "MEASURED 2026-12-30 by arm heldout58-2026-12-30 at commit 6152a0321307a585ab994c2151707ae144272e35",
+    "set": "casf2013_pose_v1",
+    "subset": "held_out",
+    "arm": "heldout58",
+    "selection_policy": "vina_top -- the product's shipped default (the top-ranked Vina pose), registered as the headline before the run",
+    "n_complexes": 58,
+    "n_protein_systems": 58,
+    "success_criterion": "top-ranked pose RMSD < 2.0 A vs. the crystal pose, symmetry-corrected",
+    "success_rate_denominator": "n_evaluated",
+    "success_rate_ci95_estimator": "Clopper-Pearson",
+    "success_rate_ci95_denominator": "n_evaluated",
+    "success_rate_ci95_clopper_pearson_pct": [
+      49.8,
+      76.9
+    ],
+    "success_rate_ci95_wilson_pct": [
+      50.7,
+      75.7
+    ],
+    "headline_denominator": "n_complexes (the size of the set the prose names)",
+    "headline_success_rate_pct": 58.6,
+    "headline_success_rate_ci95_estimator": "Clopper-Pearson",
+    "headline_success_rate_ci95_clopper_pearson_pct": [
+      44.9,
+      71.4
+    ],
+    "excluded_from_evaluation": [
+      {
+        "pdb_id": "1IGJ",
+        "status": "errored"
+      },
+      {
+        "pdb_id": "2IWX",
+        "status": "errored"
+      },
+      {
+        "pdb_id": "2XYS",
+        "status": "errored"
+      },
+      {
+        "pdb_id": "3GNW",
+        "status": "errored"
+      },
+      {
+        "pdb_id": "3SU3",
+        "status": "errored"
+      }
+    ],
+    "excluded_from_evaluation_unaccounted": 0,
+    "median_rmsd_angstrom": 1.39,
+    "best_rmsd_angstrom": 0.27,
+    "worst_rmsd_angstrom": 11.32,
+    "governs_release_floors": false,
+    "notes": [
+      "Measured once, on complexes in distinct protein systems, none of which influenced any tuning decision. It will not be measured again: a held-out set measured twice is a tuning set.",
+      "This figure governs NEITHER release floor. Both floors in release_floors.json are measured on casf2013_core_subset20 -- a different, smaller set -- and both are currently unmet by a deliberate owner decision, not by this result.",
+      "Every OTHER pose-accuracy figure this product publishes was measured on complexes the code was tuned against."
+    ],
+    "results_dir": "docs/validation/2026-12-30-heldout-58"
+  },
   "unmeasured": [
     {
       "what": "GNINA accuracy (docking power or screening power)",
@@ -367,6 +450,10 @@
     "An entry whose value is null is unmeasured, not zero and not pending.",
     "Quote a success rate with its 95 % Clopper-Pearson interval, and name the estimator.",
     "A redocking success rate describes the proteins in its set (see set_breadth), not proteins in general.",
+    "A rate goes out with the denominator it was computed over: success_rate_pct is over n_evaluated, headline_success_rate_pct is over the set size. A sentence that names the SET (\"X % on the held-out 58\") must quote the headline figure; one that names its own denominator (\"10 of 19\") may quote the evaluated one.",
+    "The caveat on a rate is the set_breadth.caveat of the set it was measured on. It is derived from that set, so do not carry one set's caveat to another.",
+    "set_breadth.known false means the breadth is UNKNOWN for that set, not that the set has no repeated proteins.",
+    "Every pose-accuracy figure here was measured on complexes the code was tuned against; see the held-out entry under unmeasured.",
     "vinardo_consensus is a one-target probe, not a benchmark; make no enrichment claim from it."
   ]
 }

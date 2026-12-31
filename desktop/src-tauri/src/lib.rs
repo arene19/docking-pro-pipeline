@@ -1874,7 +1874,9 @@ fn preflight_ports(install_root: &Path, api_required: bool) -> Result<(), String
         "\n\nDev: run ./stop-desktop.sh or docker compose down in the install folder.\n\
          On Windows, re-run scripts\\link-desktop-to-wsl.ps1 to stop an old AppData stack."
     } else {
-        "\n\nRun ./stop-desktop.sh or docker compose down in the install folder."
+        "\n\nWindows: quit Arene Docking and choose \"Stop services\", or run\n\
+         docker compose -f docker-compose.customer.yml stop in the install folder.\n\
+         Linux/macOS: ./stop-desktop.sh in the install folder."
     };
     Err(format!(
         "{}\n\nAnother Arene Docking stack or another application may be using these ports.\
