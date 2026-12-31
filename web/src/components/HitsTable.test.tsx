@@ -24,11 +24,11 @@ const ROWS = [
   { Ligand_ID: "small", Target: "T", [SCORE_COLUMN]: -7.2, Heavy_Atom_Count: 12, [LIGAND_EFFICIENCY_COLUMN]: 0.6 },
 ];
 
-function Harness() {
+function Harness({ rows = ROWS }: { rows?: Record<string, unknown>[] }) {
   const [sort, setSort] = useState<HitSort | null>(null);
   return (
     <HitsTable
-      rows={ROWS}
+      rows={rows}
       columns={COLUMNS}
       sort={sort}
       onSortChange={setSort}
@@ -123,6 +123,61 @@ describe("HitsTable", () => {
       />,
     );
     expect(screen.getByText("No rows match the current filters.")).toBeInTheDocument();
+  });
+});
+
+/**
+ * On a GNINA run ranked on the CNN affinity the docking score column holds a
+ * predicted pK, where HIGHER is better. The header's first click used to sort
+ * it ascending, worst compound first. Rows arrive in the API's own order, best
+ * first, which is what a customer sees before touching the header.
+ */
+describe("HitsTable on a run ranked on GNINA's CNN affinity", () => {
+  const pk = (id: string, value: number) => ({
+    Ligand_ID: id,
+    Target: "T",
+    Scoring_Engine: "gnina",
+    [SCORE_COLUMN]: value,
+    CNN_Affinity_pK: value,
+  });
+  const GNINA_ROWS = [pk("strong", 9.1), pk("medium", 7.8), pk("weak", 6.5)];
+
+  it("sorts the highest pK first on the first click, reverses on the second, restores on the third", async () => {
+    const user = userEvent.setup();
+    render(<Harness rows={GNINA_ROWS} />);
+    expect(ligandOrder()).toEqual(["strong", "medium", "weak"]);
+
+    await user.click(screen.getByRole("button", { name: /Docking score/ }));
+    expect(ligandOrder()).toEqual(["strong", "medium", "weak"]);
+    expect(screen.getByRole("columnheader", { name: /Docking score/ })).toHaveAttribute(
+      "aria-sort",
+      "descending",
+    );
+
+    // Reversed, not cleared. This is the step that fails if `nextSort` decides
+    // reverse-or-clear against `bestFirstDirection(column)` without the rows:
+    // that answer is the Vina one ("asc"), the sort in force is "desc", and the
+    // click wipes the sort instead of flipping it.
+    await user.click(screen.getByRole("button", { name: /Docking score/ }));
+    expect(ligandOrder()).toEqual(["weak", "medium", "strong"]);
+    expect(screen.getByRole("columnheader", { name: /Docking score/ })).toHaveAttribute(
+      "aria-sort",
+      "ascending",
+    );
+
+    await user.click(screen.getByRole("button", { name: /Docking score/ }));
+    expect(ligandOrder()).toEqual(["strong", "medium", "weak"]);
+    expect(screen.getByRole("columnheader", { name: /Docking score/ })).toHaveAttribute(
+      "aria-sort",
+      "none",
+    );
+  });
+
+  it("opens on the best pK even when the API sent the rows the other way round", async () => {
+    const user = userEvent.setup();
+    render(<Harness rows={[pk("weak", 6.5), pk("strong", 9.1)]} />);
+    await user.click(screen.getByRole("button", { name: /Docking score/ }));
+    expect(ligandOrder()).toEqual(["strong", "weak"]);
   });
 });
 

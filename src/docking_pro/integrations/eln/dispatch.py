@@ -170,14 +170,17 @@ def maybe_push_eln_hits(
                 logger.warning("ELN connector %r push failed for run %s: %s", key, run_id, exc)
                 result = ElnPushResult(ok=False, error=str(exc))
             results.append(result)
-            _maybe_audit_eln_push(
-                key, run_id, station_id, result, user_id=user_id, user_source=user_source
-            )
+            # Stamp BEFORE auditing. Under DOCKING_PRO_AUDIT_STRICT=1 the audit call
+            # raises when the audit store is down; the push has already happened by
+            # then, so its record (and external id) must not depend on the audit write.
             _stamp_eln_push(
                 manifest_path,
                 key,
                 result,
                 ligand_count=len(payload.ligands),
+            )
+            _maybe_audit_eln_push(
+                key, run_id, station_id, result, user_id=user_id, user_source=user_source
             )
 
         return results

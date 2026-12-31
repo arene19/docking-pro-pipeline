@@ -121,7 +121,23 @@ def _seed_station_artifacts(station_id: str, tmp_path: Path) -> Path:
 #: What a PLIP call returns when it profiled something. ``run_plip_analysis``
 #: returns ``dict | None``; ``None`` is what an install without the PLIP package
 #: gets, which is every install that is not the Docker image.
-PLIP_RESULT = {"Ligand": "lig_a", "Interaction_Score": 3.0}
+#:
+#: ``PLIP_Status: "ok"`` is part of the real success shape -- ``analysis.py``
+#: sets it on every ``interaction_data`` it returns -- and it is spelled out
+#: here because the orchestrator now reads it. Without it this fixture modelled
+#: only half of the return and a run whose every pose FAILED was indistinguishable
+#: from one that profiled (#156).
+PLIP_RESULT = {"Ligand": "lig_a", "Interaction_Score": 3.0, "PLIP_Status": "ok"}
+
+#: What that same call returns when PLIP is installed and the pose errors: the
+#: worker catches it, writes this row, returns it and exits 0, so the
+#: orchestrator sees a non-None dict for a pose with no contacts.
+PLIP_FAILURE = {
+    "Ligand": "lig_a",
+    "PLIP_Status": "failed",
+    "PLIP_Error": "boom",
+    "Interaction_Score": 0.0,
+}
 
 
 def _run(
@@ -253,6 +269,54 @@ def test_a_pro_run_without_plip_installed_records_that_nothing_was_profiled(
     assert manifest["workflow"]["plip_profiled"] is False
     # The request is still recorded, so the clause can tell this from "nobody asked".
     assert manifest["workflow"]["plip_requested"] is True
+
+    from docking_pro.export.methods_export import build_methods_paragraph
+
+    text = build_methods_paragraph(None, run_id=run_id)
+    assert PLIP_CLAIM not in text
+    assert PLIP_DID_NOT_RUN in text
+
+
+def test_a_pro_run_whose_plip_poses_all_failed_records_that_nothing_was_profiled(
+    pro_station,
+) -> None:
+    """#156: PLIP installed, every pose errored, and the run still claimed it.
+
+    ``run_plip_analysis`` returns None only when the PLIP package is absent. With
+    PLIP installed it returns ``_plip_subprocess_result``, which is
+    ``json.loads`` of the worker's stdout; the worker catches the pose error,
+    returns the failure dict (``PLIP_Status: "failed"``) and exits 0. The
+    orchestrator counted ``is not None``, so every failed pose counted as a
+    profile: ``plip_profiled`` was True, the ``not plip_produced`` disclosure
+    never fired, and the methods paragraph asserted "Interaction profiling used
+    PLIP." over a run in which no pose has a recorded contact.
+
+    The warning this newly reaches is the ``installed=True, attempted>0`` branch
+    of ``plip_unavailable_warning``, which already said "enabled and ran, but
+    produced no result for any of the N pose(s) offered to it" -- correct for
+    this case, and unreachable for it until now.
+    """
+    station_id, tmp_path = pro_station
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, _run_config(protonation=False))
+    station_root = tmp_path / "workspaces" / station_id
+
+    _run(
+        config_path,
+        station_root,
+        enable_plip=True,
+        real_admet=False,
+        plip_result=PLIP_FAILURE,
+    )
+    run_id, manifest = _latest_manifest(station_root)
+
+    assert manifest["workflow"]["plip_profiled"] is False, (
+        "a failed profile is not a profile; counting it is the #156 defect"
+    )
+    assert manifest["workflow"]["plip_requested"] is True
+
+    warnings = manifest.get("warnings") or []
+    assert any("PLIP" in str(w) for w in warnings), warnings
 
     from docking_pro.export.methods_export import build_methods_paragraph
 

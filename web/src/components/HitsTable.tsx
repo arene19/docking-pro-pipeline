@@ -57,7 +57,7 @@ export function HitsTable({
                   <button
                     type="button"
                     className="linkish"
-                    onClick={() => onSortChange(nextSort(sort, c))}
+                    onClick={() => onSortChange(nextSort(sort, c, rows))}
                     title={
                       caption
                         ? `${caption}\n\nClick to sort; click again to reverse; a third click restores the score order.`

@@ -6,8 +6,9 @@ and what would it cost?
 
 ## Constraints that drive every option
 
-- **Linux-only science tools.** GNINA ships only Linux binaries (CPU and
-  CUDA); fpocket has no supported native Windows build. Vina, Open Babel,
+- **Linux-only science tools.** GNINA ships only Linux binaries (every
+  build links NVIDIA CUDA/cuDNN, so it runs only in the GPU edition);
+  fpocket has no supported native Windows build. Vina, Open Babel,
   RDKit, Meeko, OpenMM/PDBFixer and P2Rank (Java) do exist for Windows
   (mostly via conda-forge), with different versions from the ones we validate.
 - **Scientific parity.** Results must not change between install types. Today

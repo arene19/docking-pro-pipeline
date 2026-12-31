@@ -677,9 +677,11 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
         except HTTPException as exc:
             export_reason = str(exc.detail)
         station_zip = tm.is_feature_enabled(Feature.REST_API)
+        # Must agree with the gate on POST /stations/import-zip below, or the
+        # UI offers a button the server then refuses.
         may_import = station_zip and (
-            not api_rbac_active()
-            or caller is None
+            caller is None
+            or not (api_rbac_active() or getattr(caller, "rbac_enforced", False))
             or has_permission(caller.role, Permission.MANAGE_USERS)
         )
         return {
@@ -1744,7 +1746,16 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                 top_n=requested_top_n,
                 poses_per_ligand=poses_per_ligand,
             )
-            if capped_scope and len(selection) >= pose_cap:
+            # `selection` has one entry per LIGAND while `pose_cap` counts POSES, so
+            # comparing them hid the note whenever poses_per_ligand >= 2: the ligand
+            # count is capped at requested_top_n == pose_cap // per_ligand and never
+            # reaches pose_cap. Compare with requested_top_n. This says "the selection
+            # filled the cap", not "something was cut": it also fires when the ranked
+            # ligands number exactly requested_top_n (as it always has at one pose per
+            # ligand with pose_cap ligands); telling those apart needs one more ligand
+            # read, which would change the "no pose file ... left out" count. A single
+            # explicit pose (stem) is not a ligand-capped export.
+            if capped_scope and not stem and len(selection) >= requested_top_n:
                 notes = list(notes) + [
                     f"Capped at {pose_cap} poses; pass top_n to choose which ligands to export."
                 ]
@@ -2391,7 +2402,12 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
     ):
         caller = auth_fn(x_api_key)
         # Restore is available on Pro+ so a professor can recover a project ZIP.
-        if api_rbac_active() and caller is not None:
+        # ``rbac_enforced`` is what survives a downgrade or lapse (#140/#160);
+        # ``api_rbac_active()`` alone follows the tier and would wave a resolved
+        # per-user caller through once Enterprise is gone.
+        if caller is not None and (
+            api_rbac_active() or getattr(caller, "rbac_enforced", False)
+        ):
             if not has_permission(caller.role, Permission.MANAGE_USERS):
                 raise HTTPException(
                     status_code=403,

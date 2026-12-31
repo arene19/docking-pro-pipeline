@@ -640,16 +640,7 @@ export const api = {
       `${API_BASE}/stations/${stationId}/receptors/${encodeURIComponent(target)}/upload`,
       { method: "POST", headers, body: form },
     );
-    if (!res.ok) {
-      let detail = res.statusText;
-      try {
-        const body = await res.json();
-        detail = body.detail || JSON.stringify(body);
-      } catch {
-        /* ignore */
-      }
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-    }
+    if (!res.ok) await failAuthenticated(res);
     return res.json() as Promise<{
       target: string;
       custom_pdb_path?: string;
@@ -692,16 +683,7 @@ export const api = {
       headers,
       body: form,
     });
-    if (!res.ok) {
-      let detail = res.statusText;
-      try {
-        const body = await res.json();
-        detail = body.detail || JSON.stringify(body);
-      } catch {
-        /* ignore */
-      }
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-    }
+    if (!res.ok) await failAuthenticated(res);
     return res.json() as Promise<{
       imported: Record<string, string>;
       errors: string[];
@@ -825,16 +807,7 @@ export const api = {
       headers,
       body: fd,
     });
-    if (!res.ok) {
-      let detail = res.statusText;
-      try {
-        const body = await res.json();
-        detail = body.detail || JSON.stringify(body);
-      } catch {
-        /* ignore */
-      }
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-    }
+    if (!res.ok) await failAuthenticated(res);
     return res.json() as Promise<{
       added: number;
       skipped: number;
@@ -1029,16 +1002,7 @@ export const api = {
       headers,
       body: form,
     });
-    if (!res.ok) {
-      let detail = res.statusText;
-      try {
-        const body = await res.json();
-        detail = body.detail || JSON.stringify(body);
-      } catch {
-        /* ignore */
-      }
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-    }
+    if (!res.ok) await failAuthenticated(res);
     return res.json() as Promise<{
       report: Record<string, unknown>;
       markdown_b64: string;
@@ -1057,16 +1021,7 @@ export const api = {
       headers,
       body: form,
     });
-    if (!res.ok) {
-      let detail = res.statusText;
-      try {
-        const body = await res.json();
-        detail = body.detail || JSON.stringify(body);
-      } catch {
-        /* ignore */
-      }
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-    }
+    if (!res.ok) await failAuthenticated(res);
     return res.json() as Promise<{ roc_auc: number | null; ef_1pct: number | null }>;
   },
 
@@ -1405,16 +1360,7 @@ export const api = {
       headers,
       body: form,
     });
-    if (!res.ok) {
-      let detail = res.statusText;
-      try {
-        const body = await res.json();
-        detail = body.detail || JSON.stringify(body);
-      } catch {
-        /* ignore */
-      }
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-    }
+    if (!res.ok) await failAuthenticated(res);
     return res.json() as Promise<{ station_id: string }>;
   },
 
@@ -1438,16 +1384,7 @@ export const api = {
       headers,
       body: form,
     });
-    if (!res.ok) {
-      let detail = res.statusText;
-      try {
-        const body = await res.json();
-        detail = body.detail || JSON.stringify(body);
-      } catch {
-        /* ignore */
-      }
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-    }
+    if (!res.ok) await failAuthenticated(res);
     return res.json() as Promise<BatchParseResult>;
   },
   startBatch: (

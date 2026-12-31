@@ -100,6 +100,10 @@ def _context_from_manifest(manifest: dict[str, Any], snapshot: dict[str, Any] | 
         # manifest rendered two different paragraphs depending on the licence
         # present when the lab clicked export. None means unrecorded.
         **_scoring_engine_record(manifest),
+        # What the receptor was while the poses were docked (FLEX / RIGID), from
+        # the rows' ``docking_mode_used`` column, aggregated into the manifest the
+        # same way. None means unrecorded.
+        **_docking_mode_record(manifest),
         "run_id": manifest.get("run_id"),
         "warning_count": len(manifest.get("warnings") or []),
         "status": manifest.get("status"),
@@ -546,6 +550,7 @@ def _context_from_config(config: dict[str, Any]) -> dict[str, Any]:
         "receptor_prep_tools": None,
         "receptor_protonation_engines": None,
         "scoring_engines_used": None,
+        "docking_modes_used": None,
         "run_id": None,
         "warning_count": 0,
         # No run, so nothing ran: a config alone can never evidence a filter.
@@ -648,6 +653,61 @@ def _scoring_engine_record(manifest: dict[str, Any]) -> dict[str, Any]:
         return {"scoring_engines_used": None}
     cleaned = sorted({str(value).strip().lower() for value in engines if str(value).strip()})
     return {"scoring_engines_used": cleaned or None}
+
+
+#: The two values ``docking_engine.pose_mode_from_flex`` can write to a row's
+#: ``docking_mode_used``. Anything else in a recorded list is not understood.
+_KNOWN_DOCKING_MODES: frozenset[str] = frozenset({"FLEX", "RIGID"})
+
+
+def _docking_mode_record(manifest: dict[str, Any]) -> dict[str, Any]:
+    """What the receptor was while the run's poses were docked, as the run recorded it.
+
+    ``outputs.docking_modes_used`` is written by
+    :func:`~docking_pro.workflow.run_manager.build_run_manifest` from the
+    ``docking_mode_used`` column of the run's own successful rows, the same way
+    ``outputs.scoring_engines_used`` is written, and read back here.
+
+    ``None`` -- unrecorded -- when the key is absent (every run that predates it,
+    and any run with no successful row), when it is not a list, or when it holds
+    anything but ``FLEX`` / ``RIGID`` after upper-casing: a record this code does
+    not understand backs no claim, so it is treated as no record at all rather
+    than partly believed.
+    """
+    outputs = manifest.get("outputs")
+    modes = outputs.get("docking_modes_used") if isinstance(outputs, dict) else None
+    if not isinstance(modes, list):
+        return {"docking_modes_used": None}
+    cleaned = sorted({str(value).strip().upper() for value in modes if str(value).strip()})
+    if not cleaned or not set(cleaned) <= _KNOWN_DOCKING_MODES:
+        return {"docking_modes_used": None}
+    return {"docking_modes_used": cleaned}
+
+
+def _receptor_flexibility_clause(modes: list[str] | None, dock_params: dict[str, Any]) -> str:
+    """Say so when the run docked against flexible receptor side chains.
+
+    ``modes`` is :func:`_docking_mode_record`'s list. Silent -- the paragraph is
+    byte-for-byte what it was -- when nothing was recorded, when every pose was
+    docked rigid, and for covalent docking: ``covalent_engine`` stamps every row
+    ``FLEX`` because the covalent conjugate is its flexible layer, which is not the
+    user's flexible-residue choice and is already described by the covalent
+    sentence. The covalent test normalises ``docking_mode`` exactly as
+    :func:`_ligand_prep_clause` does.
+
+    No residues are named and no counts given: the manifest holds only the residues
+    that were *requested*, and nothing counts poses per mode.
+    """
+    if str(dock_params.get("docking_mode", "")).lower().strip() == "covalent":
+        return ""
+    if not modes or "FLEX" not in modes:
+        return ""
+    if "RIGID" in modes:
+        return (
+            "Selected receptor side chains were treated as flexible for some dockings; "
+            "the remaining dockings used a rigid receptor."
+        )
+    return "Selected receptor side chains were treated as flexible during docking."
 
 
 def _configured_scoring_engine(dock_params: dict[str, Any]) -> str | None:
@@ -890,9 +950,18 @@ def _ligand_prep_clause(
     ph = workflow.get("physiological_ph", 7.4)
     if protonation_applied is True:
         if protonation_n_skipped:
-            # Partial: some compounds were docked as supplied. Naming the count
+            # Partial: some structures were docked as supplied. Naming the count
             # is the point -- "ligands were protonated" over a run that skipped
             # a third of them is the same false claim in smaller print.
+            #
+            # Both counts are STRUCTURES offered to the protonation step, not
+            # library compounds: the skip list is per-structure and a compound
+            # with one stereoisomer skipped and another protonated is neither
+            # skipped nor done. "input" scopes the denominator, because tautomer
+            # expansion and canonical-SMILES dedupe run after protonation, so
+            # ``n_docked_structures`` in the same manifest is a different number
+            # and a reader comparing the two would see a contradiction that is
+            # not one.
             total = (
                 f" of {protonation_n_inputs}"
                 if isinstance(protonation_n_inputs, int) and protonation_n_inputs
@@ -900,8 +969,8 @@ def _ligand_prep_clause(
             )
             bits.append(
                 f"ligands were protonated at pH {ph}, except for "
-                f"{protonation_n_skipped}{total} compound(s) for which protonation "
-                "did not run and which were docked as supplied"
+                f"{protonation_n_skipped}{total} input structure(s) for which "
+                "protonation did not run and which were docked as supplied"
             )
         else:
             bits.append(f"ligands were protonated at pH {ph}")
@@ -1144,6 +1213,9 @@ def _run_sentences(ctx: dict[str, Any], *, collapse_by_parent: bool | None) -> l
     receptor_text = _receptor_clause(ctx["receptors"])
     if receptor_text:
         sentences.append(receptor_text)
+    flexibility_text = _receptor_flexibility_clause(ctx.get("docking_modes_used"), dock_params)
+    if flexibility_text:
+        sentences.append(flexibility_text)
     plip_text = _plip_clause(
         workflow,
         plip_profiled=ctx.get("plip_profiled"),
