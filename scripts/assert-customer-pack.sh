@@ -142,6 +142,37 @@ PAGE_NAME = re.compile(r'^[A-Z0-9][A-Z0-9_]*\.md$')
 # is correct and will never be in a pack.
 RUNTIME_DIRS = ("workspaces/", "runs/", "results/", "backups/")
 SKIP = ("http://", "https://", "mailto:", "tel:", "//")
+# A page that ships only to a HIGHER tier may still be named by an all-tier
+# page, provided the sentence says so. "the benchmark guide
+# docs/BENCHMARK_PACK.md, included with the Pro and Enterprise packs" is not a
+# dead end: it tells an Academic reader the page exists and is not theirs.
+# CUSTOMER_INSTALL.md already used that convention for
+# ENTERPRISE_SHARED_LAB_CHECKLIST.md before this gate existed, and five tests
+# (test_benchmark_pack_docs_or_upgrade.py and friends) require those pointers.
+# The exemption is deliberately narrow, in two ways:
+#   - only the names below, listed rather than inferred, so a reference to a
+#     page in NO tier's docs=() array -- BETA_SUPPORT.md, VENDOR_RELEASE.md --
+#     still fails;
+#   - and only when the reference's own line, or the one after it, says which
+#     pack carries it. A bare "see docs/BENCHMARK_PACK.md" still fails, since
+#     that is the dead end this gate exists to catch.
+# WHAT THIS GIVES UP: the gate checks that a tier is NAMED near the reference,
+# not that the named tier is the right one. "included with the Academic pack"
+# beside a Pro-only page would pass here and is wrong; nothing checks that.
+TIER_SCOPED = {
+    "BENCHMARK_PACK.md", "MEDCHEM_PACK.md", "LIBRARY_PRESETS.md",
+    "API_QUICKSTART.md", "SDK_QUICKSTART.md", "DESKTOP_TEST_MATRIX.md",
+    "FIRST_PAID_HOUR.md", "SSO_SETUP.md", "SAML_SSO_OPTIONS.md",
+    "SAML_BRIDGES.md", "SCIM_SETUP.md", "COMPLIANCE_PACK.md",
+    "IQOQ_RUNBOOK.md", "IDENTITY_METERING.md", "ELN_CONNECTORS.md",
+    "BENCHLING_LIVE_DEMO.md", "DEV_DESKTOP.md",
+    "ENTERPRISE_SHARED_LAB_CHECKLIST.md",
+}
+# Records that ship to no pack: the decision log and the dated validation
+# bundles. VALIDATION.md and SCIENTIFIC_LIMITATIONS.md cite these as the
+# vendor's own records, which is attribution, not navigation.
+VENDOR_RECORD = ("docs/decisions/", "docs/validation/")
+TIER_WORDS = ("Pro", "Enterprise", "vendor", "not shipped", "not included")
 
 
 def pages(root):
@@ -158,6 +189,17 @@ def pages(root):
 def inside(root, p):
     r, q = os.path.realpath(root), os.path.realpath(p)
     return q == r or q.startswith(r + os.sep)
+
+
+def excused(text, at, tok):
+    """A higher-tier page or vendor record, named with the pack that holds it."""
+    if not (os.path.basename(tok) in TIER_SCOPED or tok.startswith(VENDOR_RECORD)):
+        return False
+    start = text.rfind("\n", 0, at) + 1
+    stop = text.find("\n", at)
+    stop = len(text) if stop == -1 else text.find("\n", stop + 1)
+    window = text[start:len(text) if stop == -1 else stop]
+    return any(w in window for w in TIER_WORDS)
 
 
 found = pages(pack)
@@ -183,6 +225,8 @@ for page in found:
         if not target:
             continue
         cand = os.path.join(here, target)
+        if excused(text, m.start(), target):
+            continue
         if not (inside(pack, cand) and os.path.exists(cand)) and ("link", raw) not in seen:
             seen.add(("link", raw))
             bad.append((rel, "link", raw))
@@ -193,6 +237,8 @@ for page in found:
         if "/" not in tok and not PAGE_NAME.match(tok):
             continue
         if tok.startswith(RUNTIME_DIRS):
+            continue
+        if excused(text, m.start(), tok):
             continue
         cands = (os.path.join(here, tok), os.path.join(pack, tok),
                  os.path.join(pack, "docs", tok))

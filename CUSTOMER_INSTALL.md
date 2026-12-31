@@ -114,7 +114,7 @@ Vendors mint keys with `./scripts/generate-customer-license.sh pro <update-windo
 
 Do **not** set `DOCKING_PRO_LICENSE_SECRET` or `DOCKING_PRO_LICENSE_PRIVATE_KEY` in a customer `.env` — production startups reject them.
 
-Pro unlocks GNINA AI rescoring (GPU edition only), tautomer enumeration, P2Rank pocket detection, stereoisomer tools, run comparison, the REST API, the Benchmark / enrichment pack (ROC-AUC, EF, optional redock summary — guide included with the Pro and Enterprise packs), the Medchem / investor pack (slide-ready PDF+ZIP from Results — guide included with the Pro and Enterprise packs), and Library screening presets (demo mini-libraries — guide included with the Pro and Enterprise packs). The sidebar shows a **Pro** badge when active.
+Pro unlocks GNINA AI rescoring (GPU edition only), tautomer enumeration, P2Rank pocket detection, stereoisomer tools, run comparison, the REST API, the Benchmark / enrichment pack (ROC-AUC, EF, optional redock summary — `docs/BENCHMARK_PACK.md`, included with the Pro and Enterprise packs), the Medchem / investor pack (slide-ready PDF+ZIP from Results — `docs/MEDCHEM_PACK.md`, included with the Pro and Enterprise packs), and Library screening presets (demo mini-libraries — `docs/LIBRARY_PRESETS.md`, included with the Pro and Enterprise packs). The sidebar shows a **Pro** badge when active.
 
 If Pro features appear locked, confirm `.env` contains a valid `DOCKING_PRO_LICENSE_KEY` and restart Arene Docking (stop it as above, then `./start.sh` or `open.bat` again).
 
@@ -137,7 +137,7 @@ Academic packs use React by default and therefore ship `DOCKING_PRO_API_REQUIRE_
 
 ## Enterprise tier (team workspace, audit trail, SSO)
 
-Enterprise installations include team workspaces, tamper-evident audit certificates, and run history across users. These features support GLP and 21 CFR Part 11 workflows; validating the system for regulated use is the customer's responsibility. Enterprise installations optionally support single sign-on (Okta, Azure AD, Google). The SSO configuration guide is included with the Enterprise pack. For the Compliance & validation pack (e-sign, legal hold, IQ/OQ), the compliance pack guide and the IQ/OQ runbook are included with the Enterprise pack. The Identity & metering guide (SAML→OIDC bridge readiness, SCIM, seat/job quotas) is included with the Enterprise pack too.
+Enterprise installations include team workspaces, tamper-evident audit certificates, and run history across users. These features support GLP and 21 CFR Part 11 workflows; validating the system for regulated use is the customer's responsibility. Enterprise installations optionally support single sign-on (Okta, Azure AD, Google). The SSO configuration guide `docs/SSO_SETUP.md` is included with the Enterprise pack. For the Compliance & validation pack (e-sign, legal hold, IQ/OQ), `docs/COMPLIANCE_PACK.md` and `docs/IQOQ_RUNBOOK.md` are included with the Enterprise pack. The Identity & metering guide `docs/IDENTITY_METERING.md` (SAML→OIDC bridge readiness, SCIM, seat/job quotas) is included with the Enterprise pack too.
 
 Production Enterprise `.env` should include (your vendor may pre-fill these in `.env.customer.enterprise`):
 

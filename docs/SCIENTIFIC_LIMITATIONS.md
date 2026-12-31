@@ -234,7 +234,8 @@ Arene Docking is designed for **structure-based hit finding and med-chem triage*
   Deane, *Chem. Sci.* 2024); the receptor-clash, search-box and stereochemistry
   checks are this app's own, because none of the three is knowable without the
   app's receptor prep, box parameters and input SMILES. See
-  the pose-validity decision note in the vendor's repository.
+  the pose-validity decision note `docs/decisions/POSE_VALIDITY_POSEBUSTERS.md`
+  in the vendor's repository.
 - **A physically valid pose can still be the wrong pose.** These checks say the
   geometry is possible, not that the binding mode is right, not that the ligand
   binds at all, and not that it binds in this site. `Pose_Valid` is a floor, not

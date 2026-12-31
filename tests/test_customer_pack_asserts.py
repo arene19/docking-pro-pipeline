@@ -708,3 +708,66 @@ def test_validation_page_ships_because_shipped_pages_send_readers_to_it() -> Non
     assert "    VALIDATION.md\n" in text
     checklist = (REPO_ROOT / "docs" / "VALIDATION_CHECKLIST.md").read_text(encoding="utf-8")
     assert "[VALIDATION.md](VALIDATION.md)" in checklist
+
+
+# ── The tier-scoped exemption ────────────────────────────────────────────────
+# An all-tier page may NAME a page that only a higher tier ships, provided the
+# sentence says which pack carries it: "docs/BENCHMARK_PACK.md, included with
+# the Pro pack" tells an Academic reader the page exists and is not theirs,
+# which is not a dead end. CUSTOMER_INSTALL.md used that convention for
+# ENTERPRISE_SHARED_LAB_CHECKLIST.md before this gate existed. An exemption is
+# the one way a reference gate turns false-green, so each of these asserts a
+# way it must still go red.
+
+
+def test_tier_scoped_page_named_with_its_pack_resolves(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md",
+          "See `docs/BENCHMARK_PACK.md`, included with the Pro pack.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == set()
+    assert proc.returncode == 0
+
+
+def test_tier_scoped_page_named_with_no_pack_is_still_a_dead_end(tmp_path: Path) -> None:
+    """The exemption is the sentence, not the filename."""
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md", "See `docs/BENCHMARK_PACK.md` for details.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == {
+        ("docs/GUIDE.md", "name", "docs/BENCHMARK_PACK.md")}
+    assert proc.returncode == 1
+
+
+def test_a_page_no_tier_ships_is_not_excused_by_a_tier_word(tmp_path: Path) -> None:
+    """BETA_SUPPORT.md and VENDOR_RELEASE.md are in no docs=() array at all."""
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md",
+          "See `docs/BETA_SUPPORT.md`, included with the Pro pack.\n"
+          "Also `docs/VENDOR_RELEASE.md` for Enterprise vendors.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == {
+        ("docs/GUIDE.md", "name", "docs/BETA_SUPPORT.md"),
+        ("docs/GUIDE.md", "name", "docs/VENDOR_RELEASE.md"),
+    }
+    assert proc.returncode == 1
+
+
+def test_the_tier_word_window_is_two_lines_not_the_whole_page(tmp_path: Path) -> None:
+    """A page mentioning Pro anywhere must not excuse every pointer on it."""
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/NEAR.md", "See `docs/SSO_SETUP.md`\nincluded with the Enterprise pack.\n")
+    _page(pack, "docs/FAR.md", "See `docs/SSO_SETUP.md`\nfor details\nabout the Enterprise pack.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == {("docs/FAR.md", "name", "docs/SSO_SETUP.md")}
+    assert proc.returncode == 1
+
+
+def test_a_vendor_decision_record_resolves_when_named_as_the_vendors(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md",
+          "See the note `docs/decisions/POSE_VALIDITY_POSEBUSTERS.md`\n"
+          "in the vendor's repository.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == set()
+    assert proc.returncode == 0
