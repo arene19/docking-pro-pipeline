@@ -1049,8 +1049,29 @@ def _validate_target_redocking(
         native_resnum=native.get("resnum"),
     )
     if rmsd is None:
+        # Which situation, not just that it happened: a crystal ligand whose
+        # chemistry would not resolve and a pose that cannot be read back are
+        # different reports, and this detail string is what the Setup screen
+        # shows. Four of the five complexes with no RMSD on the 2026-12-30
+        # held-out set recorded exactly the old sentence, which says neither.
+        from docking_pro.pipeline.rmsd_verdict import (
+            NO_NATIVE_CHEMISTRY_DETAIL,
+            RMSD_NOT_COMPUTED_PREFIX,
+            pose_read_back,
+            rmsd_unavailable_reason,
+        )
+
+        pose_parsed, pose_note = pose_read_back(docked_pose, native_smiles or None)
         return _error(
-            "RMSD could not be computed for the redocked pose.",
+            f"{RMSD_NOT_COMPUTED_PREFIX} for the redocked pose: "
+            + rmsd_unavailable_reason(
+                pose_parsed=pose_parsed,
+                reference_resolved=bool(native_smiles),
+                recorded_note=pose_note,
+                reference_detail=NO_NATIVE_CHEMISTRY_DETAIL.format(
+                    resname=native["resname"]
+                ),
+            ),
             native_ligand_resname=native["resname"],
             native_ligand_chain=native["chain"],
         )
@@ -1377,12 +1398,32 @@ def validate_receptor(
                     f"'{target_name}_ref' (or set is_reference) for a real re-dock check."
                 )
         else:
+            # A path is not a reason. The checklist is the screen somebody
+            # doing a sanity check reads, so it says which of the situations
+            # happened, in the same words the run warning and the summary
+            # report use (see ``pipeline.rmsd_verdict``). The pose is asked
+            # about through ``pose_read_back``, which puts the question to the
+            # same reader the pose-validity record quotes.
+            from docking_pro.pipeline.rmsd_verdict import (
+                NO_NATIVE_CHEMISTRY_DETAIL,
+                RMSD_NOT_COMPUTED_PREFIX,
+                pose_read_back,
+                rmsd_unavailable_reason,
+            )
+
+            pose_parsed, pose_note = pose_read_back(pose_path, ref_ligand_smiles or None)
+            no_rmsd_reason = rmsd_unavailable_reason(
+                pose_parsed=pose_parsed,
+                reference_resolved=bool(ref_ligand_smiles),
+                recorded_note=pose_note,
+                reference_detail=NO_NATIVE_CHEMISTRY_DETAIL.format(resname=native_res),
+            )
             report.checks.append(
                 CheckResult(
                     rmsd_check_id,
                     f"Re-dock RMSD vs crystal {native_res}",
                     False if is_native_reference else True,
-                    f"Could not compute RMSD for {pose_path}{not_reference_note}",
+                    f"{RMSD_NOT_COMPUTED_PREFIX}: {no_rmsd_reason}{not_reference_note}",
                 )
             )
             if not is_native_reference:

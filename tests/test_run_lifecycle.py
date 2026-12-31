@@ -8,6 +8,7 @@ drives the orchestrator's per-target loop end to end.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -44,8 +45,16 @@ def station(tmp_path, monkeypatch):
     delete_station(station_id)
 
 
-def _seed_run_station(station_id: str, tmp_path: Path, *, receptors: str) -> Path:
-    """Write a config plus the receptor/ligand artifacts a run needs on disk."""
+def _seed_run_station(
+    station_id: str, tmp_path: Path, *, receptors: str, ligands: str | None = None
+) -> Path:
+    """Write a config plus the receptor/ligand artifacts a run needs on disk.
+
+    *ligands* replaces the default single-ligand library. A test that drives
+    the reference-ligand path needs its reference ligand declared here: the
+    summary report is scoped to the configured library, so a ligand that only
+    exists in the screening frame is filtered out of it.
+    """
     template = Path(__file__).resolve().parents[1] / "config" / "default.yaml"
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     (tmp_path / "config" / "default.yaml").write_text(
@@ -61,11 +70,13 @@ def _seed_run_station(station_id: str, tmp_path: Path, *, receptors: str) -> Pat
     pdbqt_dir.mkdir(parents=True, exist_ok=True)
     (pdbqt_dir / "TargetA_A_protonated.pdbqt").write_text("REMARK fixture\n", encoding="utf-8")
 
+    ligands_block = ligands or "ligands:\n  lig_one:\n    active: true\n    smiles: CCO\n"
     lig_dir = root / "pdbqt_ligands"
     lig_dir.mkdir(parents=True, exist_ok=True)
-    (lig_dir / "lig_one.pdbqt").write_text("REMARK lig_one\n", encoding="utf-8")
     (root / "results" / "ligands").mkdir(parents=True, exist_ok=True)
-    (root / "results" / "ligands" / "lig_one.sdf").write_text("", encoding="utf-8")
+    for name in re.findall(r"^  (\w+):$", ligands_block, flags=re.MULTILINE):
+        (lig_dir / f"{name}.pdbqt").write_text(f"REMARK {name}\n", encoding="utf-8")
+        (root / "results" / "ligands" / f"{name}.sdf").write_text("", encoding="utf-8")
 
     config_path = root / "config.yaml"
     config_path.write_text(
@@ -73,7 +84,7 @@ def _seed_run_station(station_id: str, tmp_path: Path, *, receptors: str) -> Pat
         "workflow:\n  physiological_protonation: false\n  pre_dock_filter_pains: false\n"
         "docking_params:\n  exhaustiveness: 8\n  num_modes: 9\n  num_conformers: 5\n"
         f"{receptors}"
-        "ligands:\n  lig_one:\n    active: true\n    smiles: CCO\n",
+        f"{ligands_block}",
         encoding="utf-8",
     )
     return config_path
@@ -822,3 +833,168 @@ def test_a_failed_rmsd_is_reported_in_the_run_warnings(station) -> None:
     assert "TargetA" in results, "a failed RMSD must not discard the finished run"
     warnings = _latest_manifest().get("warnings") or []
     assert any("RMSD" in str(w) and "lig_one_ref" in str(w) for w in warnings), warnings
+
+
+# ---------------------------------------------------------------------------
+# A reference ligand always gets a verdict: a number, or a stated reason
+# ---------------------------------------------------------------------------
+
+
+def _run_with_rmsd(
+    station,
+    *,
+    rmsd_value,
+    pose_parsed,
+    chemistry=("CCO", "ccd"),
+    pose_note="pose atoms do not match the docked ligand's SMILES (ValueError: No matching found)",
+    native_resname: str | None = "LIG",
+):
+    """Drive one run whose single ligand is a reference, and return its artefacts.
+
+    ``pose_parsed`` is stamped into the frame through the real
+    :func:`encode_checks`, so the column holds what ``annotate_screening_frame``
+    would really have written rather than a hand-rolled string.
+    """
+    from docking_pro.pipeline.pose_validity import (
+        POSE_STRAIN_COLUMN,
+        POSE_VALIDITY_CHECKS_COLUMN,
+        encode_checks,
+    )
+
+    station_id, tmp_path = station
+    receptors = (
+        "receptors:\n  TargetA:\n    active: true\n    pdb_id: '6WV3'\n    chain: A\n"
+        + (f"    native_ligand_resname: {native_resname}\n" if native_resname else "")
+        + "    native_ligand_chain: B\n"
+        "    native_ligand_resnum: 501\n"
+    )
+    config_path = _seed_run_station(
+        station_id,
+        tmp_path,
+        receptors=receptors,
+        ligands=(
+            "ligands:\n  lig_one_ref:\n    active: true\n    smiles: CCO\n"
+            "    is_reference: true\n"
+        ),
+    )
+    root = tmp_path / "workspaces" / station_id
+    pose = root / "results" / "docked_poses" / "TargetA" / "lig_one_ref_docked.pdbqt"
+    pose.parent.mkdir(parents=True, exist_ok=True)
+    pose.write_text("REMARK pose\n", encoding="utf-8")
+    screening = pd.DataFrame(
+        [{"ligand_name": "lig_one_ref", "best_affinity": -8.0, "docked_pdbqt": str(pose)}]
+    )
+
+    def fake_annotate(df, **_kwargs):
+        df[POSE_VALIDITY_CHECKS_COLUMN] = [encode_checks({"pose_parsed": pose_parsed})]
+        df[POSE_STRAIN_COLUMN] = [None]
+        return df
+
+    with patch(
+        "docking_pro.pipeline.orchestrator.virtual_screening", return_value=screening.copy()
+    ), patch(
+        "docking_pro.pipeline.orchestrator.resolve_docking_box",
+        return_value={"center": [11.0, 10.0, 10.0], "size": [20.0, 20.0, 20.0]},
+    ), patch(
+        "docking_pro.pipeline.orchestrator._prepare_receptor_conformer",
+        return_value=(
+            root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt",
+            root / "proteins" / "raw" / "6WV3.pdb",
+            root / "proteins" / "raw" / "6WV3.pdb",
+            ReceptorPrepResult(
+                pdbqt_path=str(root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt"),
+                tool="openbabel",
+            ),
+        ),
+    ), patch(
+        "docking_pro.pipeline.orchestrator.annotate_screening_frame", side_effect=fake_annotate
+    ), patch(
+        "docking_pro.pipeline.orchestrator.calculate_docking_rmsd", return_value=rmsd_value
+    ), patch(
+        "docking_pro.pipeline.pose_validity.pose_mol_from_pdbqt",
+        return_value=(None, pose_note),
+    ), patch(
+        "docking_pro.validation.receptor_validation.resolve_native_ligand_chemistry",
+        return_value=chemistry,
+    ), patch(
+        "docking_pro.pipeline.orchestrator.compute_admet_profile", return_value=pd.DataFrame()
+    ), patch(
+        "docking_pro.pipeline.orchestrator.plot_binding_affinities"
+    ), patch(
+        "docking_pro.pipeline.orchestrator.generate_interaction_heatmap"
+    ):
+        orch.run_pipeline(config_path=config_path, enable_flexible=False)
+
+    warnings = [str(w) for w in (_latest_manifest().get("warnings") or [])]
+    summary = rel("results", "docking_summary_report.txt").read_text(encoding="utf-8")
+    return warnings, summary
+
+
+def test_a_reference_ligand_with_no_rmsd_says_why(station) -> None:
+    """``calculate_docking_rmsd`` answering ``None`` recorded nothing at all.
+
+    Only the ``except`` branch of the orchestrator's RMSD block surfaced a
+    problem; the documented ``return None`` paths are not exceptions, so they
+    slipped past ``if rmsd is not None:`` and left no warning, no manifest
+    entry and no key — a blank where a sanity check's verdict belongs. Five of
+    the 58 held-out complexes of 2026-12-30 took that path.
+    """
+    from docking_pro.pipeline import rmsd_verdict as rv
+
+    warnings, summary = _run_with_rmsd(station, rmsd_value=None, pose_parsed=False)
+
+    stated = [w for w in warnings if w.startswith(rv.RMSD_NOT_COMPUTED_PREFIX)]
+    assert stated, (
+        "a reference ligand with no RMSD left no warning on the manifest: "
+        f"{warnings}"
+    )
+    assert "lig_one_ref" in stated[0] and "TargetA" in stated[0], stated
+    assert rv.POSE_UNREADABLE_REASON in stated[0], stated
+    assert "ValueError: No matching found" in stated[0], (
+        "the validity check's own note must be quoted, not reworded: " + stated[0]
+    )
+    assert rv.RMSD_NOT_COMPUTED_PREFIX in summary, (
+        "the summary report printed a blank where the verdict belongs:\n" + summary
+    )
+    assert rv.POSE_UNREADABLE_REASON in summary, summary
+
+
+def test_the_two_reasons_for_no_rmsd_do_not_look_the_same(station) -> None:
+    """An unreadable pose and a missing reference are different claims.
+
+    Both end in no number; conflating them tells a reader the tool failed when
+    the honest answer is that there was nothing to measure against, or the
+    reverse. The third wording exists because neither fits 2IWX, whose poses
+    all parsed and which still produced no RMSD.
+    """
+    from docking_pro.pipeline import rmsd_verdict as rv
+
+    def reason_for(**kwargs) -> str:
+        warnings, _ = _run_with_rmsd(station, rmsd_value=None, **kwargs)
+        stated = [w for w in warnings if w.startswith(rv.RMSD_NOT_COMPUTED_PREFIX)]
+        assert len(stated) == 1, f"expected exactly one stated reason, got {stated}"
+        return stated[0]
+
+    unreadable = reason_for(pose_parsed=False)
+    no_chemistry = reason_for(pose_parsed=True, chemistry=(None, "ccd_mismatch"))
+    no_resname = reason_for(pose_parsed=True, native_resname=None)
+    unmeasurable = reason_for(pose_parsed=True)
+
+    assert rv.POSE_UNREADABLE_REASON in unreadable
+    assert rv.NO_REFERENCE_POSE_REASON in no_chemistry
+    assert "LIG" in no_chemistry, (
+        "which crystal ligand could not be resolved is part of the reason: " + no_chemistry
+    )
+    assert rv.NO_REFERENCE_POSE_REASON in no_resname
+    assert rv.NO_NATIVE_RESNAME_DETAIL in no_resname
+    assert rv.UNMEASURABLE_REASON in unmeasurable
+
+    assert len({unreadable, no_chemistry, no_resname, unmeasurable}) == 4, (
+        "two situations produced the same sentence: "
+        f"{sorted({unreadable, no_chemistry, no_resname, unmeasurable})}"
+    )
+    # A reference ligand that *does* measure must stay silent, or the warning
+    # above is printed by a check that cannot tell the two apart.
+    measured, summary = _run_with_rmsd(station, rmsd_value=1.25, pose_parsed=True)
+    assert not [w for w in measured if w.startswith(rv.RMSD_NOT_COMPUTED_PREFIX)], measured
+    assert "RMSD: 1.25" in summary, summary
