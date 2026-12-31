@@ -196,15 +196,16 @@ ancestor as the control.
 
 ## Models
 
-- **Every chat starts on the newest model** (owner, 2026-12-29). Pass `model` EXPLICITLY (a session
-  inherits its parent's) and `effort: xhigh`, which is not inherited.
+- **Start every chat on Sonnet 5.5. NEVER a Fable model without the owner's say-so** (owner,
+  2026-12-31; it gets flagged here). Pass `model` EXPLICITLY (a session inherits its parent's)
+  and `effort: xhigh`, which is not inherited.
 - **One exception: a chat whose DIFF will touch `src/docking_pro/pipeline/` or
   `src/docking_pro/viz/` starts on Opus 5.** Decide by the diff, not the subject: reviewing
   pipeline behaviour while editing only `tests/` is not exempt, and a one-line edit to `viz/` is.
   **Do not start on Opus 5 to be safe:** the app moves a flagged chat itself; if it has not,
   **switch immediately: never ask first, never narrow the task**, and re-brief rather than rebuild
   the worktree.
-- **Opus 5 always runs at extra high effort** (owner rule, standing forever): check it applied; say
+- **Opus 5 always runs at xhigh effort** (owner rule, standing forever): check it applied; say
   so if refused.
 - **`start_session`'s `model` is UNRELIABLE for a raise, so run `get_session <id>` right after the
   start** and compare; on a mismatch use `set_session_model` (applies from the target's NEXT

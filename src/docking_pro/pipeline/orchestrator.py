@@ -81,6 +81,8 @@ from docking_pro.pipeline.pose_validity import annotate_screening_frame
 from docking_pro.pipeline.rmsd_verdict import (
     pose_glue_atom_types,
     pose_read_back,
+    pre_dock_skip_summary_line,
+    pre_dock_skip_warning,
     rmsd_unavailable_reason,
     rmsd_unavailable_warning,
 )
@@ -758,6 +760,24 @@ def _resolve_native_template(
     return smiles
 
 
+def _is_reference_ligand(ligand_name: str, ligand_dict: Any) -> bool:
+    """Whether this ligand is somebody's sanity check.
+
+    One definition, because two sites now ask: the pre-dock filter, which can
+    remove a reference ligand before anything is docked, and the RMSD block,
+    which reports on the ones that survive. A ``_ref`` suffix counts as well as
+    the explicit flag -- that is the convention the held-out set and the demo
+    both use, and the gate in the RMSD block has always honoured it.
+    """
+    ligand_info = ligand_dict.get(ligand_name, {}) if hasattr(ligand_dict, "get") else {}
+    if isinstance(ligand_info, str):
+        ligand_info = {"smiles": ligand_info}
+    return bool(
+        ligand_name.endswith("_ref")
+        or (isinstance(ligand_info, dict) and ligand_info.get("is_reference"))
+    )
+
+
 def _recorded_pose_parsed(row: Any) -> bool | None:
     """What the pose-validity check recorded for this row's pose, if anything.
 
@@ -907,6 +927,7 @@ def _run_pipeline_locked(
     # each scaffold is scored once (P3-012). Variants inherit the parent decision.
     pre_dock_skips: list[str] = []
     if not skip_pre_dock_filter:
+        before_filter = set(flat_ligands)
         flat_ligands, pre_dock_skips = filter_ligands_pre_dock(
             flat_ligands,
             skip_pains=bool(workflow_cfg.get("pre_dock_filter_pains", True)),
@@ -915,6 +936,33 @@ def _run_pipeline_locked(
         )
         for message in pre_dock_skips:
             logger.warning("Pre-dock filter skipped ligand: %s", message)
+        # A skipped REFERENCE ligand is a sanity check that silently did not
+        # happen. It never reaches the RMSD block -- no pose, no row in the
+        # screening frame, no key in ``rmsd_unavailable`` -- so nothing
+        # downstream can report it, and ``logger.warning`` above goes to
+        # stderr, which no screen reads. The held-out set of 2026-12-30 has one
+        # (3SU3_ref, SA 6.34 against 6.0).
+        #
+        # Ordinary skips deliberately stay out of the warnings: the filter
+        # working as designed on a 500-ligand library would bury every other
+        # caveat, and the summary report's own [SKIP] block already lists them.
+        skipped_names = before_filter - set(flat_ligands)
+        annotated_skips: list[str] = []
+        for message in pre_dock_skips:
+            # The names are the authoritative set; splitting the message on
+            # ": " would break on a reason that contains one.
+            owner = next(
+                (name for name in skipped_names if message.startswith(f"{name}:")),
+                None,
+            )
+            if owner is not None and _is_reference_ligand(owner, ligand_dict):
+                add_run_warning(
+                    pre_dock_skip_warning(ligand_name=owner, message=message)
+                )
+                annotated_skips.append(pre_dock_skip_summary_line(message))
+            else:
+                annotated_skips.append(message)
+        pre_dock_skips = annotated_skips
 
     # Stereoisomer expansion runs first so protonation and tautomer variants
     # are generated per stereoisomer; the collapse order at scoring time is the
@@ -1822,13 +1870,7 @@ def _run_pipeline_locked(
             )
 
         def _is_reference_row(ligand_name: str) -> bool:
-            ligand_info = ligand_dict.get(ligand_name, {})
-            if isinstance(ligand_info, str):
-                ligand_info = {"smiles": ligand_info}
-            return bool(
-                ligand_name.endswith("_ref")
-                or (isinstance(ligand_info, dict) and ligand_info.get("is_reference"))
-            )
+            return _is_reference_ligand(ligand_name, ligand_dict)
 
         for target_name, target_info in receptors_dict.items():
             native_res = target_info.get("native_ligand_resname")
