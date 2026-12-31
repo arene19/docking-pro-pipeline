@@ -77,9 +77,24 @@ export function rowHasKcalScore(row: Record<string, unknown>): boolean {
   const engine = engineOf(row);
   if (KCAL_SCORE_ENGINES.has(engine)) return true;
   if (engine !== GNINA_ENGINE) return false;
+  return !rowScoreIsCnnAffinity(row);
+}
+
+/**
+ * True when the docking score on *this row* is GNINA's CNN affinity: a
+ * predicted pK, where a HIGHER number is the better compound.
+ *
+ * The same test `_export_rank_key` in `report_export.py` uses to decide which
+ * rows to negate: a GNINA row whose CNN affinity is present and equal to the
+ * score it is exported under. It is not the complement of `rowHasKcalScore`,
+ * which also answers "no" for an engine it does not know; an unknown engine is
+ * not a pK either.
+ */
+export function rowScoreIsCnnAffinity(row: Record<string, unknown>): boolean {
+  if (engineOf(row) !== GNINA_ENGINE) return false;
   const score = toNumber(row[SCORE_COLUMN]);
   const cnn = toNumber(row[CNN_AFFINITY_COLUMN]);
-  return !(score != null && cnn != null && score === cnn);
+  return score != null && cnn != null && score === cnn;
 }
 
 /**

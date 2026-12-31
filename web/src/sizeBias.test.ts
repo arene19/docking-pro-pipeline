@@ -5,7 +5,14 @@
  * arithmetic under it is pinned here rather than left to the eye.
  */
 import { describe, expect, it } from "vitest";
-import { efficiencyScales, leastSquares, pearson, scoreSizeBias } from "./sizeBias";
+import {
+  efficiencyScales,
+  leastSquares,
+  pearson,
+  rowHasKcalScore,
+  rowScoreIsCnnAffinity,
+  scoreSizeBias,
+} from "./sizeBias";
 
 function ladder(): Record<string, unknown>[] {
   // score = -(4 + 0.22 * heavy): exactly the bias the feature is about.
@@ -120,5 +127,78 @@ describe("scoreSizeBias", () => {
     const bias = scoreSizeBias(rows);
     expect(bias.n).toBe(2);
     expect(bias.points.map((p) => p.heavyAtoms)).toEqual([10, 25]);
+  });
+});
+
+/**
+ * Whether the score on one row is GNINA's CNN affinity (a pK, higher is better).
+ * The same test as `_export_rank_key` in `report_export.py`: engine gnina, and a
+ * CNN affinity that is present and equal to the score it is exported under.
+ */
+describe("rowScoreIsCnnAffinity", () => {
+  const gnina = { Scoring_Engine: "gnina", Docking_Score_kcal_mol: 6.5, CNN_Affinity_pK: 6.5 };
+
+  it("is true for a GNINA row whose score is its CNN affinity", () => {
+    expect(rowScoreIsCnnAffinity(gnina)).toBe(true);
+  });
+
+  it("is false when the engine is not GNINA, whatever the two columns hold", () => {
+    // Delete the engine check and each of these turns true.
+    for (const engine of ["vina", "vinardo", "", undefined, null, "nan", "diffdock"]) {
+      expect(rowScoreIsCnnAffinity({ ...gnina, Scoring_Engine: engine })).toBe(false);
+    }
+    const noEngine: Record<string, unknown> = { ...gnina };
+    delete noEngine.Scoring_Engine;
+    expect(rowScoreIsCnnAffinity(noEngine)).toBe(false);
+  });
+
+  it("is false when the score differs from the CNN affinity", () => {
+    // A GNINA row carrying the Vina score next to a CNN value it was not ranked on.
+    expect(rowScoreIsCnnAffinity({ ...gnina, Docking_Score_kcal_mol: -8.8 })).toBe(false);
+  });
+
+  it("is false when the CNN affinity is missing, null or blank", () => {
+    const withoutColumn = { Scoring_Engine: "gnina", Docking_Score_kcal_mol: 6.5 };
+    expect(rowScoreIsCnnAffinity(withoutColumn)).toBe(false);
+    expect(rowScoreIsCnnAffinity({ ...gnina, CNN_Affinity_pK: null })).toBe(false);
+    expect(rowScoreIsCnnAffinity({ ...gnina, CNN_Affinity_pK: "" })).toBe(false);
+    expect(rowScoreIsCnnAffinity({ ...gnina, Docking_Score_kcal_mol: null })).toBe(false);
+  });
+
+  it("reads numeric strings and engine spelling the way the rest of the module does", () => {
+    expect(rowScoreIsCnnAffinity({ ...gnina, Docking_Score_kcal_mol: "6.5" })).toBe(true);
+    expect(
+      rowScoreIsCnnAffinity({ ...gnina, Docking_Score_kcal_mol: "6.5", CNN_Affinity_pK: "6.50" }),
+    ).toBe(true);
+    expect(rowScoreIsCnnAffinity({ ...gnina, Scoring_Engine: " GNINA " })).toBe(true);
+    expect(rowScoreIsCnnAffinity({ ...gnina, Docking_Score_kcal_mol: "high" })).toBe(false);
+  });
+
+  it("is not the complement of rowHasKcalScore, which also refuses an unknown engine", () => {
+    const unknown = { ...gnina, Scoring_Engine: "diffdock" };
+    expect(rowHasKcalScore(unknown)).toBe(false);
+    expect(rowScoreIsCnnAffinity(unknown)).toBe(false);
+    // A row with no engine is kcal/mol (legacy rows), and is not a pK either.
+    const legacy = { ...gnina, Scoring_Engine: undefined };
+    expect(rowHasKcalScore(legacy)).toBe(true);
+    expect(rowScoreIsCnnAffinity(legacy)).toBe(false);
+  });
+});
+
+describe("rowHasKcalScore", () => {
+  // Pinned because `rowScoreIsCnnAffinity` was extracted from its GNINA branch.
+  const gnina = { Scoring_Engine: "gnina", Docking_Score_kcal_mol: 6.5, CNN_Affinity_pK: 6.5 };
+
+  it("is false only for a GNINA row ranked on its CNN affinity, or an engine it does not know", () => {
+    expect(rowHasKcalScore(gnina)).toBe(false);
+    expect(rowHasKcalScore({ ...gnina, Scoring_Engine: "diffdock" })).toBe(false);
+  });
+
+  it("is true for every engine whose score is kcal/mol, and for GNINA without a CNN value", () => {
+    expect(rowHasKcalScore({ ...gnina, Scoring_Engine: "vina" })).toBe(true);
+    expect(rowHasKcalScore({ ...gnina, Scoring_Engine: "vinardo" })).toBe(true);
+    expect(rowHasKcalScore({ ...gnina, Scoring_Engine: "" })).toBe(true);
+    expect(rowHasKcalScore({ ...gnina, CNN_Affinity_pK: null })).toBe(true);
+    expect(rowHasKcalScore({ ...gnina, Docking_Score_kcal_mol: -8.8 })).toBe(true);
   });
 });

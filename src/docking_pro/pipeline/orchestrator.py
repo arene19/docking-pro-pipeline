@@ -78,6 +78,12 @@ from docking_pro.pipeline.docking_engine import (
 )
 from docking_pro.pipeline.grid_box import resolve_docking_box
 from docking_pro.pipeline.pose_validity import annotate_screening_frame
+from docking_pro.pipeline.rmsd_verdict import (
+    pose_glue_atom_types,
+    pose_read_back,
+    rmsd_unavailable_reason,
+    rmsd_unavailable_warning,
+)
 from docking_pro.pipeline.ligand_prep import (
     batch_convert_ligands,
     generate_3d_conformers,
@@ -734,6 +740,52 @@ def _resolve_native_template(
             source,
         )
     return smiles
+
+
+def _recorded_pose_parsed(row: Any) -> bool | None:
+    """What the pose-validity check recorded for this row's pose, if anything.
+
+    Read off the frame rather than re-derived: ``annotate_screening_frame`` has
+    already run over this frame (it is called inside the per-target loop,
+    before the frame is collapsed), and its verdict is the one every other
+    surface shows.  ``None`` whenever nothing was recorded — an unchecked pose
+    is not an unreadable one, and reporting it as one would be the same class
+    of mistake as the blank this replaces.
+    """
+    from docking_pro.pipeline.pose_validity import (
+        POSE_VALIDITY_CHECKS_COLUMN,
+        decode_checks,
+    )
+
+    try:
+        encoded = row.get(POSE_VALIDITY_CHECKS_COLUMN)
+    except Exception:  # pragma: no cover - a frame without the column
+        return None
+    if encoded is None or (isinstance(encoded, float) and pd.isna(encoded)):
+        return None
+    return decode_checks(encoded).get("pose_parsed")
+
+
+def _reread_pose(
+    docked_file: Any, row: Any, smiles_by_ligand: dict[str, str] | None
+) -> tuple[bool | None, str | None]:
+    """A fresh read of this pose, and the reader's own sentence about it.
+
+    ``annotate_screening_frame`` keeps the check map and the strain on the
+    frame but not the notes, so the note has to come from
+    :func:`docking_pro.pipeline.rmsd_verdict.pose_read_back` — the same reader,
+    asked the same question with the same inputs, not a second opinion written
+    here.
+
+    The verdict is returned alongside it rather than discarded: the stored one
+    and this one can disagree (the file may have changed since), and a reason
+    built from the stored verdict with this one's note would assert a pose is
+    unreadable in a run whose only live read succeeded.  The caller passes both
+    and the wording says so when they differ.
+    """
+    ligand_name = str(row.get("ligand_name", ""))
+    smiles = (smiles_by_ligand or {}).get(ligand_name) or row.get("SMILES")
+    return pose_read_back(docked_file, str(smiles) if smiles else None)
 
 
 def _run_pipeline_locked(
@@ -1683,6 +1735,41 @@ def _run_pipeline_locked(
                 continue
 
         rmsd_results: dict[str, float] = {}
+        # Why a reference ligand has no number, keyed as ``rmsd_results`` is.
+        # A reference ligand is somebody checking the tool against a pose they
+        # already know, so a blank is the one answer they cannot tell from a
+        # broken install. ``calculate_docking_rmsd``'s documented ``return
+        # None`` paths are not exceptions, so they slipped past the handler
+        # below and recorded nothing at all: no warning, no manifest entry, no
+        # key.
+        #
+        # That the paths fire is measured, but NOT on this block: the 58-complex
+        # held-out arm of 2026-12-30 drives ``validate_target_redocking``, not
+        # the orchestrator, and four of its five complexes with no RMSD record
+        # that path's own sentence (the fifth, 1IGJ, returned at the
+        # CCD-mismatch gate and never reached the comparison). The defect is
+        # shared because the function is; the arm is not evidence about this
+        # loop. The wordings live in ``rmsd_verdict`` so the manifest warning,
+        # the summary report and the receptor checklist cannot drift apart.
+        rmsd_unavailable: dict[str, str] = {}
+
+        def _no_rmsd(target_name: str, ligand_name: str, reason: str) -> None:
+            rmsd_unavailable[f"{target_name}_{ligand_name}"] = reason
+            add_run_warning(
+                rmsd_unavailable_warning(
+                    target_name=target_name, ligand_name=ligand_name, reason=reason
+                )
+            )
+
+        def _is_reference_row(ligand_name: str) -> bool:
+            ligand_info = ligand_dict.get(ligand_name, {})
+            if isinstance(ligand_info, str):
+                ligand_info = {"smiles": ligand_info}
+            return bool(
+                ligand_name.endswith("_ref")
+                or (isinstance(ligand_info, dict) and ligand_info.get("is_reference"))
+            )
+
         for target_name, target_info in receptors_dict.items():
             native_res = target_info.get("native_ligand_resname")
             # .get: an uploaded receptor has no pdb_id, and this runs after all
@@ -1693,28 +1780,67 @@ def _run_pipeline_locked(
                 # An uploaded receptor has no proteins/raw file; resolve it the
                 # same way docking did, or this target silently gets no RMSD.
                 raw_pdb = resolve_custom_receptor_pdb(target_name, target_info)
-            if not native_res or raw_pdb is None or not raw_pdb.exists():
-                continue
             df_target = screening_results.get(target_name)
             if df_target is None or df_target.empty:
+                continue
+            # The reference ligands are found BEFORE the crystal-ligand gate.
+            # The gate used to continue out of the target first, so a receptor
+            # with no native resname and no structure never discovered that a
+            # sanity check had been asked for, and said nothing about it.
+            #
+            # The names are scanned off the column before any row is built: a
+            # screening frame runs to thousands of rows and a target with no
+            # reference ligand must not pay an ``iterrows`` to find that out,
+            # nor any CCD lookup.
+            ligand_names = (
+                df_target["ligand_name"].astype(str).tolist()
+                if "ligand_name" in df_target.columns
+                else []
+            )
+            if not any(_is_reference_row(name) for name in ligand_names):
+                continue
+            reference_rows = [
+                row
+                for _, row in df_target.iterrows()
+                if _is_reference_row(str(row.get("ligand_name", "")))
+            ]
+            if not reference_rows:
+                continue
+            crystal_ligand_named = bool(native_res)
+            crystal_structure_present = raw_pdb is not None and raw_pdb.exists()
+            if not crystal_ligand_named or not crystal_structure_present:
+                # Both are read off the config and the disk, so the sentence
+                # here asserts nothing that was not checked.
+                for row in reference_rows:
+                    _no_rmsd(
+                        target_name,
+                        str(row.get("ligand_name", "")),
+                        rmsd_unavailable_reason(
+                            pose_parsed=None,
+                            resname=str(native_res or "") or None,
+                            crystal_ligand_named=crystal_ligand_named,
+                            crystal_structure_present=crystal_structure_present,
+                        ),
+                    )
                 continue
             # Resolved at most once per target, and only if a reference ligand
             # is actually reached, so a target with none costs no CCD lookup.
             native_template: str | None = None
             native_template_resolved = False
-            for _, row in df_target.iterrows():
+            for row in reference_rows:
                 ligand_name = str(row.get("ligand_name", ""))
-                ligand_info = ligand_dict.get(ligand_name, {})
-                if isinstance(ligand_info, str):
-                    ligand_info = {"smiles": ligand_info}
-                is_reference = bool(
-                    ligand_name.endswith("_ref")
-                    or (isinstance(ligand_info, dict) and ligand_info.get("is_reference"))
-                )
-                if not is_reference:
-                    continue
                 docked_file = row.get("docked_pdbqt", "")
-                if docked_file and Path(docked_file).exists():
+                if not docked_file or not Path(docked_file).exists():
+                    _no_rmsd(
+                        target_name,
+                        ligand_name,
+                        rmsd_unavailable_reason(
+                            pose_parsed=None,
+                            resname=str(native_res),
+                            pose_present=False,
+                        ),
+                    )
+                else:
                     try:
                         if not native_template_resolved:
                             native_template_resolved = True
@@ -1724,6 +1850,54 @@ def _run_pipeline_locked(
                         rmsd = calculate_docking_rmsd(str(docked_file), str(raw_pdb), native_res, ref_smiles=native_template, native_chain=target_info.get("native_ligand_chain"), native_resnum=target_info.get("native_ligand_resnum"))
                         if rmsd is not None:
                             rmsd_results[f"{target_name}_{ligand_name}"] = rmsd
+                        else:
+                            # Not an exception, so it never reached the handler
+                            # below. Classified here rather than inside
+                            # calculate_docking_rmsd, whose source hash is
+                            # recorded in every published accuracy figure
+                            # (pose_levers.rmsd_metric_identity) and is
+                            # therefore not edited.
+                            #
+                            # An unresolved template is NOT reported as "no
+                            # reference pose": _resolve_native_template also
+                            # returns None when the receptor omits the chain or
+                            # resnum, without looking anything up, and the
+                            # comparison still ran with ref_smiles=None. So the
+                            # template is reported as the lookup fact it is.
+                            pose_parsed = _recorded_pose_parsed(row)
+                            reread_parsed, reread_note = _reread_pose(
+                                docked_file, row, flat_ligands
+                            )
+                            if pose_parsed is None:
+                                # Nothing stored (the annotation was skipped or
+                                # blew up); the fresh read is then the only
+                                # verdict there is.
+                                pose_parsed = reread_parsed
+                            pose_smiles = (flat_ligands or {}).get(
+                                ligand_name
+                            ) or row.get("SMILES")
+                            if native_template is not None:
+                                template_state = "resolved"
+                            elif (
+                                target_info.get("native_ligand_chain") in (None, "")
+                                or target_info.get("native_ligand_resnum") in (None, "")
+                            ):
+                                template_state = "not_looked_up"
+                            else:
+                                template_state = "unresolved"
+                            _no_rmsd(
+                                target_name,
+                                ligand_name,
+                                rmsd_unavailable_reason(
+                                    pose_parsed=pose_parsed,
+                                    resname=str(native_res),
+                                    pose_check_possible=bool(pose_smiles),
+                                    pose_reread_parsed=reread_parsed,
+                                    pose_glue_atoms=pose_glue_atom_types(docked_file),
+                                    recorded_note=reread_note,
+                                    template=template_state,
+                                ),
+                            )
                     except PipelineCancelledError:
                         raise
                     except Exception as exc:
@@ -1740,8 +1914,15 @@ def _run_pipeline_locked(
                             exc,
                             exc_info=True,
                         )
-                        add_run_warning(
-                            f"{target_name}: RMSD validation failed for {ligand_name}: {exc}"
+                        # Through _no_rmsd like every other outcome, so the
+                        # summary report carries a reason here too and the one
+                        # prefix really does find them all. The text still
+                        # names the target, the ligand and the exception, as
+                        # the 06#3 wording did.
+                        _no_rmsd(
+                            target_name,
+                            ligand_name,
+                            f"the RMSD comparison raised {type(exc).__name__}: {exc}",
                         )
 
         include_ligands = None if report_all else needed_ligands
@@ -1750,6 +1931,7 @@ def _run_pipeline_locked(
             screening_results,
             admet_df,
             rmsd_results=rmsd_results,
+            rmsd_unavailable=rmsd_unavailable,
             output_path=run_summary_path,
             include_ligands=include_ligands,
             project_name=project_name,

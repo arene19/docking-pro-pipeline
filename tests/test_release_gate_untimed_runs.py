@@ -91,10 +91,21 @@ def test_a_timed_screening_run_is_still_judged() -> None:
 
 
 def test_redocking_run_with_no_timing_is_not_a_pass() -> None:
-    payload = {"summary": {"1abc": {"n_attempted": 19}}}
-    report = check_redocking_performance(payload, FLOORS)
-    results = [r for r in report.results if "performance" in r.name]
-    assert results, "the redocking performance gate produced no result"
-    assert all(r.status != "pass" for r in results), [
-        (r.name, r.status, r.detail) for r in results
-    ]
+    # The run has to be comparable first. Without docking_params the gate skips
+    # as "not comparable" before it looks at any timing, so this test would pass
+    # whatever the untimed-row handling does (found reviewing PR #136).
+    baseline = FLOORS["redocking"]["performance"]["baseline_docking_params"]
+    payload = {
+        "settings": {"docking_params": dict(baseline)},
+        "summary": {"1abc": {"n_attempted": 19}},
+    }
+    result = _result(
+        check_redocking_performance(payload, FLOORS),
+        "redocking.performance.seconds_per_complex",
+    )
+    # Exactly a skip: a pass is the defect, and a fail would mean the untimed
+    # rows were not recognised as untimed.
+    assert result.status == "skip", f"{result.status}: {result.detail}"
+    assert result.measured is None
+    assert "1abc" in result.detail and "No timing was recorded" in result.detail
+    assert "Not comparable" not in result.detail, "skipped before reaching the untimed rows"

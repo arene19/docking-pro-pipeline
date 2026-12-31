@@ -95,7 +95,14 @@ def _station(caller: ApiCaller | None, station_id: str) -> str:
 
 
 def _actor(caller: ApiCaller | None) -> str:
-    if caller is not None and api_rbac_active() and caller.email:
+    # A resolved per-user caller is the author whatever the tier says today
+    # (``rbac_enforced`` survives a downgrade or lapse, #140/#160); falling
+    # through would record the host's run user for a chemist's decision.
+    if (
+        caller is not None
+        and (api_rbac_active() or getattr(caller, "rbac_enforced", False))
+        and caller.email
+    ):
         return caller.email
     from docking_pro.identity import resolve_run_user
 

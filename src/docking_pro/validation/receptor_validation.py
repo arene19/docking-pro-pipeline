@@ -40,6 +40,7 @@ from docking_pro.pipeline.protein_prep import (
     normalize_chain_selection,
     receptor_basename,
 )
+from docking_pro.shared.plip_outcome import plip_outcome
 
 logger = get_logger(__name__)
 
@@ -1049,8 +1050,33 @@ def _validate_target_redocking(
         native_resnum=native.get("resnum"),
     )
     if rmsd is None:
+        # Which situation, not just that it happened: a crystal ligand whose
+        # chemistry would not resolve and a pose that cannot be read back are
+        # different reports, and this detail string is what the Setup screen
+        # shows. Four of the five complexes with no RMSD on the 2026-12-30
+        # held-out set recorded exactly the old sentence, which says neither.
+        from docking_pro.pipeline.rmsd_verdict import (
+            RMSD_NOT_COMPUTED_PREFIX,
+            pose_glue_atom_types,
+            pose_read_back,
+            rmsd_unavailable_reason,
+        )
+
+        # Reached only past the two chemistry gates above, so ``native_smiles``
+        # is a real template here and the crystal ligand was both named and
+        # found; the only open question is which side the comparison could not
+        # read, and nothing recorded that.
+        pose_parsed, pose_note = pose_read_back(docked_pose, native_smiles or None)
         return _error(
-            "RMSD could not be computed for the redocked pose.",
+            f"{RMSD_NOT_COMPUTED_PREFIX} for the redocked pose: "
+            + rmsd_unavailable_reason(
+                pose_parsed=pose_parsed,
+                resname=native["resname"],
+                pose_check_possible=bool(native_smiles),
+                pose_glue_atoms=pose_glue_atom_types(docked_pose),
+                recorded_note=pose_note,
+                template="resolved" if native_smiles else "unresolved",
+            ),
             native_ligand_resname=native["resname"],
             native_ligand_chain=native["chain"],
         )
@@ -1377,12 +1403,41 @@ def validate_receptor(
                     f"'{target_name}_ref' (or set is_reference) for a real re-dock check."
                 )
         else:
+            # A path is not a reason. The checklist is the screen somebody
+            # doing a sanity check reads, so it says which of the situations
+            # happened, in the same words the run warning and the summary
+            # report use (see ``pipeline.rmsd_verdict``). The pose is asked
+            # about through ``pose_read_back``, which puts the question to the
+            # same reader the pose-validity record quotes.
+            #
+            # ``ref_ligand_smiles`` belongs to the DOCKED compound, not to the
+            # crystal ligand -- ``suggest_ref_ligand``'s second branch returns
+            # any ligand that merely has a pose, SMILES unchecked. So its
+            # absence is reported as the pose being uncheckable, never as the
+            # crystal ligand's chemistry failing, and nothing is claimed here
+            # about the template lookup, which this path does not perform.
+            from docking_pro.pipeline.rmsd_verdict import (
+                RMSD_NOT_COMPUTED_PREFIX,
+                pose_glue_atom_types,
+                pose_read_back,
+                rmsd_unavailable_reason,
+            )
+
+            pose_parsed, pose_note = pose_read_back(pose_path, ref_ligand_smiles or None)
+            no_rmsd_reason = rmsd_unavailable_reason(
+                pose_parsed=pose_parsed,
+                resname=native_res,
+                pose_check_possible=bool(ref_ligand_smiles),
+                pose_glue_atoms=pose_glue_atom_types(pose_path),
+                recorded_note=pose_note,
+                template="unknown",
+            )
             report.checks.append(
                 CheckResult(
                     rmsd_check_id,
                     f"Re-dock RMSD vs crystal {native_res}",
                     False if is_native_reference else True,
-                    f"Could not compute RMSD for {pose_path}{not_reference_note}",
+                    f"{RMSD_NOT_COMPUTED_PREFIX}: {no_rmsd_reason}{not_reference_note}",
                 )
             )
             if not is_native_reference:
@@ -1464,18 +1519,33 @@ def validate_receptor(
         if receptor_for_contacts.is_file():
             plip_out = validation_dir / f"{target_name}_{ref_ligand_name or 'pose'}_plip.csv"
             plip = run_plip_analysis(str(receptor_for_contacts), str(pose_path), plip_out)
-            if plip:
-                hb = plip.get("H_Bond_Residues", "")
-                hp = plip.get("Hydrophobic_Residues", "")
-                report.checks.append(
-                    CheckResult(
-                        "optional_plip",
-                        "PLIP interaction profile",
-                        True,
-                        f"H-bonds: {hb or 'none'} | Hydrophobic: {hp or 'none'}",
-                        plip,
+            if plip is not None:
+                profiled, reason = plip_outcome(plip)
+                if profiled:
+                    hb = plip.get("H_Bond_Residues", "")
+                    hp = plip.get("Hydrophobic_Residues", "")
+                    report.checks.append(
+                        CheckResult(
+                            "optional_plip",
+                            "PLIP interaction profile",
+                            True,
+                            f"H-bonds: {hb or 'none'} | Hydrophobic: {hp or 'none'}",
+                            plip,
+                        )
                     )
-                )
+                else:
+                    # run_plip_analysis returns a failure dict (not None, not an
+                    # exception) when profiling errors. "none" would read as "no
+                    # contacts" for a profile that never ran. Still optional_, so
+                    # overall_pass is unchanged.
+                    report.checks.append(
+                        CheckResult(
+                            "optional_plip",
+                            "PLIP interaction profile",
+                            False,
+                            f"PLIP profile did not run: {reason}",
+                        )
+                    )
     elif ref_ligand_name:
         report.checks.append(
             CheckResult(

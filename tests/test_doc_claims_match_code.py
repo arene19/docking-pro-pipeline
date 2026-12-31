@@ -539,3 +539,73 @@ def test_latest_json_claim_matches_the_file() -> None:
     assert "The machine-readable form of every number on this page" not in validation
     assert "It does **not** hold every number on" not in validation
     assert "does **not** carry the 2026-12-28 wall-clock baseline" not in labs
+
+
+# --------------------------------------------------------------------------
+# Claim 7 - a pasted API key is NOT remembered in a browser unless ticked
+# --------------------------------------------------------------------------
+
+REMEMBER_LABEL = "Remember this device"
+
+#: What the docs say about the key, and the two places the code decides it.
+#: Each must match exactly once, and the test shows it can fail on a mutation.
+SET_API_KEY_SIGNATURE = r"function setApiKey\(key: string, remember = false\)"
+REMEMBER_STATE = r"const \[remember, setRemember\] = useState\(desktop\)"
+
+
+def test_api_key_docs_match_the_remember_default() -> None:
+    """The Academic pack opens in a normal browser, where ``setApiKey`` defaults
+    to ``sessionStorage`` and the "Remember this device" box beside the API key
+    field starts unticked (only the desktop shell starts it ticked). Both docs
+    used to say the key is pasted "once per browser" and "remembered until you
+    log out", so a professor re-pasted it on every launch. This pins the docs to
+    that default, and the default to the docs: flipping the default to
+    remembered is an owner decision, and must come with a doc edit.
+    """
+    login = _read("web/src/pages/LoginPage.tsx")
+    api = _read("web/src/api.ts")
+
+    # The default the docs describe. Anchored on the signature and the state
+    # declaration, not on a bare "remember = false". The controls mutate the
+    # value and require the pattern to stop matching.
+    for pattern, source, mutated in (
+        (SET_API_KEY_SIGNATURE, api, api.replace("remember = false", "remember = true")),
+        (REMEMBER_STATE, login, login.replace("useState(desktop)", "useState(true)")),
+    ):
+        assert len(re.findall(pattern, source)) == 1, (
+            f"{pattern!r} must match exactly once; if the remember default moved, "
+            "docs/START_HERE_ACADEMIC.md and CUSTOMER_INSTALL.md must change with it"
+        )
+        assert mutated != source and re.findall(pattern, mutated) == [], (
+            f"control: {pattern!r} must stop matching when the default is flipped"
+        )
+
+    # LoginPage.tsx carries the label twice. The first is the SSO block and only
+    # renders in the desktop shell; the one the docs send a professor to is the
+    # box after the API key field.
+    key_field = login.index("<span>API key</span>")
+    assert f"<span>{REMEMBER_LABEL}</span>" in login[key_field:], (
+        "the checkbox beside the API key field is no longer labelled "
+        f"{REMEMBER_LABEL!r}, which both docs name"
+    )
+
+    start_here = " ".join(_read("docs/START_HERE_ACADEMIC.md").split())
+    install = " ".join(_read("CUSTOMER_INSTALL.md").split())
+    assert REMEMBER_LABEL in start_here, (
+        f"docs/START_HERE_ACADEMIC.md must tell a browser user about {REMEMBER_LABEL!r}"
+    )
+
+    heading = "### Academic React API key"
+    rest = _read("CUSTOMER_INSTALL.md").split(heading, 1)[1]
+    ends = [i for i in (rest.find("\n---"), rest.find("\n## ")) if i != -1]
+    section = " ".join(rest[: min(ends) if ends else len(rest)].split())
+    assert "DOCKING_PRO_API_KEY" in section and "loopback" in section, (
+        "sliced the wrong part of CUSTOMER_INSTALL.md"
+    )
+    assert REMEMBER_LABEL in section, (
+        f"{heading!r} must tell a browser user about {REMEMBER_LABEL!r}"
+    )
+
+    for stale in ("once per browser", "paste the key once", "remembers it until you log out"):
+        assert stale not in start_here, f"docs/START_HERE_ACADEMIC.md still says {stale!r}"
+        assert stale not in install, f"CUSTOMER_INSTALL.md still says {stale!r}"

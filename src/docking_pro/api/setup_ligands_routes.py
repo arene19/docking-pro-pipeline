@@ -1585,7 +1585,11 @@ def register_setup_ligands_routes(router: APIRouter, *, auth_fn) -> None:
     ):
         caller = auth_fn(x_api_key)
         station_id = _station_guard(station_id, caller)
-        if api_rbac_active() and caller is not None:
+        # ``rbac_enforced`` survives a downgrade or lapse (#140/#160); the tier
+        # alone does not, so ``api_rbac_active()`` is not sufficient here.
+        if caller is not None and (
+            api_rbac_active() or getattr(caller, "rbac_enforced", False)
+        ):
             role = caller.role
             if not (
                 has_permission(role, Permission.DELETE_STATIONS)

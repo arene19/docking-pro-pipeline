@@ -45,7 +45,6 @@ export function errorText(error: unknown): string {
 }
 
 export default function ErrorNotice({ error, runId = "", jobId = "", onDismiss }: Props) {
-  const [reporting, setReporting] = useState(false);
   const coded = codedOf(error);
 
   if (error == null || (!coded && !errorText(error))) return null;
@@ -53,6 +52,36 @@ export default function ErrorNotice({ error, runId = "", jobId = "", onDismiss }
   if (!coded) {
     return <div className="error">{errorText(error)}</div>;
   }
+
+  return (
+    <CodedNotice
+      key={`${coded.code}|${coded.ref}`}
+      coded={coded}
+      runId={runId}
+      jobId={jobId}
+      onDismiss={onDismiss}
+    />
+  );
+}
+
+/**
+ * The state lives here, not in `ErrorNotice`: the pages mount `ErrorNotice` for
+ * their whole life, so state kept there outlives the error and the next failure
+ * would arrive with the last one's open report form. The key gives each failure
+ * its own notice, and so its own form.
+ */
+function CodedNotice({
+  coded,
+  runId,
+  jobId,
+  onDismiss,
+}: {
+  coded: CodedError;
+  runId: string;
+  jobId: string;
+  onDismiss?: () => void;
+}) {
+  const [reporting, setReporting] = useState(false);
 
   return (
     <>
