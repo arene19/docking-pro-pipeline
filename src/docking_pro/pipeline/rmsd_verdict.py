@@ -274,7 +274,7 @@ def pre_dock_skip_warning(*, ligand_name: str, message: str) -> str:
         detail = detail[len(prefix) :].strip()
     reason = PRE_DOCK_SKIP_REASON
     if detail:
-        reason = f"{reason} \u2014 the filter recorded: {detail}"
+        reason = f"{reason} — the filter recorded: {detail}"
     return f"{RMSD_NOT_COMPUTED_PREFIX} for {ligand_name}: {reason}"
 
 
@@ -285,7 +285,7 @@ def pre_dock_skip_summary_line(message: str) -> str:
     one of them was the sanity check. Appending to the filter's sentence keeps
     both facts on the line a reader is already looking at.
     """
-    return f"{(message or '').strip()} \u2014 {PRE_DOCK_SKIP_REFERENCE_NOTE}"
+    return f"{(message or '').strip()} — {PRE_DOCK_SKIP_REFERENCE_NOTE}"
 
 
 def pose_read_back(
