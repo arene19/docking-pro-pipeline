@@ -1,0 +1,62 @@
+{
+  "2IWX": {
+    "resname": "M1S",
+    "chain": "A",
+    "resnum": 1215,
+    "pose_sealed_sha256": "d6f5968108cc58f636722b25b4903505bde316b9f897d7c3107503f5cde49271",
+    "pose_copy_sha256": "d6f5968108cc58f636722b25b4903505bde316b9f897d7c3107503f5cde49271",
+    "raw_pdb_sealed_sha256": "fced1b0c337ef667c747302ef58abac11f2d0c07c3310bf2ce4a9f212c7ebd59",
+    "raw_pdb_bytes": 221454,
+    "crystal_ligand_copy_sha256": "2213007e172bd84599d6958ea7f19f221393271e2034ba9836fdc1e09e860072",
+    "models": 9,
+    "trimmed_vs_full_rmsd_mismatches": 0
+  },
+  "2XYS": {
+    "resname": "SY9",
+    "chain": "A",
+    "resnum": 1206,
+    "pose_sealed_sha256": "38567c418b03b6bd86d696c4ccef74723568b7bb249231d9a9de379421a8cfb9",
+    "pose_copy_sha256": "38567c418b03b6bd86d696c4ccef74723568b7bb249231d9a9de379421a8cfb9",
+    "raw_pdb_sealed_sha256": "d2e59cd535ac04a0dc5374bf0624c6cf038bc5da6de45dd4efd4db5a16057eb5",
+    "raw_pdb_bytes": 1536246,
+    "crystal_ligand_copy_sha256": "1f4dfc04d0ad9094fdf56f4bb10d08b40a81b6f3fd693e5d5e063d4e451ccbbe",
+    "models": 4,
+    "trimmed_vs_full_rmsd_mismatches": 0
+  },
+  "3GNW": {
+    "resname": "XNC",
+    "chain": "A",
+    "resnum": 579,
+    "pose_sealed_sha256": "de009ac453f31e7adff577c6603c2d4ce63c44de04d3b6d0bff1ccecd708ea4d",
+    "pose_copy_sha256": "de009ac453f31e7adff577c6603c2d4ce63c44de04d3b6d0bff1ccecd708ea4d",
+    "raw_pdb_sealed_sha256": "81527bc03049e868a226ec77f4e8f0745befaeeb5a60b6d4bb8bedf00dea1c7e",
+    "raw_pdb_bytes": 822069,
+    "crystal_ligand_copy_sha256": "ba358075c553e24ebf0d6a0acc5c085e815ef404639df16189941cb0c1cc1c69",
+    "models": 9,
+    "trimmed_vs_full_rmsd_mismatches": 0
+  },
+  "3SU3": {
+    "resname": "SU3",
+    "chain": "A",
+    "resnum": 1,
+    "pose_sealed_sha256": "6b37569ddf8236c1a909f9c6cd2726f00de49b6a477d5f4ce46323797b522d75",
+    "pose_copy_sha256": "6b37569ddf8236c1a909f9c6cd2726f00de49b6a477d5f4ce46323797b522d75",
+    "raw_pdb_sealed_sha256": "2d787b4708ee4961a303f9bc0ea60a9e6431ecce2accd2f4fea71a1c72d9d148",
+    "raw_pdb_bytes": 354861,
+    "crystal_ligand_copy_sha256": "4a15fef5ab3cace8b16bca285fdddcc8b9e5ed8d219613e5c3429095da970628",
+    "models": 9,
+    "trimmed_vs_full_rmsd_mismatches": 0
+  },
+  "1KEL": {
+    "resname": "AAH",
+    "chain": "H",
+    "resnum": 219,
+    "pose_sealed_sha256": "c319e483adbf7e4f54dd21931523dbc38afbf9ea52cc251dd3baa1a1ab49d58e",
+    "pose_copy_sha256": "c319e483adbf7e4f54dd21931523dbc38afbf9ea52cc251dd3baa1a1ab49d58e",
+    "raw_pdb_sealed_sha256": "a21bba87ee482ad8a91d79263410ef1d7e4746d0c35553c3c63bd76211e5e98d",
+    "raw_pdb_bytes": 373410,
+    "crystal_ligand_copy_sha256": "149eb4f3c03eb84095dc5809a8bf66cdc96c1ec55dc4093096ff5bcb990ebf4c",
+    "models": 9,
+    "trimmed_vs_full_rmsd_mismatches": 0
+  }
+}
