@@ -40,6 +40,7 @@ from docking_pro.api.job_store import (
     upsert_job,
 )
 from docking_pro.api.error_handlers import register_error_handlers
+from docking_pro.api.ligand_records import build_ligand_entries
 from docking_pro.errors import AreneError, log_error
 from docking_pro.licensing.tier_manager import (
     Feature,
@@ -629,10 +630,9 @@ def _build_runtime_config(payload: DockJobRequestModel) -> dict[str, Any]:
     base = merge_run_defaults(load_config())
     workflow = {**base.get("workflow", {}), **(payload.workflow or {})}
     docking_params = {**base.get("docking_params", {}), **(payload.docking_params or {})}
-    ligand_entries = {
-        lig_name: {"active": True, "smiles": smiles}
-        for lig_name, smiles in (payload.ligands or {}).items()
-    }
+    # The request carries name -> SMILES only; the warhead chosen on the Ligands screen
+    # is read from the station's saved record (see ligand_records).
+    ligand_entries = build_ligand_entries(payload.station_id, payload.ligands)
     return {
         "project_name": payload.project_name,
         "docking_params": docking_params,
