@@ -138,6 +138,138 @@ def validate_covalent_residue(pdb_path: Path, token: str, *, expected_type: str 
     return residue_type
 
 
+# How far the same residue may sit apart in two preparations of one receptor before the
+# match is refused. PDBFixer keeps the coordinates of the heavy atoms it was given, so a
+# true counterpart is normally at 0.000 A; the allowance covers an optional sterics relax.
+_RESIDUE_MATCH_TOLERANCE_A = 2.0
+
+
+def _polymer_residues(pdb_path: Path, chain_id: str) -> list:
+    """Every polymer residue of one chain, in file order (Biopython residues)."""
+    parser = PDBParser(QUIET=True)
+    structure = parser.get_structure("receptor", str(pdb_path))
+    for model in structure:
+        if chain_id not in model:
+            continue
+        return [res for res in model[chain_id] if not str(res.id[0]).strip()]
+    return []
+
+
+def _residue_anchor(residue) -> tuple[float, float, float] | None:
+    """The CA coordinate, or the centroid of the residue's atoms when it has no CA."""
+    try:
+        if "CA" in residue:
+            return tuple(float(x) for x in residue["CA"].coord)
+        atoms = [atom for atom in residue]
+        if not atoms:
+            return None
+        n = float(len(atoms))
+        return tuple(sum(float(atom.coord[i]) for atom in atoms) / n for i in range(3))
+    except Exception:  # noqa: BLE001 - a malformed residue is "no anchor", not a crash
+        return None
+
+
+def _residue_token(residue) -> str:
+    chain = str(residue.get_parent().id or "").strip()
+    icode = str(residue.id[2] or "").strip()
+    return f"{chain}:{int(residue.id[1])}{icode}"
+
+
+def resolve_covalent_residue_token(
+    token: str,
+    *,
+    receptor_pdb: Path,
+    author_pdb: Path | None = None,
+    expected_type: str | None = None,
+) -> tuple[str, str]:
+    """Say which residue of ``receptor_pdb`` is the ``token`` the lab picked.
+
+    The lab picks the reactive residue on the structure it downloaded, and the dry run
+    validates the token against that same file (``proteins/raw/<code>.pdb``). Docking runs
+    against the *prepared* receptor, and preparation renumbers: PDBFixer writes its output
+    through ``PDBFile.writeFile`` without ``keepIds``, which numbers residues 1..N and drops
+    the crystal numbering and its gaps. On 6WV3 the lab's ``A:277`` (CYS) is ``A:272`` in
+    ``proteins/protonated/``, and ``A:277`` there is an ALA — so covalent prep refused with
+    "Warhead 'acrylamide' targets ('CYS',), not 'ALA'" and the whole target failed with
+    "Covalent docking requires prepared conjugate PDBQT paths" (tier test 2.09, 8.09).
+
+    Returns ``(token_in_receptor_pdb, residue_type)``. The type is resolved in the file the
+    token is written in, so ``expected_type`` (what the lab saved) is checked against what
+    the lab sees. Renumbering the prepared receptor instead would relabel every PLIP
+    interaction and flexible residue in the product, so the token is mapped here instead.
+
+    The counterpart is the nearest polymer residue of the same chain and name within
+    ``_RESIDUE_MATCH_TOLERANCE_A`` of the picked residue's CA. Nothing is guessed: with no
+    such residue this raises, because tethering a warhead to the wrong residue is worse than
+    a failed run.
+    """
+    chain_id, resnum, icode = parse_covalent_residue_token_full(token)
+    receptor_pdb = Path(receptor_pdb)
+    author = Path(author_pdb) if author_pdb is not None else None
+    if author is None or not author.exists() or author.resolve() == receptor_pdb.resolve():
+        return token, validate_covalent_residue(receptor_pdb, token, expected_type=expected_type)
+
+    # The lab's own frame of reference, and the same refusal the dry run gives.
+    residue_type = validate_covalent_residue(author, token, expected_type=expected_type)
+
+    try:
+        if detect_residue_type(receptor_pdb, chain_id, resnum, icode=icode) == residue_type:
+            return token, residue_type  # the preparation kept the numbering
+    except ValueError:
+        pass  # absent or ambiguous at that number in the prepared file: fall through
+
+    picked = None
+    for residue in _polymer_residues(author, chain_id):
+        if int(residue.id[1]) == resnum and str(residue.id[2] or "").strip().upper() == icode.strip().upper():
+            picked = residue
+            break
+    anchor = _residue_anchor(picked) if picked is not None else None
+    best = None
+    best_distance = None
+    if anchor is not None:
+        for residue in _polymer_residues(receptor_pdb, chain_id):
+            if str(residue.get_resname()).strip().upper() != residue_type:
+                continue
+            other = _residue_anchor(residue)
+            if other is None:
+                continue
+            distance = sum((a - b) ** 2 for a, b in zip(anchor, other)) ** 0.5
+            if best_distance is None or distance < best_distance:
+                best, best_distance = residue, distance
+    if best is not None and best_distance is not None and best_distance <= _RESIDUE_MATCH_TOLERANCE_A:
+        mapped = _residue_token(best)
+        if mapped != token:
+            logger.info(
+                "Covalent residue %s of %s is %s in the prepared receptor %s "
+                "(%s, %.3f A apart); preparation renumbered the residues.",
+                token,
+                author.name,
+                mapped,
+                receptor_pdb.name,
+                residue_type,
+                best_distance,
+            )
+        return mapped, residue_type
+
+    held = "nothing"
+    try:
+        held = detect_residue_type(receptor_pdb, chain_id, resnum, icode=icode)
+    except ValueError as exc:
+        held = f"no such polymer residue ({exc})"
+    nearest = (
+        f"the nearest {residue_type} of chain {chain_id} is {_residue_token(best)}, "
+        f"{best_distance:.1f} A away"
+        if best is not None and best_distance is not None
+        else f"chain {chain_id} of the prepared receptor holds no {residue_type} at all"
+    )
+    raise ValueError(
+        f"Covalent residue {token} is {residue_type} in {author.name} but cannot be located in the "
+        f"prepared receptor {receptor_pdb.name}: that number holds {held}, and {nearest}. "
+        "Covalent docking will not tether the warhead to a residue it cannot identify. "
+        "Check the reactive residue on the Setup screen against the structure's own numbering."
+    )
+
+
 def meeko_rec_residue(chain_id: str, resnum: int, residue_type: str) -> str:
     """Format Meeko --rec_residue argument (chain:RES:resnum, e.g. A:CYS:797).
 
