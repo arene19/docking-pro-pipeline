@@ -87,6 +87,181 @@ if ! command -v python3 >/dev/null 2>&1 && command -v python >/dev/null 2>&1; th
   fi
 fi
 
+check_doc_refs() {
+  # ── Every page the pack ships must resolve inside the pack ───────────────────
+  # A pack is read offline with no repository beside it, and Markdown has no 404:
+  # a page that links or names a file the pack does not hold is a dead end the
+  # reader discovers and the vendor never does. The professor's first hour found
+  # both halves of that (docs/reviews/A5-FIRST-HOUR-2026-12-29.md, F5 and F6): 19
+  # links in shipped docs did not resolve, four pointing outside the pack
+  # altogether, and three shipped pages carried vendor-only sections whose own
+  # links named scripts no pack contains -- one of them deliberately vendor-only
+  # (BETA-SEC-001).
+  #
+  # Checked, over every *.md in the pack root and ${PACK}/docs, enumerated from
+  # the pack so a newly shipped page is in scope without touching this gate:
+  #   link   every relative Markdown link target exists inside the pack
+  #   name   every backticked token ending in .md resolves to a page in the pack
+  #
+  # NOT checked, so the verdict means only what it says:
+  #   - http(s)/mailto targets, and bare #anchors: no file to resolve. Whether an
+  #     anchor names a real heading is a different question this does not answer.
+  #   - backticked paths that do not end in .md. `workspaces/my_station/config.yaml`,
+  #     `results/docked_poses/<target>/...` and `/app/.docking_pro_build_mode` are
+  #     container paths or files the customer creates, so checking them would be
+  #     almost entirely false positives.
+  #   - a bare lowercase .md name with no path. A run writes `summary.md` and
+  #     `screening_summary.md` into its own results directory, and VALIDATION.md
+  #     names both as outputs; those are artefacts of a run, not pages of this
+  #     documentation. Every documentation page in this repo is UPPER_SNAKE_CASE,
+  #     so the rule is: a backticked .md counts as a page reference when it
+  #     carries a '/' (an explicit pack path, whatever its case) or its stem is
+  #     UPPER_SNAKE_CASE. THE GAP THIS LEAVES is a dead reference to a lowercase
+  #     page name written without a path -- `getting-started.md`. Add such a
+  #     page and this check will not see bare references to it; name it
+  #     UPPER_SNAKE_CASE, or write the reference as a link, and it will.
+  #   - a *.md shipped anywhere else in the pack. Only the pack root and
+  #     ${PACK}/docs are enumerated, so sdk/python/README.md -- which Pro and
+  #     Enterprise packs do ship -- is never scanned. "A newly shipped page is
+  #     in scope" above means a page added to a tier's docs=() array, not one
+  #     copied in under a directory of its own.
+  # So this does not certify that every path in every page resolves. It certifies
+  # that every PAGE a shipped page points the reader at is in the pack.
+  doc_refs_rc=0
+  python3 - "${PACK}" <<'PY' || doc_refs_rc=$?
+import os, re, sys
+
+pack = sys.argv[1]
+LINK = re.compile(r'\[[^\]]*\]\(([^)\s]+?)(?:\s+"[^"]*")?\)')
+TICK = re.compile(r'`([^`\n]+)`')
+# A documentation page in this repo is UPPER_SNAKE_CASE.md; a run's own
+# `summary.md` is not a page. See the note above for the gap this leaves.
+PAGE_NAME = re.compile(r'^[A-Z0-9][A-Z0-9_]*\.md$')
+# Directories the install creates at run time. IQOQ_RUNBOOK.md names the report
+# a run writes at workspaces/_compliance/iqoq/iqoq_report_latest.md; that path
+# is correct and will never be in a pack.
+RUNTIME_DIRS = ("workspaces/", "runs/", "results/", "backups/")
+SKIP = ("http://", "https://", "mailto:", "tel:", "//")
+# A page that ships only to a HIGHER tier may still be named by an all-tier
+# page, provided the sentence says so. "the benchmark guide
+# docs/BENCHMARK_PACK.md, included with the Pro and Enterprise packs" is not a
+# dead end: it tells an Academic reader the page exists and is not theirs.
+# CUSTOMER_INSTALL.md already used that convention for
+# ENTERPRISE_SHARED_LAB_CHECKLIST.md before this gate existed, and five tests
+# (test_benchmark_pack_docs_or_upgrade.py and friends) require those pointers.
+# The exemption is deliberately narrow, in two ways:
+#   - only the names below, listed rather than inferred, so a reference to a
+#     page in NO tier's docs=() array -- BETA_SUPPORT.md, VENDOR_RELEASE.md --
+#     still fails;
+#   - and only when the reference's own line, or the one after it, says which
+#     pack carries it. A bare "see docs/BENCHMARK_PACK.md" still fails, since
+#     that is the dead end this gate exists to catch.
+# WHAT THIS GIVES UP: the gate checks that a tier is NAMED near the reference,
+# not that the named tier is the right one. "included with the Academic pack"
+# beside a Pro-only page would pass here and is wrong; nothing checks that.
+TIER_SCOPED = {
+    "BENCHMARK_PACK.md", "MEDCHEM_PACK.md", "LIBRARY_PRESETS.md",
+    "API_QUICKSTART.md", "SDK_QUICKSTART.md", "DESKTOP_TEST_MATRIX.md",
+    "FIRST_PAID_HOUR.md", "SSO_SETUP.md", "SAML_SSO_OPTIONS.md",
+    "SAML_BRIDGES.md", "SCIM_SETUP.md", "COMPLIANCE_PACK.md",
+    "IQOQ_RUNBOOK.md", "IDENTITY_METERING.md", "ELN_CONNECTORS.md",
+    "BENCHLING_LIVE_DEMO.md", "DEV_DESKTOP.md",
+    "ENTERPRISE_SHARED_LAB_CHECKLIST.md",
+}
+# Records that ship to no pack: the decision log and the dated validation
+# bundles. VALIDATION.md and SCIENTIFIC_LIMITATIONS.md cite these as the
+# vendor's own records, which is attribution, not navigation.
+VENDOR_RECORD = ("docs/decisions/", "docs/validation/")
+TIER_WORDS = ("Pro", "Enterprise", "vendor", "not shipped", "not included")
+
+
+def pages(root):
+    out = []
+    for d in (root, os.path.join(root, "docs")):
+        if not os.path.isdir(d):
+            continue
+        for n in sorted(os.listdir(d)):
+            if n.endswith(".md") and os.path.isfile(os.path.join(d, n)):
+                out.append(os.path.join(d, n))
+    return out
+
+
+def inside(root, p):
+    r, q = os.path.realpath(root), os.path.realpath(p)
+    return q == r or q.startswith(r + os.sep)
+
+
+def excused(text, at, tok):
+    """A higher-tier page or vendor record, named with the pack that holds it."""
+    if not (os.path.basename(tok) in TIER_SCOPED or tok.startswith(VENDOR_RECORD)):
+        return False
+    start = text.rfind("\n", 0, at) + 1
+    stop = text.find("\n", at)
+    stop = len(text) if stop == -1 else text.find("\n", stop + 1)
+    window = text[start:len(text) if stop == -1 else stop]
+    return any(w in window for w in TIER_WORDS)
+
+
+found = pages(pack)
+# A pack with no pages at all would pass this check vacuously, which is the one
+# way a reference gate can be worse than none: it would read as "all references
+# resolve" when nothing was read. Every tier copies CUSTOMER_INSTALL.md.
+if not found:
+    print("[assert-customer-pack]   pack holds no .md page at all (expected at "
+          "least CUSTOMER_INSTALL.md)", file=sys.stderr)
+    sys.exit(1)
+
+bad = []
+for page in found:
+    rel = os.path.relpath(page, pack).replace("\\", "/")
+    text = open(page, "rb").read().decode("utf-8", "replace")
+    here = os.path.dirname(page)
+    seen = set()
+    for m in LINK.finditer(text):
+        raw = m.group(1)
+        if raw.startswith(SKIP) or raw.startswith("#"):
+            continue
+        target = raw.split("#", 1)[0]
+        if not target:
+            continue
+        cand = os.path.join(here, target)
+        if excused(text, m.start(), target):
+            continue
+        if not (inside(pack, cand) and os.path.exists(cand)) and ("link", raw) not in seen:
+            seen.add(("link", raw))
+            bad.append((rel, "link", raw))
+    for m in TICK.finditer(text):
+        tok = m.group(1).strip()
+        if not tok.endswith(".md") or " " in tok or tok.startswith(SKIP):
+            continue
+        if "/" not in tok and not PAGE_NAME.match(tok):
+            continue
+        if tok.startswith(RUNTIME_DIRS):
+            continue
+        if excused(text, m.start(), tok):
+            continue
+        cands = (os.path.join(here, tok), os.path.join(pack, tok),
+                 os.path.join(pack, "docs", tok))
+        if not any(inside(pack, c) and os.path.exists(c) for c in cands) \
+                and ("name", tok) not in seen:
+            seen.add(("name", tok))
+            bad.append((rel, "name", tok))
+
+for rel, kind, tok in bad:
+    print(f"[assert-customer-pack]   {rel}: {kind} -> {tok}", file=sys.stderr)
+print(f"[assert-customer-pack]   scanned {len(found)} pages, "
+      f"{len(bad)} unresolved reference(s)", file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
+  if [[ "${doc_refs_rc}" -eq 127 ]]; then
+    echo "[assert-customer-pack] WARN: python3 unavailable -- shipped-page references NOT checked" >&2
+  elif [[ "${doc_refs_rc}" -ne 0 ]]; then
+    fail "shipped pages reference pages this pack does not hold (listed above). Either ship the page (scripts/update-customer.sh docs=()), or name it in prose without a pack path -- see docs/VENDOR_RELEASE.md for the vendor half that came out of these pages."
+  else
+    pass "every shipped page's links and named pages resolve inside the pack"
+  fi
+}
+
 # The tier comes from the pack directory name, and every tier-specific check
 # below is guarded by it: the Academic no-GPU checks, the three Enterprise .env
 # settings (AUDIT_HMAC_KEY, AUDIT_STRICT=1, API_REDACT_JOBS=1) and the
@@ -292,6 +467,7 @@ if [[ "${PACK_MODE}" == "wsl" ]]; then
     && echo "[assert-customer-pack] WARN: no AreneDocking-Setup.exe in the pack (plan step 5 builds it)" \
     || pass "installer named AreneDocking-Setup*.exe"
 
+  check_doc_refs
   echo "[assert-customer-pack] PASS ${PACK}"
   exit 0
 fi
@@ -551,4 +727,5 @@ else
   fail "backup-projects.bat missing"
 fi
 
+check_doc_refs
 echo "[assert-customer-pack] PASS ${PACK}"

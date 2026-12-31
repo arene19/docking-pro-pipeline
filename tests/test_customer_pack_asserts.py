@@ -119,6 +119,10 @@ def _make_pack(
     env_path.write_text(env_text, encoding="utf-8")
     os.chmod(env_path, env_mode)
     _write_fake_image_tar(pack / "docking-pro-image.tar", with_ed25519=with_ed25519)
+    (pack / "CUSTOMER_INSTALL.md").write_text(
+        "# Install\n\nMinimal page so the reference check has something to read.\n",
+        encoding="utf-8",
+    )
     (pack / "open.bat").write_text(
         (REPO_ROOT / "open.bat").read_text(encoding="utf-8"), encoding="utf-8"
     )
@@ -412,7 +416,7 @@ def test_update_customer_chmod_env_and_skip_image_gate() -> None:
     assert "chmod 600" in text
     assert "SKIP_IMAGE_FORCE" in text
     assert "license_manager.py" in text
-    assert "BETA_SUPPORT.md" in text
+    assert "VALIDATION_CHECKLIST.md" in text
     assert "docker-compose.customer.gpu.yml" in text
     assert 'cp .env.example' in text
     assert "start.sh" in text
@@ -460,13 +464,14 @@ def test_assert_only_warns_where_permissions_cannot_be_stored() -> None:
 def test_academic_pack_ships_the_start_page_its_docs_point_at() -> None:
     """Academic packs must contain the pack-root START_HERE.md they advertise.
 
-    `docs/BETA_SUPPORT.md` and `docs/FIRST_PAID_HOUR.md` both send customers to
-    pack-root `START_HERE.md`, and `update-customer.sh` printed the same
+    `docs/FIRST_PAID_HOUR.md` sent customers to pack-root `START_HERE.md`, as
+    did `docs/BETA_SUPPORT.md` before it stopped shipping, and
+    `update-customer.sh` printed the same
     instruction at the end of every build. Until 2026-12-30 that file was written
     for `pro` only, so an Academic pack -- the tier the professor beta ships --
     sent its reader to a file it did not contain. The 2026-12-30 first-hour walk
-    hit this. Both documents now name `CUSTOMER_INSTALL.md` as the fallback,
-    because Enterprise still ships no `START_HERE.md` of its own.
+    hit this. `docs/FIRST_PAID_HOUR.md` now names `CUSTOMER_INSTALL.md` outright,
+    because it ships to Pro and Enterprise and Enterprise has no `START_HERE.md`.
     """
     text = (REPO_ROOT / "scripts" / "update-customer.sh").read_text(encoding="utf-8")
     assert 'cp docs/START_HERE_ACADEMIC.md "${release_dir}/START_HERE.md"' in text
@@ -508,3 +513,261 @@ def test_academic_start_page_satisfies_the_pack_gate() -> None:
     gate = ASSERT_SCRIPT.read_text(encoding="utf-8")
     assert "START_HERE.md must document open.bat for Windows" in gate
     assert "START_HERE.md must not document competing Windows launchers" in gate
+
+# ── Shipped pages must resolve inside the pack (A5 first hour, F5/F6) ─────────
+#
+# The gate reports one line per unresolved reference. These tests assert the
+# EXACT set it reports, not membership: membership answers "can the instrument
+# see anything", and only the exact set answers "does it see only what I think
+# is there". A fixture pack carries one real page, so a pass here is a pass over
+# a pack that was actually read -- see _make_pack.
+
+_REF_LINE = re.compile(r"^\[assert-customer-pack]\s+(\S+): (link|name) -> (.+)$", re.M)
+
+
+def _unresolved_refs(proc: subprocess.CompletedProcess[str]) -> set[tuple[str, str, str]]:
+    return {(m.group(1), m.group(2), m.group(3))
+            for m in _REF_LINE.finditer(proc.stdout + proc.stderr)}
+
+
+def _page(pack: Path, rel: str, body: str) -> None:
+    path = pack / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+
+
+def test_reference_check_passes_a_pack_whose_pages_all_resolve(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md", "See [the install page](../CUSTOMER_INSTALL.md).\n")
+    _page(pack, "docs/OTHER.md", "Back to [GUIDE.md](GUIDE.md) and `GUIDE.md`.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == set()
+    assert "every shipped page's links and named pages resolve" in proc.stdout
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_reference_check_flags_a_planted_dead_link(tmp_path: Path) -> None:
+    """The control for every pass above: plant one dead link, see it flagged."""
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md", "See [VALIDATION.md](VALIDATION.md) for numbers.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == {("docs/GUIDE.md", "link", "VALIDATION.md")}
+    assert proc.returncode != 0
+    assert "reference pages this pack does not hold" in proc.stderr
+
+
+def test_reference_check_flags_a_backticked_page_name(tmp_path: Path) -> None:
+    """CUSTOMER_INSTALL.md pointed at `docs/BETA_SUPPORT.md` with no link at all.
+
+    A link-only scan reports such a pack clean, which is how that one survived.
+    """
+    pack = _make_pack(tmp_path)
+    _page(pack, "CUSTOMER_INSTALL.md", "Support details: `docs/BETA_SUPPORT.md`.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == {("CUSTOMER_INSTALL.md", "name", "docs/BETA_SUPPORT.md")}
+    assert proc.returncode != 0
+
+
+def test_reference_check_flags_a_target_outside_the_pack(tmp_path: Path) -> None:
+    """DUAL_TRACK.md linked ../Dockerfile and ../src/.../license_manager.py."""
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md",
+          "Built by [Dockerfile](../Dockerfile), see [lm.py](../src/docking_pro/x.py).\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == {
+        ("docs/GUIDE.md", "link", "../Dockerfile"),
+        ("docs/GUIDE.md", "link", "../src/docking_pro/x.py"),
+    }
+    assert proc.returncode != 0
+
+
+def test_reference_check_reports_every_unresolved_reference_not_just_the_first(
+    tmp_path: Path,
+) -> None:
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/A.md",
+          "[gone](GONE.md), [here](B.md), `ALSO_GONE.md`, [anchor](#x), "
+          "[web](https://example.com/x.md), [mail](mailto:a@b.c)\n")
+    _page(pack, "docs/B.md", "[up](../CUSTOMER_INSTALL.md)\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == {
+        ("docs/A.md", "link", "GONE.md"),
+        ("docs/A.md", "name", "ALSO_GONE.md"),
+    }
+    assert proc.returncode != 0
+
+
+def test_reference_check_resolves_a_link_that_carries_an_anchor(tmp_path: Path) -> None:
+    """SCIENTIFIC_LIMITATIONS.md links VALIDATION.md#results--screening-power.
+
+    The file must resolve; whether the anchor names a real heading is a
+    different question this gate does not answer, and must not fail on.
+    """
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md", "[numbers](OTHER.md#no-such-heading)\n")
+    _page(pack, "docs/OTHER.md", "# Other\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == set()
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_reference_check_ignores_non_page_paths(tmp_path: Path) -> None:
+    """Container paths and files the customer creates are out of scope.
+
+    Checking them would be almost all false positives, so the gate says only
+    that every PAGE a shipped page points at is in the pack. This test pins
+    that limit so a later change cannot widen it by accident.
+    """
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md",
+          "Edit `workspaces/my_station/config.yaml`, read "
+          "`results/docked_poses/T/T_screening_results.csv`, "
+          "check `/app/.docking_pro_build_mode`.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == set()
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_a_pack_with_no_pages_at_all_is_not_a_silent_pass(tmp_path: Path) -> None:
+    """A reference gate over zero pages would read as "all references resolve"."""
+    pack = _make_pack(tmp_path)
+    (pack / "CUSTOMER_INSTALL.md").unlink()
+    proc = _run_assert(pack)
+    assert "holds no .md page at all" in proc.stderr
+    assert proc.returncode != 0
+
+
+def test_reference_check_ignores_a_runs_own_markdown_output(tmp_path: Path) -> None:
+    """VALIDATION.md names `summary.md` and `screening_summary.md`; IQOQ_RUNBOOK.md
+    names `workspaces/_compliance/iqoq/iqoq_report_latest.md`. All three are
+    files a run writes, named correctly, and none will ever be in a pack.
+    """
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md",
+          "Each run writes `results.csv` and `summary.md`, plus "
+          "`screening_summary.md`, and the report at "
+          "`workspaces/_compliance/iqoq/iqoq_report_latest.md`.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == set()
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_reference_check_still_flags_a_lowercase_page_given_as_a_path(
+    tmp_path: Path,
+) -> None:
+    """The bare-lowercase exclusion is by name only. A '/' makes it a pack path
+    whatever its case, so the gap documented in the script is narrow: only a
+    bare lowercase name with no path and no link escapes.
+    """
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md", "See `docs/getting-started.md` and `summary.md`.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == {
+        ("docs/GUIDE.md", "name", "docs/getting-started.md"),
+    }
+    assert proc.returncode != 0
+
+
+@pytest.mark.skipif(not _release_packs(), reason="no release/docking-pro-*-v* packs present")
+@pytest.mark.parametrize("pack", _release_packs(), ids=lambda p: p.name)
+def test_live_pack_pages_resolve_inside_the_pack(pack: Path) -> None:
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == set(), (
+        "pages in this pack reference pages it does not hold; either ship the "
+        "page (scripts/update-customer.sh docs=()) or name it in prose"
+    )
+
+
+def test_vendor_playbook_is_not_in_any_tier_docs_array() -> None:
+    """BETA_SUPPORT.md is the vendor's rollout and triage playbook.
+
+    It told the reader which labs to ship to and in what order, carried a
+    "Vendor triage template" addressed at whoever receives the customer's
+    report, linked four vendor-only pages including VENDOR_LICENSE_KEYS.md
+    (vendor-only on purpose, BETA-SEC-001), and closed by telling the reader not
+    to ship a vendor doc in a customer pack -- from inside a customer pack. Its
+    customer-facing half is in pack-root CUSTOMER_INSTALL.md under "Support".
+    """
+    text = (REPO_ROOT / "scripts" / "update-customer.sh").read_text(encoding="utf-8")
+    assert "    BETA_SUPPORT.md\n" not in text
+    assert (REPO_ROOT / "docs" / "BETA_SUPPORT.md").is_file(), (
+        "the page is still the vendor's own playbook; it is not shipped, not deleted"
+    )
+    assert (REPO_ROOT / "docs" / "VENDOR_RELEASE.md").is_file()
+    assert "    VENDOR_RELEASE.md\n" not in text
+
+
+def test_validation_page_ships_because_shipped_pages_send_readers_to_it() -> None:
+    """VALIDATION_CHECKLIST.md is what CUSTOMER_INSTALL.md offers a reader who
+    asks whether to trust a score, and it sent them to VALIDATION.md for the
+    measured accuracy; SCIENTIFIC_LIMITATIONS.md tells them to read its
+    per-target numbers before quoting an enrichment figure. Both shipped and it
+    did not.
+    """
+    text = (REPO_ROOT / "scripts" / "update-customer.sh").read_text(encoding="utf-8")
+    assert "    VALIDATION.md\n" in text
+    checklist = (REPO_ROOT / "docs" / "VALIDATION_CHECKLIST.md").read_text(encoding="utf-8")
+    assert "[VALIDATION.md](VALIDATION.md)" in checklist
+
+
+# ── The tier-scoped exemption ────────────────────────────────────────────────
+# An all-tier page may NAME a page that only a higher tier ships, provided the
+# sentence says which pack carries it: "docs/BENCHMARK_PACK.md, included with
+# the Pro pack" tells an Academic reader the page exists and is not theirs,
+# which is not a dead end. CUSTOMER_INSTALL.md used that convention for
+# ENTERPRISE_SHARED_LAB_CHECKLIST.md before this gate existed. An exemption is
+# the one way a reference gate turns false-green, so each of these asserts a
+# way it must still go red.
+
+
+def test_tier_scoped_page_named_with_its_pack_resolves(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md",
+          "See `docs/BENCHMARK_PACK.md`, included with the Pro pack.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == set()
+    assert proc.returncode == 0
+
+
+def test_tier_scoped_page_named_with_no_pack_is_still_a_dead_end(tmp_path: Path) -> None:
+    """The exemption is the sentence, not the filename."""
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md", "See `docs/BENCHMARK_PACK.md` for details.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == {
+        ("docs/GUIDE.md", "name", "docs/BENCHMARK_PACK.md")}
+    assert proc.returncode == 1
+
+
+def test_a_page_no_tier_ships_is_not_excused_by_a_tier_word(tmp_path: Path) -> None:
+    """BETA_SUPPORT.md and VENDOR_RELEASE.md are in no docs=() array at all."""
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md",
+          "See `docs/BETA_SUPPORT.md`, included with the Pro pack.\n"
+          "Also `docs/VENDOR_RELEASE.md` for Enterprise vendors.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == {
+        ("docs/GUIDE.md", "name", "docs/BETA_SUPPORT.md"),
+        ("docs/GUIDE.md", "name", "docs/VENDOR_RELEASE.md"),
+    }
+    assert proc.returncode == 1
+
+
+def test_the_tier_word_window_is_two_lines_not_the_whole_page(tmp_path: Path) -> None:
+    """A page mentioning Pro anywhere must not excuse every pointer on it."""
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/NEAR.md", "See `docs/SSO_SETUP.md`\nincluded with the Enterprise pack.\n")
+    _page(pack, "docs/FAR.md", "See `docs/SSO_SETUP.md`\nfor details\nabout the Enterprise pack.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == {("docs/FAR.md", "name", "docs/SSO_SETUP.md")}
+    assert proc.returncode == 1
+
+
+def test_a_vendor_decision_record_resolves_when_named_as_the_vendors(tmp_path: Path) -> None:
+    pack = _make_pack(tmp_path)
+    _page(pack, "docs/GUIDE.md",
+          "See the note `docs/decisions/POSE_VALIDITY_POSEBUSTERS.md`\n"
+          "in the vendor's repository.\n")
+    proc = _run_assert(pack)
+    assert _unresolved_refs(proc) == set()
+    assert proc.returncode == 0
