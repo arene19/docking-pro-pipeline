@@ -31,16 +31,16 @@ def filter_ligands_pre_dock(
     skip_pains: bool = True,
     max_sa_score: float = 6.0,
     skip_sa: bool = False,
-    exempt: Collection[str] = (),
+    sa_exempt: Collection[str] = (),
 ) -> tuple[dict[str, str], list[str]]:
     """Return ligands passing PAINS/SA gates and human-readable skip messages.
 
     When ``skip_sa`` is True the SA gate is disabled (scores are still computed
     later in ADMET/export). PAINS remains controlled by ``skip_pains``.
 
-    *exempt* names ligands the two judgement gates must not apply to. It does
-    not exempt them from being read: a SMILES RDKit cannot parse cannot be
-    docked, exempt or not, so that check still reports.
+    *sa_exempt* names ligands the SA gate must not apply to. It lifts THAT GATE
+    ONLY: PAINS still applies to them, and so does the parse check, since a
+    SMILES RDKit cannot read cannot be docked however the molecule got here.
     """
     passed: dict[str, str] = {}
     skip_messages: list[str] = []
@@ -52,22 +52,22 @@ def filter_ligands_pre_dock(
             skip_messages.append(f"{name}: invalid SMILES")
             continue
 
-        # PAINS and SA both ask "is this a sensible molecule to pursue". For a
-        # reference ligand the question does not arise: it exists as a solved
-        # crystal structure, nobody is going to synthesise it, and it is
-        # already a known binder of this very receptor. Gating it on either
-        # measures the wrong thing, and skipping it silently cost a professor
-        # the one result that tells them whether to trust the others.
-        # Owner decision, 2026-12-31.
-        if name in exempt:
-            passed[name] = smiles
-            continue
-
         if catalog is not None and name not in PAINS_BYPASS_LIGAND_IDS:
             pains_entry = catalog.GetFirstMatch(mol)
             if pains_entry is not None:
                 skip_messages.append(f"{name}: PAINS alert — {pains_entry.GetDescription()}")
                 continue
+
+        # A synthetic-accessibility score asks how hard a molecule would be to
+        # make. For a reference ligand that question does not arise: it exists
+        # as a solved crystal structure and nobody is going to synthesise it,
+        # so the gate measures the wrong thing and dropping the ligand costs a
+        # professor the one result that tells them whether to trust the others.
+        # Owner decision, 2026-12-31. Scoped to this gate: PAINS above still
+        # applies, and so does the parse check.
+        if name in sa_exempt:
+            passed[name] = smiles
+            continue
 
         if not skip_sa:
             sa_score = calculate_sa_score(smiles)
