@@ -409,10 +409,33 @@ GOOD_MASTER = {
 }
 
 
+# The two CSV downloads the product really has. The RAW one is what
+# workspace_routes.station_export_csv writes: the pipeline's rows as stored, which carry
+# the encoded Pose_Validity_Checks and no Pose_Valid (that column is derived by the
+# export layer). A fake that served Pose_Valid from here would be kinder than the
+# product, and could not tell a step that reads the wrong file from one that reads
+# the right one.
+RAW_SCREENING_CSV = (
+    "ligand_name,target_name,best_affinity,Pose_Validity_Checks,target\n"
+    "aspirin,VKORC1_Human,-6.6,e30=,VKORC1_Human\n"
+)
+# The MERGED one (exports/report.csv) opens with comment lines -- limitations, column
+# captions, run caveats -- before its header row. Two of them name the columns in
+# prose, as the real captions do, so a check that searched the whole body would pass.
+REPORT_CSV_COMMENTS = (
+    "# app_version: 1.0.4\n"
+    "# Pose_Valid is False when the top-ranked pose failed a check, True when every check "
+    "that ran passed, and BLANK when it was not checked.\n"
+    "# Pose_Validity_Checks is the encoded map those verdicts are read from.\n"
+    "# Run caveats: none recorded for this run.\n"
+)
+
+
 def fake_api(*, has_site: bool = True, pose_valid: str = "True", job: str = "completed",
              rows: list | None = None, export_columns: tuple = ("ligand_name", "Pose_Valid"),
              csv_header: str = "ligand_name,Pose_Valid,Pose_Validity_Checks",
-             export_rows: list | None = None, detect: str = "ok"):
+             export_rows: list | None = None, detect: str = "ok",
+             csv_body: str | None = None):
     """A scripted product. Each knob is one thing a real user could hit."""
     def call(method: str, path: str, body: object = None, timeout: int = 120,
              raw: bool = False):
@@ -456,7 +479,12 @@ def fake_api(*, has_site: bool = True, pose_valid: str = "True", job: str = "com
                     "rows": default if export_rows is None else export_rows}
         if "/exports/screening.csv" in path:
             assert raw, "a CSV download must be read as text, not parsed as JSON"
-            return csv_header + "\naspirin,True,e30=\n"
+            return RAW_SCREENING_CSV
+        if "/exports/report.csv" in path:
+            assert raw, "a CSV download must be read as text, not parsed as JSON"
+            if csv_body is not None:  # the whole download, e.g. b"" from _empty_export
+                return csv_body
+            return REPORT_CSV_COMMENTS + csv_header + "\naspirin,True,e30=\n"
         raise AssertionError(f"the driver called something unscripted: {method} {path}")
     return call
 
@@ -602,6 +630,48 @@ def test_a_csv_header_with_the_exact_columns_still_passes(monkeypatch, header) -
     """Guard on the fix's other side: exact names pass in any order, with the
     whitespace around them, a leading BOM, or CSV quoting."""
     assert drive(monkeypatch, csv_header=header) == 0
+
+
+def test_the_walk_downloads_the_merged_csv_and_not_the_raw_one(monkeypatch) -> None:
+    """Step 8 must ask for the file a lab keeps.
+
+    The product has two CSV downloads. ``exports/report.csv`` is the "Download
+    merged CSV" button's (and the Results and first-run screens'), built with the
+    derived columns; ``exports/screening.csv`` is the button labelled "Raw
+    screening CSV", where Pose_Valid cannot exist. The step once asked for the
+    raw one and so could only pass by the substring accident of Pose_Valid
+    being a prefix of Pose_Validity_Checks. Pinning the request is the only
+    test that goes red against that older, substring-matching driver, because
+    the raw header still contains the text "Pose_Valid".
+    """
+    module = load_driver()
+    scripted = fake_api()
+    asked: list[str] = []
+
+    def recording(method, path, *args, **kwargs):
+        asked.append(path)
+        return scripted(method, path, *args, **kwargs)
+
+    monkeypatch.setattr(module, "call", recording)
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    assert module.main() == 0
+    downloads = [path for path in asked if "/exports/" in path]
+    assert downloads == ["/stations/st1/exports/report.csv"], downloads
+
+
+@pytest.mark.parametrize("body", [
+    "",
+    REPORT_CSV_COMMENTS,
+    "# a comment with no line break after it",
+])
+def test_a_download_with_no_header_line_fails_cleanly(monkeypatch, body) -> None:
+    """An empty export (the real route answers 200 with no bytes and an
+    X-Arene-Export-Empty header) and a file of nothing but comments have no
+    header. Both must be a Fail naming the download, not an IndexError out of
+    the header lookup and not a pass; the comments name the columns in prose, so
+    a search of the whole body would pass the second one."""
+    message = drive_expecting_failure(monkeypatch, csv_body=body)
+    assert "downloaded CSV's header has no Pose_Valid:" in message
 
 
 def test_it_fails_when_poses_docked_but_the_export_is_empty(monkeypatch) -> None:
