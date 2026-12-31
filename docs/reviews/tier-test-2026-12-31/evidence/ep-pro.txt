@@ -1,0 +1,39 @@
+== pro base=http://127.0.0.1:8101 station=pro-a-vina-plip-p2rank run=run_20261231_153631
+ADMIN_CAPS               | GET    /admin/capabilities                                                    -> 200 | {"tier":"pro","sso_enabled":false,"rbac_active":false,"caller":{"email":null,"role":null},"permissions":{"view_audit_trail":true,"manage_users":true,"delete_stations":true,"manage_cloud_batch":true,"manage_aws":true,"export_data":true,"run_jobs":true},"esign_reauth":"unconfigured","features":{"audit_trail":false,"team_workspace"
+TEAM_RUNS                | GET    /admin/team-runs                                                       -> 403 | {"detail":"Team workspace audit requires Enterprise tier"}
+RUN_HISTORY(admin)       | GET    /admin/runs/history                                                    -> 200 | {"history":[],"runs_dir_found":true}
+AUDIT_TRAIL(run)         | GET    /admin/audit/runs/run_20261231_153631?station_id=pro-a-vina-plip-p2ran -> 403 | {"detail":"Audit trail requires Enterprise tier"}
+AUDIT_CERT(pdf)          | GET    /admin/audit/runs/run_20261231_153631/certificate.pdf                  -> 403 | {"detail":"Audit certificate requires Enterprise tier"}
+AUDIT_CERT(txt)          | GET    /admin/audit/runs/run_20261231_153631/certificate.txt                  -> 403 | {"detail":"Audit certificate requires Enterprise tier"}
+AUDIT_EVENTS(prepare)    | POST   /admin/audit/events/prepare                                            -> 403 | {"detail":"Audit event export requires Enterprise tier"}
+AUDIT_EVENTS(export)     | GET    /admin/audit/events/export                                             -> 403 | {"detail":"Audit event export requires Enterprise tier"}
+ESIGN                    | POST   /admin/audit/esign                                                     -> 403 | {"detail":"E-sign requires Enterprise tier"}
+RETENTION(config)        | GET    /admin/retention/config                                                -> 403 | {"detail":"Data retention requires Enterprise tier"}
+RETENTION(preview)       | POST   /admin/retention/preview                                               -> 403 | {"detail":"Data retention requires Enterprise tier"}
+LEGAL_HOLD(list)         | GET    /admin/compliance/legal-holds                                          -> 403 | {"detail":"Legal holds requires Enterprise tier"}
+LEGAL_HOLD(create)       | POST   /admin/compliance/legal-holds                                          -> 403 | {"detail":"Legal holds requires Enterprise tier"}
+LEGAL_HOLD(list2)        | GET    /admin/compliance/legal-holds                                          -> 403 | {"detail":"Legal holds requires Enterprise tier"}
+RETENTION(apply on hold) | POST   /admin/retention/apply                                                 -> 403 | {"detail":"Data retention requires Enterprise tier"}
+LEGAL_HOLD(release)      | DELETE /admin/compliance/legal-holds                                          -> 403 | {"detail":"Legal holds requires Enterprise tier"}
+IQ                       | POST   /admin/compliance/iq                                                   -> 403 | {"detail":"IQ checks requires Enterprise tier"}
+OQ                       | POST   /admin/compliance/oq                                                   -> 403 | {"detail":"OQ checks requires Enterprise tier"}
+EVIDENCE_ZIP             | GET    /admin/compliance/evidence.zip                                         -> 403 | {"detail":"Evidence bundle requires Enterprise tier"}
+USAGE_DASHBOARD          | GET    /admin/usage/dashboard                                                 -> 403 | {"detail":"Usage dashboard requires Enterprise tier"}
+CLOUD_REFRESH            | POST   /admin/cloud/refresh                                                   -> 403 | {"detail":"Cloud queue refresh requires Enterprise tier"}
+CLOUD_JOBS(list)         | GET    /stations/pro-a-vina-plip-p2rank/cloud/jobs                            -> 403 | {"detail":"Cloud batch requires Enterprise tier or higher"}
+CLOUD_BATCH(slurm)       | POST   /stations/pro-a-vina-plip-p2rank/cloud/batch/submit                    -> 403 | {"detail":"Cloud batch requires Enterprise tier or higher"}
+CLOUD_BATCH(aws)         | POST   /stations/pro-a-vina-plip-p2rank/cloud/batch/submit                    -> 403 | {"detail":"Cloud batch requires Enterprise tier or higher"}
+IDENTITY(metering)       | GET    /admin/identity/metering                                               -> 403 | {"detail":"Identity metering requires Enterprise tier"}
+IDENTITY(scim)           | GET    /admin/identity/scim                                                   -> 403 | {"detail":"SCIM status requires Enterprise tier"}
+IDENTITY(saml)           | GET    /admin/identity/saml-readiness                                         -> 403 | {"detail":"Identity metering requires Enterprise tier"}
+ELN(connectors)          | GET    /admin/eln/connectors                                                  -> 403 | {"detail":"ELN connectors requires Enterprise tier"}
+ELN(test benchling)      | POST   /admin/eln/connectors/benchling/test                                   -> 403 | {"detail":"ELN connectors requires Enterprise tier"}
+ELN(dry-run preview)     | GET    /admin/eln/benchling/dry-run/preview                                   -> 403 | {"detail":"ELN dry-run requires Enterprise tier"}
+ELN(run preview)         | GET    /stations/pro-a-vina-plip-p2rank/runs/run_20261231_153631/eln/benchlin -> 403 | {"detail":"Push to Benchling requires Enterprise (ELN connectors)."}
+ELN(run push)            | POST   /stations/pro-a-vina-plip-p2rank/runs/run_20261231_153631/eln/benchlin -> 403 | {"detail":"Push to Benchling requires Enterprise (ELN connectors)."}
+USERS(list)              | GET    /admin/users                                                           -> 403 | {"detail":"User management requires Enterprise tier"}
+USERS(grants get)        | GET    /admin/users/a@b.test/stations                                         -> 403 | {"detail":"Station access requires Enterprise tier"}
+USERS(grants put)        | PUT    /admin/users/a@b.test/stations                                         -> 403 | {"detail":"Station access requires Enterprise tier"}
+USERS(role)              | PATCH  /admin/users/a@b.test/role                                             -> 403 | {"detail":"User management requires Enterprise tier"}
+APIKEY(mint)             | POST   /admin/users/a@b.test/api-keys -> 403 | {"detail":"API keys requires Enterprise tier"} (key value not printed)
+APIKEY(list)             | GET    /admin/users/a@b.test/api-keys                                         -> 403 | {"detail":"API keys requires Enterprise tier"}
