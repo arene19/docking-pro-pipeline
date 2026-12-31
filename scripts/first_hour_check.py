@@ -110,6 +110,21 @@ def row_name(row: dict, columns: list) -> str:
     return f"(unnamed row; its keys are {sorted(row)[:8]})"
 
 
+def cell_text(value: object) -> str:
+    """A cell as the user sees it: JSON null / NaN is BLANK, not the text "None".
+
+    The export serves a pose that was never validity-checked as JSON ``null``
+    (``_compute_pose_valid`` returns None; ``_df_to_records`` keeps it). A bare
+    ``str(None)`` is the truthy text "None", which slipped past both "Blank is
+    not pass" and the False test, so an unchecked pose read as a passing one.
+    A real ``False`` must stay "False": ``str(x or "")`` would blank it.
+    """
+    if value is None:
+        return ""
+    text = str(value).strip()
+    return "" if text.lower() in ("none", "nan", "null") else text
+
+
 def step(n: int, what: str) -> None:
     print(f"\n[{n}] {what}", flush=True)
 
@@ -255,8 +270,8 @@ def main() -> int:
             f"from an implausible one. columns={columns}"
         )
     verdicts = [(row_name(r, columns),
-                 str(r.get("Pose_Valid", "")).strip(),
-                 str(r.get("Pose_Validity_Failures", "")).strip()) for r in rows[:MAX_LIGANDS]]
+                 cell_text(r.get("Pose_Valid")),
+                 cell_text(r.get("Pose_Validity_Failures"))) for r in rows[:MAX_LIGANDS]]
     for name, valid, failures in verdicts:
         print(f"    {name}: Pose_Valid={valid or '(blank)'} {failures}")
     if not any(v for _n, v, _f in verdicts):
