@@ -199,6 +199,27 @@ function FigureChecklist({ items }: { items: PublicationFigurePlanItem[] }) {
   );
 }
 
+/**
+ * The completed job this wizard has already handled, as `station:job:status`.
+ *
+ * Module scope on purpose. A `useRef` lives only as long as one mounted page,
+ * and Layout renders just `<Outlet />`, so every trip to Results and back
+ * mounted a new page with an empty ref while `jobRun` (held by AppProvider)
+ * still read "completed": the completion work ran again on each visit. This is
+ * NOT a React ref; it is named like one only so the effect below reads as it
+ * did and the source tests that pin its lines still match.
+ *
+ * It is set when the work starts, not when it ends, so leaving mid-flight and
+ * coming back does not start a second copy (or a second figures POST); the
+ * effect clears it if the work fails, so the next visit retries. There is one
+ * tracked job at a time, so one slot is enough.
+ *
+ * Cost, by design: on a revisit the hit table and figure list (page state)
+ * start empty until "Refresh top hits" / "Generate publication figures", and
+ * the wizard opens on the step the server suggests (4), not step 5.
+ */
+const handledCompletionRef: { current: string | null } = { current: null };
+
 export function FirstRunPage() {
   const navigate = useNavigate();
   const {
@@ -440,8 +461,9 @@ export function FirstRunPage() {
   // 13#9: this used to re-run on every visit. jobRun.status stays "completed"
   // in app state, so remounting the index route re-fired the effect: it forced
   // step 5 over whatever the user was doing and, on Pro+, POSTed publication
-  // figures again, with the error swallowed. Handle each job's completion once.
-  const handledCompletionRef = useRef<string | null>(null);
+  // figures again, with the error swallowed. Handle each job's completion once,
+  // across visits: the marker is the module-level `handledCompletionRef` above
+  // this component, because a per-instance ref was reset by every visit.
   useEffect(() => {
     if (!stationId) return;
     if (!jobRun || jobRun.stationId !== stationId) return;
