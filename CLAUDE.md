@@ -250,6 +250,7 @@ RESEMBLES the thing, instead of the thing.**
   counting occurrences not files, with a control in the same loop. **The pass condition is NOT
   zero hits: ACCOUNT FOR EACH HIT** (never exclude `docs/reviews/`); do not narrow it to the file
   you are fixing; then diff your description of the fix against the committed text.
+- **BEFORE ANY CLAIM ABOUT A TREE, AN IMAGE OR A BUILD, RUN `bash scripts/tree-stamp.sh --require-current` AND QUOTE ITS `TREE-STAMP` LINE.** It fetches `origin/main` itself and prints `behind=?` rather than a count it did not just check; exit 3 means the tree is behind or cannot say (4 with `--require-clean` when dirty). Add `--image <tag>` for an image: `older_than_head=yes` is all it can prove, and `revision=NONE` until the Dockerfiles carry a label. `scripts/merge-check.sh` stamps the tree first and refuses a full run on a stale tree (exit 76) or a dirty one (77), `nothing was run`; `--allow-behind` and `--allow-dirty` run anyway and the verdict says `(ALLOWED)`. A claim without a stamp is a claim about a stand-in: agents reported on worktrees behind `origin/main` and on images that were not the tree under review.
 
 ## How to report
 
