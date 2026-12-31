@@ -351,6 +351,12 @@ def build_run_manifest(
     engines_used = _manifest_scoring_engines_used(screening_results)
     if engines_used:
         manifest["outputs"]["scoring_engines_used"] = engines_used
+    # What the receptor was while each pose was docked, from the same rows. The
+    # methods paragraph cannot see rows, so without this record it could not say
+    # whether the side chains were flexible. Omitted when nothing is recorded.
+    modes_used = _manifest_docking_modes_used(screening_results)
+    if modes_used:
+        manifest["outputs"]["docking_modes_used"] = modes_used
     if completed_at:
         manifest["completed_at"] = completed_at
     elif status not in {"in_progress"}:
@@ -444,6 +450,57 @@ def _manifest_scoring_engines_used(screening_results: dict[str, Any]) -> list[st
             if token:
                 engines.add(token)
     return sorted(engines)
+
+
+#: The result column every engine stamps with the receptor treatment a pose was
+#: docked under: ``FLEX`` when a flexible side-chain layer was built and used,
+#: ``RIGID`` otherwise (``docking_engine.pose_mode_from_flex``). Declared in
+#: ``docking_engine.SCREENING_COLUMNS``; a test keeps the two in step.
+DOCKING_MODE_USED_COLUMN = "docking_mode_used"
+
+#: The column that says whether a row produced a pose at all.
+_ROW_SUCCESS_COLUMN = "success"
+
+
+def _row_succeeded(value: Any) -> bool:
+    """True only for an explicit success: ``True``, ``np.True_``, ``"True"`` or ``1``.
+
+    ``False``, ``"False"``, ``None`` and NaN are all not a success. A failed
+    row's ``docking_mode_used`` is only the mode that was *requested*, so it must
+    not be read as evidence of what the receptor was.
+    """
+    return str(value).strip().lower() in {"true", "1", "1.0"}
+
+
+def _manifest_docking_modes_used(screening_results: dict[str, Any]) -> list[str]:
+    """Which receptor treatments (``FLEX`` / ``RIGID``) the run's poses were docked under.
+
+    The same job as :func:`_manifest_scoring_engines_used`, for the same reason:
+    ``export.methods_export`` is given a config and a run id, never the rows, so
+    the per-row ``docking_mode_used`` column has to be aggregated here, where the
+    rows and the manifest meet. Upper-cased and de-duplicated; empty -- so the key
+    is omitted -- when no row carries the column or none succeeded, which readers
+    treat as unrecorded rather than as ``RIGID``.
+
+    Only successful rows count when the frame has a ``success`` column, because a
+    failed row carries the *requested* mode. A frame with no ``success`` column
+    cannot be filtered, so every row counts.
+    """
+    modes: set[str] = set()
+    for df in (screening_results or {}).values():
+        if df is None or getattr(df, "empty", True):
+            continue
+        columns = getattr(df, "columns", [])
+        if DOCKING_MODE_USED_COLUMN not in columns:
+            continue
+        rows = df
+        if _ROW_SUCCESS_COLUMN in columns:
+            rows = df[df[_ROW_SUCCESS_COLUMN].map(_row_succeeded)]
+        for value in rows[DOCKING_MODE_USED_COLUMN].dropna().unique():
+            token = str(value).strip().upper()
+            if token:
+                modes.add(token)
+    return sorted(modes)
 
 
 def _manifest_score_column(screening_results: dict[str, Any], scoring_engine: Any) -> str:
