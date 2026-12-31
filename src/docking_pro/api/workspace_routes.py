@@ -559,7 +559,13 @@ def create_workspace_router() -> APIRouter:
         Shared by the paged endpoint and the CSV export (05#4). The export used
         to go through the paged handler, which caps a page at 2,000 rows, so a
         large station's download was silently cut short.
+
+        The CSVs are the lab's own and stay whole on disk (#140), so what a tier
+        may read is decided here, on the way out: without ``Feature.GNINA`` the
+        CNN columns are dropped, by the same ``"cnn" in key`` rule the job
+        route's ``_redact_screening_rows`` applies to ``/jobs/{id}/results``.
         """
+        withhold_cnn = not get_tier_manager().is_feature_enabled(Feature.GNINA)
         rows: list[dict[str, Any]] = []
         with active_station_context(station_id):
             clear_paths_cache()
@@ -571,6 +577,12 @@ def create_workspace_router() -> APIRouter:
                             reader = csv.DictReader(fh)
                             for row in reader:
                                 item = dict(row)
+                                if withhold_cnn:
+                                    item = {
+                                        key: value
+                                        for key, value in item.items()
+                                        if "cnn" not in str(key).lower()
+                                    }
                                 item["target"] = csv_path.parent.name
                                 rows.append(item)
                     except OSError:
