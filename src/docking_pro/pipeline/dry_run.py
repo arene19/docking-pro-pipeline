@@ -614,7 +614,7 @@ def validate_pipeline_config(
             # a reference ligand the run then docks, which is the shape of
             # defect #336, #337 and #341 were all about -- a surface stating
             # something that is not true.
-            sa_exempt={
+            exempt={
                 name
                 for name in preview_ligands
                 if _is_reference_ligand(name, ligand_dict)

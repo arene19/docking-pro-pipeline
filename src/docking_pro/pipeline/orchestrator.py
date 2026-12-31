@@ -940,7 +940,7 @@ def _run_pipeline_locked(
             # one trustworthy yardstick removed before anything was docked.
             # The gate still refuses an unreadable SMILES, exempt or not, and
             # #341's warning still reports that.
-            sa_exempt={
+            exempt={
                 name
                 for name in flat_ligands
                 if _is_reference_ligand(name, ligand_dict)

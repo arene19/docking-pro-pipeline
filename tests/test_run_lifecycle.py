@@ -46,7 +46,12 @@ def station(tmp_path, monkeypatch):
 
 
 def _seed_run_station(
-    station_id: str, tmp_path: Path, *, receptors: str, ligands: str | None = None
+    station_id: str,
+    tmp_path: Path,
+    *,
+    receptors: str,
+    ligands: str | None = None,
+    pains: bool = False,
 ) -> Path:
     """Write a config plus the receptor/ligand artifacts a run needs on disk.
 
@@ -81,7 +86,8 @@ def _seed_run_station(
     config_path = root / "config.yaml"
     config_path.write_text(
         "project_name: RunLifecycle\n"
-        "workflow:\n  physiological_protonation: false\n  pre_dock_filter_pains: false\n"
+        "workflow:\n  physiological_protonation: false\n"
+        f"  pre_dock_filter_pains: {'true' if pains else 'false'}\n"
         "docking_params:\n  exhaustiveness: 8\n  num_modes: 9\n  num_conformers: 5\n"
         f"{receptors}"
         f"{ligands_block}",
@@ -1120,7 +1126,13 @@ _HARD_TO_MAKE_SMILES = (
 )
 
 
-def _run_with_pre_dock_skip(station, *, skipped_name: str, smiles: str = _HARD_TO_MAKE_SMILES):
+def _run_with_pre_dock_skip(
+    station,
+    *,
+    skipped_name: str,
+    smiles: str = _HARD_TO_MAKE_SMILES,
+    pains: bool = False,
+):
     """Drive a run whose complex ligand the real pre-dock filter removes.
 
     ``skipped_name`` decides whether that ligand is a reference ligand, since
@@ -1140,6 +1152,7 @@ def _run_with_pre_dock_skip(station, *, skipped_name: str, smiles: str = _HARD_T
             "ligands:\n  lig_one:\n    active: true\n    smiles: CCO\n"
             f"  {skipped_name}:\n    active: true\n    smiles: {smiles}\n"
         ),
+        pains=pains,
     )
     root = tmp_path / "workspaces" / station_id
     pose = root / "results" / "docked_poses" / "TargetA" / "lig_one_docked.pdbqt"
@@ -1275,3 +1288,35 @@ def test_a_reference_ligand_is_not_judged_on_synthetic_accessibility(station) ->
     plain, plain_summary = _run_with_pre_dock_skip(station, skipped_name="lig_two_hard")
     assert "lig_two_hard: SA score 7.14 exceeds max 6.0" in plain_summary, plain_summary
     assert plain_summary != exempt_summary
+
+
+# Catechol, flagged by RDKit's PAINS catalog as catechol_A(92) and not in
+# PAINS_BYPASS_LIGAND_IDS, so it exercises the gate and not the bypass list.
+_PAINS_FLAGGED_SMILES = "Oc1ccccc1O"
+
+
+def test_a_reference_ligand_is_not_judged_on_pains_either(station) -> None:
+    """The `_ref` name has to carry the PAINS exemption through the run.
+
+    The unit test proves the filter honours `exempt`; this proves the product
+    actually puts a reference ligand in it for the PAINS gate too, which is
+    the thing a professor experiences. Owner decision, 2026-12-31.
+    """
+    from docking_pro.pipeline import rmsd_verdict as rv
+
+    exempt, exempt_summary = _run_with_pre_dock_skip(
+        station, skipped_name="lig_two_ref", smiles=_PAINS_FLAGGED_SMILES, pains=True
+    )
+    assert "lig_two_ref" not in exempt_summary.split("PRE-DOCK FILTER")[-1], (
+        "a PAINS-flagged reference ligand is still being filtered out:\n" + exempt_summary
+    )
+    assert not [w for w in exempt if rv.RMSD_NOT_COMPUTED_PREFIX in w and "lig_two_ref" in w], (
+        "a ligand that was never skipped must not be reported as skipped: " + str(exempt)
+    )
+
+    # Control, same molecule without the _ref name: still rejected, with its
+    # own alert quoted, so #341's behaviour for everyone else is unchanged.
+    _, plain_summary = _run_with_pre_dock_skip(
+        station, skipped_name="lig_two_hard", smiles=_PAINS_FLAGGED_SMILES, pains=True
+    )
+    assert "lig_two_hard: PAINS alert — catechol_A(92)" in plain_summary, plain_summary

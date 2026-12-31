@@ -33,7 +33,7 @@ def test_skip_sa_disables_sa_gate() -> None:
 
 
 # ---------------------------------------------------------------------------
-# exempt: the judgement gates only (owner decision, 2026-12-31)
+# exempt: both judgement gates, not the parse check (owner decision, 2026-12-31)
 # ---------------------------------------------------------------------------
 
 # Tetrodotoxin. The real SA scorer puts it at 7.14, over the 6.0 default;
@@ -45,7 +45,7 @@ _SA_OVER_THRESHOLD = (
 )
 
 
-def test_sa_exempt_lifts_the_sa_gate_for_the_named_ligand() -> None:
+def test_exempt_lifts_the_sa_gate_for_the_named_ligand() -> None:
     """A reference ligand is not judged on how hard it would be to make."""
     ligands = {"ordinary": "CCO", "probe_ref": _SA_OVER_THRESHOLD}
 
@@ -56,12 +56,12 @@ def test_sa_exempt_lifts_the_sa_gate_for_the_named_ligand() -> None:
         f"proves nothing: {messages}"
     )
 
-    passed, messages = filter_ligands_pre_dock(ligands, sa_exempt={"probe_ref"})
+    passed, messages = filter_ligands_pre_dock(ligands, exempt={"probe_ref"})
     assert sorted(passed) == ["ordinary", "probe_ref"], passed
     assert messages == [], messages
 
 
-def test_sa_exempt_does_not_lift_the_parse_check() -> None:
+def test_exempt_does_not_lift_the_parse_check() -> None:
     """Nothing can dock a molecule RDKit cannot read, reference or not.
 
     The exemption is scoped to the two gates that ask whether a molecule is
@@ -70,16 +70,16 @@ def test_sa_exempt_does_not_lift_the_parse_check() -> None:
     lost -- which is the whole class of defect #336, #337 and #341 closed.
     """
     passed, messages = filter_ligands_pre_dock(
-        {"broken_ref": "not-a-smiles"}, sa_exempt={"broken_ref"}
+        {"broken_ref": "not-a-smiles"}, exempt={"broken_ref"}
     )
     assert passed == {}, passed
     assert messages == ["broken_ref: invalid SMILES"], messages
 
 
-def test_sa_exempt_defaults_to_nothing() -> None:
+def test_exempt_defaults_to_nothing() -> None:
     """Every existing caller keeps the behaviour it had."""
     ligands = {"probe_ref": _SA_OVER_THRESHOLD}
-    assert filter_ligands_pre_dock(ligands) == filter_ligands_pre_dock(ligands, sa_exempt=())
+    assert filter_ligands_pre_dock(ligands) == filter_ligands_pre_dock(ligands, exempt=())
     assert filter_ligands_pre_dock(ligands)[0] == {}
 
 
@@ -88,24 +88,27 @@ def test_sa_exempt_defaults_to_nothing() -> None:
 _PAINS_FLAGGED = "Oc1ccccc1O"
 
 
-def test_sa_exempt_does_not_lift_the_pains_gate() -> None:
-    """The SA gate only. PAINS still applies to a reference ligand.
+def test_exempt_lifts_the_pains_gate_too() -> None:
+    """Both judgement gates, PAINS included (owner decision, 2026-12-31).
 
-    The owner's decision names synthetic accessibility. PAINS asks a different
-    question -- whether the molecule interferes with assays -- and whether a
-    crystal ligand should be judged on it has not been decided, so this pins
-    what the code does today rather than quietly widening it. The consequence
-    is live, not hypothetical: a co-crystal ligand containing a catechol is
-    still dropped, and #341's warning is what says so. Reported to the owner;
-    if they widen the decision, this test is the one to change.
+    An assay-interference alert says nothing about a pose that has already
+    been measured: the reference ligand is a solved crystal structure of a
+    known binder of this very receptor. The earlier wording of this test
+    pinned the narrower decision and is superseded.
+
+    The control is the same molecule outside the exempt set, so this asserts
+    the exemption and not that the catalog stopped flagging catechols.
     """
     ligands = {"catechol_ref": _PAINS_FLAGGED}
 
-    for exempt in ((), {"catechol_ref"}):
-        passed, messages = filter_ligands_pre_dock(
-            ligands, skip_sa=True, sa_exempt=exempt
-        )
-        assert passed == {}, (exempt, passed)
-        assert messages == ["catechol_ref: PAINS alert — catechol_A(92)"], (
-            f"sa_exempt={exempt!r} changed the PAINS verdict: {messages}"
-        )
+    passed, messages = filter_ligands_pre_dock(ligands, skip_sa=True)
+    assert passed == {}, passed
+    assert messages == ["catechol_ref: PAINS alert — catechol_A(92)"], (
+        "precondition: the PAINS gate must reject it unexempted: " + str(messages)
+    )
+
+    passed, messages = filter_ligands_pre_dock(
+        ligands, skip_sa=True, exempt={"catechol_ref"}
+    )
+    assert passed == ligands, passed
+    assert messages == [], messages
