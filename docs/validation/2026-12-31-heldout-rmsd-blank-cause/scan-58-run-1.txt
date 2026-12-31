@@ -1,0 +1,26 @@
+complexes in the arm record: 58
+complex  pose file modes stored RMSD None   glue types in file
+1IGJ         False     0              0/0                    -
+1KEL          True     9              0/9                    -
+2IWX          True     9              9/9               CG0,G0
+2XYS          True     4              4/4               CG0,G0
+3GNW          True     9              9/9               CG0,G0
+3SU3          True     9              9/9               CG0,G0
+(all other complexes: pose file present, stored RMSD present on every mode, no glue type)
+
+complexes with a pose file:                    57
+  carrying a glue atom type in the file:       4  ['2IWX', '2XYS', '3GNW', '3SU3']
+  with every stored RMSD None:                 4  ['2IWX', '2XYS', '3GNW', '3SU3']
+  with SOME but not all stored RMSDs None:     0  []
+complexes with no pose file / never docked:    1  ['1IGJ']
+
+ring-closure distance between the two CG0 carbons (a closed bond is ~1.5 A):
+complex   prepared ligand     docked modes (min-max)
+2IWX              1.53 A           1.53 - 1.54 A  (9 modes)
+2XYS              1.49 A           1.49 - 1.49 A  (4 modes)
+3GNW              1.50 A           1.50 - 1.53 A  (9 modes)
+3SU3              1.54 A          18.68 - 20.81 A  (9 modes)
+[PASS] every prepared ligand is closed; the docked poses are closed for 2IWX, 2XYS, 3GNW and open by >10 A in every mode for 3SU3
+
+[PASS] glue-in-file == every-RMSD-None == exactly 2IWX, 2XYS, 3GNW, 3SU3; none partial; the only complex without a pose is 1IGJ
+[PASS] none of the 53 complexes with a stored RMSD on every mode carries a glue type

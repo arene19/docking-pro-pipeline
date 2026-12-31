@@ -1,0 +1,147 @@
+0. PROVENANCE
+  python 3.12.10, rdkit 2026.09.1 (benchmark container: python 3.11.18, rdkit 2025.09.6)
+  [PASS] calculate_docking_rmsd source hash equals the one recorded by the benchmark arm -- 57aaeae3016f vs 57aaeae3016f
+  [PASS] 2IWX committed pose is byte-identical to the sealed original
+  [PASS] 2IWX committed crystal ligand matches the hash recorded when it was cut out
+  [PASS] 2XYS committed pose is byte-identical to the sealed original
+  [PASS] 2XYS committed crystal ligand matches the hash recorded when it was cut out
+  [PASS] 3GNW committed pose is byte-identical to the sealed original
+  [PASS] 3GNW committed crystal ligand matches the hash recorded when it was cut out
+  [PASS] 3SU3 committed pose is byte-identical to the sealed original
+  [PASS] 3SU3 committed crystal ligand matches the hash recorded when it was cut out
+  [PASS] 1KEL committed pose is byte-identical to the sealed original
+  [PASS] 1KEL committed crystal ligand matches the hash recorded when it was cut out
+
+1. GLUE ATOMS IN THE DOCKED POSE (text scan of the PDBQT; shipped detector cross-checked)
+  2IWX: 9 modes; glue types per mode [('CG0', 'CG0', 'G0', 'G0')]; pose_glue_atom_types -> ['CG0', 'G0']
+  [PASS] 2IWX carries exactly two CG0 and two G0 lines in every mode -- types ['CG0', 'G0']
+  2XYS: 4 modes; glue types per mode [('CG0', 'CG0', 'G0', 'G0')]; pose_glue_atom_types -> ['CG0', 'G0']
+  [PASS] 2XYS carries exactly two CG0 and two G0 lines in every mode -- types ['CG0', 'G0']
+  3GNW: 9 modes; glue types per mode [('CG0', 'CG0', 'G0', 'G0')]; pose_glue_atom_types -> ['CG0', 'G0']
+  [PASS] 3GNW carries exactly two CG0 and two G0 lines in every mode -- types ['CG0', 'G0']
+  3SU3: 9 modes; glue types per mode [('CG0', 'CG0', 'G0', 'G0')]; pose_glue_atom_types -> ['CG0', 'G0']
+  [PASS] 3SU3 carries exactly two CG0 and two G0 lines in every mode -- types ['CG0', 'G0']
+  1KEL: 9 modes; glue types per mode [()]; pose_glue_atom_types -> []
+  [PASS] 1KEL (control, scored) carries no glue atom in any mode
+
+2. WHICH SIDE OF `if native_mol is None or docked_mol is None` FIRES (mode 1)
+  2IWX: crystal ligand parses=True (24 heavy atoms; arm says 24); docked pose parses=False [Element 'Cg' not found]
+  [PASS] 2IWX crystal ligand is NOT the None side
+  [PASS] 2IWX docked pose is the None side, RDKit says "Element 'Cg' not found" -- Element 'Cg' not found
+  2XYS: crystal ligand parses=True (25 heavy atoms; arm says 25); docked pose parses=False [Element 'Cg' not found]
+  [PASS] 2XYS crystal ligand is NOT the None side
+  [PASS] 2XYS docked pose is the None side, RDKit says "Element 'Cg' not found" -- Element 'Cg' not found
+  3GNW: crystal ligand parses=True (44 heavy atoms; arm says 44); docked pose parses=False [Element 'Cg' not found]
+  [PASS] 3GNW crystal ligand is NOT the None side
+  [PASS] 3GNW docked pose is the None side, RDKit says "Element 'Cg' not found" -- Element 'Cg' not found
+  3SU3: crystal ligand parses=True (53 heavy atoms; arm says 53); docked pose parses=False [Element 'Cg' not found]
+  [PASS] 3SU3 crystal ligand is NOT the None side
+  [PASS] 3SU3 docked pose is the None side, RDKit says "Element 'Cg' not found" -- Element 'Cg' not found
+  1KEL: crystal ligand parses=True (23 heavy atoms; arm says 23); docked pose parses=True
+  [PASS] 1KEL crystal ligand is NOT the None side
+  [PASS] 1KEL docked pose parses
+
+3. SHIPPED calculate_docking_rmsd, AS-IS, EVERY MODE, vs the per-pose value the benchmark stored
+  2IWX: 9 modes, as-is -> ['None '], stored -> ['None ']
+  [PASS] 2IWX host as-is result equals the benchmark's stored per-pose RMSD, all modes
+  2XYS: 4 modes, as-is -> ['None '], stored -> ['None ']
+  [PASS] 2XYS host as-is result equals the benchmark's stored per-pose RMSD, all modes
+  3GNW: 9 modes, as-is -> ['None '], stored -> ['None ']
+  [PASS] 3GNW host as-is result equals the benchmark's stored per-pose RMSD, all modes
+  3SU3: 9 modes, as-is -> ['None '], stored -> ['None ']
+  [PASS] 3SU3 host as-is result equals the benchmark's stored per-pose RMSD, all modes
+  1KEL: mode 1 = 1.388 (stored 1.388); 9 modes
+  [PASS] 1KEL host as-is result equals the benchmark's stored per-pose RMSD, all modes
+
+4. MINIMAL PAIRS, MODE 1: which of the two glue atom types is enough to cause the None
+  (text edit of a copy of the pose; 'retype' = CG0 -> C; 'drop' = delete the G0 lines)
+  complex    CG0 kept,G0 kept   CG0 kept,G0 drop   CG0->C,G0 kept   CG0->C,G0 drop
+  2IWX                  None               None             None             float
+  [PASS] 2IWX None unless BOTH types are handled: only CG0->C with G0 dropped gives a number
+  2XYS                  None               None             None             float
+  [PASS] 2XYS None unless BOTH types are handled: only CG0->C with G0 dropped gives a number
+  3GNW                  None               None             None             float
+  [PASS] 3GNW None unless BOTH types are handled: only CG0->C with G0 dropped gives a number
+  3SU3                  None               None             None             float
+  [PASS] 3SU3 None unless BOTH types are handled: only CG0->C with G0 dropped gives a number
+  1KEL                  float              float            float            float
+  [PASS] 1KEL (no glue) is a number under all four edits, so the edit alone breaks nothing
+  [PASS] 1KEL the 'cleaned' edit is a byte no-op on a pose with no glue
+  [PASS] with CG0 retyped and G0 left, RDKit's complaint moves to the G0 atom -- Element 'G' not found
+
+5. GLUE-CLEANED POSE, EVERY MODE, through the UNCHANGED shipped metric (type only, values not read)
+  2IWX: 9 modes -> ['float']; template-assigned path failed on 0/9 modes
+  [PASS] 2IWX returns a number for every mode once the glue is handled
+  2XYS: 4 modes -> ['float']; template-assigned path failed on 0/4 modes
+  [PASS] 2XYS returns a number for every mode once the glue is handled
+  3GNW: 9 modes -> ['float']; template-assigned path failed on 0/9 modes
+  [PASS] 3GNW returns a number for every mode once the glue is handled
+  3SU3: 9 modes -> ['float']; template-assigned path failed on 9/9 modes
+  [PASS] 3SU3 returns a number for every mode once the glue is handled
+  [PASS] 2IWX is measured by the template-assigned path, no fallback
+  [PASS] 2XYS is measured by the template-assigned path, no fallback
+  [PASS] 3GNW is measured by the template-assigned path, no fallback
+  [PASS] 3SU3 is measured ONLY through the fallback (the template path fails on every mode)
+
+6. RING CLOSURE IN THE POSE (distance between the two CG0 carbons; a closed bond is ~1.5 A)
+  2IWX: min 1.53  max 1.54  over 9 modes
+  [PASS] 2IWX ring is closed (1.3-1.7 A) in every mode
+  2XYS: min 1.49  max 1.49  over 4 modes
+  [PASS] 2XYS ring is closed (1.3-1.7 A) in every mode
+  3GNW: min 1.50  max 1.53  over 9 modes
+  [PASS] 3GNW ring is closed (1.3-1.7 A) in every mode
+  3SU3: min 18.68  max 20.81  over 9 modes
+  [PASS] 3SU3 ring is open by >10 A in every mode
+
+  distance from each G0 dummy to the NEAREST CG0 carbon, all modes (~0 A: the dummy sits on the carbon at the other end of the cut ring bond; ~1.5 A: it only reaches its own carbon):
+  2IWX: 0.007 - 0.030 A over 18 dummies
+  [PASS] 2IWX every dummy sits within 0.1 A of a CG0 carbon
+  2XYS: 0.001 - 0.012 A over 8 dummies
+  [PASS] 2XYS every dummy sits within 0.1 A of a CG0 carbon
+  3GNW: 0.010 - 0.039 A over 18 dummies
+  [PASS] 3GNW every dummy sits within 0.1 A of a CG0 carbon
+  3SU3: 1.536 - 1.537 A over 18 dummies
+  [PASS] 3SU3 dummies are NOT on a carbon (nearest CG0 is a bond length away or more)
+
+  complex    pose heavy/bonds   template heavy/bonds   closure atoms bonded
+  2IWX             24/25                 24/25                         True
+  [PASS] 2IWX pose graph equals the ligand's and the closure atoms are bonded
+  2XYS             25/31                 25/31                         True
+  [PASS] 2XYS pose graph equals the ligand's and the closure atoms are bonded
+  3GNW             44/49                 44/49                         True
+  [PASS] 3GNW pose graph equals the ligand's and the closure atoms are bonded
+  3SU3             53/57                 53/58                        False
+  [PASS] 3SU3 pose has one bond fewer than the ligand and the closure atoms are not bonded
+
+7. VALIDITY PASS: `pose_mol_from_pdbqt` (the reader behind validity.pose_parsed), EVERY MODE
+   as-is vs glue-cleaned, and against the pose_parsed + note the benchmark stored
+  2IWX: stored pose_parsed ['True']; host as-is ['True']; host glue-cleaned ['True']
+  [PASS] 2IWX host as-is pose_parsed equals the stored one on every mode
+  [PASS] 2IWX reads on every mode once the glue is handled: the SAME cause
+  2XYS: stored pose_parsed ['False']; host as-is ['False']; host glue-cleaned ['True']
+  [PASS] 2XYS host as-is pose_parsed equals the stored one on every mode
+  [PASS] 2XYS host as-is reason text equals the stored note on every mode -- AtomValenceException: Explicit valence for atom # 0 O, 3, is greater than permitted
+  [PASS] 2XYS reads on every mode once the glue is handled: the SAME cause
+  3GNW: stored pose_parsed ['False']; host as-is ['False']; host glue-cleaned ['True']
+  [PASS] 3GNW host as-is pose_parsed equals the stored one on every mode
+  [PASS] 3GNW host as-is reason text equals the stored note on every mode -- AtomValenceException: Explicit valence for atom # 0 N, 4, is greater than permitted
+  [PASS] 3GNW reads on every mode once the glue is handled: the SAME cause
+  3SU3: stored pose_parsed ['False']; host as-is ['False']; host glue-cleaned ['False']
+  [PASS] 3SU3 host as-is pose_parsed equals the stored one on every mode
+  [PASS] 3SU3 host as-is reason text equals the stored note on every mode -- ValueError: No matching found
+  [PASS] 3SU3 stays unread after the glue is handled: a SECOND cause (open ring)
+
+   2IWX parses as-is but its geometry check fails; same text edit, built-in checker, mode 1
+   (PoseBusters, which the benchmark used, is not installed on this host)
+  2IWX: as-is failures=['bond_angles']; glue-cleaned failures=[]
+  [PASS] 2IWX geometry failure (bond_angles) disappears when the two G0 phantoms are removed
+  2XYS: as-is failures=['pose_parsed']; glue-cleaned failures=[]
+  3GNW: as-is failures=['pose_parsed']; glue-cleaned failures=[]
+  3SU3: as-is failures=['pose_parsed']; glue-cleaned failures=['pose_parsed']
+
+8. WHAT MAKING THEM SCORABLE COULD DO TO THE PUBLISHED FIGURE (bounds from counts, not estimates)
+  34/58 = 58.6 %  (exact Clopper-Pearson 95 % 44.9 - 71.4)  published, shipped metric
+  37/58 = 63.8 %  (exact Clopper-Pearson 95 % 50.1 - 76.0)  if 2IWX, 2XYS, 3GNW all scored < 2 A
+  38/58 = 65.5 %  (exact Clopper-Pearson 95 % 51.9 - 77.5)  if 3SU3 (open ring) also scored < 2 A
+
+RESULT: PASS (every check above held)
