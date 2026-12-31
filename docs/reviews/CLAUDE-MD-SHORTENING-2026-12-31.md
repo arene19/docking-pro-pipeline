@@ -8,13 +8,13 @@ quoted verbatim below**, so the words cost nothing per turn and nothing is gone.
 - **Old:** `git show ae3fa02d36b3:CLAUDE.md`, 47,179 characters (47,279 bytes, newline-normalised),
   split into 173 units (each heading, paragraph, blockquote, bullet and nested bullet). The
   brief's "47,279 characters" is the byte count.
-- **New:** `CLAUDE.md`, 19126 characters (19136 bytes), measured the way
+- **New:** `CLAUDE.md`, 19109 characters (19117 bytes), measured the way
   `tests/test_rulebook_stays_small.py` measures: `len(read_text(encoding="utf-8"))`, universal
-  newlines. `MAX_CHARS` is ratcheted from 55,000 to 20,000 (+4.6 % over the measured size,
+  newlines. `MAX_CHARS` is ratcheted from 55,000 to 20,000 (+4.7 % over the measured size,
   never up).
-- **Dispositions:** 17 units `kept` verbatim, 118 `condensed` (the operative rule is
-  in the new file in fewer words), 38 `moved` (nothing of the unit is in the new file;
-  verbatim here). 161 command-like tokens of the old file are absent from the new one, each
+- **Dispositions:** 16 units `kept` verbatim, 123 `condensed` (the operative rule is
+  in the new file in fewer words), 34 `moved` (nothing of the unit is in the new file;
+  verbatim here). 160 command-like tokens of the old file are absent from the new one, each
   justified in the last section.
 - **Policy, taken from the file's own rule** ("a guard that is not a command, a script or a check
   that fails loudly has not earned a line"): every **constraint** and every **guard that names a
@@ -38,33 +38,36 @@ quoted verbatim below**, so the words cost nothing per turn and nothing is gone.
 Each is a place where the cut is a judgement, not a mechanical consequence of the policy. All of
 the removed text is verbatim in the passage section.
 
-1. **U139** (a sample with no signal): the loop command that lists "dud" paths was cut; the
-   principle ("a mode-only change is blob-identical, so it is no control") stayed.
+1. **U139** (a sample with no signal): cut whole, loop command and the principle ("a mode-only
+   change is blob-identical, so it is no control"). The principle was kept in the first
+   commit and cut in the second, on the overseer's naming it as prose to pay for four restored
+   rules.
 2. **U157 and U158** (count occurrences with `wc -l`; the sweep-every-`.md` loop): cut; the
    correction-sweep bullet keeps the pre-filter, the flatten pipeline and `grep -o`.
 3. **U84** keeps `git ls-remote`, the empty-`git merge-base` check and `--state all`; the two
    named closed branches (and their shas) are cut because the two checks reproduce the finding.
-4. **U85, U87, U94, U95** (take a PR's branch from `gh pr view`; register the base commit beside a
-   pre-registered count; report a PR as files and insertions; `mergedBy` is always the same
-   account) are cut whole: each is a convention or a fact about a field, not a guard with a
-   command that fails loudly.
+4. **U87, U94, U95** (register the base commit beside a pre-registered count; report a PR as
+   files and insertions; `mergedBy` is always the same account) are cut whole: each is a
+   convention or a fact about a field, not a guard with a command that fails loudly. (**U85**,
+   take a PR's branch from `gh pr view <n> --json headRefName`, was cut in the first commit and
+   restored on review.)
 5. **U60, U61, U62** (re-tag a waiter; re-read tickets and lock in one cycle; ticket age and a
    misread ticket) are cut whole; the queue bullet keeps the ticket path and name, the duration,
    the 3-hour rule, the epoch-prefix rule and the anchored sentinel test.
 6. **U29** (the two-tier render and `DOCKING_PRO_FORCE_DOWNGRADE=1`) is a status note, cut whole.
-7. **U100, U101, U102** (the two PR-count questions with their numbers) are cut; the `event=`
-   distinction is not in the new CI paragraph, only the `runner_name` test.
+7. **U100, U101, U102** (the two PR-count questions): restored on review as one sentence, "Two
+   questions, and `event` separates them", with `event=pull_request` and `event=push`; the counts
+   (14, 8), the PR numbers and "#4 passed on neither" are cut.
 8. **Lessons with no command**: U144, U145, U148, U149, U150, U161, U162, U163 and U168 are cut
    whole; U128, U129, U130, U136, U138 likewise. Under the file's own rule they have not earned a
    line; a reader who disagrees can restore any of them from here.
 9. **U124 to U127** (three worked examples of bounded probes and "prefer `grep -o`") are cut; the
    rule survives as one clause ("a length bound or required terminator needs a control that is
    long and unterminated").
-10. **U154, U155, U159** (pick filter words from the claim's vocabulary; do not narrow the sweep
-    to the file you are fixing; a control written as a separate loop) are cut. The new
-    correction bullet keeps "with a control in the same loop" and sweeps `origin/main` with
-    `'*.md' '*.txt' '*.py'`, which is not narrowed to one file, but **the explicit "do not narrow
-    it" sentence is gone**.
+10. **U154, U159** (pick filter words from the claim's vocabulary; a control written as a
+    separate loop) are cut. The new correction bullet keeps "with a control in the same loop".
+    **U155** ("do not narrow it to the file you are fixing") was cut in the first commit and
+    restored on review.
 11. **The hook bullet was made precise, not just shorter.** The old text said the hook "blocks the
     above mechanically in both the Bash and PowerShell tools; it is quote- and heredoc-aware".
     The new text lists what `.claude/hooks/git_guard.py` blocks, read from the file:
@@ -75,7 +78,22 @@ the removed text is verbatim in the passage section.
     `scripts/release.sh:147`, `scripts/generate-customer-license.sh:64` and
     `src/docking_pro/api/job_store.py:5` while also saying "never cite a line number"; the new
     file names the files only.
-13. **Rewording that changes no rule but is not verbatim:** the opening paragraph (the old U1
+13. **Restored on the overseer's review, and what paid for it** (the later bullet needs about
+    850 characters of room, so the file had to stay at or under about 19,150): restored are the
+    `gh pr view` branch rule (U85), "Restate nothing from this file but the model and effort, and
+    do not tell a new chat to read it first" (U17), "do not narrow it to the file you are fixing"
+    (U155) and the `event` distinction (U100 to U102). Cut to pay, all prose and none a rule,
+    command or constraint, each verbatim in its passage below: "(that import is a collection
+    `ERROR` and a `1 failed`)" (U73), "Every handover prompt restates this." (U109), "which cost
+    nothing per turn" (U2), "A mode-only change is blob-identical, so it is no control." (U139),
+    "Not reading files." (U42), "Telling the holder is still the only action." (U52, the same
+    bullet already says tell the holder), "(cleared on reboot)" (U171), "a stale one resolves
+    instead of failing" (U143), "an archived session cannot receive messages" (U8, the reason
+    for the no-session-id constraint: **a reason, not the constraint, and the overseer may
+    prefer it back**), ", which `api/server.py` imports" (U72), "Every job dies in 6-17 s with no
+    runner." (U98; the billing tell is in the paragraph below it), and the single-cause
+    paragraph's opening, reworded shorter.
+14. **Rewording that changes no rule but is not verbatim:** the opening paragraph (the old U1
     "Standing rules, not suggestions. Set by the owner across nine chats." is cut), the
     `(unhealthy)` bullet (the `docker inspect` loop over every image became the same command for
     one `<image>`), the queue bullet (four old bullets, one new), and the Models bullets
@@ -89,7 +107,7 @@ caller runs them).
 
 | reader | what it needs from the file | can this cut turn it red? |
 |---|---|---|
-| `tests/test_rulebook_stays_small.py` (run by `merge-check.sh --only rules`) | `10_000 <= len <= MAX_CHARS` | The floor is 10,000 and the file is 19126: no. The ceiling was 55,000 and is now 20,000: 19126 fits, and a later addition of up to about 870 characters fits too; more turns it red on purpose. |
+| `tests/test_rulebook_stays_small.py` (run by `merge-check.sh --only rules`) | `10_000 <= len <= MAX_CHARS` | The floor is 10,000 and the file is 19109: no. The ceiling was 55,000 and is now 20,000: 19109 fits, and a later addition of up to about 900 characters fits too; more turns it red on purpose. |
 | `tests/test_documented_flags_exist.py` (same step) | scans every tracked `*.md` outside `docs/reviews/`, `.claude/` and a few more for the pattern `./scripts/<name>.sh <args>` and checks the flags exist | No: neither the old nor the new file contains a `./scripts/<name>.sh` string (probe in the evidence section, with a control that does match). A future bullet must not write one. |
 | `tests/test_scripts_are_executable_where_documented.py` | scans non-test files outside `docs/reviews/` for `./<path>.sh` that resolves to a real file | No, for the same reason. |
 | `.claude/hooks/test_git_guard.py` (`python -I`, run by `--only rules`) | exercises the hook's parser and dispatch; reads no part of `CLAUDE.md`. The hook's stderr says "See CLAUDE.md > Git" | No. The heading `## Git` is kept so the pointer stays true. |
@@ -123,14 +141,15 @@ the overseer's bullet-by-bullet read is for.
 
 ## Evidence
 
-**Run by the author of this change on 2026-12-31 against the tree this note ships in.** The box is shared, so no pytest, docker or npm was run; everything below is a pure-Python probe or `git`.
+**Run by the author of this change on 2026-12-31, after the overseer's review, against the tree this note ships in.** The box is shared, so no pytest, docker or npm was run; everything below is a pure-Python probe or `git`.
 
 **1. Measurement** (same quantity as `tests/test_rulebook_stays_small.py`):
 
 ```
 old: 47179 characters, 47279 bytes
-new: 19126 characters, 19136 bytes
-room under MAX_CHARS = 20_000: 874 characters
+new: 19109 characters, 19117 bytes
+room under MAX_CHARS = 20_000: 891 characters
+a later bullet of 830 characters + 1 newline fits: True; a wrapped, 2-space-indented one of 846 + 1: True
 probe for ./scripts/<name>.sh (test_documented_flags_exist INVOKE) and ./<path>.sh
   control string matches: True True
   old file matches: 0 0   new file matches: 0 0
@@ -139,8 +158,8 @@ probe for ./scripts/<name>.sh (test_documented_flags_exist INVOKE) and ./<path>.
 **2. The no-loss check on the real files** (`python -I docs/reviews/claude-md-shortening-2026-12-31/no_loss_check.py`):
 
 ```
-old units: 173 (kept 17, condensed 118, moved 38); tokens absent from the new file: 161, unjustified: 0
-new file: 19126 characters
+old units: 173 (kept 16, condensed 123, moved 34); tokens absent from the new file: 160, unjustified: 0
+new file: 19109 characters
 NO-LOSS CHECK: PASS
 ```
 
@@ -154,16 +173,16 @@ self-test: damage in memory, each damage must be caught
   caught  alter one word of the quotation of U2: 1 problem(s), e.g. VERBATIM: U2 quotation differs from the old text: '**How to read this file.** A rule here is eiTHEr a **constr
   caught  remove the justification of `live: false`: 1 problem(s), e.g. TOKENS: absent and unjustified [span] live: false
   caught  delete the CI notice's delete-me trigger: 1 problem(s), e.g. PINNED: 'Delete this block once a run goes green' was in the old file and is missing from the new one
-  caught  empty the new file: 432 problem(s), e.g. KEPT: U0 is marked kept but is not verbatim in the new file: '# docking-pro-pipeline — working rules'
+  caught  empty the new file: 442 problem(s), e.g. KEPT: U0 is marked kept but is not verbatim in the new file: '# docking-pro-pipeline — working rules'
 self-test: every damage caught, and the undamaged inputs pass
 ```
 
-**4. Three deliberately damaged copies on disk** (the damaged files are scratch and not committed): `new_no_stash.md` is `CLAUDE.md` with the stash / merge-commits / force-push bullet deleted, `new_no_helper.md` is `CLAUDE.md` with the lock-owner helper command deleted, `review_no_u60.md` is this note with the quotation of U60 deleted.
+**4. Deliberately damaged copies on disk** (scratch, not committed): `new_no_stash.md` is `CLAUDE.md` with the stash / merge-commits / force-push bullet deleted, `new_no_helper.md` with the lock-owner helper command deleted, `new_no_prview.md` with the restored `gh pr view` branch bullet deleted, `new_no_event.md` with the restored `event` sentence deleted, `review_no_u60.md` is this note with the quotation of U60 deleted.
 
 ```
 python -I no_loss_check.py --new new_no_stash.md
-old units: 173 (kept 17, condensed 118, moved 38); tokens absent from the new file: 165, unjustified: 4
-new file: 18913 characters
+old units: 173 (kept 16, condensed 123, moved 34); tokens absent from the new file: 164, unjustified: 4
+new file: 18896 characters
   KEPT: U35 is marked kept but is not verbatim in the new file: '**Never force-push. Never `--delete-branch`. Never delete a branch.**'
   TOKENS: absent and unjustified [span] git stash
   TOKENS: absent and unjustified [span] gh pr merge --merge
@@ -179,17 +198,42 @@ exit status: 1
 
 ```
 python -I no_loss_check.py --new new_no_helper.md
-old units: 173 (kept 17, condensed 118, moved 38); tokens absent from the new file: 162, unjustified: 1
-new file: 18932 characters
+old units: 173 (kept 16, condensed 123, moved 34); tokens absent from the new file: 161, unjustified: 1
+new file: 18915 characters
   TOKENS: absent and unjustified [span] LOCK_DIR=C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock bash C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owne
 NO-LOSS CHECK: FAIL (1 problem(s))
 exit status: 1
 ```
 
 ```
+python -I no_loss_check.py --new new_no_prview.md
+old units: 173 (kept 16, condensed 123, moved 34); tokens absent from the new file: 162, unjustified: 2
+new file: 19006 characters
+  TOKENS: absent and unjustified [span] gh pr view <n> --json headRefName
+  TOKENS: absent and unjustified [flag] --json
+  PINNED: "Take a PR's branch from the PR:" was in the old file and is missing from the new one
+NO-LOSS CHECK: FAIL (3 problem(s))
+exit status: 1
+```
+
+```
+python -I no_loss_check.py --new new_no_event.md
+old units: 173 (kept 16, condensed 123, moved 34); tokens absent from the new file: 163, unjustified: 3
+new file: 18910 characters
+  TOKENS: absent and unjustified [span] event
+  TOKENS: absent and unjustified [span] event=pull_request
+  TOKENS: absent and unjustified [span] event=push
+  PINNED: '`event` separates them' was in the old file and is missing from the new one
+  PINNED: '`event=pull_request`' was in the old file and is missing from the new one
+  PINNED: '`event=push`' was in the old file and is missing from the new one
+NO-LOSS CHECK: FAIL (6 problem(s))
+exit status: 1
+```
+
+```
 python -I no_loss_check.py --review review_no_u60.md
-old units: 173 (kept 17, condensed 118, moved 38); tokens absent from the new file: 161, unjustified: 0
-new file: 19126 characters
+old units: 173 (kept 16, condensed 123, moved 34); tokens absent from the new file: 160, unjustified: 0
+new file: 19109 characters
   VERBATIM: U60 (moved) has no `#### U60` quotation in the review document
 NO-LOSS CHECK: FAIL (1 problem(s))
 exit status: 1
@@ -204,13 +248,13 @@ exit status: 1
 |---|---|---|---|
 | 0 | # docking-pro-pipeline — working rules | kept | CLAUDE.md > header; verbatim |
 | 1 | Standing rules, not suggestions. Set by the owner | moved | this note, passage U1; opener sentence with no rule; the constraint/guard definition is kept in the new opening paragraph |
-| 2 | **How to read this file.** A rule here | condensed | CLAUDE.md > header; kept: the constraint/guard definition, the 'adding to this file' rule, pointers to this note and the 12-29 note; dropped: 'prose asking the next chat to remember has not worked', 'several rules here were broken by their own author' |
+| 2 | **How to read this file.** A rule here | condensed | CLAUDE.md > header; kept: the constraint/guard definition, the 'adding to this file' rule, pointers to this note and the 12-29 note; dropped: 'which cost nothing per turn', 'prose asking the next chat to remember has not worked', 'several rules here were broken by their own author' |
 | 3 | ## The goal | kept | CLAUDE.md > The goal; verbatim |
 | 4 | **One professor installs the Academic pack and gets | kept | CLAUDE.md > The goal; verbatim |
 | 5 | **Until it has passed twice, work only on | kept | CLAUDE.md > The goal; verbatim |
 | 6 | **Spare usage is not a reason to start | condensed | CLAUDE.md > The goal; same rule, reworded (colon for full stop) |
 | 7 | ## Who decides | kept | CLAUDE.md > Who decides; verbatim |
-| 8 | **Owner decision, 2026-12-29: there is no master chat.** | condensed | CLAUDE.md > Who decides; kept: no master chat, merge-check does it mechanically, this section names no session id; dropped: the 30 percent usage figure and 'most wrong claims were first written there' |
+| 8 | **Owner decision, 2026-12-29: there is no master chat.** | condensed | CLAUDE.md > Who decides; kept: no master chat, merge-check does it mechanically, this section names no session id, name the role; dropped: the 30 percent usage figure, 'most wrong claims were first written there', and the reason 'an archived session cannot receive messages' |
 | 9 | **One chat builds, and merges its own verified | condensed | CLAUDE.md > Who decides; same rule, wording tightened |
 | 10 | **At most one other chat reviews**, started fresh, | condensed | CLAUDE.md > Who decides; kept: at most one reviewer, started fresh, only for science/licence/lab-facing change, reviews and merges nothing; dropped: 301,000 words against 2,700 |
 | 11 | **Report to the owner, not to another chat**, | condensed | CLAUDE.md > Who decides; kept: report to the owner in HOW-I-RUN-THIS's shape; dropped: 'nothing stands between you and them any more' |
@@ -219,7 +263,7 @@ exit status: 1
 | 14 | **`docs/HOW-I-RUN-THIS.md` is the owner's half of this file** | condensed | CLAUDE.md > Who decides; merged into the report bullet: HOW-I-RUN-THIS.md is the owner's half, keep the two in step |
 | 15 | **Before starting a chat, check whether the work | condensed | CLAUDE.md > Who decides; kept: read state, live and lastActivityAt from list_sessions, not your own note; dropped: the 'idle row looks like a working one' gloss and the 3,800-insertions anecdote |
 | 16 | **Work that changes no code and ends in | condensed | CLAUDE.md > Who decides; kept: no-code answer work is a subagent, its report is not proof, re-run the command; dropped: the examples |
-| 17 | **A brief is about 250 words:** the problem, | condensed | CLAUDE.md > Who decides; kept: about 250 words, the command not the number; dropped: the four-part list, 'restate nothing from this file but the model and effort', 'do not tell a new chat to read it first' |
+| 17 | **A brief is about 250 words:** the problem, | condensed | CLAUDE.md > Who decides; kept: about 250 words, the command that produces a number never the number, 'restate nothing from this file but the model and effort', 'do not tell a new chat to read it first' (restored on review); dropped: the four-part list |
 | 18 | **A chat that has filled its context is | condensed | CLAUDE.md > Who decides; kept: start your own continuation, hand over what is in flight and unchecked; dropped: 'a worse chat', 'never see the other chat' |
 | 19 | **`detach_session` every chat that must outlive you, the | condensed | CLAUDE.md > Who decides; kept: detach_session at once; dropped: the archiving explanation |
 | 20 | **This is a committed rule, not a relay.** | condensed | CLAUDE.md > Who decides; kept: a rule against relays cannot be lifted by a relay, check it on origin/main |
@@ -244,7 +288,7 @@ exit status: 1
 | 39 | Scratchpad worktrees under `AppData/Local/Temp/claude/s/*/scratchpad/` are live work, | condensed | CLAUDE.md > Git; merged into the worktrees bullet |
 | 40 | `.claude/hooks/git_guard.py` is a PreToolUse hook that blocks the | condensed | CLAUDE.md > Git; kept: git_guard.py, matcher and tool check must agree, the test command, 'a backstop, not the rule'; wording made precise: 'blocks the above' is replaced by what violations() in the hook actually blocks |
 | 41 | ## Sharing the machine | kept | CLAUDE.md > Sharing the machine; verbatim |
-| 42 | One heavy run at a time across every | kept | CLAUDE.md > Sharing the machine; verbatim |
+| 42 | One heavy run at a time across every | condensed | CLAUDE.md > Sharing the machine; kept: one heavy run at a time, the definition of heavy; dropped: 'Not reading files.' |
 | 43 | **Lock:** `C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock`, taken with `mkdir`, | condensed | CLAUDE.md > Sharing the machine; kept: lock path, taken with mkdir, lock before docker ps |
 | 44 | **Take the lock and start your first container | condensed | CLAUDE.md > Sharing the machine; merged into the lock bullet |
 | 45 | **Write the owner file with the helper, never | condensed | CLAUDE.md > Sharing the machine; kept: the helper command line verbatim, LOCK_DIR required |
@@ -254,7 +298,7 @@ exit status: 1
 | 49 | `scripts/write-lock-owner.sh` is the tracked copy, and callers invoke | condensed | CLAUDE.md > Sharing the machine; kept: the tracked copy and the diff command; dropped: '(verified able to pass and to fail)' |
 | 50 | **Name every container `<job>-<session tag>`.** Without `--name`, Docker | condensed | CLAUDE.md > Sharing the machine; kept: name every container job-session tag; dropped: the elated_montalcini example and the third-staleness-condition reasoning |
 | 51 | **Never clear a lock you did not take.** | condensed | CLAUDE.md > Sharing the machine; kept: never clear a lock you did not take, tell the holder; dropped: 'looks identical to one long hold' |
-| 52 | **BEFORE JUDGING A LOCK STALE, READ THE OWNER | condensed | CLAUDE.md > Sharing the machine; kept: read the owner file now, the three staleness conditions, the Get-Process command, then the session's fields, telling the holder is the only action; dropped: the [ -d $LOCK ] remark |
+| 52 | **BEFORE JUDGING A LOCK STALE, READ THE OWNER | condensed | CLAUDE.md > Sharing the machine; kept: read the owner file now, the three staleness conditions, the Get-Process command, then the session's fields; dropped: the [ -d $LOCK ] remark and 'Telling the holder is still the only action' (the bullet's first sentence already says tell the holder) |
 | 53 | **Release in a trap on EXIT/INT/TERM, guarded by | condensed | CLAUDE.md > Sharing the machine; merged into the lock bullet; dropped: 'confirmed empirically' |
 | 54 | **Queue:** the lock is a race and the | condensed | CLAUDE.md > Sharing the machine; kept: ticket directory, name, check before mkdir, older ticket under 3 hours; dropped: the 90-minute anecdote |
 | 55 | **Gate your acquire on the queue.** A waiter | condensed | CLAUDE.md > Sharing the machine; folded into the queue bullet ('others check it before mkdir') |
@@ -274,8 +318,8 @@ exit status: 1
 | 69 | **Mount the tree at `/app`:** `-v <tree>:/app -w | condensed | CLAUDE.md > Running the suite; kept: mount at /app with the -v form; dropped: the conftest-refusal sentence |
 | 70 | Under pytest, `docking_pro` resolves to the copied tree, | moved | this note, passage U70; explanation of conftest shadowing; no command or check |
 | 71 | **Baselines differ by location:** container main is clean | kept | CLAUDE.md > Running the suite; verbatim |
-| 72 | **A HOST LEG CANNOT SEE THE API LAYER | condensed | CLAUDE.md > Running the suite; kept: 120 of 154 fail on import fcntl, an API-layer PR cannot go red on a host run, the re-check and its control; dropped: line :5, '78 %', 'on either side of a comparison' |
-| 73 | **Place a host failure before calling it a | condensed | CLAUDE.md > Running the suite; kept: grep BASELINE_AUDIT.md, read the traceback not the summary line; dropped: '(it names all 154 with their cause)', the 85cd075 sha, 'a candidate cause, not a certainty', the 1 failed, 600 passed example |
+| 72 | **A HOST LEG CANNOT SEE THE API LAYER | condensed | CLAUDE.md > Running the suite; kept: 120 of 154 fail on import fcntl, an API-layer PR cannot go red on a host run, the re-check and its control; dropped: line :5, '78 %', 'on either side of a comparison', 'which api/server.py imports' |
+| 73 | **Place a host failure before calling it a | condensed | CLAUDE.md > Running the suite; kept: grep BASELINE_AUDIT.md, read the traceback not the summary line; dropped: '(it names all 154 with their cause)', '(that import is a collection ERROR and a 1 failed)', the 85cd075 sha, 'a candidate cause, not a certainty', the 1 failed, 600 passed example |
 | 74 | From Git Bash, `docker exec -e VAR=/path` is | condensed | CLAUDE.md > Running the suite; kept: both env vars and cygpath -w; wording tightened |
 | 75 | Serialize runs; give each leg a private `TMPDIR`/`TEMP`/`TMP`. | kept | CLAUDE.md > Running the suite; verbatim |
 | 76 | **A targeted leg's pass count is evidence only | condensed | CLAUDE.md > Running the suite; kept: a pass count is evidence only about files proven collected, --collect-only or a per-file count; dropped: the 'imports but collects nothing' gloss |
@@ -287,7 +331,7 @@ exit status: 1
 | 82 | **Verify a batch merged together, before merging any | condensed | CLAUDE.md > Merging; merged into the previous bullet; the 'only the first merge lands on the main each was verified against' reason was dropped |
 | 83 | **Check disjointness by building the tree, not by | condensed | CLAUDE.md > Merging; kept: build the tree, do not read, git fetch first, the git diff command; dropped: the four-lines-apart anecdote |
 | 84 | **`gh pr list` cannot see a branch with | condensed | CLAUDE.md > Merging; kept: gh pr list cannot see a branch with no PR, ls-remote, the two checks and their commands; dropped: the two known closed branches with shas and PR numbers (the two checks reproduce the finding) |
-| 85 | **Take a PR's branch from the PR:** `gh | moved | this note, passage U85; 'take a PR's branch from gh pr view <n> --json headRefName, never a chat's session row' |
+| 85 | **Take a PR's branch from the PR:** `gh | condensed | CLAUDE.md > Merging; kept (restored on review): take a PR's branch from the PR with gh pr view <n> --json headRefName, never a chat's session row; dropped: 'displayed' |
 | 86 | **Announce the SHA the tree was built from.** | condensed | CLAUDE.md > Merging; kept: announce the SHA the tree was built from; dropped: 'nothing catches one that moves during it' |
 | 87 | **Register the base commit beside any pre-registered count.** | moved | this note, passage U87; register the base commit beside any pre-registered count; the 3989/61/0 anecdote |
 | 88 | **A baseline leg resolves its base at run | condensed | CLAUDE.md > Merging; kept: resolve the base at run time (MAIN=$(git rev-parse origin/main)), never a literal; verify with git log -1 --format=%P; dropped: the 18-merges-stale story |
@@ -300,23 +344,23 @@ exit status: 1
 | 95 | `mergedBy` always reports `arene19`; read the time window, | moved | this note, passage U95; mergedBy always reports arene19; a fact about a GitHub field, not a rule |
 | 96 | **No branch protection exists:** failing checks never block | condensed | CLAUDE.md > Merging; kept: no branch protection, reading failing checks is your job |
 | 97 | ## CI | kept | CLAUDE.md > CI; verbatim |
-| 98 | **CI IS OFF UNTIL 2027-01-01. Do not try | condensed | CLAUDE.md > CI; kept: the CI-off notice, every instruction in it and the delete-me trigger; dropped: the example of a one-file branch with desktop-cargo-check, web-build and gpu-image-smoke red, 'the tell that it is not yours' |
+| 98 | **CI IS OFF UNTIL 2027-01-01. Do not try | condensed | CLAUDE.md > CI; kept: the CI-off notice, every instruction in it and the delete-me trigger; dropped: 'Every job dies in 6-17 s with no runner' (the billing tell is in the next paragraph), the one-file-branch example, 'the tell that it is not yours' |
 | 99 | When it returns: a billing-blocked job dies in | condensed | CLAUDE.md > CI; kept: the billing tell (6-8 s, empty runner_name), a real failure has a runner and a log; dropped: 'billing is the owner's problem' (it is in the owner-only list), the two-toolchains sentence, the undici/Node example |
-| 100 | **Most of this repo merged unchecked. Two counts, | moved | this note, passage U100; introduction to the two PR counts; replaced by the single runner_name line in the CI paragraph |
-| 101 | *Did the PR's code pass?* **14** had a | moved | this note, passage U101; the 14 PRs with a green run on their own head, with their numbers; counts, not rules |
-| 102 | *Was main green at that commit?* **8** on | moved | this note, passage U102; the 8 PRs with a green merge commit and '#4 passed on neither'; counts, not rules |
+| 100 | **Most of this repo merged unchecked. Two counts, | condensed | CLAUDE.md > CI; kept (restored on review): two questions, and `event` separates them; dropped: 'Most of this repo merged unchecked' and 'Two counts' |
+| 101 | *Did the PR's code pass?* **14** had a | condensed | CLAUDE.md > CI; kept (restored on review): `event=pull_request` says the PR's code passed on its own head, not the tree it landed in; dropped: the 14 count, the PR numbers, 'merged eight days later' |
+| 102 | *Was main green at that commit?* **8** on | condensed | CLAUDE.md > CI; kept (restored on review): `event=push` says main was green at that commit; dropped: the 8 count, the PR numbers, '#4 passed on neither' |
 | 103 | *Did Actions run at all* is a third | condensed | CLAUDE.md > CI; kept: whether Actions ran at all is answered by runner_name, not the conclusion, and the gh api commands; dropped: 'a third question' |
 | 104 | **A PR number is not a commit, and | condensed | CLAUDE.md > CI; kept: a PR number is not a commit, the repository was re-rooted, --is-ancestor with a known ancestor as the control; dropped: the #1/681c91a example |
 | 105 | ## Models | kept | CLAUDE.md > Models; verbatim |
 | 106 | **Every chat starts on the newest model, masters | condensed | CLAUDE.md > Models; kept: newest model, pass model explicitly, effort xhigh is not inherited; dropped: 'masters included' |
 | 107 | **One exception: a chat whose DIFF will touch | condensed | CLAUDE.md > Models; kept: the pipeline/viz exception, decide by the diff, both examples; dropped: the reason clause about the bio safety classifier |
 | 108 | **Do not start on Opus 5 to be | condensed | CLAUDE.md > Models; kept: do not start on Opus 5 to be safe, switch immediately, never ask first, never narrow, re-brief; dropped: 'flags have also hit chats that touched neither folder' |
-| 109 | **Opus 5 always runs at extra high effort** | condensed | CLAUDE.md > Models; kept: Opus 5 at extra high effort, check it applied, say so if refused, every handover prompt restates it |
+| 109 | **Opus 5 always runs at extra high effort** | condensed | CLAUDE.md > Models; kept: Opus 5 at extra high effort, check it applied, say so if refused; dropped: 'Every handover prompt restates this.' |
 | 110 | **`start_session`'s `model` is UNRELIABLE for a raise, so | condensed | CLAUDE.md > Models; kept: start_session's model is unreliable, get_session right after, set_session_model from the target's NEXT turn, not list_sessions |
 | 111 | **That check catches a drop; it does not | condensed | CLAUDE.md > Models; kept: the check catches a drop, not which model is in force, report 'read X at time T'; dropped: the claude-opus-5-6 example and 'no mechanism is established, and none may be written here without evidence' |
 | 112 | **`set_session_model` on your OWN session may be refused.** | condensed | CLAUDE.md > Models; kept: refused on your OWN session means the owner's menu, say so |
 | 113 | ## Guards: how to not be wrong | kept | CLAUDE.md > Guards: how to not be wrong; verbatim |
-| 114 | **The single cause behind nearly every wrong statement | condensed | CLAUDE.md > Guards: how to not be wrong; kept: the single cause (a stand-in resembles the thing); dropped: the worktree/diff header/green suite/HEAD-script examples and 'faithful enough to answer' |
+| 114 | **The single cause behind nearly every wrong statement | condensed | CLAUDE.md > Guards: how to not be wrong; kept: the single cause (a stand-in resembles the thing), reworded 'Nearly every wrong statement this project has recorded was confidence from an artefact that RESEMBLES the thing'; dropped: the worktree/diff header/green suite/HEAD-script examples and 'faithful enough to answer' |
 | 115 | **VERIFY, DO NOT RELAY.** A session's own report | condensed | CLAUDE.md > Guards: how to not be wrong; kept: verify, do not relay, your own prior claim included; dropped: the 'outgoing master' anecdote |
 | 116 | **RUN IT, DO NOT REASON IT.** Never conclude | condensed | CLAUDE.md > Guards: how to not be wrong; kept: run it, do not reason it; dropped: 'Never conclude a test passes by reading it' |
 | 117 | **Read AND RUN from `origin/main`.** The harness loads | condensed | CLAUDE.md > Guards: how to not be wrong; kept: read and run from origin/main, git show origin/main:path, a detached worktree; dropped: 'the harness loads CLAUDE.md from whatever tree a chat sits in', 'feels like compliance' |
@@ -341,11 +385,11 @@ exit status: 1
 | 136 | **Wrong quantity.** A control catches a broken instrument; | moved | this note, passage U136; 'wrong quantity' ($$ is an MSYS pid); the $$ rule itself is kept in the lock-helper bullet |
 | 137 | **Sound, and narrower than the sentence it supports.** | condensed | CLAUDE.md > Guards: how to not be wrong; kept: a pathspec is part of the instrument (in the empty-.py bullet); dropped: '-- src tests', 540 of 577, 556 of 597 at 0d5d03b |
 | 138 | **A control drawn from the only inputs the | moved | this note, passage U138; 'a control drawn from the only inputs the instrument can see' (the --screening/--host wrapper case); no command |
-| 139 | **A sample with no signal in it.** A | condensed | CLAUDE.md > Guards: how to not be wrong; kept: a mode-only change is blob-identical, so it is no control; dropped: the DUD loop command, the 28-of-30 figure, the release.sh stale-control note |
+| 139 | **A sample with no signal in it.** A | moved | this note, passage U139; 'a mode-only change is blob-identical, so it is no control' (cut on review to pay for restored rules; it was a guard with no command beyond the DUD loop); the DUD loop command and the 28-of-30 figure |
 | 140 | **ANY LINE-ENDING CLAIM IS A CLAIM ABOUT BYTES.** | condensed | CLAUDE.md > Guards: how to not be wrong; kept: a line-ending claim is a claim about bytes, autocrlf true, hash-object hashes CRLF and LF identically, the cat-file/cmp and cat-file -s/wc -c comparisons, tr -cd; dropped: the UPGRADE_IMAGE_PIN_PROMPT byte counts |
 | 141 | **A MISSING REF OR PATH FAILS TOWARDS AN | condensed | CLAUDE.md > Guards: how to not be wrong; kept: a missing ref or path fails towards an answer, git cat-file -e, git rev-parse --verify before --is-ancestor; dropped: the 'first seven characters are the ref' gloss and the release.sh control |
 | 142 | **CAPTURE `rc=$?` ON ITS OWN LINE, BEFORE ANYTHING | condensed | CLAUDE.md > Guards: how to not be wrong; kept: capture rc on its own line, a pipe or command substitution replaces the status, PIPESTATUS; dropped: the three sub-shell controls and the RC=$? ordering note |
-| 143 | **Quote a phrase, never cite a line number.** | condensed | CLAUDE.md > Guards: how to not be wrong; same rule |
+| 143 | **Quote a phrase, never cite a line number.** | condensed | CLAUDE.md > Guards: how to not be wrong; kept: quote a phrase, never cite a line number; dropped: 'a stale one resolves instead of failing' |
 | 144 | **Read a function's first five lines before endorsing | moved | this note, passage U144; read a function's first five lines before endorsing it as read-only (init_team_db atop list_users); no command |
 | 145 | **Read the declaring class's docstring, not the file | moved | this note, passage U145; read the declaring class's docstring, not the file name (prep_policy.py); no command |
 | 146 | **A CALL-SITE LIST BELONGS TO THE SYMBOL IT | condensed | CLAUDE.md > Guards: how to not be wrong; kept: a call-site list belongs to its symbol, the git grep command; dropped: is_production_deploy in 8 files, enforce_production_deploy 3 call sites |
@@ -357,7 +401,7 @@ exit status: 1
 | 152 | **Writing a claim into a document launders it.** | condensed | CLAUDE.md > Guards: how to not be wrong; kept: carry the 'per X' attribution into any document (merged into the peer's-state bullet) |
 | 153 | **A CORRECTION THAT REACHES THE MESSAGE AND NOT | condensed | CLAUDE.md > Guards: how to not be wrong; kept: a correction that reaches the message and not the merged copy has not landed, the sweep recipe (git grep -liE, flatten, grep -o); dropped: the full for-loop and 'a bare git grep cannot do that sweep' |
 | 154 | Pick the filter words from the claim's own | moved | this note, passage U154; pick filter words from the claim's own vocabulary and run the control inside the same loop |
-| 155 | **Do not narrow it to the file you | moved | this note, passage U155; do not narrow the sweep to the file you are fixing |
+| 155 | **Do not narrow it to the file you | condensed | CLAUDE.md > Guards: how to not be wrong; kept (restored on review): do not narrow it to the file you are fixing, in the correction-sweep bullet; dropped: 'a sweep scoped to that file cannot find the copy you forgot' |
 | 156 | **The pass condition is NOT zero hits: ACCOUNT | condensed | CLAUDE.md > Guards: how to not be wrong; kept: the pass condition is not zero hits, account for each hit, never exclude docs/reviews/; dropped: the retraction-block and conformance-test examples, 'do not mutilate a historical review record' |
 | 157 | **Count occurrences, not files**, or one match in | condensed | CLAUDE.md > Guards: how to not be wrong; kept: count occurrences, not files (in the correction bullet); dropped: the git show / tr / grep -o / wc -l command |
 | 158 | With no distinctive word to filter on, sweep | moved | this note, passage U158; the sweep-every-.md loop (about 42 s); the alternative to the filter-word form |
@@ -373,7 +417,7 @@ exit status: 1
 | 168 | **A passing conformance suite proves nothing about whether | moved | this note, passage U168; a passing conformance suite proves nothing about whether a claim is true (297 tests, nine findings) |
 | 169 | **Retiring a test requires the reasoning stated**, not | condensed | CLAUDE.md > How to report; kept: retiring a test requires the reasoning stated; dropped: 'a test can outlive its mechanism' |
 | 170 | **Every published success rate carries an exact Clopper-Pearson | condensed | CLAUDE.md > How to report; kept: exact Clopper-Pearson 95 percent interval, estimator named; dropped: the 15/19 example |
-| 171 | **A demonstrated finding's reproduction belongs beside its note**, | condensed | CLAUDE.md > How to report; kept: a demonstrated finding's reproduction belongs beside its note; wording tightened |
+| 171 | **A demonstrated finding's reproduction belongs beside its note**, | condensed | CLAUDE.md > How to report; kept: a demonstrated finding's reproduction belongs beside its note, not in a scratchpad; dropped: 'cleared on reboot' |
 | 172 | **PR verification tooling is in the USER-level projects | condensed | CLAUDE.md > How to report; kept: the tools folder path, never the repo's .claude; dropped: what .claude holds, 'three chats concluded it was lost', and 'never compare a container leg to a baseline in work/' (the baselines rule is kept in Running the suite) |
 
 ## The old text, passage by passage
@@ -614,6 +658,12 @@ Every `condensed` or `moved` unit of `git show ae3fa02d36b3:CLAUDE.md`, verbatim
 >   `.claude/settings.json` and the tool check in the script must agree. After changing either
 >   run `python -I .claude/hooks/test_git_guard.py`, which tests dispatch as well as the
 >   parser. **It is a backstop, not the rule.**
+
+#### U42 (condensed; old section: Sharing the machine)
+
+> One heavy run at a time across every chat. **Heavy means anything that loads the box** —
+> a container run, a host pytest leg, `docker build`, `docker export`, an image save. Not
+> reading files.
 
 #### U43 (condensed; old section: Sharing the machine)
 
@@ -870,7 +920,7 @@ Every `condensed` or `moved` unit of `git show ae3fa02d36b3:CLAUDE.md`, verbatim
 >   hides. Known pair: `fix/plip-typed-contact-figures` (#3, `80ce35d`) and
 >   `fix/pc-science-handoff-sync` (#2, `431168c`), both CLOSED.
 
-#### U85 (moved; old section: Merging)
+#### U85 (condensed; old section: Merging)
 
 > - **Take a PR's branch from the PR:** `gh pr view <n> --json headRefName`, never a chat's
 >   displayed session row. `gh pr list --head <branch> --state all` returning nothing is a
@@ -962,17 +1012,17 @@ Every `condensed` or `moved` unit of `git show ae3fa02d36b3:CLAUDE.md`, verbatim
 > finding** — the first post-block failure was `undici` needing Node ≥22.19 against a pinned
 > Node 20, unreproducible locally on Node 24.
 
-#### U100 (moved; old section: CI)
+#### U100 (condensed; old section: CI)
 
 > **Most of this repo merged unchecked. Two counts, two questions, and `event` separates them:**
 
-#### U101 (moved; old section: CI)
+#### U101 (condensed; old section: CI)
 
 > - *Did the PR's code pass?* **14** had a green run on their own head (`event=pull_request`): the
 >   eight below plus #6, #7, #8, #11, #12 and #13. #6, #7, #11 and #12 merged eight days later, so
 >   those runs say nothing about the tree they landed in.
 
-#### U102 (moved; old section: CI)
+#### U102 (condensed; old section: CI)
 
 > - *Was main green at that commit?* **8** on the merge commit (`event=push`): #5, #10, #104, #106,
 >   #107, #108, #109, #110. **#4 passed on neither.**
@@ -1195,7 +1245,7 @@ Every `condensed` or `moved` unit of `git show ae3fa02d36b3:CLAUDE.md`, verbatim
 >     wrapper, search it plus what it invokes: `python -m <module>` against `src/`, and any
 >     `scripts/*.py` it names.
 
-#### U139 (condensed; old section: Guards: how to not be wrong)
+#### U139 (moved; old section: Guards: how to not be wrong)
 
 >   - **A sample with no signal in it.** A mode-only change is blob-identical, so a content
 >     comparison on it can never report a move: 28 of #225's 30 paths. Name-based disjointness
@@ -1320,7 +1370,7 @@ Every `condensed` or `moved` unit of `git show ae3fa02d36b3:CLAUDE.md`, verbatim
 >     same loop**: a phrase known present must come back. The `sed` strips blockquote markers;
 >     `tr` alone still misses a phrase wrapped inside a quote.
 
-#### U155 (moved; old section: Guards: how to not be wrong)
+#### U155 (condensed; old section: Guards: how to not be wrong)
 
 >   - **Do not narrow it to the file you are fixing.** A sweep scoped to that file cannot find
 >     the copy you forgot, which is what it is for.
@@ -1423,7 +1473,7 @@ Every `condensed` or `moved` unit of `git show ae3fa02d36b3:CLAUDE.md`, verbatim
 
 ## Tokens absent from the new file
 
-Every backticked span, `--flag`, ALL_CAPS identifier, path-like token and ALL-CAPS lead-in of the old file that the new file lacks (computed by `no_loss_check.py`, 161 in all), grouped by the old unit that held it, each with the reason it was let go. A token that is also a fragment of a longer command that survives is a fragment of that command, not a lost one.
+Every backticked span, `--flag`, ALL_CAPS identifier, path-like token and ALL-CAPS lead-in of the old file that the new file lacks (computed by `no_loss_check.py`, 160 in all), grouped by the old unit that held it, each with the reason it was let go. A token that is also a fragment of a longer command that survives is a fragment of that command, not a lost one.
 
 ### U15: **Before starting a chat, check whether the
 
@@ -1546,11 +1596,14 @@ Every backticked span, `--flag`, ALL_CAPS identifier, path-like token and ALL-CA
 ### U72: **A HOST LEG CANNOT SEE THE API
 
 - `src/docking_pro/api/job_store.py:5`
+- `api/server.py`
 - Why: a line-number citation; the file `src/docking_pro/api/job_store.py` is kept (disposition: condensed).
 
 ### U73: **Place a host failure before calling it
 
 - `85cd075`
+- `ERROR`
+- `1 failed`
 - `1 failed, 600 passed`
 - Why: the sha of the audit baseline and an example summary line; the rule is kept (disposition: condensed).
 
@@ -1567,12 +1620,6 @@ Every backticked span, `--flag`, ALL_CAPS identifier, path-like token and ALL-CA
 - `fix/pc-science-handoff-sync`
 - `431168c`
 - Why: the two known closed branches: the two checks (`git merge-base`, `gh pr list --head <branch> --state all`) reproduce the finding for any branch (disposition: condensed).
-
-### U85: **Take a PR's branch from the PR:**
-
-- `gh pr view <n> --json headRefName`
-- `--json`
-- Why: U85 is moved whole (disposition: moved).
 
 ### U89: **`merge-base == origin/main` CANNOT TELL A MERGE
 
@@ -1596,21 +1643,6 @@ Every backticked span, `--flag`, ALL_CAPS identifier, path-like token and ALL-CA
 
 - `undici`
 - Why: the post-block failure example (Node 22.19 against a pinned 20) (disposition: condensed).
-
-### U100: **Most of this repo merged unchecked. Two
-
-- `event`
-- Why: introduction of U101 and U102 (disposition: moved).
-
-### U101: *Did the PR's code pass?* **14** had
-
-- `event=pull_request`
-- Why: moved with the PR counts; the `event=` distinction is not kept in the new CI paragraph (see the judgement calls above) (disposition: moved).
-
-### U102: *Was main green at that commit?* **8**
-
-- `event=push`
-- Why: moved with the PR counts; the `event=` distinction is not kept in the new CI paragraph (see the judgement calls above) (disposition: moved).
 
 ### U104: **A PR number is not a commit,
 
@@ -1739,7 +1771,7 @@ Every backticked span, `--flag`, ALL_CAPS identifier, path-like token and ALL-CA
 - `5a88384`
 - `--name-only`
 - `/dev/null`
-- Why: the DUD loop and the stale-control sha: the principle 'a mode-only change is blob-identical, so it is no control' is kept, the command is verbatim in U139 below (flagged for the overseer) (disposition: condensed).
+- Why: the DUD loop, the stale-control sha and the principle 'a mode-only change is blob-identical, so it is no control' (cut on review to pay for four restored rules; the whole unit is verbatim in U139 below) (disposition: moved).
 
 ### U140: **ANY LINE-ENDING CLAIM IS A CLAIM ABOUT
 

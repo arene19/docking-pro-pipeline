@@ -74,6 +74,10 @@ PINNED = (
     "VERIFY, DO NOT RELAY", "RUN IT, DO NOT REASON IT", "Read AND RUN from",
     "Quote a phrase, never cite a line number", "never cut the caveats",
     "Every published success rate carries an exact Clopper-Pearson 95% interval",
+    # restored on the overseer's review, 2026-12-31: guards the first cut had removed
+    "Take a PR's branch from the PR:", "Restate nothing from this file but the model and effort",
+    "narrow it to the file you are fixing", "`event` separates them",
+    "`event=pull_request`", "`event=push`",
 )
 
 
@@ -410,10 +414,12 @@ def selftest(old: str, new: str, review: str) -> int:
                   head_part + tok_part.replace("`" + m.group(1) + "`", "", 1), "TOKENS")
     else:
         failures.append("no token bullet found in the token section to damage")
-    # a plain-sentence rule deleted: the CI notice loses its delete-me trigger
+    # a plain-sentence rule deleted: the CI notice loses its delete-me trigger (the sentence may
+    # be wrapped across lines and blockquote markers in the raw file, so find it by its words)
     trig = "Delete this block once a run goes green."
-    if trig in new:
-        must_fail("delete the CI notice's delete-me trigger", new.replace(trig, "", 1), review,
+    pat = r"\s+(?:>\s*)?".join(re.escape(w) for w in trig.split(" "))
+    if re.search(pat, new):
+        must_fail("delete the CI notice's delete-me trigger", re.sub(pat, "", new, count=1), review,
                   "PINNED: 'Delete this block once a run goes green'")
     else:
         failures.append("the delete-me trigger is not in the new file")

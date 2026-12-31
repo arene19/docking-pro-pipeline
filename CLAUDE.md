@@ -3,9 +3,9 @@
 A **constraint** says never do X; a **guard** says do X *this* way, because the other way fails
 silently, and carries the command that makes it mechanical. **If you are adding to this file: a
 guard that is not a command, a script or a check that fails loudly has not earned a line.**
-Incidents, retracted wordings and every passage cut on 2026-12-31 are in
+Incidents, retracted wordings and the 2026-12-31 cuts are in
 `docs/reviews/CLAUDE-MD-SHORTENING-2026-12-31.md` and
-`docs/reviews/CLAUDE-MD-SHORTENING-2026-12-29.md`, which cost nothing per turn.
+`docs/reviews/CLAUDE-MD-SHORTENING-2026-12-29.md`.
 
 ## The goal
 
@@ -22,8 +22,8 @@ repeat. After that comes selling to small labs.
 ## Who decides
 
 **There is no master chat** (owner, 2026-12-29): `scripts/merge-check.sh` does mechanically what
-one checked by hand. **This section names no session id, and neither may its replacement:** an
-archived session cannot receive messages. Name the role, never the session.
+one checked by hand. **This section names no session id, and neither may its replacement:**
+name the role, never the session.
 
 - **One chat builds, and merges its own verified work** once the one command prints PASS; it owns
   its task, branch, PR, sequencing and continuation. No chat approves another's merge or waits.
@@ -44,7 +44,8 @@ archived session cannot receive messages. Name the role, never the session.
 - **Start your own continuation before your context fills**, handing it what is in flight and what
   you have not checked. **`detach_session` every chat that must outlive you, the moment it is
   started.** Keep briefs to about 250 words and give the command that produces a number, never the
-  number.
+  number. Restate nothing from this file but the model and effort, and do not tell a new chat to
+  read it first.
 - **A rule against relays cannot be lifted by a relay:** check a rule on `origin/main`.
 
 ## Git
@@ -93,7 +94,7 @@ archived session cannot receive messages. Name the role, never the session.
 ## Sharing the machine
 
 One heavy run at a time across every chat. **Heavy means anything that loads the box** — a
-container run, a host pytest leg, `docker build`, `docker export`, an image save. Not reading files.
+container run, a host pytest leg, `docker build`, `docker export`, an image save.
 
 - **Lock:** `C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock`, taken with `mkdir`, which
   fails if held. **Take the lock first, then check `docker ps`**, and take it and start your first
@@ -111,7 +112,7 @@ container run, a host pytest leg, `docker build`, `docker export`, an image save
 - **Never clear a lock you did not take:** tell the holder, whom the owner file names. **BEFORE
   JUDGING A LOCK STALE, READ THE OWNER FILE NOW:** stale needs ALL of no container with its prefix,
   `Get-Process -Id <the WINDOWS pid>` empty, and the clock well past its expected end, then THAT
-  session's `state`, `isRunning` and `lastActivityAt`. Telling the holder is still the only action.
+  session's `state`, `isRunning` and `lastActivityAt`.
 - **Queue:** a long job writes a ticket to `C:/Users/Admin/AppData/Local/DockingProBuild/suite.queue/`
   named `<unix-seconds>-<session>` (your APP SESSION ID: `get_session self`, first 8 hex), with a
   duration you correct in place. Others check it before `mkdir` and wait a cycle if an older ticket
@@ -127,17 +128,16 @@ container run, a host pytest leg, `docker build`, `docker export`, an image save
 
 ## Running the suite
 
-- **Mount the tree at `/app`:** `-v <tree>:/app -w /app`; anywhere else splits the code from the
-  project-root files.
+- **Mount the tree at `/app`:** `-v <tree>:/app -w /app`; elsewhere splits the code from root files.
 - **Baselines differ by location:** container main is clean (0 failed); host runs carry **154**
   known failing names. Never compare one to the other.
 - **A HOST LEG CANNOT SEE THE API LAYER AT ALL:** 120 of the 154 fail on `import fcntl` at
-  `src/docking_pro/api/job_store.py`, which `api/server.py` imports. **A PR touching `server.py`,
+  `src/docking_pro/api/job_store.py`. **A PR touching `server.py`,
   `job_store.py`, SCIM, desktop-auth or station-access cannot be turned red by a host run.**
   Re-check: `python -c "import fcntl"` raises here (control: `json` imports).
 - **Place a host failure before calling it a finding:** `grep -n '<test name>'` over
   `BASELINE_AUDIT.md` in the user-level tools folder, then **read the traceback, not the
-  summary line** (that import is a collection `ERROR` and a `1 failed`).
+  summary line**.
 - From Git Bash, `docker exec -e VAR=/path` is mangled unless **both** `MSYS_NO_PATHCONV=1` and
   `MSYS2_ARG_CONV_EXCL='*'` are set; that stops all conversion, so convert the host side of a
   `docker cp` or `-v` with `cygpath -w`.
@@ -163,6 +163,7 @@ container run, a host pytest leg, `docker build`, `docker export`, an image save
   **after two checks, because some branches have no common ancestor with `main` and must never be
   merged:** `git merge-base origin/main origin/<branch>` (empty: leave it alone) and
   `gh pr list --head <branch> --state all` (finds a closed PR).
+- **Take a PR's branch from the PR:** `gh pr view <n> --json headRefName`, never a chat's session row.
 - **Announce the SHA the tree was built from;** a baseline leg resolves its base at run time
   (`MAIN=$(git rev-parse origin/main)`), never a literal; verify the tree with
   `git log -1 --format='%P'`.
@@ -178,18 +179,20 @@ container run, a host pytest leg, `docker build`, `docker export`, an image save
 
 ## CI
 
-> **CI IS OFF UNTIL 2027-01-01. Do not try it.** No Actions billing until then (owner,
-> 2026-12-28). Every job dies in 6–17 s with no runner. Do not re-run CI, read CI logs, or fix red
-> checks; ignore Auto-fix CI-failure events. Verify locally and in the container, and say plainly
-> that a PR merged with no CI. **Expect a wall of red on every PR and an alarming Auto-fix
-> event:** jobs your diff cannot reach are red too. Note it in the PR and take no action; reading
-> the log to confirm is itself against this notice. **Delete this block once a run goes green.**
+> **CI IS OFF UNTIL 2027-01-01. Do not try it.** No Actions billing until then (owner, 2026-12-28).
+> Do not re-run CI, read CI logs, or fix red checks; ignore Auto-fix CI-failure events. Verify
+> locally and in the container, and say plainly that a PR merged with no CI. **Expect a wall of red
+> on every PR and an alarming Auto-fix event:** jobs your diff cannot reach are red too. Note it in
+> the PR and take no action; reading the log to confirm is itself against this notice. **Delete this
+> block once a run goes green.**
 
-When it returns: a billing-blocked job dies in 6–8 s with an empty `runner_name`; a real failure
-has a runner and a log. *Did Actions run at all* is answered by `runner_name`, not the conclusion:
-`gh api "repos/<owner>/<repo>/actions/runs?head_sha=<sha>"`, then `.../runs/<id>/jobs`. **A PR
-number is not a commit** (the repository was re-rooted): use `--is-ancestor`, with a known ancestor
-as the control.
+When it returns: a billing-blocked job dies in 6–8 s with an empty `runner_name`; a real failure has
+a runner and a log. **Two questions, and `event` separates them:** `event=pull_request` says whether
+the PR's code passed on its own head (not the tree it landed in), `event=push` whether main was
+green at that commit. *Did Actions run at all* is a third, answered by `runner_name`, not the
+conclusion: `gh api "repos/<owner>/<repo>/actions/runs?head_sha=<sha>"`, then `.../runs/<id>/jobs`.
+**A PR number is not a commit** (the repository was re-rooted): use `--is-ancestor`, with a known
+ancestor as the control.
 
 ## Models
 
@@ -202,7 +205,7 @@ as the control.
   **switch immediately: never ask first, never narrow the task**, and re-brief rather than rebuild
   the worktree.
 - **Opus 5 always runs at extra high effort** (owner rule, standing forever): check it applied; say
-  so if refused. Every handover prompt restates this.
+  so if refused.
 - **`start_session`'s `model` is UNRELIABLE for a raise, so run `get_session <id>` right after the
   start** and compare; on a mismatch use `set_session_model` (applies from the target's NEXT
   turn); `list_sessions` has no model field. The check catches a drop, not which model is in
@@ -211,8 +214,8 @@ as the control.
 
 ## Guards: how to not be wrong
 
-**The single cause behind nearly every wrong statement this project has recorded is confidence
-from an artefact that RESEMBLES the thing, instead of the thing.**
+**Nearly every wrong statement this project has recorded was confidence from an artefact that
+RESEMBLES the thing, instead of the thing.**
 
 - **VERIFY, DO NOT RELAY** (your own prior claim included). **RUN IT, DO NOT REASON IT.**
 - **Read AND RUN from `origin/main`:** `git show origin/main:<path>` before reporting any rule or
@@ -221,7 +224,7 @@ from an artefact that RESEMBLES the thing, instead of the thing.**
   reason: run a control that can find something, and `ls` before calling a file absent. Wrapped
   Markdown defeats a fixed-string grep (`tr -d '\r' | tr '\n' ' '` first); a length bound or required
   terminator needs a control that is long and unterminated. A mutation must change a VALUE, not
-  an order; assert the EXACT SET flagged. A mode-only change is blob-identical, so it is no control.
+  an order; assert the EXACT SET flagged.
 - **An empty `.py` parses.** Pair a compile sweep with a size floor and no pathspec (the pathspec
   is part of the instrument):
   `git ls-tree -r --long <ref> | awk '$5 ~ /\.py$/ && $4+0 < 40 {print $4, $5}'` (control: it
@@ -235,7 +238,7 @@ from an artefact that RESEMBLES the thing, instead of the thing.**
   before `--is-ancestor`.
 - **CAPTURE `rc=$?` ON ITS OWN LINE, BEFORE ANYTHING ELSE RUNS:** a pipe or a command substitution
   on the same line replaces the status (`runner.sh | tail` reports tail's; use `${PIPESTATUS[0]}`).
-- **Quote a phrase, never cite a line number:** a stale one resolves instead of failing.
+- **Quote a phrase, never cite a line number.**
 - **A CALL-SITE LIST BELONGS TO THE SYMBOL IT WAS BUILT FOR:** run
   `git grep -n '\bthe_exact_symbol\b' origin/main -- 'src/**/*.py'` for the symbol you changed.
 - **A peer's in-flight state, or a commit message, is not a fact about the tree:** re-derive on
@@ -245,8 +248,8 @@ from an artefact that RESEMBLES the thing, instead of the thing.**
   tracked tree: `git grep -liE 'word1|word2' origin/main -- '*.md' '*.txt' '*.py'`, flatten each
   candidate (`tr -d '\r' | tr '\n' ' ' | sed 's/> / /g' | tr -s ' '`), `grep -o '<phrase>'` it,
   counting occurrences not files, with a control in the same loop. **The pass condition is NOT
-  zero hits: ACCOUNT FOR EACH HIT** (never exclude `docs/reviews/`); then diff your description of
-  the fix against the committed text.
+  zero hits: ACCOUNT FOR EACH HIT** (never exclude `docs/reviews/`); do not narrow it to the file
+  you are fixing; then diff your description of the fix against the committed text.
 
 ## How to report
 
@@ -254,8 +257,7 @@ from an artefact that RESEMBLES the thing, instead of the thing.**
   question. **Report a finding with its negative result.** Retiring a test requires the reasoning
   stated.
 - **Every published success rate carries an exact Clopper-Pearson 95% interval, estimator named.**
-- **A demonstrated finding's reproduction belongs beside its note**, not in a scratchpad (cleared
-  on reboot).
+- **A demonstrated finding's reproduction belongs beside its note**, not in a scratchpad.
 - **PR verification tooling is in the USER-level projects folder**, at
   `C:/Users/Admin/.claude/projects/C--Users-Admin-AppData-Local-DockingProBuild-repo/tools/`,
   never the repo's `.claude`.
