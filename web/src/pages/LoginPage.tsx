@@ -23,6 +23,7 @@ export function LoginPage({ optional = false }: { optional?: boolean }) {
     authError,
     clearAuthError,
     switchApiKey,
+    licenseStatus,
   } = useAppState();
   const desktop = isDesktopShell();
   const [busy, setBusy] = useState(false);
@@ -127,6 +128,19 @@ export function LoginPage({ optional = false }: { optional?: boolean }) {
               : "Optional sign-in: API key or SSO (when configured)."}
         </p>
         {shownError && <p className="error-text">{shownError}</p>}
+        {/* A refused licence key (missing, mistyped, truncated) used to be a dead page; the
+            install now starts as Academic, and the first screen a lab owner sees is this
+            one, so the reason is shown here and not only inside the app (tier test 6.05, 6.06). */}
+        {licenseStatus && licenseStatus.severity === "error" && licenseStatus.message && (
+          <div
+            className="license-banner license-error"
+            role="alert"
+            data-testid="login-license-notice"
+          >
+            <strong>License problem: </strong>
+            {licenseStatus.message}
+          </div>
+        )}
 
         {showSso && (
           <div className="login-sso">
