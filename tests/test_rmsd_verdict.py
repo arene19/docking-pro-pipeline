@@ -1,106 +1,180 @@
 """The wording a reference ligand gets when it has no RMSD.
 
-No machine needed: these are the sentences every surface prints, so they are
-asserted as an exact set rather than by membership. A probe that only checks
-"some reason came back" cannot see two situations collapsing into one, which
-is the whole defect this module exists to prevent.
+No machine needed.  These are the sentences every surface prints, so they are
+asserted over the **whole product of the facts the call sites can hand in**,
+not over a hand-picked list.  That matters: an earlier version of this file
+listed seven fact tuples and asserted they were distinct, and three defects
+survived it because the list never paired an unreadable pose with a missing
+crystal ligand, and never questioned whether a listed sentence was *true*.
 """
 
 from __future__ import annotations
 
+import itertools
 from unittest.mock import patch
 
 import pytest
 
 from docking_pro.pipeline import rmsd_verdict as rv
 
-#: Every situation the classifier is asked about, and the facts it is given.
-SITUATIONS: dict[str, dict] = {
-    "unreadable_pose": dict(
-        pose_parsed=False,
-        reference_resolved=True,
+#: Every combination of evidenced facts a caller can produce. The product is
+#: the instrument: a situation nobody thought of is still in it.
+FACT_SPACE = [
+    dict(
+        crystal_ligand_named=named,
+        crystal_structure_present=present,
+        pose_present=pose,
+        pose_parsed=parsed,
+        pose_check_possible=checkable,
+        template=template,
         recorded_note="pose atoms do not match the docked ligand's SMILES "
         "(ValueError: No matching found)",
-    ),
-    "no_crystal_chemistry": dict(
-        pose_parsed=True,
-        reference_resolved=False,
-        reference_detail=rv.NO_NATIVE_CHEMISTRY_DETAIL.format(resname="DGX"),
-    ),
-    "no_crystal_ligand_named": dict(
-        pose_parsed=True,
-        reference_resolved=False,
-        reference_detail=rv.NO_NATIVE_RESNAME_DETAIL,
-    ),
-    "no_crystal_structure": dict(
-        pose_parsed=True,
-        reference_resolved=False,
-        reference_detail=rv.NO_NATIVE_STRUCTURE_DETAIL,
-    ),
-    "no_docked_pose": dict(pose_parsed=None, reference_resolved=True, pose_present=False),
-    "unmeasurable": dict(pose_parsed=True, reference_resolved=True),
-    "unmeasurable_unchecked": dict(pose_parsed=None, reference_resolved=True),
-}
+        resname="DGX",
+    )
+    for named, present, pose, parsed, checkable, template in itertools.product(
+        (True, False),
+        (True, False),
+        (True, False),
+        (True, False, None),
+        (True, False),
+        rv.TEMPLATE_STATES,
+    )
+]
 
 
-def test_no_two_situations_get_the_same_sentence() -> None:
-    """Different situations, different sentences — the exact set, not membership.
+def _sentences() -> list[tuple[dict, str]]:
+    return [(facts, rv.rmsd_unavailable_reason(**facts)) for facts in FACT_SPACE]
 
-    A reader who is told "no RMSD" learns nothing; one told the crystal
-    ligand's chemistry would not resolve learns that the tool worked and there
-    was nothing to compare with, which is the opposite conclusion from a pose
-    that could not be read back.
+
+def test_the_fact_space_is_big_enough_to_be_an_instrument() -> None:
+    """A control on the product itself: a shrunken one would pass everything."""
+    assert len(FACT_SPACE) == 2 * 2 * 2 * 3 * 2 * len(rv.TEMPLATE_STATES) == 192
+
+
+def test_no_reference_pose_is_claimed_only_when_there_is_none() -> None:
+    """The defect this module was rewritten for.
+
+    A first version keyed "no reference pose to compare against" to whether a
+    *bond-order template* resolved.  ``_resolve_native_template`` also returns
+    ``None`` when the receptor omits the chain or resnum, without looking
+    anything up, and the comparison still runs with ``ref_smiles=None`` — so
+    the sentence told a reader there was nothing to compare against while the
+    crystal ligand was named, on disk, and measured against.
     """
-    sentences = {name: rv.rmsd_unavailable_reason(**facts) for name, facts in SITUATIONS.items()}
-    collisions = {s for s in sentences.values() if list(sentences.values()).count(s) > 1}
-    assert not collisions, f"two situations share a sentence: {collisions}"
-    assert len(sentences) == 7, "a situation was added without a wording decision"
+    for facts, sentence in _sentences():
+        nothing_to_compare = not facts["crystal_ligand_named"] or not (
+            facts["crystal_structure_present"]
+        )
+        assert (rv.NO_REFERENCE_POSE_REASON in sentence) is nothing_to_compare, (
+            f"{facts} -> {sentence}"
+        )
 
 
-def test_each_situation_names_the_thing_that_was_missing() -> None:
-    """The sentence has to say which, not merely that something went wrong."""
-    reason = rv.rmsd_unavailable_reason(**SITUATIONS["unreadable_pose"])
-    assert rv.POSE_UNREADABLE_REASON in reason
-    assert "ValueError: No matching found" in reason, (
-        "the validity check's own note is quoted, not reworded: " + reason
-    )
-
-    reason = rv.rmsd_unavailable_reason(**SITUATIONS["no_crystal_chemistry"])
-    assert rv.NO_REFERENCE_POSE_REASON in reason
-    assert "DGX" in reason, "which crystal ligand could not be resolved: " + reason
-
-    assert rv.POSE_MISSING_REASON == rv.rmsd_unavailable_reason(
-        **SITUATIONS["no_docked_pose"]
-    )
-    assert rv.UNMEASURABLE_REASON == rv.rmsd_unavailable_reason(**SITUATIONS["unmeasurable"])
+def test_an_unresolved_template_never_reads_as_a_missing_reference() -> None:
+    """Named directly, because it is the exact sentence that was wrong."""
+    for template in ("unresolved", "not_looked_up", "unknown"):
+        sentence = rv.rmsd_unavailable_reason(
+            pose_parsed=True, resname="DGX", template=template
+        )
+        assert rv.NO_REFERENCE_POSE_REASON not in sentence, sentence
+        assert "DGX" in sentence
 
 
-def test_an_unchecked_pose_is_not_called_readable() -> None:
-    """``pose_parsed`` of ``None`` is "not checked", never "read back fine".
+def test_nothing_ever_claims_the_crystal_ligand_was_readable() -> None:
+    """The second retracted claim, asserted as an absence over the whole space.
 
-    The two differ in whether anything is known about the pose at all, and the
-    sentence for a checked one asserts that both structures were readable —
-    a claim a run with no validity verdict has no evidence for.
+    Measured on a 3-atom crystal ligand: ``calculate_docking_rmsd`` returns
+    ``None`` for a resname, chain or resnum selecting no residue (control:
+    0.100 A when one is selected), while ``pose_mol_from_pdbqt`` reads the same
+    pose back without complaint.  So a recorded ``pose_parsed: True`` is no
+    evidence about the crystal side, and no sentence may imply it is.
     """
-    checked = rv.rmsd_unavailable_reason(pose_parsed=True, reference_resolved=True)
-    unchecked = rv.rmsd_unavailable_reason(pose_parsed=None, reference_resolved=True)
-    assert checked != unchecked
-    assert "both readable" in checked
-    assert "both readable" not in unchecked
-    assert "did not run" in unchecked
+    forbidden = ("both readable", "were both", "both structures")
+    for facts, sentence in _sentences():
+        lowered = sentence.lower()
+        for phrase in forbidden:
+            assert phrase not in lowered, f"{facts} -> {sentence}"
 
 
-def test_an_unreadable_pose_without_a_note_still_says_which_situation() -> None:
-    """A missing note must not silently downgrade the reason to another one."""
-    reason = rv.rmsd_unavailable_reason(
-        pose_parsed=False, reference_resolved=True, recorded_note="   "
+def test_findings_that_hold_together_are_reported_together() -> None:
+    """An unreadable pose on a receptor naming no crystal ligand is two findings.
+
+    The first version short-circuited on ``pose_parsed is False``, so this read
+    exactly like an unreadable pose with a perfectly good reference.
+    """
+    both = rv.rmsd_unavailable_reason(
+        pose_parsed=False,
+        crystal_ligand_named=False,
+        recorded_note="pose has no heavy atoms",
+        resname="DGX",
     )
-    assert reason == rv.POSE_UNREADABLE_REASON
+    assert rv.NO_REFERENCE_POSE_REASON in both
+    assert rv.POSE_UNREADABLE_REASON in both
+    assert "pose has no heavy atoms" in both
+
+    pose_only = rv.rmsd_unavailable_reason(
+        pose_parsed=False, recorded_note="pose has no heavy atoms", resname="DGX"
+    )
+    assert both != pose_only, "two different situations share one sentence"
+    assert rv.NO_REFERENCE_POSE_REASON not in pose_only
+
+
+def test_each_marker_appears_exactly_when_its_fact_holds() -> None:
+    """Membership answers "did anything come back"; this answers "only that"."""
+    for facts, sentence in _sentences():
+        assert (rv.POSE_MISSING_REASON in sentence) is (not facts["pose_present"]), (
+            f"{facts} -> {sentence}"
+        )
+        pose_unreadable = facts["pose_present"] and facts["pose_parsed"] is False
+        assert (rv.POSE_UNREADABLE_REASON in sentence) is pose_unreadable, (
+            f"{facts} -> {sentence}"
+        )
+        settled = (
+            not facts["crystal_ligand_named"]
+            or not facts["crystal_structure_present"]
+            or not facts["pose_present"]
+            or facts["pose_parsed"] is False
+        )
+        # The "could not be matched up" wording is for a comparison that ran.
+        matched = "could not be matched up" in sentence
+        assert matched is not settled, f"{facts} -> {sentence}"
+
+
+def test_an_unchecked_pose_is_never_reported_as_a_broken_one() -> None:
+    """``pose_parsed`` of ``None`` is "nothing was recorded", not "it failed"."""
+    unchecked = rv.rmsd_unavailable_reason(pose_parsed=None, resname="DGX")
+    broken = rv.rmsd_unavailable_reason(
+        pose_parsed=False, recorded_note="pose has no heavy atoms", resname="DGX"
+    )
+    assert rv.POSE_UNREADABLE_REASON not in unchecked
+    assert unchecked != broken
+    assert "no pose-validity verdict" in unchecked
+
+    no_smiles = rv.rmsd_unavailable_reason(
+        pose_parsed=None, pose_check_possible=False, resname="DGX"
+    )
+    assert no_smiles != unchecked, (
+        "a pose nobody could check and one nobody did check are different reports"
+    )
+    assert "no SMILES stored" in no_smiles
+
+
+def test_every_sentence_says_something() -> None:
+    """No combination may fall through to an empty or bare reason."""
+    for facts, sentence in _sentences():
+        assert len(sentence) > 30, f"{facts} -> {sentence!r}"
+        assert not sentence.endswith(("—", ";", ":")), f"{facts} -> {sentence!r}"
+
+
+def test_an_unknown_template_state_is_refused() -> None:
+    """A typo'd state must fail loudly, not silently drop a clause."""
+    with pytest.raises(ValueError, match="template must be one of"):
+        rv.rmsd_unavailable_reason(pose_parsed=True, template="resolvedd")
 
 
 def test_every_line_this_module_writes_starts_with_the_same_prefix() -> None:
     """One grep finds the run warning and the summary line alike."""
-    reason = rv.rmsd_unavailable_reason(**SITUATIONS["unmeasurable"])
+    reason = rv.rmsd_unavailable_reason(pose_parsed=True, resname="DGX")
     warning = rv.rmsd_unavailable_warning(
         target_name="CDK2", ligand_name="CDK2_ref", reason=reason
     )

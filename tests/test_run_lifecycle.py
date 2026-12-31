@@ -959,13 +959,19 @@ def test_a_reference_ligand_with_no_rmsd_says_why(station) -> None:
     assert rv.POSE_UNREADABLE_REASON in summary, summary
 
 
-def test_the_two_reasons_for_no_rmsd_do_not_look_the_same(station) -> None:
-    """An unreadable pose and a missing reference are different claims.
+def test_the_situations_for_no_rmsd_do_not_look_the_same(station) -> None:
+    """Different situations, different sentences — and none of them overclaims.
 
-    Both end in no number; conflating them tells a reader the tool failed when
-    the honest answer is that there was nothing to measure against, or the
-    reverse. The third wording exists because neither fits 2IWX, whose poses
-    all parsed and which still produced no RMSD.
+    An unreadable pose, a receptor naming no crystal ligand and a comparison
+    that simply did not come out are three different reports; conflating them
+    tells a reader the tool failed when the honest answer is that there was
+    nothing to compare against, or the reverse.
+
+    The ``ccd_mismatch`` arm is here for a specific retraction. It used to read
+    "no reference pose to compare against", which was false: the crystal
+    structure was on disk, the crystal ligand was named, and the comparison ran
+    against it with ``ref_smiles=None``. It now reports the template lookup as
+    the lookup fact it is.
     """
     from docking_pro.pipeline import rmsd_verdict as rv
 
@@ -976,23 +982,31 @@ def test_the_two_reasons_for_no_rmsd_do_not_look_the_same(station) -> None:
         return stated[0]
 
     unreadable = reason_for(pose_parsed=False)
-    no_chemistry = reason_for(pose_parsed=True, chemistry=(None, "ccd_mismatch"))
+    no_template = reason_for(pose_parsed=True, chemistry=(None, "ccd_mismatch"))
     no_resname = reason_for(pose_parsed=True, native_resname=None)
-    unmeasurable = reason_for(pose_parsed=True)
+    not_matched = reason_for(pose_parsed=True)
 
     assert rv.POSE_UNREADABLE_REASON in unreadable
-    assert rv.NO_REFERENCE_POSE_REASON in no_chemistry
-    assert "LIG" in no_chemistry, (
-        "which crystal ligand could not be resolved is part of the reason: " + no_chemistry
+
+    assert rv.NO_REFERENCE_POSE_REASON not in no_template, (
+        "an unresolved bond-order template is not evidence that there was "
+        "nothing to compare against: " + no_template
     )
+    assert "no bond-order template for LIG was resolved" in no_template
+
     assert rv.NO_REFERENCE_POSE_REASON in no_resname
     assert rv.NO_NATIVE_RESNAME_DETAIL in no_resname
-    assert rv.UNMEASURABLE_REASON in unmeasurable
 
-    assert len({unreadable, no_chemistry, no_resname, unmeasurable}) == 4, (
-        "two situations produced the same sentence: "
-        f"{sorted({unreadable, no_chemistry, no_resname, unmeasurable})}"
-    )
+    assert "could not be matched up" in not_matched
+    assert "a bond-order template for LIG was available" in not_matched
+
+    sentences = {unreadable, no_template, no_resname, not_matched}
+    assert len(sentences) == 4, f"two situations produced the same sentence: {sentences}"
+    for sentence in sentences:
+        assert "both readable" not in sentence.lower(), (
+            "nothing recorded that the crystal ligand was readable: " + sentence
+        )
+
     # A reference ligand that *does* measure must stay silent, or the warning
     # above is printed by a check that cannot tell the two apart.
     measured, summary = _run_with_rmsd(station, rmsd_value=1.25, pose_parsed=True)

@@ -1055,22 +1055,24 @@ def _validate_target_redocking(
         # shows. Four of the five complexes with no RMSD on the 2026-12-30
         # held-out set recorded exactly the old sentence, which says neither.
         from docking_pro.pipeline.rmsd_verdict import (
-            NO_NATIVE_CHEMISTRY_DETAIL,
             RMSD_NOT_COMPUTED_PREFIX,
             pose_read_back,
             rmsd_unavailable_reason,
         )
 
+        # Reached only past the two chemistry gates above, so ``native_smiles``
+        # is a real template here and the crystal ligand was both named and
+        # found; the only open question is which side the comparison could not
+        # read, and nothing recorded that.
         pose_parsed, pose_note = pose_read_back(docked_pose, native_smiles or None)
         return _error(
             f"{RMSD_NOT_COMPUTED_PREFIX} for the redocked pose: "
             + rmsd_unavailable_reason(
                 pose_parsed=pose_parsed,
-                reference_resolved=bool(native_smiles),
+                resname=native["resname"],
+                pose_check_possible=bool(native_smiles),
                 recorded_note=pose_note,
-                reference_detail=NO_NATIVE_CHEMISTRY_DETAIL.format(
-                    resname=native["resname"]
-                ),
+                template="resolved" if native_smiles else "unresolved",
             ),
             native_ligand_resname=native["resname"],
             native_ligand_chain=native["chain"],
@@ -1404,8 +1406,14 @@ def validate_receptor(
             # report use (see ``pipeline.rmsd_verdict``). The pose is asked
             # about through ``pose_read_back``, which puts the question to the
             # same reader the pose-validity record quotes.
+            #
+            # ``ref_ligand_smiles`` belongs to the DOCKED compound, not to the
+            # crystal ligand -- ``suggest_ref_ligand``'s second branch returns
+            # any ligand that merely has a pose, SMILES unchecked. So its
+            # absence is reported as the pose being uncheckable, never as the
+            # crystal ligand's chemistry failing, and nothing is claimed here
+            # about the template lookup, which this path does not perform.
             from docking_pro.pipeline.rmsd_verdict import (
-                NO_NATIVE_CHEMISTRY_DETAIL,
                 RMSD_NOT_COMPUTED_PREFIX,
                 pose_read_back,
                 rmsd_unavailable_reason,
@@ -1414,9 +1422,10 @@ def validate_receptor(
             pose_parsed, pose_note = pose_read_back(pose_path, ref_ligand_smiles or None)
             no_rmsd_reason = rmsd_unavailable_reason(
                 pose_parsed=pose_parsed,
-                reference_resolved=bool(ref_ligand_smiles),
+                resname=native_res,
+                pose_check_possible=bool(ref_ligand_smiles),
                 recorded_note=pose_note,
-                reference_detail=NO_NATIVE_CHEMISTRY_DETAIL.format(resname=native_res),
+                template="unknown",
             )
             report.checks.append(
                 CheckResult(
