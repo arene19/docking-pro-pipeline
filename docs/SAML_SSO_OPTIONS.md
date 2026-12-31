@@ -118,5 +118,5 @@ See the short customer-facing guide **[SAML_BRIDGES.md](SAML_BRIDGES.md)**. In b
 
 - [SAML_BRIDGES.md](SAML_BRIDGES.md) — procurement FAQ (how to answer the SAML checkbox)
 - [SSO_SETUP.md](SSO_SETUP.md) — OIDC configuration (Okta, Azure AD, Google) + SAML bridge section
-- [docs/adr/ADR-001-desktop-sso.md](adr/ADR-001-desktop-sso.md) — Desktop system-browser OAuth architecture
-- [CUSTOMER_INSTALL.md](CUSTOMER_INSTALL.md) — Enterprise tier installation
+- the desktop-SSO architecture decision record in the vendor's repository — Desktop system-browser OAuth architecture
+- [CUSTOMER_INSTALL.md](../CUSTOMER_INSTALL.md) — Enterprise tier installation

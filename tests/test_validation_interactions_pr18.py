@@ -525,3 +525,107 @@ def test_neutral_carboxylate_still_forms_a_salt_bridge() -> None:
     assert len(found) == 1, f"neutral carboxylate bridged to ARG was not reported: {found}"
     assert found[0]["resnr"] == 100
     assert found[0]["ligand_charge"] == "negative"
+
+
+# --------------------------------------------------------------------------
+# The checklist says WHY there is no RMSD, in the same words as the run warning
+# --------------------------------------------------------------------------
+
+
+def _checklist_without_rmsd(tmp_path, monkeypatch, *, ref_smiles, pose_body):
+    """Drive ``validate_receptor`` to the branch where no RMSD comes out."""
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    from docking_pro.paths import clear_paths_cache, get_project_root, rel
+
+    get_project_root.cache_clear()
+    clear_paths_cache()
+
+    from docking_pro.validation.receptor_validation import validate_receptor
+
+    custom = tmp_path / "custom_ok.pdb"
+    custom.write_text(FIXTURE_PDB.read_text(encoding="utf-8"), encoding="utf-8")
+    pose = rel("results", "docked_poses", "FixtureTarget", "FixtureTarget_ref_out.pdbqt")
+    pose.parent.mkdir(parents=True, exist_ok=True)
+    pose.write_text(pose_body, encoding="utf-8")
+
+    report = validate_receptor(
+        "FixtureTarget",
+        {
+            "pdb_id": "XXXX",
+            "chain": "A",
+            "native_ligand_resname": "SWF",
+            "custom_pdb_path": str(custom),
+        },
+        ref_ligand_name="FixtureTarget_ref",
+        ref_ligand_smiles=ref_smiles,
+        docked_pose_path=str(pose),
+        download_if_missing=False,
+        ligands={"FixtureTarget_ref": {"smiles": ref_smiles or "", "active": True}},
+    )
+    by_id = {c.check_id: c for c in report.checks}
+    check = by_id.get("rmsd") or by_id["optional_rmsd"]
+    return check.detail
+
+
+@pytest.mark.skipif(rdkit_missing, reason="rdkit required")
+def test_the_checklist_states_a_reason_not_a_file_path(tmp_path, monkeypatch) -> None:
+    """It used to print "Could not compute RMSD for <absolute path>".
+
+    A path is not a reason, and this is the screen somebody doing a sanity
+    check reads. These two lines in ``receptor_validation`` were asserted
+    nowhere until now: the orchestrator tests cover a different call site.
+    """
+    from docking_pro.pipeline import rmsd_verdict as rv
+
+    detail = _checklist_without_rmsd(
+        tmp_path, monkeypatch, ref_smiles="CC(=O)O", pose_body="REMARK pose\n"
+    )
+    assert detail.startswith(rv.RMSD_NOT_COMPUTED_PREFIX), detail
+    assert str(tmp_path) not in detail, "the detail still leaks a filesystem path: " + detail
+
+
+@pytest.mark.skipif(rdkit_missing, reason="rdkit required")
+def test_a_missing_library_smiles_is_not_blamed_on_the_crystal_ligand(
+    tmp_path, monkeypatch
+) -> None:
+    """``ref_ligand_smiles`` is the DOCKED compound's, not the crystal ligand's.
+
+    ``suggest_ref_ligand``'s second branch returns any ligand that merely has a
+    pose, SMILES unchecked, so this fires on the ordinary UI path. A first
+    version reported its absence as "the crystal ligand SWF's chemistry could
+    not be resolved" — a claim about a lookup this path never performs.
+    """
+    detail = _checklist_without_rmsd(
+        tmp_path, monkeypatch, ref_smiles=None, pose_body="REMARK pose\n"
+    )
+    assert "chemistry could not be resolved" not in detail, detail
+    assert "no SMILES stored" in detail, detail
+
+    # Control: with a SMILES present the wording changes, so the assertion
+    # above is not passing because the detail never mentions SMILES at all.
+    with_smiles = _checklist_without_rmsd(
+        tmp_path, monkeypatch, ref_smiles="CC(=O)O", pose_body="REMARK pose\n"
+    )
+    assert "no SMILES stored" not in with_smiles, with_smiles
+
+
+@pytest.mark.skipif(rdkit_missing, reason="rdkit required")
+def test_the_checklist_names_macrocycle_glue_atoms_when_the_pose_carries_them(
+    tmp_path, monkeypatch
+) -> None:
+    """Both surfaces name the one cause that can be named, in the same words."""
+    glued = (
+        "MODEL 1\n"
+        "HETATM    1  C1  LIG A   1       1.100   0.000   0.000  1.00  0.00     0.000 C\n"
+        "HETATM    2  G1  LIG A   1       4.100   0.000   0.000  1.00  0.00     0.000 CG0\n"
+        "ENDMDL\n"
+    )
+    detail = _checklist_without_rmsd(
+        tmp_path, monkeypatch, ref_smiles="CC(=O)O", pose_body=glued
+    )
+    assert "ring-closure pseudo-atoms (CG0)" in detail, detail
+
+    without = _checklist_without_rmsd(
+        tmp_path, monkeypatch, ref_smiles="CC(=O)O", pose_body="REMARK pose\n"
+    )
+    assert "ring-closure" not in without, without

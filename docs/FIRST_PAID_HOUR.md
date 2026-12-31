@@ -2,7 +2,7 @@
 
 Chemist path for the first hour on **Pro** (Enterprise inherits). Goal: dock a small set on your target and download figures for tomorrow’s medchem meeting — without reading Setup docs.
 
-**Install first:** pack-root `START_HERE.md`, or `CUSTOMER_INSTALL.md` if your pack has no `START_HERE.md` (Docker load → open the app and check the tier badge), then return here for the guided clicks.
+**Install first:** pack-root `CUSTOMER_INSTALL.md` (Docker load → open the app and check the tier badge), then return here for the guided clicks.
 
 **Academic** gets a separate **Academic quick start** at the same `/app/first-run` route (CSV export path) — not this Pro guided wizard. Library presets / medchem pack / benchmark pack remain Pro teasers on Academic.
 
@@ -17,7 +17,7 @@ Chemist path for the first hour on **Pro** (Enterprise inherits). Goal: dock a s
 | 1 | Protein structure | Fetch a PDB ID from the internet, or upload a PDB |
 | 2 | Binding area | Auto pocket (optional “Check pocket” if co-crystal ligand exists) |
 | 3 | Test compounds | Paste SMILES, PubChem name/CID, small CSV, or a tiny preset |
-| 4 | Review & dock | Pro uses **GNINA CNN + PLIP** (slower; produces ranking plots and contacts). Academic uses Vina only |
+| 4 | Review & dock | Pro uses **GNINA CNN + PLIP** in the GPU edition (slower) or **Vina + PLIP** in the standard CPU edition (no GNINA there); both produce ranking plots and contacts. Academic uses Vina only |
 | 5 | Download figures / CSV | Figures generate automatically on Pro when docking finishes |
 
 4. **Skip guided setup** anytime → normal Setup / Run / Results. Completion or skip is saved on the project so it does not nag every launch.

@@ -12,7 +12,7 @@ import tempfile
 import time
 import warnings
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +24,7 @@ from docking_pro.chemistry.sascorer import calculate_sa_score
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import rel
 from docking_pro.pipeline.pipeline_utils import python_worker_env
+from docking_pro.pipeline.rmsd_verdict import rmsd_summary_suffix
 from docking_pro.workflow.pre_dock_filter import _pains_catalog
 
 logger = get_logger(__name__)
@@ -1370,11 +1371,19 @@ def generate_summary_report(
     project_name: str = "Docking Study",
     pre_dock_skips: list[str] | None = None,
     scoring_engine: str = "vina",
+    rmsd_unavailable: Mapping[str, str] | None = None,
 ) -> str:
-    """Write a text summary of screening, ADMET, and optional RMSD results."""
+    """Write a text summary of screening, ADMET, and optional RMSD results.
+
+    *rmsd_unavailable* is keyed as *rmsd_results* is and says why a reference
+    ligand has no number.  Somebody who docked a molecule whose crystal pose
+    they already know came here to read a verdict; printing nothing at all is
+    the one answer they cannot tell from a broken install.
+    """
     output_path = Path(output_path) if output_path else rel("results", "summary_report.txt")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     rmsd_results = rmsd_results or {}
+    rmsd_unavailable = rmsd_unavailable or {}
     include_set = set(include_ligands) if include_ligands else None
 
     if include_set is not None:
@@ -1446,7 +1455,12 @@ def generate_summary_report(
                 continue
 
             rmsd_key = f"{target_name}_{ligand_name}"
-            rmsd_str = f" | RMSD: {rmsd_results[rmsd_key]:.2f} Å" if rmsd_key in rmsd_results else ""
+            if rmsd_key in rmsd_results:
+                rmsd_str = f" | RMSD: {rmsd_results[rmsd_key]:.2f} Å"
+            elif rmsd_key in rmsd_unavailable:
+                rmsd_str = rmsd_summary_suffix(str(rmsd_unavailable[rmsd_key]))
+            else:
+                rmsd_str = ""
             lines.append(f"        {ligand_name:<25} {score_label} = {affinity:.2f}{rmsd_str}")
 
         finite_df = df_sorted[np.isfinite(scores)] if not df_sorted.empty else df_sorted

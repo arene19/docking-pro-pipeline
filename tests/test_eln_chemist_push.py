@@ -295,6 +295,65 @@ def test_push_audit_event_names_the_api_caller(
     assert users == ["chemist@example.com"]
 
 
+def _run_manifest(tmp_path: Path, station_id: str, run_id: str) -> dict:
+    path = tmp_path / "workspaces" / station_id / "runs" / run_id / "manifest.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_strict_audit_failure_still_records_the_push_on_the_manifest(
+    enterprise_client, tmp_path, monkeypatch, _isolate_eln_registry
+) -> None:
+    """#164: the audit write ran before the manifest stamp, so under DOCKING_PRO_AUDIT_STRICT=1
+    a push Benchling had already accepted answered 500 and left no external id on the run."""
+    monkeypatch.setenv(ELN_ENABLED_ENV, "benchling")
+    fake = _PushFake(configured=True)
+    register_connector("benchling", fake)
+    station_id, run_id = _make_station_with_run(enterprise_client, tmp_path)
+
+    def _audit_down(*_args, **_kwargs):
+        raise OSError("audit db down")
+
+    monkeypatch.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    monkeypatch.setattr("docking_pro.compliance.audit_events.record_audit_event", _audit_down)
+    strict_client = TestClient(enterprise_client.app, raise_server_exceptions=False)
+
+    res = strict_client.post(
+        f"/stations/{station_id}/runs/{run_id}/eln/benchling/push?confirm=true",
+        headers=HEADERS,
+    )
+
+    # Strictness is not weakened: the failed audit write is still an error response...
+    assert res.status_code == 500
+    # ...but the push happened, so the manifest must say so, with its external id.
+    assert len(fake.pushed) == 1
+    stamp = _run_manifest(tmp_path, station_id, run_id)["eln_push"]["benchling"]
+    assert (stamp["ok"], stamp["external_id"]) == (True, "arslt_test123")
+
+
+def test_audit_failure_when_not_strict_is_still_a_clean_push(
+    enterprise_client, tmp_path, monkeypatch, _isolate_eln_registry
+) -> None:
+    """Control for the test above: same failing audit write, STRICT off -> 200 and a stamp."""
+    monkeypatch.setenv(ELN_ENABLED_ENV, "benchling")
+    register_connector("benchling", _PushFake(configured=True))
+    station_id, run_id = _make_station_with_run(enterprise_client, tmp_path)
+
+    def _audit_down(*_args, **_kwargs):
+        raise OSError("audit db down")
+
+    monkeypatch.delenv("DOCKING_PRO_AUDIT_STRICT", raising=False)
+    monkeypatch.setattr("docking_pro.compliance.audit_events.record_audit_event", _audit_down)
+
+    res = enterprise_client.post(
+        f"/stations/{station_id}/runs/{run_id}/eln/benchling/push?confirm=true",
+        headers=HEADERS,
+    )
+
+    assert res.status_code == 200, res.text
+    stamp = _run_manifest(tmp_path, station_id, run_id)["eln_push"]["benchling"]
+    assert stamp["external_id"] == "arslt_test123"
+
+
 def test_push_rejects_incomplete_run(
     enterprise_client, tmp_path, monkeypatch, _isolate_eln_registry
 ) -> None:

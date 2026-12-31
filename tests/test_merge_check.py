@@ -36,11 +36,18 @@ bash = resolve_posix_bash()
 needs_bash = pytest.mark.skipif(bash is None, reason="no bash on PATH")
 
 
+# A full gate run REFUSES a tree that is behind origin/main or has uncommitted changes (exit
+# 76 / 77, before any step). The tests below are about the gate's control surface -- its stub
+# mode, exit codes, lock and image step -- and run it in the developer's own tree, which is
+# usually dirty and may be behind, and in containers that have no git at all. So this
+# helper waives the refusal and skips the network (MERGE_CHECK_STAMP_NO_FETCH adds --no-fetch
+# to the stamp: that can only make a run refuse or be marked ALLOWED, never look current).
+# The refusal itself, with the production defaults, is tested in tests/test_tree_stamp.py.
 def run_gate(*args: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [bash, str(GATE), *args],
+        [bash, str(GATE), "--allow-behind", "--allow-dirty", *args],
         cwd=ROOT, capture_output=True, text=True, timeout=120,
-        env={**dict(__import__("os").environ), **env},
+        env={**dict(__import__("os").environ), "MERGE_CHECK_STAMP_NO_FETCH": "1", **env},
     )
 
 
@@ -409,10 +416,33 @@ GOOD_MASTER = {
 }
 
 
+# The two CSV downloads the product really has. The RAW one is what
+# workspace_routes.station_export_csv writes: the pipeline's rows as stored, which carry
+# the encoded Pose_Validity_Checks and no Pose_Valid (that column is derived by the
+# export layer). A fake that served Pose_Valid from here would be kinder than the
+# product, and could not tell a step that reads the wrong file from one that reads
+# the right one.
+RAW_SCREENING_CSV = (
+    "ligand_name,target_name,best_affinity,Pose_Validity_Checks,target\n"
+    "aspirin,VKORC1_Human,-6.6,e30=,VKORC1_Human\n"
+)
+# The MERGED one (exports/report.csv) opens with comment lines -- limitations, column
+# captions, run caveats -- before its header row. Two of them name the columns in
+# prose, as the real captions do, so a check that searched the whole body would pass.
+REPORT_CSV_COMMENTS = (
+    "# app_version: 1.0.4\n"
+    "# Pose_Valid is False when the top-ranked pose failed a check, True when every check "
+    "that ran passed, and BLANK when it was not checked.\n"
+    "# Pose_Validity_Checks is the encoded map those verdicts are read from.\n"
+    "# Run caveats: none recorded for this run.\n"
+)
+
+
 def fake_api(*, has_site: bool = True, pose_valid: str = "True", job: str = "completed",
              rows: list | None = None, export_columns: tuple = ("ligand_name", "Pose_Valid"),
              csv_header: str = "ligand_name,Pose_Valid,Pose_Validity_Checks",
-             export_rows: list | None = None, detect: str = "ok"):
+             export_rows: list | None = None, detect: str = "ok",
+             csv_body: str | None = None):
     """A scripted product. Each knob is one thing a real user could hit."""
     def call(method: str, path: str, body: object = None, timeout: int = 120,
              raw: bool = False):
@@ -456,7 +486,12 @@ def fake_api(*, has_site: bool = True, pose_valid: str = "True", job: str = "com
                     "rows": default if export_rows is None else export_rows}
         if "/exports/screening.csv" in path:
             assert raw, "a CSV download must be read as text, not parsed as JSON"
-            return csv_header + "\naspirin,True,e30=\n"
+            return RAW_SCREENING_CSV
+        if "/exports/report.csv" in path:
+            assert raw, "a CSV download must be read as text, not parsed as JSON"
+            if csv_body is not None:  # the whole download, e.g. b"" from _empty_export
+                return csv_body
+            return REPORT_CSV_COMMENTS + csv_header + "\naspirin,True,e30=\n"
         raise AssertionError(f"the driver called something unscripted: {method} {path}")
     return call
 
@@ -501,6 +536,45 @@ def test_a_blank_verdict_is_not_a_pass(monkeypatch) -> None:
     assert "Blank is not pass" in message
 
 
+@pytest.mark.parametrize("blank", [None, "None", "nan", float("nan"), "null"])
+def test_a_null_verdict_is_not_a_pass(monkeypatch, capsys, blank) -> None:
+    """The real export serves a pose nobody checked as JSON null, not as "".
+
+    ``str(None)`` is the truthy text "None", which read as a verdict: the step
+    PASSED a run in which validity never ran. Every token ``cell_text`` treats
+    as blank is pinned here, and the line the step prints must say so too.
+    """
+    message = drive_expecting_failure(
+        monkeypatch,
+        export_rows=[{"ligand_name": "aspirin", "Pose_Valid": blank,
+                      "Pose_Validity_Failures": blank}],
+    )
+    assert "Blank is not pass" in message
+    lines = [line.strip() for line in capsys.readouterr().out.splitlines()
+             if line.strip().startswith("aspirin: Pose_Valid=")]
+    assert lines == ["aspirin: Pose_Valid=(blank)"], lines
+
+
+def test_a_real_json_true_is_still_a_pass(monkeypatch) -> None:
+    """Guard on the fix's other side: a verdict of True must keep passing."""
+    export_rows = [{"ligand_name": "aspirin", "Pose_Valid": True, "Pose_Validity_Failures": ""}]
+    assert drive(monkeypatch, export_rows=export_rows) == 0
+
+
+def test_a_real_json_false_is_f11_not_blank(monkeypatch) -> None:
+    """The API serves real booleans. A falsy-check fix (``str(x or "")``) would
+    blank False and report "Blank is not pass" instead of the implausible-pose
+    failure; this and the True test pass on the unfixed driver too, and exist
+    to fail that lazy fix."""
+    message = drive_expecting_failure(
+        monkeypatch,
+        export_rows=[{"ligand_name": "aspirin", "Pose_Valid": False,
+                      "Pose_Validity_Failures": "failed: ligand geometry"}],
+    )
+    assert "F11" in message
+    assert "Blank is not pass" not in message
+
+
 def test_it_fails_when_the_job_does(monkeypatch) -> None:
     assert "failed" in drive_expecting_failure(monkeypatch, job="failed")
 
@@ -519,6 +593,92 @@ def test_it_fails_when_the_downloaded_csv_drops_the_columns(monkeypatch) -> None
     """The table and the download are two artefacts; this one is what a lab keeps."""
     message = drive_expecting_failure(monkeypatch, csv_header="ligand_name,Score")
     assert "downloaded CSV" in message
+
+
+@pytest.mark.parametrize("header", [
+    "ligand_name,Pose_Validity_Checks",
+    "ligand_name,Pose_Validity_Failures,Pose_Validity_Checks",
+    "ligand_name,Pose_Valid_old,Pose_Validity_Checks",
+    "ligand_name,pose_valid,Pose_Validity_Checks",
+    "",
+])
+def test_a_csv_header_with_pose_valid_only_inside_another_name_fails(
+    monkeypatch, header
+) -> None:
+    """Column NAMES are compared, not substrings.
+
+    ``Pose_Valid`` is a prefix of ``Pose_Validity_Checks``, so the old
+    ``column not in header`` test over the header's text passed a download that
+    had no ``Pose_Valid`` column at all. The trailing colon in the assertion
+    stops it matching the longer name's own failure message. Case matters: a
+    lower-case ``pose_valid`` is not the column. An empty header must fail
+    cleanly, not crash the driver.
+    """
+    message = drive_expecting_failure(monkeypatch, csv_header=header)
+    assert "downloaded CSV's header has no Pose_Valid:" in message
+
+
+def test_a_csv_header_with_checks_only_inside_a_longer_name_fails(monkeypatch) -> None:
+    """The second required column gets the same exactness as the first."""
+    message = drive_expecting_failure(
+        monkeypatch, csv_header="ligand_name,Pose_Valid,Pose_Validity_Checks_v2"
+    )
+    assert "downloaded CSV's header has no Pose_Validity_Checks:" in message
+
+
+@pytest.mark.parametrize("header", [
+    "ligand_name,Pose_Valid,Pose_Validity_Checks",
+    "Pose_Validity_Checks,Pose_Valid",
+    "ligand_name, Pose_Valid , Pose_Validity_Checks",
+    "\ufeffPose_Valid,Pose_Validity_Checks",
+    '"Pose_Valid","Pose_Validity_Checks"',
+])
+def test_a_csv_header_with_the_exact_columns_still_passes(monkeypatch, header) -> None:
+    """Guard on the fix's other side: exact names pass in any order, with the
+    whitespace around them, a leading BOM, or CSV quoting."""
+    assert drive(monkeypatch, csv_header=header) == 0
+
+
+def test_the_walk_downloads_the_merged_csv_and_not_the_raw_one(monkeypatch) -> None:
+    """Step 8 must ask for the file a lab keeps.
+
+    The product has two CSV downloads. ``exports/report.csv`` is the "Download
+    merged CSV" button's (and the Results and first-run screens'), built with the
+    derived columns; ``exports/screening.csv`` is the button labelled "Raw
+    screening CSV", where Pose_Valid cannot exist. The step once asked for the
+    raw one and so could only pass by the substring accident of Pose_Valid
+    being a prefix of Pose_Validity_Checks. Pinning the request is the only
+    test that goes red against that older, substring-matching driver, because
+    the raw header still contains the text "Pose_Valid".
+    """
+    module = load_driver()
+    scripted = fake_api()
+    asked: list[str] = []
+
+    def recording(method, path, *args, **kwargs):
+        asked.append(path)
+        return scripted(method, path, *args, **kwargs)
+
+    monkeypatch.setattr(module, "call", recording)
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    assert module.main() == 0
+    downloads = [path for path in asked if "/exports/" in path]
+    assert downloads == ["/stations/st1/exports/report.csv"], downloads
+
+
+@pytest.mark.parametrize("body", [
+    "",
+    REPORT_CSV_COMMENTS,
+    "# a comment with no line break after it",
+])
+def test_a_download_with_no_header_line_fails_cleanly(monkeypatch, body) -> None:
+    """An empty export (the real route answers 200 with no bytes and an
+    X-Arene-Export-Empty header) and a file of nothing but comments have no
+    header. Both must be a Fail naming the download, not an IndexError out of
+    the header lookup and not a pass; the comments name the columns in prose, so
+    a search of the whole body would pass the second one."""
+    message = drive_expecting_failure(monkeypatch, csv_body=body)
+    assert "downloaded CSV's header has no Pose_Valid:" in message
 
 
 def test_it_fails_when_poses_docked_but_the_export_is_empty(monkeypatch) -> None:

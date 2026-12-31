@@ -15,6 +15,7 @@ be reached without a renderer, so those remain source assertions and say so.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -134,6 +135,14 @@ def test_wizard_handles_a_completed_job_once() -> None:
     assert "if (handledCompletionRef.current === completionKey) return;" in source
     # A failure must not mark the job handled, or a retry becomes impossible.
     assert "handledCompletionRef.current = null;" in source
+    # The marker must outlive the page: a `useRef` is per mounted page and Layout
+    # unmounts the page on every navigation, so each return re-ran the effect.
+    # Controls: on the source before the fix the declaration is indented inside
+    # the component and reads `handledCompletionRef = useRef`, so both fail there.
+    assert re.search(r"^const handledCompletionRef\b", source, re.M), (
+        "the handled-job marker is not at module scope; a per-instance ref forgets on every visit"
+    )
+    assert "handledCompletionRef = useRef" not in source
 
 
 def test_failed_csv_parse_disarms_the_previous_ligands() -> None:

@@ -318,6 +318,22 @@ def register_eln_station_routes(router: APIRouter, *, auth_fn) -> None:
                 caller=caller,
             )
             result = connector.push_hits(payload)
+            from docking_pro.integrations.eln.dispatch import public_eln_error
+
+            public_error = public_eln_error(getattr(result, "error", None))
+            ligand_count = len(payload.ligands)
+            # Stamp BEFORE auditing: under DOCKING_PRO_AUDIT_STRICT=1 the audit call
+            # below raises when the audit store is down (-> HTTP 500, kept on purpose),
+            # but Benchling has already taken the rows, so the manifest must record the
+            # push and its external id regardless.
+            _record_push_on_manifest(
+                manifest_path,
+                manifest,
+                ok=bool(result.ok),
+                external_id=getattr(result, "external_id", None),
+                error=public_error,
+                ligand_count=ligand_count,
+            )
             _maybe_audit_eln_push(
                 "benchling",
                 safe,
@@ -327,18 +343,6 @@ def register_eln_station_routes(router: APIRouter, *, auth_fn) -> None:
                 # caller is an authenticated ApiCaller and _caller_user_id returns its
                 # email, so when it is not None the actor is a verified identity.
                 user_source="authenticated",
-            )
-            from docking_pro.integrations.eln.dispatch import public_eln_error
-
-            public_error = public_eln_error(getattr(result, "error", None))
-            ligand_count = len(payload.ligands)
-            _record_push_on_manifest(
-                manifest_path,
-                manifest,
-                ok=bool(result.ok),
-                external_id=getattr(result, "external_id", None),
-                error=public_error,
-                ligand_count=ligand_count,
             )
             return {
                 "ok": bool(result.ok),

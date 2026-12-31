@@ -37,6 +37,7 @@ not run (which is a failure too: say why, never report a skip as a pass).
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import sys
@@ -108,6 +109,21 @@ def row_name(row: dict, columns: list) -> str:
             if value and value.lower() != "nan":
                 return value
     return f"(unnamed row; its keys are {sorted(row)[:8]})"
+
+
+def cell_text(value: object) -> str:
+    """A cell as the user sees it: JSON null / NaN is BLANK, not the text "None".
+
+    The export serves a pose that was never validity-checked as JSON ``null``
+    (``_compute_pose_valid`` returns None; ``_df_to_records`` keeps it). A bare
+    ``str(None)`` is the truthy text "None", which slipped past both "Blank is
+    not pass" and the False test, so an unchecked pose read as a passing one.
+    A real ``False`` must stay "False": ``str(x or "")`` would blank it.
+    """
+    if value is None:
+        return ""
+    text = str(value).strip()
+    return "" if text.lower() in ("none", "nan", "null") else text
 
 
 def step(n: int, what: str) -> None:
@@ -255,8 +271,8 @@ def main() -> int:
             f"from an implausible one. columns={columns}"
         )
     verdicts = [(row_name(r, columns),
-                 str(r.get("Pose_Valid", "")).strip(),
-                 str(r.get("Pose_Validity_Failures", "")).strip()) for r in rows[:MAX_LIGANDS]]
+                 cell_text(r.get("Pose_Valid")),
+                 cell_text(r.get("Pose_Validity_Failures"))) for r in rows[:MAX_LIGANDS]]
     for name, valid, failures in verdicts:
         print(f"    {name}: Pose_Valid={valid or '(blank)'} {failures}")
     if not any(v for _n, v, _f in verdicts):
@@ -271,11 +287,24 @@ def main() -> int:
             f"default settings -- this is what a professor shows colleagues (F11): {bad}"
         )
 
-    step(8, "the CSV a lab downloads carries the same verdict")
-    csv_text = call("GET", f"/stations/{sid}/exports/screening.csv", raw=True)
-    header = str(csv_text).splitlines()[0] if csv_text else ""
+    step(8, "the merged CSV a lab downloads carries the same verdict")
+    # exports/report.csv is the file the Export ("Download merged CSV"), Results and
+    # first-run screens download, built from the same frame step 7 read. The other
+    # route, exports/screening.csv, is the button labelled "Raw screening CSV": the
+    # pipeline's rows as stored, where Pose_Valid cannot exist (it is derived in
+    # export/derived_columns.py); asking it passed only because Pose_Valid is a
+    # prefix of Pose_Validity_Checks. The merged CSV opens with `#` limitation/caption
+    # lines, so its header is the first line that does not start with `#`; a
+    # download with no such line has an empty header and fails below.
+    csv_text = call("GET", f"/stations/{sid}/exports/report.csv", raw=True)
+    header = next((ln for ln in str(csv_text or "").splitlines() if not ln.startswith("#")), "")
+    # Compare column NAMES, never substrings: Pose_Valid is a prefix of
+    # Pose_Validity_Checks, so `column in header` passed a CSV with no
+    # Pose_Valid at all. Exact and case-sensitive; only a leading BOM and the
+    # whitespace around each name are forgiven. An empty header yields no row.
+    header_names = [n.strip() for n in next(csv.reader([header.lstrip("\ufeff")]), [])]
     for column in ("Pose_Valid", "Pose_Validity_Checks"):
-        if column not in header:
+        if column not in header_names:
             raise Fail(f"the downloaded CSV's header has no {column}: {header[:200]}")
     print("    downloaded CSV header carries the pose-validity columns")
     return 0
