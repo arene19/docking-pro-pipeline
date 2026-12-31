@@ -17,4 +17,5 @@ No licence key, API key or other secret value is in this folder (checked by sear
 | `cshape.py` | Reads `docker compose config` JSON and prints the container's tier, ports, mounts and a few settings; lengths only for secrets. |
 | `inputs/` | `batch_5.csv`, `covalent_ligands.csv`, `stereo_in.txt`. |
 | `results.jsonl`, `rec.py`, `mkreport.py` | The row data (a later line with the same section and id replaces an earlier one), the appender, and the table generator: `python mkreport.py > tables.md`. |
+| `PROMPT-fix.md`, `PROMPT-review.md` | Ready-to-paste prompts for a chat that fixes the findings and a fresh chat that reviews those fixes. |
 | `evidence/` | Raw probe output: `gate-*.txt` (gate matrix per licence state), `rp-*.txt` (result routes per tier), `ep-*.txt` (Enterprise-only calls per state), `strict.out`, `scim.out`. |
