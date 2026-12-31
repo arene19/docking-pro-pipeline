@@ -184,6 +184,19 @@ def test_unreadable_and_incomplete_folders_are_reported(install) -> None:
         create_station("Orphan")
 
 
+def test_the_compliance_folder_is_not_listed_as_a_broken_project(install) -> None:
+    """IQ/OQ and legal holds create workspaces/_compliance; it is not a project (tier test 8.16)."""
+    ws = install / "workspaces"
+    (ws / "_compliance" / "iqoq").mkdir(parents=True)
+    (ws / "Orphan").mkdir()  # control: a real incomplete project is still reported
+
+    listed = _list(_caller("admin@example.com", Role.ADMIN, set()))
+    assert [s["id"] for s in listed["stations"]] == ["Alpha", "Beta"]
+    assert listed["incomplete"] == [{"id": "Orphan"}]
+    assert "_compliance" in listed["taken_ids"]  # the name stays reserved
+    assert listed["on_disk"] == 4  # Alpha, Beta, Orphan, _compliance
+
+
 def test_zip_route_succeeds_for_every_station_the_list_shows(install) -> None:
     """GET /stations/{id}/export.zip as a manager, for each id GET /stations returned."""
     from fastapi import APIRouter

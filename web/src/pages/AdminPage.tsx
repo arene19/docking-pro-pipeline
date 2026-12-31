@@ -236,7 +236,7 @@ export function AdminPage() {
           <h2>6. Admin</h2>
           <p>
             Server tier is <strong>{tierHint}</strong>. Enterprise Admin (SSO users, ELN, audit,
-            retention) requires the Enterprise desktop shortcut / license.
+            retention) requires an Enterprise license.
           </p>
         </div>
         <div className="card">

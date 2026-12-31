@@ -47,6 +47,13 @@ from docking_pro.workspace.manager import (
 logger = get_logger(__name__)
 
 
+# Folders under ``workspaces/`` that the product itself creates. They are not projects and have
+# no ``station.yaml``, so the Projects list used to show one as "Cannot open: folder has no
+# station.yaml (incomplete station)" the first time IQ/OQ or a legal hold ran (tier test 8.16).
+# They stay in ``on_disk`` and ``taken_ids`` -- a new project still cannot reuse the name.
+_SYSTEM_FOLDERS = frozenset({"_compliance"})
+
+
 def _product_version() -> str:
     """Read VERSION from project root (parity with Streamlit sidebar caption)."""
     try:
@@ -306,7 +313,11 @@ def create_workspace_router() -> APIRouter:
             for s in visible
             if s.get("status") == "unreadable"
         ]
-        incomplete = [{"id": s["id"]} for s in visible if s.get("status") == "incomplete"]
+        incomplete = [
+            {"id": s["id"]}
+            for s in visible
+            if s.get("status") == "incomplete" and s["id"] not in _SYSTEM_FOLDERS
+        ]
         rbac = caller is not None and getattr(caller, "rbac_enforced", False)
         can_create = (not rbac) or has_permission(caller.role, Permission.MANAGE_USERS)
         return {
