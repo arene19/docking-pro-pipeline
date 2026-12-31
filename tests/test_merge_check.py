@@ -36,11 +36,18 @@ bash = resolve_posix_bash()
 needs_bash = pytest.mark.skipif(bash is None, reason="no bash on PATH")
 
 
+# A full gate run REFUSES a tree that is behind origin/main or has uncommitted changes (exit
+# 76 / 77, before any step). The tests below are about the gate's control surface -- its stub
+# mode, exit codes, lock and image step -- and run it in the developer's own tree, which is
+# usually dirty and may be behind, and in containers that have no git at all. So this
+# helper waives the refusal and skips the network (MERGE_CHECK_STAMP_NO_FETCH adds --no-fetch
+# to the stamp: that can only make a run refuse or be marked ALLOWED, never look current).
+# The refusal itself, with the production defaults, is tested in tests/test_tree_stamp.py.
 def run_gate(*args: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [bash, str(GATE), *args],
+        [bash, str(GATE), "--allow-behind", "--allow-dirty", *args],
         cwd=ROOT, capture_output=True, text=True, timeout=120,
-        env={**dict(__import__("os").environ), **env},
+        env={**dict(__import__("os").environ), "MERGE_CHECK_STAMP_NO_FETCH": "1", **env},
     )
 
 
