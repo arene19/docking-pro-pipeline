@@ -1,6 +1,10 @@
 # REST API Quick Start
 
-Arene Docking exposes a Pro-tier REST API on **port 8000** when the stack is running.
+Arene Docking exposes a REST API on **port 8000** when the stack is running. It is the
+same API the app's own screens use, so it answers on every tier in the shipped React
+install; a Streamlit-only install (`DOCKING_PRO_UI=streamlit`) refuses the job routes
+below Pro. The Pro and Enterprise capabilities these endpoints reach are still gated by
+the license key — see [TIER_COMPARISON.md](TIER_COMPARISON.md).
 
 **Using Python?** Skip the raw `curl`/`requests` calls below and use the official
 [`arene-docking` SDK](SDK_QUICKSTART.md) instead — it wraps every endpoint on this page
