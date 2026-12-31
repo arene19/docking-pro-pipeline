@@ -20,7 +20,7 @@ One Docker image powers three customer entry points. Pick the interface that mat
 
 The desktop app (Windows/Linux) starts Docker, waits for API health, and opens a native window at `http://127.0.0.1:8000/app` — no Chrome tab required. (Optional Streamlit rollback: `DOCKING_PRO_UI=streamlit` → `:8501`.)
 
-**On quit:** choose **Stop services** (`docker compose down`) or **Leave running** for faster relaunch.
+**On quit:** choose **Stop services** — the app runs `docker compose -f docker-compose.customer.yml stop`, which stops the containers without deleting them — or **Leave running** for faster relaunch.
 
 **Troubleshooting:** see [CUSTOMER_INSTALL.md](../CUSTOMER_INSTALL.md).
 

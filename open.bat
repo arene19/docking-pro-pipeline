@@ -70,7 +70,7 @@ if !DOCKER_TRIES! GEQ 90 (
   call :fail "DOCKER_NOT_RUNNING" "Docker Desktop did not become ready. Open it, wait for Running, then try again."
   exit /b 1
 )
-timeout /t 2 /nobreak >nul
+timeout /t 2 /nobreak >nul 2>&1 || ping -n 3 127.0.0.1 >nul 2>&1
 goto wait_docker
 
 :docker_ready
@@ -190,7 +190,7 @@ if !HEALTH_TRIES! GEQ 90 (
   call :fail "HEALTH_TIMEOUT" "Arene Docking started but the API did not become healthy. See launch.log."
   exit /b 1
 )
-timeout /t 1 /nobreak >nul
+timeout /t 1 /nobreak >nul 2>&1 || ping -n 2 127.0.0.1 >nul 2>&1
 goto wait_health
 
 :container_port_conflict
