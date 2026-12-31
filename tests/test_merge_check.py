@@ -560,6 +560,50 @@ def test_it_fails_when_the_downloaded_csv_drops_the_columns(monkeypatch) -> None
     assert "downloaded CSV" in message
 
 
+@pytest.mark.parametrize("header", [
+    "ligand_name,Pose_Validity_Checks",
+    "ligand_name,Pose_Validity_Failures,Pose_Validity_Checks",
+    "ligand_name,Pose_Valid_old,Pose_Validity_Checks",
+    "ligand_name,pose_valid,Pose_Validity_Checks",
+    "",
+])
+def test_a_csv_header_with_pose_valid_only_inside_another_name_fails(
+    monkeypatch, header
+) -> None:
+    """Column NAMES are compared, not substrings.
+
+    ``Pose_Valid`` is a prefix of ``Pose_Validity_Checks``, so the old
+    ``column not in header`` test over the header's text passed a download that
+    had no ``Pose_Valid`` column at all. The trailing colon in the assertion
+    stops it matching the longer name's own failure message. Case matters: a
+    lower-case ``pose_valid`` is not the column. An empty header must fail
+    cleanly, not crash the driver.
+    """
+    message = drive_expecting_failure(monkeypatch, csv_header=header)
+    assert "downloaded CSV's header has no Pose_Valid:" in message
+
+
+def test_a_csv_header_with_checks_only_inside_a_longer_name_fails(monkeypatch) -> None:
+    """The second required column gets the same exactness as the first."""
+    message = drive_expecting_failure(
+        monkeypatch, csv_header="ligand_name,Pose_Valid,Pose_Validity_Checks_v2"
+    )
+    assert "downloaded CSV's header has no Pose_Validity_Checks:" in message
+
+
+@pytest.mark.parametrize("header", [
+    "ligand_name,Pose_Valid,Pose_Validity_Checks",
+    "Pose_Validity_Checks,Pose_Valid",
+    "ligand_name, Pose_Valid , Pose_Validity_Checks",
+    "\ufeffPose_Valid,Pose_Validity_Checks",
+    '"Pose_Valid","Pose_Validity_Checks"',
+])
+def test_a_csv_header_with_the_exact_columns_still_passes(monkeypatch, header) -> None:
+    """Guard on the fix's other side: exact names pass in any order, with the
+    whitespace around them, a leading BOM, or CSV quoting."""
+    assert drive(monkeypatch, csv_header=header) == 0
+
+
 def test_it_fails_when_poses_docked_but_the_export_is_empty(monkeypatch) -> None:
     """Rows docked and nothing exportable is a user-visible dead end."""
     message = drive_expecting_failure(monkeypatch, export_rows=[])
