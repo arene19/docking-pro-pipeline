@@ -86,13 +86,22 @@ def mount_react_static(app: Any) -> None:
             },
         )
 
-    @router.get("/app")
-    @router.get("/app/")
-    @router.get("/app/index.html")
+    # The SPA shell is not part of the REST API: ``include_in_schema=False`` keeps it
+    # out of /openapi.json, and ``response_model=None`` stops FastAPI from reading the
+    # ``-> FileResponse`` annotation as a response model. ``FileResponse`` is imported
+    # inside this function and this module uses ``from __future__ import annotations``,
+    # so that annotation cannot be resolved from module scope; without these two
+    # arguments building the schema raised "TypeAdapter[...ForwardRef('FileResponse')...]
+    # is not fully defined" and /openapi.json answered 500 on every customer pack.
+    spa_route = {"include_in_schema": False, "response_model": None}
+
+    @router.get("/app", **spa_route)
+    @router.get("/app/", **spa_route)
+    @router.get("/app/index.html", **spa_route)
     def spa_index() -> FileResponse:
         return _index()
 
-    @router.get("/app/{full_path:path}")
+    @router.get("/app/{full_path:path}", **spa_route)
     def spa_fallback(full_path: str) -> FileResponse:
         # SPA client routes (e.g. /app/results) — never serve stale HTML.
         # On POSIX, Path(dist) / "/etc/passwd" is /etc/passwd; reject absolutes.
