@@ -30,3 +30,82 @@ def test_skip_sa_disables_sa_gate() -> None:
     )
     assert "aspirin" in passed
     assert not any("SA score" in msg for msg in no_skips)
+
+
+# ---------------------------------------------------------------------------
+# exempt: the judgement gates only (owner decision, 2026-12-31)
+# ---------------------------------------------------------------------------
+
+# Tetrodotoxin. The real SA scorer puts it at 7.14, over the 6.0 default;
+# measured, not guessed, and asserted below so a scorer change cannot leave
+# this test quietly testing nothing.
+_SA_OVER_THRESHOLD = (
+    "OC[C@]12[C@@H](O)[C@H](O)[C@@]3(O)[C@@H](O)[C@H]4O[C@](O)(N=C(N)N4)"
+    "[C@@H]1[C@@H]3O2"
+)
+
+
+def test_exempt_lifts_the_sa_gate_for_the_named_ligand() -> None:
+    """A reference ligand is not judged on how hard it would be to make."""
+    ligands = {"ordinary": "CCO", "probe_ref": _SA_OVER_THRESHOLD}
+
+    passed, messages = filter_ligands_pre_dock(ligands)
+    assert sorted(passed) == ["ordinary"], passed
+    assert any("SA score 7.14 exceeds max 6.0" in m for m in messages), (
+        "precondition: the SA gate must reject it unexempted, or this test "
+        f"proves nothing: {messages}"
+    )
+
+    passed, messages = filter_ligands_pre_dock(ligands, exempt={"probe_ref"})
+    assert sorted(passed) == ["ordinary", "probe_ref"], passed
+    assert messages == [], messages
+
+
+def test_exempt_does_not_lift_the_parse_check() -> None:
+    """Nothing can dock a molecule RDKit cannot read, reference or not.
+
+    The exemption is scoped to the two gates that ask whether a molecule is
+    worth pursuing. Widening it to the parse check would turn an unreadable
+    SMILES into a silent pass and then a failure much later, with the reason
+    lost -- which is the whole class of defect #336, #337 and #341 closed.
+    """
+    passed, messages = filter_ligands_pre_dock(
+        {"broken_ref": "not-a-smiles"}, exempt={"broken_ref"}
+    )
+    assert passed == {}, passed
+    assert messages == ["broken_ref: invalid SMILES"], messages
+
+
+def test_exempt_defaults_to_nothing() -> None:
+    """Every existing caller keeps the behaviour it had."""
+    ligands = {"probe_ref": _SA_OVER_THRESHOLD}
+    assert filter_ligands_pre_dock(ligands) == filter_ligands_pre_dock(ligands, exempt=())
+    assert filter_ligands_pre_dock(ligands)[0] == {}
+
+
+# Catechol: RDKit's PAINS catalog flags it as catechol_A(92). Not in
+# PAINS_BYPASS_LIGAND_IDS, so it exercises the gate rather than the bypass list.
+_PAINS_FLAGGED = "Oc1ccccc1O"
+
+
+def test_exempt_lifts_the_pains_gate_too() -> None:
+    """Both gates, not just SA.
+
+    The exemption sits above both checks, and the code says so; without this
+    the claim would rest on reading rather than running. A co-crystal ligand
+    that happens to contain a catechol is still a known binder of that
+    receptor, which is the only thing a sanity check is asking about.
+    """
+    ligands = {"catechol_ref": _PAINS_FLAGGED}
+
+    passed, messages = filter_ligands_pre_dock(ligands, skip_sa=True)
+    assert passed == {}, passed
+    assert messages == ["catechol_ref: PAINS alert — catechol_A(92)"], (
+        "precondition: the PAINS gate must reject it unexempted: " + str(messages)
+    )
+
+    passed, messages = filter_ligands_pre_dock(
+        ligands, skip_sa=True, exempt={"catechol_ref"}
+    )
+    assert passed == ligands, passed
+    assert messages == [], messages
