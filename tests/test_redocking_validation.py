@@ -758,3 +758,53 @@ def test_the_tool_gate_names_exactly_the_tools_that_are_absent() -> None:
                 f"{name} is missing but the skip reason does not name it: {_TOOLS_REASON!r}"
             )
     assert _TOOLS_AVAILABLE == (not _MISSING_TOOLS)
+
+
+@pytest.mark.skipif(not _TOOLS_AVAILABLE, reason=_TOOLS_REASON)
+def test_a_redock_with_no_rmsd_states_why_on_the_setup_screen(monkeypatch, tmp_path):
+    """The redock detail string is what the Setup screen shows, and what the
+    held-out harness records as ``detail`` — four of the five complexes with no
+    RMSD on the 2026-12-30 set recorded the old bare sentence, which said
+    nothing about which situation it was.
+
+    Nothing executed this path. Replacing the whole detail with ``"MUTATED: "``
+    left 72 tests green across the redocking, checklist and wording files,
+    because the three checklist tests cover ``validate_receptor``'s line and
+    this is a different one. Here the "docked" pose is the real crystal ligand
+    plus one Meeko ring-closure atom, which is what the held-out macrocycles
+    carry: RDKit then refuses the file and the RMSD is ``None`` for the reason
+    the sentence has to name.
+    """
+    from docking_pro.pipeline.rmsd_verdict import RMSD_NOT_COMPUTED_PREFIX
+
+    glued = _mk1_crystal_pose_text().replace(
+        "ENDMDL",
+        "HETATM 9999  G1  MK1 B 999      14.000  22.000   5.000  1.00  0.00     0.000 CG0\nENDMDL",
+    )
+    _reset_paths(monkeypatch, tmp_path)
+    _patch_fake_vina(monkeypatch, lambda _ligand_path: glued)
+
+    result = validate_target_redocking(
+        "HIV_Protease_Redock", _redock_receptor_info(), dock_cfg=_FAST_DOCK_CFG
+    )
+
+    assert result.rmsd_angstrom is None, (
+        "precondition: the glue atom must stop the comparison, or this test is "
+        f"asserting the wrong branch (rmsd={result.rmsd_angstrom})"
+    )
+    assert result.detail, "the redock recorded no detail at all"
+    assert result.detail.startswith(RMSD_NOT_COMPUTED_PREFIX), result.detail
+    assert "ring-closure pseudo-atoms (CG0)" in result.detail, (
+        "the one nameable cause is not in the sentence the Setup screen shows: "
+        + result.detail
+    )
+
+    # Control: the same plumbing with a clean pose measures an RMSD, so the
+    # assertions above are about the glue atom and not about a redock that
+    # cannot run at all here.
+    _patch_fake_vina(monkeypatch, lambda _ligand_path: _mk1_crystal_pose_text())
+    clean = validate_target_redocking(
+        "HIV_Protease_Redock", _redock_receptor_info(), dock_cfg=_FAST_DOCK_CFG
+    )
+    assert clean.rmsd_angstrom is not None, clean.detail
+    assert RMSD_NOT_COMPUTED_PREFIX not in (clean.detail or ""), clean.detail
