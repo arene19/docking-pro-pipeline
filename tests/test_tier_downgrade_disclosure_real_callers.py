@@ -139,8 +139,9 @@ def _seed_station_artifacts(station_id: str, tmp_path: Path) -> Path:
 #: What a PLIP call returns when it profiled something. ``run_plip_analysis``
 #: is ``dict | None``; ``None`` is what an install without the PLIP package
 #: gets, which is every install that is not the Docker image. Same constant and
-#: same reason as ``tests/test_orchestrator_run_records.py``.
-PLIP_RESULT = {"Ligand": "lig_a", "Interaction_Score": 3.0}
+#: same reason as ``tests/test_orchestrator_run_records.py``. ``PLIP_Status`` is
+#: what ``pipeline/analysis.py`` sets on a profile; ``plip_profiled`` now needs it.
+PLIP_RESULT = {"Ligand": "lig_a", "Interaction_Score": 3.0, "PLIP_Status": "ok"}
 
 
 def _run_with_kwargs(
