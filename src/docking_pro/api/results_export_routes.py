@@ -1744,7 +1744,16 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
                 top_n=requested_top_n,
                 poses_per_ligand=poses_per_ligand,
             )
-            if capped_scope and len(selection) >= pose_cap:
+            # `selection` has one entry per LIGAND while `pose_cap` counts POSES, so
+            # comparing them hid the note whenever poses_per_ligand >= 2: the ligand
+            # count is capped at requested_top_n == pose_cap // per_ligand and never
+            # reaches pose_cap. Compare with requested_top_n. This says "the selection
+            # filled the cap", not "something was cut": it also fires when the ranked
+            # ligands number exactly requested_top_n (as it always has at one pose per
+            # ligand with pose_cap ligands); telling those apart needs one more ligand
+            # read, which would change the "no pose file ... left out" count. A single
+            # explicit pose (stem) is not a ligand-capped export.
+            if capped_scope and not stem and len(selection) >= requested_top_n:
                 notes = list(notes) + [
                     f"Capped at {pose_cap} poses; pass top_n to choose which ligands to export."
                 ]
