@@ -7,7 +7,7 @@ Post-beta rollout and support playbook for the first customer cohort.
 
 ## Rollout order
 
-1. **Pro** — ship to **2–3 friendly labs** first (guided first-hour + desktop on Windows/Linux). Best signal on GNINA, license keys, and REST API. Prefer the **CPU** pack unless the lab has NVIDIA Container Toolkit and you rebuilt the GPU image with React SPA assets.
+1. **Pro** — ship to **2–3 friendly labs** first (guided first-hour + desktop on Windows/Linux). Best signal on GNINA (GPU edition only: the **CPU** pack carries no GNINA and docks with Vina), license keys, and REST API. Prefer the **CPU** pack unless the lab has NVIDIA Container Toolkit and you rebuilt the GPU image with React SPA assets.
 2. **Academic** — ship to **2 students** after Pro install friction is stable. Prefer the CPU-only Academic pack (~2G), not a GPU bundle. Point them at **Stations → Academic quick start**. (Academic invite kit comes later.)
 3. **Enterprise** — quote-only until Pro beta is validated and SSO is enabled for shared labs (`DOCKING_PRO_SSO_ENABLED=1`). Packs already assemble `DOCKING_PRO_AUDIT_HMAC_KEY` into `.env` via `update-customer.sh`. Do not claim full 21 CFR Part 11 WORM — audit rows are HMAC tamper-evident only. Shared-lab IT path: [`ENTERPRISE_SHARED_LAB_CHECKLIST.md`](ENTERPRISE_SHARED_LAB_CHECKLIST.md) (Enterprise pack / vendor docs).
 

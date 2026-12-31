@@ -127,6 +127,8 @@ export function ResultsPage() {
   const [scopedRunId, setScopedRunId] = useState<string | null>(null);
   const [gateReasons, setGateReasons] = useState<string[]>([]);
   const exportSeq = useRef(0);
+  /** Which table the loaded hit rows are (scope, and the run when the scope is one run). */
+  const hitTableKey = useRef<string | null>(null);
   const poseSeq = useRef(0);
   const interactionsSeq = useRef(0);
   const [plipRows, setPlipRows] = useState<Record<string, string>[]>([]);
@@ -264,9 +266,21 @@ export function ResultsPage() {
       const n = data.total || 0;
       setTotal(n);
       setColumns(data.columns || []);
-      setScopedRunId(
-        data.scoped_run_id || (viewScope === "selected" ? selectedRunId || null : null),
-      );
+      const scoped = data.scoped_run_id || (viewScope === "selected" ? selectedRunId || null : null);
+      setScopedRunId(scoped);
+      // The order belongs to the table it was chosen on. A different scope or run is a
+      // different table (its score column can even run the other way: a Vina kcal/mol
+      // energy, lower is better, or GNINA's CNN pK, higher is better), so it opens on
+      // its own default and the measured-bias default is decided again for its rows.
+      // Reloading the same table (Refresh, row cap, checkboxes) keeps the user's choice.
+      // Done here, with the rows, not in an effect on the selectors: until the reply
+      // lands `rows` are still the old run's, and the default would be re-applied from them.
+      const tableKey = `${viewScope}|${viewScope === "comparable" || viewScope === "all" ? "" : scoped ?? ""}`;
+      if (hitTableKey.current !== null && hitTableKey.current !== tableKey) {
+        setHitSort(null);
+        setHitSortTouched(false);
+      }
+      hitTableKey.current = tableKey;
       setGateReasons(data.ranking_gate_reasons || []);
       setExportError(null);
       return n;

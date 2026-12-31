@@ -25,11 +25,17 @@ REM count the entries actually written against the files on disk before
 REM calling the copy good. The destination goes through the environment
 REM instead of being interpolated into a quoted PowerShell string, so an
 REM install path holding an apostrophe (O'Brien) cannot break the command.
+REM The expected count has no -Force on purpose: Compress-Archive in Windows
+REM PowerShell 5.1 leaves out hidden files and everything inside a hidden
+REM folder, so counting them failed every backup of a folder that Explorer or
+REM Word had touched. They are counted apart and named in a note instead, so
+REM a hidden file the lab cares about is not left out without a word.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue';" ^
   "$dest = $env:DEST;" ^
   "try {" ^
-  "  $want = @(Get-ChildItem -Path 'workspaces','runs','results' -Recurse -Force -File).Count;" ^
+  "  $want = @(Get-ChildItem -Path 'workspaces','runs','results' -Recurse -File).Count;" ^
+  "  $hidden = @(Get-ChildItem -Path 'workspaces','runs','results' -Recurse -Force -File).Count - $want;" ^
   "  Add-Type -AssemblyName System.IO.Compression.FileSystem;" ^
   "  if ($want -eq 0) {" ^
   "    if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force };" ^
@@ -41,6 +47,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
   "  $zip = [System.IO.Compression.ZipFile]::OpenRead($dest); $got = 0;" ^
   "  try { foreach ($entry in $zip.Entries) { if ($entry.Name -ne '') { $got++ } } } finally { $zip.Dispose() };" ^
   "  if ($got -lt $want) { throw ('the zip holds ' + $got + ' of ' + $want + ' file(s)') };" ^
+  "  if ($hidden -gt 0) { Write-Host ('  Note: ' + $hidden + ' file(s) that are hidden, or sit in a hidden folder, are not in the zip (Windows leaves them out of a zip).') };" ^
   "} catch {" ^
   "  Write-Host ('  ' + $_.Exception.Message);" ^
   "  if ($dest -and (Test-Path -LiteralPath $dest)) { Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue };" ^

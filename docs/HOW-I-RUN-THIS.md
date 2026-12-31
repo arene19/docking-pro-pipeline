@@ -20,6 +20,7 @@ PR body has to say which step failed and why it does not apply.
 
 It takes about an hour and uses the whole machine, so one chat runs it at a time.
 `--quick` runs only the fast half and is never a pass.
+The full run refuses a stale or uncommitted tree before anything runs, and says which commit it tested.
 
 ## How to ask for work
 

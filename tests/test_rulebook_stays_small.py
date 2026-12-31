@@ -7,6 +7,8 @@ It has now been halved twice in two days and grown back once:
     2026-12-29 04:02   64,326
     2026-12-29 14:14   98,544     <- 13 hours after the first cut
     2026-12-29 14:42   44,330     <- the second cut (#253)
+    2026-12-31 (before)  47,279
+    2026-12-31 (after)   19,117     <- the third cut: 47,179 -> 19,109 characters
 
 The file's own opening rule says a guard that is not a command, a script or a
 check that fails loudly has not earned a line. That rule had nothing enforcing
@@ -27,7 +29,9 @@ RULEBOOK = ROOT / "CLAUDE.md"
 # Measured newline-normalised, never as on-disk bytes: core.autocrlf is true on
 # the Windows box, so the working copy carries CR bytes the committed blob does
 # not, and a byte limit would read ~700 higher there for the same content.
-MAX_CHARS = 55_000
+# Ratcheted 55_000 -> 20_000 on 2026-12-31, when the file measured 19,109 (+4.7 %). A ratchet
+# moves down only: raising it is the failure this test exists to stop.
+MAX_CHARS = 20_000
 MIN_CHARS = 10_000
 
 
