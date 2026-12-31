@@ -104,8 +104,154 @@ def load_split(name: str = "casf2013_pose_v1_split") -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+HELD_OUT_MEASURED_PREFIX = "MEASURED"
+
+
+def held_out_status_text(token: str, date: str, commit: str) -> str:
+    """The one sentence that closes the docking gate, built in one place.
+
+    The rate gate matches the ``by arm <token> at commit `` phrase out of this,
+    so the format is not decoration: a status written by hand in some other
+    wording leaves the authorised arm unable to summarise its own figure, which
+    is the failure that looks like the seal working.
+    """
+    return (f"{HELD_OUT_MEASURED_PREFIX} {date} by arm {token} at commit {commit}")
+
+
+def validate_held_out_token(token: str) -> str:
+    """Reject a token that could drift between the status and the gate.
+
+    The gate used to ``.strip()`` what it was given while the sealing script
+    did not, so a token carrying a trailing space - one shell-quoting slip on
+    ``--held-out-authorisation``, which the runner passes through unstripped -
+    produced a status with a double space in it.  The gate, stripping, then
+    looked for a phrase the status did not contain, and **refused the
+    authorised arm its own figure** while the docking gate stayed shut: the
+    figure unre-derivable and the set unmeasurable, at exit 0 with no warning.
+    That is the exact failure the sealing script's docstring names.
+
+    So a malformed token is refused at the earliest point instead of being
+    quietly repaired at one of two, which is also why this rejects rather than
+    strips: a token that needed stripping is a token whose two copies have
+    already diverged somewhere.
+    """
+    raw = str(token)
+    stripped = raw.strip()
+    if not stripped:
+        raise ValueError(
+            "An empty authorisation is not an authorisation; it is the shape a "
+            "missing one arrives in."
+        )
+    problems = []
+    if raw != stripped:
+        problems.append("leading or trailing whitespace")
+    if any(ch.isspace() for ch in stripped):
+        problems.append("inner whitespace")
+    for delimiter in ("by arm", "at commit"):
+        if delimiter in stripped:
+            # A token containing a delimiter re-opens the prefix attack the
+            # phrase match closes: for token "run at commit zz" the status
+            # reads "... by arm run at commit zz at commit <sha>", in which the
+            # bare token "run" matches.
+            problems.append(f"the status delimiter {delimiter!r}")
+    if problems:
+        raise ValueError(
+            f"Malformed authorisation token {raw!r}: it carries "
+            + ", ".join(problems)
+            + ". The token appears in the committed status and in the arm "
+            "payload, and the gate matches it between fixed delimiters, so a "
+            "token that is not byte-identical in all three places locks the "
+            "authorised arm out of its own figure."
+        )
+    return stripped
+
+
+def _held_out_authorisation_phrase(token: str) -> str:
+    """What the rate gate looks for: the token in its delimited context.
+
+    A bare ``token in status`` substring test was the first version of this and
+    it was far too loose - ``e``, ``2026`` and ``MEASURED`` all satisfied it, so
+    almost any status string opened the gate for almost any claimed token.
+    """
+    return f"by arm {token} at commit "
+
+
+def _authorise_held_out(
+    authorisation: str,
+    split: dict[str, Any],
+    leaked: Sequence[str],
+    *,
+    require_unmeasured: bool,
+) -> None:
+    """Let the single authorised benchmark through, and nothing else.
+
+    There are two gates on the held-out subset and they must not permit the
+    same thing, because they spend different quantities.
+
+    ``require_unmeasured=True`` is the **docking** gate, in :func:`run_arm`.
+    It is what spends the irreplaceable thing - the set's independence - and
+    it opens only while ``held_out_status`` reads ``UNMEASURED``.  Once this
+    run records its date and commit there, that status is no longer
+    ``UNMEASURED`` and this gate refuses **for good, token or no token**.  So
+    "run it once" is a property of the committed tree rather than of anybody's
+    memory: a second docking run cannot be authorised by passing the same
+    string again, which is exactly the mistake a later chat would make in good
+    faith.
+
+    ``require_unmeasured=False`` is the **rate** gate, in
+    :func:`score_policy` and :func:`summarize_arm`.  Recomputing the published
+    figure from the committed arm file has to stay possible forever - a number
+    nobody can re-derive is worse than one nobody checked - so after the flip
+    this gate asks a different question: does the payload name itself the way
+    the committed status names the authorised arm?
+
+    Be precise about what that is worth, because the first version of this
+    docstring was not.  It is a **phrase match on the committed status**, so it
+    stops a payload that claims a *different* arm and it stops one that carries
+    no authorisation at all.  It does **not** authenticate anything: whoever can
+    write ``held_out_authorisation`` into a payload can write the authorised
+    arm's own token.  What protects the set is the docking gate above, which no
+    token re-opens; this gate protects the *published figure's* provenance, and
+    only that.
+    """
+    status = str(split.get("held_out_status") or "").strip()
+    named = ", ".join(leaked)
+    try:
+        token = validate_held_out_token(authorisation)
+    except ValueError as exc:
+        raise ValueError(
+            f"Refusing to touch the HELD-OUT subset: {named}. {exc}"
+        ) from exc
+    if status.upper() == "UNMEASURED":
+        return
+    if require_unmeasured:
+        raise ValueError(
+            "Refusing to DOCK the HELD-OUT subset a second time: "
+            f"{named}. held_out_status already reads {status!r}, so this set "
+            "has had its one authorised run. Docking it again would turn the "
+            "only independence-clean subset into a tuning set - which is "
+            "precisely what measuring it twice means - and no authorisation "
+            "string re-opens this gate, including the one that opened it. "
+            "Measure a lever on the tuning subset instead."
+        )
+    if _held_out_authorisation_phrase(token) not in status:
+        raise ValueError(
+            "Refusing to compute a rate over the HELD-OUT subset: "
+            f"{named}. This payload carries authorisation {token!r}, and the "
+            f"committed held_out_status ({status!r}) does not name that arm in "
+            "the form this gate matches "
+            f"({_held_out_authorisation_phrase(token)!r} - see "
+            "held_out_status_text). The committed status names the one arm "
+            "authorised to measure this set."
+        )
+
+
 def refuse_held_out(
-    pdb_ids: Iterable[str], split: dict[str, Any] | None = None
+    pdb_ids: Iterable[str],
+    split: dict[str, Any] | None = None,
+    *,
+    authorisation: str | None = None,
+    require_unmeasured: bool = False,
 ) -> list[str]:
     """Raise if any id belongs to the held-out subset.  Never skippable.
 
@@ -124,12 +270,23 @@ def refuse_held_out(
     there, and the subset stops being held out while still being called held
     out.  Nobody sees that from the outside, which is exactly why it is checked
     here rather than remembered.
+
+    ``authorisation`` is the one way through, and it is not a bypass: the
+    benchmark itself has to run once, or the seal protects a number that never
+    gets measured.  What makes it safe is that the gate closes behind it
+    mechanically rather than by anybody remembering.  See
+    :func:`_authorise_held_out` for which of the two gates permits what.
     """
     split = split or load_split()
     held_out = {str(p).upper() for p in split["held_out"]}
     wanted = [str(p).upper() for p in pdb_ids]
     leaked = sorted({p for p in wanted if p in held_out})
     if leaked:
+        if authorisation is not None:
+            _authorise_held_out(
+                authorisation, split, leaked, require_unmeasured=require_unmeasured
+            )
+            return wanted
         raise ValueError(
             "Refusing to touch the HELD-OUT subset: "
             f"{', '.join(leaked)}. These complexes must stay unmeasured until "
@@ -371,6 +528,7 @@ def run_arm(
     skip_split_guard: bool = False,
     checkpoint_path: str | Path | None = None,
     fail_fast: bool = True,
+    held_out_authorisation: str | None = None,
 ) -> dict[str, Any]:
     """Redock each complex once and keep every pose it produced.
 
@@ -404,9 +562,22 @@ def run_arm(
     # The held-out refusal runs whatever skip_split_guard says: that flag
     # exists so a stubbed or hand-built run can skip the tuning-membership
     # bookkeeping, not so anything can reach the sealed subset.
-    wanted = refuse_held_out(pdb_ids)
-    if not skip_split_guard:
-        wanted = assert_tuning_only(wanted)
+    #
+    # held_out_authorisation is the benchmark run itself, and it is the only
+    # caller that may name held-out ids. It cannot ride in on skip_split_guard:
+    # it is its own argument, it is recorded in the payload, and the gate it
+    # opens shuts permanently once this run's date and commit land in the split
+    # file (see _authorise_held_out).
+    if held_out_authorisation is not None:
+        wanted = refuse_held_out(
+            pdb_ids, authorisation=held_out_authorisation, require_unmeasured=True
+        )
+        subset = "held_out"
+    else:
+        wanted = refuse_held_out(pdb_ids)
+        subset = "tuning"
+        if not skip_split_guard:
+            wanted = assert_tuning_only(wanted)
     benchmark_set = load_benchmark_set(set_name)
     by_id = {c.pdb_id.upper(): c for c in benchmark_set.complexes}
     missing = [p for p in wanted if p not in by_id]
@@ -555,6 +726,7 @@ def run_arm(
                 arm, set_name, wanted, runs, started, started_monotonic,
                 padding, box_offset_angstrom, box_offset_axis, force_cubic_size,
                 dock_overrides, prep_overrides, workflow, complete=False,
+                subset=subset, held_out_authorisation=held_out_authorisation,
             )
             Path(checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
             atomic_write_text(
@@ -574,6 +746,7 @@ def run_arm(
         arm, set_name, wanted, runs, started, started_monotonic,
         padding, box_offset_angstrom, box_offset_axis, force_cubic_size,
         dock_overrides, prep_overrides, workflow, complete=True,
+        subset=subset, held_out_authorisation=held_out_authorisation,
     )
 
 
@@ -593,6 +766,8 @@ def _arm_payload(
     workflow: dict[str, Any] | None,
     *,
     complete: bool,
+    subset: str = "tuning",
+    held_out_authorisation: str | None = None,
 ) -> dict[str, Any]:
     from docking_pro.pipeline.run_defaults import DEFAULT_DOCKING_PARAMS, DEFAULT_WORKFLOW
     from docking_pro.workflow.run_manager import snapshot_environment_versions
@@ -602,7 +777,13 @@ def _arm_payload(
         "schema_version": 1,
         "arm": arm,
         "set": set_name,
-        "subset": "tuning",
+        # Not hardcoded: an arm that measured the held-out subset and labelled
+        # itself "tuning" would be a published figure wearing the one label
+        # that says it must never be published.
+        "subset": subset,
+        # Present only on the authorised benchmark, and the rate gate in
+        # summarize_arm reads it: see _authorise_held_out.
+        "held_out_authorisation": held_out_authorisation,
         "complete": bool(complete),
         "pdb_ids": list(wanted),
         "n_done": len(runs),
@@ -1334,6 +1515,16 @@ def score_policy(payload: dict[str, Any], policy: str) -> dict[str, Any]:
     on the same base as the published one.  Complexes that errored or had no
     usable ligand are counted and named separately, never dropped.
     """
+    # Gated here as well as in summarize_arm, because this function is public
+    # and is the EARLIER point: render_per_complex_table and any caller with a
+    # payload reach a success rate through score_policy without going anywhere
+    # near summarize_arm.  Saying "summarize_arm is the last point before a
+    # published-looking number" was simply false while this was open.
+    refuse_held_out(
+        [str(run.get("pdb_id", "")) for run in payload.get("runs", [])
+         if run.get("pdb_id")],
+        authorisation=payload.get("held_out_authorisation"),
+    )
     rmsds: list[float] = []
     per_complex: list[dict[str, Any]] = []
     errors: list[str] = []
@@ -1468,9 +1659,12 @@ def summarize_arm(payload: dict[str, Any], policies: Sequence[str] = POLICIES) -
     hand edit - and the guard at docking time cannot see it.  This is the last
     point before a held-out complex would become a published-looking number.
     """
+    # Kept here as well as in score_policy: this stays the gate on a payload
+    # that reaches summarize_arm with no runs score_policy would look at.
     refuse_held_out(
         [str(run.get("pdb_id", "")) for run in payload.get("runs", [])
-         if run.get("pdb_id")]
+         if run.get("pdb_id")],
+        authorisation=payload.get("held_out_authorisation"),
     )
     results = {}
     for policy in policies:

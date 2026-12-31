@@ -6,6 +6,9 @@
 #   bash scripts/merge-check.sh --only "<step>"       # one step, never a pass
 #   bash scripts/merge-check.sh --minutes <n>         # correct the lock file's estimate
 #   bash scripts/merge-check.sh --list                # what it would run
+#   --allow-behind / --allow-dirty   run a full gate on a stale / dirty tree anyway (the verdict says so)
+# Exits: 0 pass, 1 fail, 2 green partial run, 3 stub run, 64 bad flag, 70 owner file not
+#   written, 75 machine busy (NOT RUN), 76 REFUSED stale tree, 77 REFUSED dirty tree (nothing was run).
 #
 # Why this exists: on 2026-12-28 #172 merged and broke the release gate for 15
 # hours and 72 merges. Every piece below already existed; nothing ran them
@@ -19,6 +22,14 @@
 #     a pipe or a $(date) in the same line replaces it.
 #   * The lock is released by a trap, guarded by a flag set only on our own
 #     successful mkdir, so a dying run never clears somebody else's lock.
+#   * A PASS is about a commit someone can name. Before the lock, docker or any step, the
+#     tree's own scripts/tree-stamp.sh stamps the tree this run will test, and a FULL run on
+#     a tree that is behind origin/main (or cannot say), or has uncommitted changes, is
+#     REFUSED ("nothing was run", exit 76 / 77), so no lock is taken for it. The decision is
+#     made from the stamp line itself, not from the stamp's exit code. Partial runs print the
+#     stamp and a NOTE. The verdict names the commit at the START; if HEAD moved while the
+#     gate ran, the verdict is FAIL. MERGE_CHECK_STAMP_NO_FETCH=1 is for tests: it adds
+#     --no-fetch, which can only make a run refuse, never make a stale tree look current.
 #   * MERGE_CHECK_FAKE=1 replaces every step with a stub, so the script's own
 #     control (tests/test_merge_check.py) can prove it fails when a step fails
 #     without a container. It prints a banner and always exits non-zero at the
@@ -33,7 +44,7 @@ IMAGE_DEV="${MERGE_CHECK_DEV_IMAGE:-docking-pro:1.0.4}"
 IMAGE_CUSTOMER="${MERGE_CHECK_CUSTOMER_IMAGE:-docking-pro:merge-check}"
 SESSION="${MERGE_CHECK_SESSION:-unknown}"
 TAG="${SESSION:6:8}"; [ -n "$TAG" ] || TAG="nosess"
-QUICK=0; LIST=0; ONLY=""; USE_LOCK=1; MINUTES=""
+QUICK=0; LIST=0; ONLY=""; USE_LOCK=1; MINUTES=""; ALLOW_BEHIND=0; ALLOW_DIRTY=0
 
 # An option that takes a value must get one. `--only` as the last argument used to
 # set ONLY to nothing, which reads downstream as "no --only": all five steps ran and
@@ -55,8 +66,10 @@ while [ $# -gt 0 ]; do
     --minutes) need_value "$1" "${2:-}"; MINUTES="$2"; shift
       case "$MINUTES" in *[!0-9]*|0*) echo "merge-check: --minutes needs a whole number above 0, not $MINUTES" >&2; exit 64 ;; esac ;;
     --no-lock) USE_LOCK=0 ;;
+    --allow-behind) ALLOW_BEHIND=1 ;;
+    --allow-dirty) ALLOW_DIRTY=1 ;;
     --session) need_value "$1" "${2:-}"; SESSION="$2"; TAG="${SESSION:6:8}"; [ -n "$TAG" ] || TAG="nosess"; shift ;;
-    -h|--help) sed -n '2,8p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,11p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "merge-check: unknown argument $1" >&2; exit 64 ;;
   esac
   shift
@@ -84,7 +97,7 @@ describe() {
 # summary prints; use --minutes for one unusual run.
 step_minutes() {
   case "$1" in
-    rules) echo 1 ;;
+    rules) echo 5 ;;  # a guess: tests/test_tree_stamp.py makes many local git calls; correct it from "took"
     suite) echo 52 ;;
     web) echo 2 ;;
     image) echo 3 ;;
@@ -101,6 +114,101 @@ if [ "$LIST" = 1 ]; then
   for s in "${STEPS[@]}"; do printf '%-11s %s\n' "$s" "$(describe "$s")"; done
   exit 0
 fi
+
+# ----------------------------------------------------------- which tree is this ---
+# Stamp the tree this run will test BEFORE the lock, docker or any step, and refuse a full
+# run on one that is not a commit someone can name. The refusal exits here, before
+# `trap release` and `mkdir "$LOCK"`, so no lock is ever taken for it; --list, --help and
+# argument errors never reach this point.
+# The decision is made from the PARSED stamp line, not from the stamp's exit status alone:
+# a stamp script that is missing, empty, garbled or `exit 0` is STALE, not "fine". A key is
+# read only from a whole token that starts with `key=` and occurs once, so a worktree path
+# that happens to contain `behind=9` cannot be mistaken for the field. `--tree "$REPO"` makes
+# the stamp this tree's or nothing: a copy of the scripts sitting inside ANOTHER repository
+# (not its root) is UNKNOWN, never the parent's stamp.
+#   STALE = stamp exit not 0/4, or head is not a hex sha, or behind is not the integer 0,
+#           or fetched is not a UTC timestamp (FAILED / SKIPPED / missing).
+#   DIRTY = dirty is not the integer 0, or the stamp exited 4.
+# Partial runs (--quick, --only) never print a pass, and a dirty tree is the normal state of
+# a fast mid-work run, so they print the stamp and a NOTE and are not refused.
+FULL=1; if [ -n "$ONLY" ] || [ "$QUICK" = 1 ]; then FULL=0; fi
+STAMP_ARGS=(--require-current --require-clean --tree "$REPO")  # --tree: this root, or nothing
+[ "${MERGE_CHECK_STAMP_NO_FETCH:-0}" = 1 ] && STAMP_ARGS+=(--no-fetch)
+if [ -f scripts/tree-stamp.sh ]; then
+  STAMP_OUT="$(bash scripts/tree-stamp.sh "${STAMP_ARGS[@]}" 2>&1)"
+  STAMP_RC=$?
+else
+  STAMP_OUT="TREE-STAMP UNAVAILABLE: scripts/tree-stamp.sh is missing from this tree"
+  STAMP_RC=127
+fi
+STAMP_LINE="$(printf '%s\n' "$STAMP_OUT" | grep -m1 '^TREE-STAMP ')"
+[ -n "$STAMP_LINE" ] || STAMP_LINE="TREE-STAMP UNAVAILABLE: scripts/tree-stamp.sh printed no stamp (exit $STAMP_RC)"
+read -ra STAMP_TOKENS <<< "$STAMP_LINE"
+stamp_field() {
+  local tok n=0 val='?'
+  for tok in ${STAMP_TOKENS[@]+"${STAMP_TOKENS[@]}"}; do
+    case "$tok" in "$1="*) n=$((n + 1)); val="${tok#"$1="}" ;; esac
+  done
+  if [ "$n" = 1 ]; then printf '%s' "$val"; else printf '?'; fi
+}
+T_HEAD="$(stamp_field head)"; T_BEHIND="$(stamp_field behind)"
+T_DIRTY="$(stamp_field dirty)"; T_FETCHED="$(stamp_field fetched)"
+HEAD_KNOWN=1
+case "$T_HEAD" in ''|*[!0-9a-f]*) HEAD_KNOWN=0 ;; *) [ "${#T_HEAD}" -ge 12 ] || HEAD_KNOWN=0 ;; esac
+STALE=0
+case "$STAMP_RC" in 0|4) ;; *) STALE=1 ;; esac
+[ "$HEAD_KNOWN" = 1 ] || STALE=1
+[ "$T_BEHIND" = 0 ] || STALE=1
+case "$T_FETCHED" in
+  [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;;
+  *) STALE=1 ;;
+esac
+DIRTY=0
+[ "$T_DIRTY" = 0 ] || DIRTY=1
+[ "$STAMP_RC" = 4 ] && DIRTY=1
+
+echo "$STAMP_LINE"
+REFUSE=0; BEHIND_MARK=""; DIRTY_MARK=""
+if [ "$FULL" = 1 ]; then
+  if [ "$STALE" = 1 ]; then
+    if [ "$ALLOW_BEHIND" = 1 ]; then BEHIND_MARK=" (ALLOWED)"; else REFUSE=76; fi
+  fi
+  if [ "$DIRTY" = 1 ]; then
+    if [ "$ALLOW_DIRTY" = 1 ]; then DIRTY_MARK=" (ALLOWED)"; elif [ "$REFUSE" = 0 ]; then REFUSE=77; fi
+  fi
+fi
+if [ "$REFUSE" != 0 ]; then
+  REASONS="$(printf '%s\n' "$STAMP_OUT" | grep -E '^(STALE|DIRTY):')"
+  if [ "$STALE" = 1 ] && ! printf '%s\n' "$REASONS" | grep -q '^STALE:'; then
+    REASONS="STALE: the stamp does not show this tree as current (head=$T_HEAD behind=$T_BEHIND fetched=$T_FETCHED, stamp exit $STAMP_RC)
+$REASONS"
+  fi
+  if [ "$DIRTY" = 1 ] && ! printf '%s\n' "$REASONS" | grep -q '^DIRTY:'; then
+    REASONS="$REASONS
+DIRTY: the stamp shows dirty=$T_DIRTY (stamp exit $STAMP_RC)"
+  fi
+  printf '%s\n' "$REASONS" | grep -v '^$' >&2
+  if [ "$REFUSE" = 76 ]; then
+    echo "merge-check: REFUSED (stale tree), nothing was run. Merge origin/main into this branch (a merge commit, never rebase) and run again; --allow-behind runs it anyway and the verdict will say so." >&2
+    [ "$DIRTY" = 1 ] && [ "$ALLOW_DIRTY" = 0 ] && echo "merge-check: nor is it shown clean (dirty=$T_DIRTY): commit first (never git stash), or add --allow-dirty." >&2
+  else
+    echo "merge-check: REFUSED (dirty tree), nothing was run. Commit your changes (never git stash) and run again; --allow-dirty runs it anyway and the verdict will say so." >&2
+  fi
+  exit "$REFUSE"
+fi
+if [ "$STALE" = 1 ]; then
+  case "$T_BEHIND" in
+    ''|*[!0-9]*|0) echo "NOTE: this tree is not shown to be current with origin/main (behind=$T_BEHIND fetched=$T_FETCHED); a green result is about this tree only." ;;
+    *) echo "NOTE: this tree is ${T_BEHIND} commit(s) behind origin/main; PASS is about this tree, not the merged result." ;;
+  esac
+fi
+if [ "$DIRTY" = 1 ]; then
+  case "$T_DIRTY" in
+    ''|*[!0-9]*) echo "NOTE: could not read whether this tree has uncommitted changes (dirty=$T_DIRTY)." ;;
+    *) echo "NOTE: dirty=$T_DIRTY (uncommitted or untracked paths): a green result is about the files on disk, not about the commit." ;;
+  esac
+fi
+TREE_DESC="tested tree at start: head=${T_HEAD} behind=${T_BEHIND}${BEHIND_MARK} dirty=${T_DIRTY}${DIRTY_MARK} fetched=${T_FETCHED}"
 
 # ---------------------------------------------------------------- the lock ---
 HELD=0
@@ -135,7 +243,10 @@ fi
 # ---------------------------------------------------------------- the steps ---
 run_rules() {
   python -I .claude/hooks/test_git_guard.py || return 1
-  docker_or_host_pytest tests/test_rulebook_stays_small.py tests/test_documented_flags_exist.py
+  # tests/test_tree_stamp.py needs git and bash. The runtime image has no git, so inside the
+  # suite step its tests skip and could never go red there: they run here, on the host.
+  docker_or_host_pytest tests/test_rulebook_stays_small.py tests/test_documented_flags_exist.py \
+    tests/test_tree_stamp.py
 }
 docker_or_host_pytest() {
   python -m pytest -q -p no:cacheprovider --no-header "$@"
@@ -186,13 +297,27 @@ done
 echo; echo "======== merge-check ========"
 printf '%s\n' "${RESULTS[@]}"
 if [ "${MERGE_CHECK_FAKE:-0}" = 1 ]; then
-  echo "THIS WAS A FAKE RUN (MERGE_CHECK_FAKE=1). Nothing was tested."
+  echo "THIS WAS A FAKE RUN (MERGE_CHECK_FAKE=1). Nothing was tested. ($TREE_DESC)"
   exit 3
 fi
-if [ -n "$ONLY" ] || [ "$QUICK" = 1 ]; then
-  echo "PARTIAL RUN: $(printf '%s ' "${STEPS[@]}")-- this is not a merge-check pass."
+# The suite live-mounts this tree for the better part of an hour while agents keep working in
+# it, so the commit named at the start may not be the one the steps ended on. Compare HEAD
+# only (no fetch, no dirty compare: untracked files appear during a gate run on their own).
+if [ "$HEAD_KNOWN" = 1 ]; then
+  END_HEAD="$(git --no-optional-locks -C "$REPO" rev-parse HEAD 2>/dev/null)"
+  case "$END_HEAD" in
+    "$T_HEAD"*) ;;
+    *) NOW_HEAD="${END_HEAD:0:12}"; [ -n "$NOW_HEAD" ] || NOW_HEAD=UNREADABLE
+       echo "FAIL: HEAD moved while the gate ran (started at ${T_HEAD}, now ${NOW_HEAD}). Nothing above describes one commit: run the gate again. ($TREE_DESC)"
+       exit 1 ;;
+  esac
+elif [ "$FULL" = 1 ]; then
+  echo "NOTE: could not check whether HEAD moved during the run: no readable head at the start."
+fi
+if [ "$FULL" = 0 ]; then
+  echo "PARTIAL RUN: $(printf '%s ' "${STEPS[@]}")-- this is not a merge-check pass. ($TREE_DESC)"
   [ "$FAILED" = 0 ] && exit 2
 fi
-if [ "$FAILED" = 0 ]; then echo "PASS: every step ran and passed. Safe to merge."; exit 0; fi
-echo "FAIL: do not merge. Fix the step above, or say in the PR why it does not apply."
+if [ "$FAILED" = 0 ]; then echo "PASS: every step ran and passed. Safe to merge. ($TREE_DESC)"; exit 0; fi
+echo "FAIL: do not merge. Fix the step above, or say in the PR why it does not apply. ($TREE_DESC)"
 exit 1
