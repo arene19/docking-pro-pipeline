@@ -102,6 +102,32 @@ that file's `source_url`, not from memory; one complex was kept per
 near-duplicate cluster (e.g. 1F8B/1F8C/1F8D). That removes near-identical
 copies, **not** repeats of the same protein: the 20 complexes span **14 distinct
 receptor proteins**, and the 19 that could be evaluated span **13**.
+
+**These 19 are the tuning set, and that is a second caveat on the figure.** The
+pose-selection levers — which scoring function ranks the poses, whether a
+pose-validity filter is applied — were measured on these complexes, so a rate
+measured on them is the optimistic end of what to expect. The 94-complex
+`casf2013_pose_v1` was split for exactly this reason before any result on it was
+looked at
+(`src/docking_pro/validation/benchmark_sets/casf2013_pose_v1_split.json`):
+every protein system containing one of the 19 went wholly to the 36-complex
+**tuning** half, and the remaining **58 complexes, one per protein system, are
+held out**. That set is in `latest.json`'s `unmeasured` list: it was measured
+once, on 2026-12-30, on a branch that has not merged, and until that result is
+published no figure this product publishes was measured on proteins the code was
+not shaped around. It is measured once and no more — a held-out set measured
+twice is a tuning set.
+
+**And the interval is not the run-to-run spread.** On the tuning half, changing
+only the random seed moved `vina_top` from 48.6 % to 34.3 % — 14.3 points —
+while the pose-selection oracle over the same poses moved 2.8. As paired data
+that is 5 of 35 complexes going pass-to-fail and 0 the other way: exact McNemar
+*p* = 0.0625, which is the floor for 5 discordant pairs, so **not significant**,
+and with a 5–0 split and 19 of 35 distances moving, **not noise at the 2 Å
+threshold** either. Both clauses are required. Two arms at the same seed are
+identical (0 discordant, 0 distances moved), which is the control that this is
+the seed. Arms:
+`docs/validation/2026-12-30-selection-levers/`.
 Acetylcholinesterase appears three times (1E66, 1GPK, 1H23); Chk1 (1NVQ, 2BRB),
 thrombin (1BCU, 1OYT), stromelysin-1 (1HFS, 1SLN) and glutathione
 S-transferase P1-1 (10GS, 2GSS) twice each. Grouped by the UniProt accession of

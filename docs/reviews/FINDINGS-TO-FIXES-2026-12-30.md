@@ -80,10 +80,16 @@ The three that are about shipped code or a lab-facing page were re-derived here:
   unconditionally — which is false for the held-out 58, one complex per protein system.
   **Not carried, not fixed here.** It publishes a figure that does not exist yet, and the
   wording belongs with whoever publishes it.
+  **Fixed in #305**, which is that wording: both denominators are published and labelled,
+  breadth is derived from the set file's own `protein_system`, and the caveat is derived
+  from the set rather than hardcoded. The negative result stands - no mis-framed figure
+  had been published, because the held-out figure had not reached this surface.
 - **F3 — the lab-facing page does not disclose that the published 19 are the complexes the
   code was tuned against.** Re-derived: flattening `docs/VALIDATION_FOR_LABS.md` and
   counting `tuning|held-out|tuned against` returns **0** (control: `RMSD` is present).
-  **Not carried, not fixed here**, same reason.
+  **Not carried, not fixed here**, same reason. **Fixed in #305**: the short version,
+  Section 1 and Section 8 of `docs/VALIDATION_FOR_LABS.md` say it, and `docs/VALIDATION.md`
+  too.
 - **F7 — the silent-empty shape appears four more times in `benchmark_redocking` and
   reaches a rendered report.** Per PR #301; not re-derived here. **Not carried.**
 
