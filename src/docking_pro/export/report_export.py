@@ -1048,7 +1048,18 @@ def run_caveats_csv_comment_lines(run_id: str | None, *, prefix: str = "#") -> l
     if not lines:
         return [f"{prefix} Run caveats: none recorded for this run."]
     header = [f"{prefix} Run caveats ({len(lines)}) — see docs before relying on these results:"]
-    return header + [f"{prefix} - {line}" for line in lines]
+    body: list[str] = []
+    for line in lines:
+        # A caveat can carry exception text, which can span lines. Every
+        # physical line of the block needs the comment prefix: one without it
+        # lands ahead of the header row, so ``read_csv(comment="#")`` and any
+        # reader that takes the first non-comment line as the header read it as
+        # the header. ``splitlines`` is used because it splits on every break
+        # a reader might (\n, \r\n, \r, and the Unicode separators).
+        pieces = [piece for piece in line.splitlines() if piece.strip()] or [""]
+        body.append(f"{prefix} - {pieces[0]}")
+        body.extend(f"{prefix}   {piece}" for piece in pieces[1:])
+    return header + body
 
 
 #: Cluster-aware export modes. "off" is the default everywhere: an export is a
