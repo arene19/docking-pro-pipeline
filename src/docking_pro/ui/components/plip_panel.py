@@ -16,6 +16,7 @@ from docking_pro.shared.plip import (  # noqa: F401 — re-export for Streamlit 
     _scoped_plip_df,
     shared_pocket_residues,
 )
+from docking_pro.shared.plip_outcome import plip_outcome
 from docking_pro.ui.session_keys import station_key
 
 
@@ -102,6 +103,52 @@ def _contact_badges(row: pd.Series) -> None:
         st.caption("No contacts detected.")
 
 
+def _retry_plip(row: pd.Series, selected_ligand: str, selected_target: str | None) -> None:
+    """Re-run PLIP for one ligand; say "completed" only if a profile was made.
+
+    ``run_plip_analysis`` returns a failure dict (not an exception) when profiling
+    errors, and ``None`` when PLIP is missing or its worker timed out, so the return
+    value has to be read, not just the absence of an exception.
+    """
+    receptor_name = str(row.get("Receptor", selected_target or "")).strip()
+    receptor_pdb = resolve_protonated_receptor(receptor_name) if receptor_name else None
+    pose_glob: list[str] = []
+    if receptor_name:
+        pose_glob = glob.glob(
+            str(
+                rel(
+                    "results",
+                    "docked_poses",
+                    glob.escape(receptor_name),
+                    f"{glob.escape(str(selected_ligand))}_*_docked.pdbqt",
+                )
+            )
+        )
+    if not pose_glob:
+        pose_glob = glob.glob(
+            str(rel("results", "docked_poses", "*", f"{glob.escape(str(selected_ligand))}_*_docked.pdbqt"))
+        )
+    if receptor_pdb and pose_glob:
+        try:
+            result = run_plip_analysis(
+                str(receptor_pdb),
+                _exact_pose(pose_glob, selected_ligand),
+                target_display_name=receptor_name,
+                ligand_display_name=selected_ligand,
+            )
+        except Exception as exc:
+            st.error(f"PLIP retry failed: {exc}")
+        else:
+            profiled, reason = plip_outcome(result)
+            if profiled:
+                st.success("PLIP retry completed.")
+                st.rerun()
+            else:
+                st.warning(f"PLIP retry did not produce a profile: {reason}")
+    else:
+        st.error("Could not locate receptor or docked pose for retry.")
+
+
 def render_plip_panel(
     view_scope: str = "all",
     selected_run_id: str | None = None,
@@ -142,39 +189,7 @@ def render_plip_panel(
     if status == "failed":
         st.error(f"PLIP failed: {row.get('PLIP_Error', 'unknown error')}")
         if st.button("Retry PLIP for this ligand", key=station_key(station_id, "plip_retry_btn")):
-            receptor_name = str(row.get("Receptor", selected_target or "")).strip()
-            receptor_pdb = resolve_protonated_receptor(receptor_name) if receptor_name else None
-            pose_glob: list[str] = []
-            if receptor_name:
-                pose_glob = glob.glob(
-                    str(
-                        rel(
-                            "results",
-                            "docked_poses",
-                            glob.escape(receptor_name),
-                            f"{glob.escape(str(selected_ligand))}_*_docked.pdbqt",
-                        )
-                    )
-                )
-            if not pose_glob:
-                pose_glob = glob.glob(
-                    str(rel("results", "docked_poses", "*", f"{glob.escape(str(selected_ligand))}_*_docked.pdbqt"))
-                )
-            if receptor_pdb and pose_glob:
-                try:
-                    run_plip_analysis(
-                        str(receptor_pdb),
-                        _exact_pose(pose_glob, selected_ligand),
-                        target_display_name=receptor_name,
-                        ligand_display_name=selected_ligand,
-                    )
-                except Exception as exc:
-                    st.error(f"PLIP retry failed: {exc}")
-                else:
-                    st.success("PLIP retry completed.")
-                    st.rerun()
-            else:
-                st.error("Could not locate receptor or docked pose for retry.")
+            _retry_plip(row, selected_ligand, selected_target)
     else:
         c1, c2, c3 = st.columns(3)
         c1.metric("Total contacts", str(row.get("Num_Total_Contacts", 0)))

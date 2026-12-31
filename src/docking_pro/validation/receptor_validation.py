@@ -40,6 +40,7 @@ from docking_pro.pipeline.protein_prep import (
     normalize_chain_selection,
     receptor_basename,
 )
+from docking_pro.shared.plip_outcome import plip_outcome
 
 logger = get_logger(__name__)
 
@@ -1464,18 +1465,33 @@ def validate_receptor(
         if receptor_for_contacts.is_file():
             plip_out = validation_dir / f"{target_name}_{ref_ligand_name or 'pose'}_plip.csv"
             plip = run_plip_analysis(str(receptor_for_contacts), str(pose_path), plip_out)
-            if plip:
-                hb = plip.get("H_Bond_Residues", "")
-                hp = plip.get("Hydrophobic_Residues", "")
-                report.checks.append(
-                    CheckResult(
-                        "optional_plip",
-                        "PLIP interaction profile",
-                        True,
-                        f"H-bonds: {hb or 'none'} | Hydrophobic: {hp or 'none'}",
-                        plip,
+            if plip is not None:
+                profiled, reason = plip_outcome(plip)
+                if profiled:
+                    hb = plip.get("H_Bond_Residues", "")
+                    hp = plip.get("Hydrophobic_Residues", "")
+                    report.checks.append(
+                        CheckResult(
+                            "optional_plip",
+                            "PLIP interaction profile",
+                            True,
+                            f"H-bonds: {hb or 'none'} | Hydrophobic: {hp or 'none'}",
+                            plip,
+                        )
                     )
-                )
+                else:
+                    # run_plip_analysis returns a failure dict (not None, not an
+                    # exception) when profiling errors. "none" would read as "no
+                    # contacts" for a profile that never ran. Still optional_, so
+                    # overall_pass is unchanged.
+                    report.checks.append(
+                        CheckResult(
+                            "optional_plip",
+                            "PLIP interaction profile",
+                            False,
+                            f"PLIP profile did not run: {reason}",
+                        )
+                    )
     elif ref_ligand_name:
         report.checks.append(
             CheckResult(
