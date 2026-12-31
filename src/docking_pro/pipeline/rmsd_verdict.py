@@ -78,6 +78,19 @@ WHICH_SIDE_UNRECORDED_UNCHECKED = (
     "was stored for this pose either"
 )
 
+#: The stored verdict says the pose was unreadable and a fresh read of the same
+#: file with the same SMILES says it was not. Neither is asserted: a sentence
+#: that picked one would be the stale-artefact mistake this module exists to
+#: avoid, one layer down.
+#: Deliberately does not contain :data:`POSE_UNREADABLE_REASON` as a substring:
+#: a marker embedded in another sentence makes every "does this surface say X"
+#: check answer yes for the wrong reason. A property test caught exactly that.
+POSE_VERDICT_DISAGREEMENT_REASON = (
+    "the stored pose-validity verdict and a fresh read of the same file disagree — the "
+    "stored one rejected this pose and reading it again now succeeds, so neither is "
+    "reported as the reason"
+)
+
 #: The same, when the pose could not be checked for want of its own SMILES.
 WHICH_SIDE_UNRECORDED_NO_SMILES = (
     "which of the two could not be read is not recorded, and with no SMILES stored for "
@@ -108,6 +121,7 @@ def rmsd_unavailable_reason(
     crystal_structure_present: bool = True,
     pose_present: bool = True,
     pose_check_possible: bool = True,
+    pose_reread_parsed: bool | None = None,
     recorded_note: str | None = None,
     template: str = "unknown",
 ) -> str:
@@ -122,6 +136,10 @@ def rmsd_unavailable_reason(
         crystal_ligand_named: Whether the receptor config names a crystal ligand.
         crystal_structure_present: Whether its structure file is on disk.
         pose_present: Whether a docked pose file exists for this ligand.
+        pose_reread_parsed: What a fresh read of the same pose file with the same
+            SMILES says, when one was made. When it contradicts *pose_parsed*
+            neither is reported: picking the stored one would assert a pose is
+            unreadable in a run whose only live read succeeded.
         pose_check_possible: Whether the pose could be checked at all — ``False``
             when no SMILES is stored for the compound, which leaves the validity
             reader with no template and is not a fact about the pose.
@@ -145,6 +163,8 @@ def rmsd_unavailable_reason(
 
     if not pose_present:
         settled.append(POSE_MISSING_REASON)
+    elif pose_parsed is False and pose_reread_parsed is True:
+        settled.append(POSE_VERDICT_DISAGREEMENT_REASON)
     elif pose_parsed is False:
         note = (recorded_note or "").strip()
         settled.append(

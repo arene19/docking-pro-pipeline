@@ -765,21 +765,26 @@ def _recorded_pose_parsed(row: Any) -> bool | None:
     return decode_checks(encoded).get("pose_parsed")
 
 
-def _recorded_pose_note(
+def _reread_pose(
     docked_file: Any, row: Any, smiles_by_ligand: dict[str, str] | None
-) -> str | None:
-    """The validity check's own sentence about why this pose could not be read.
+) -> tuple[bool | None, str | None]:
+    """A fresh read of this pose, and the reader's own sentence about it.
 
     ``annotate_screening_frame`` keeps the check map and the strain on the
-    frame but not the notes, so the note is obtained from
+    frame but not the notes, so the note has to come from
     :func:`docking_pro.pipeline.rmsd_verdict.pose_read_back` — the same reader,
     asked the same question with the same inputs, not a second opinion written
-    here.  ``None`` when that read now succeeds or cannot be made, so a
-    disagreement between the two is left unquoted rather than papered over.
+    here.
+
+    The verdict is returned alongside it rather than discarded: the stored one
+    and this one can disagree (the file may have changed since), and a reason
+    built from the stored verdict with this one's note would assert a pose is
+    unreadable in a run whose only live read succeeded.  The caller passes both
+    and the wording says so when they differ.
     """
     ligand_name = str(row.get("ligand_name", ""))
     smiles = (smiles_by_ligand or {}).get(ligand_name) or row.get("SMILES")
-    return pose_read_back(docked_file, str(smiles) if smiles else None)[1]
+    return pose_read_back(docked_file, str(smiles) if smiles else None)
 
 
 def _run_pipeline_locked(
@@ -1859,6 +1864,14 @@ def _run_pipeline_locked(
                             # comparison still ran with ref_smiles=None. So the
                             # template is reported as the lookup fact it is.
                             pose_parsed = _recorded_pose_parsed(row)
+                            reread_parsed, reread_note = _reread_pose(
+                                docked_file, row, flat_ligands
+                            )
+                            if pose_parsed is None:
+                                # Nothing stored (the annotation was skipped or
+                                # blew up); the fresh read is then the only
+                                # verdict there is.
+                                pose_parsed = reread_parsed
                             pose_smiles = (flat_ligands or {}).get(
                                 ligand_name
                             ) or row.get("SMILES")
@@ -1878,9 +1891,8 @@ def _run_pipeline_locked(
                                     pose_parsed=pose_parsed,
                                     resname=str(native_res),
                                     pose_check_possible=bool(pose_smiles),
-                                    recorded_note=_recorded_pose_note(
-                                        docked_file, row, flat_ligands
-                                    ),
+                                    pose_reread_parsed=reread_parsed,
+                                    recorded_note=reread_note,
                                     template=template_state,
                                 ),
                             )

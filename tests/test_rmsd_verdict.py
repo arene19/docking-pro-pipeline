@@ -26,17 +26,19 @@ FACT_SPACE = [
         pose_present=pose,
         pose_parsed=parsed,
         pose_check_possible=checkable,
+        pose_reread_parsed=reread,
         template=template,
         recorded_note="pose atoms do not match the docked ligand's SMILES "
         "(ValueError: No matching found)",
         resname="DGX",
     )
-    for named, present, pose, parsed, checkable, template in itertools.product(
+    for named, present, pose, parsed, checkable, reread, template in itertools.product(
         (True, False),
         (True, False),
         (True, False),
         (True, False, None),
         (True, False),
+        (True, False, None),
         rv.TEMPLATE_STATES,
     )
 ]
@@ -48,7 +50,7 @@ def _sentences() -> list[tuple[dict, str]]:
 
 def test_the_fact_space_is_big_enough_to_be_an_instrument() -> None:
     """A control on the product itself: a shrunken one would pass everything."""
-    assert len(FACT_SPACE) == 2 * 2 * 2 * 3 * 2 * len(rv.TEMPLATE_STATES) == 192
+    assert len(FACT_SPACE) == 2 * 2 * 2 * 3 * 2 * 3 * len(rv.TEMPLATE_STATES) == 576
 
 
 def test_no_reference_pose_is_claimed_only_when_there_is_none() -> None:
@@ -125,19 +127,57 @@ def test_each_marker_appears_exactly_when_its_fact_holds() -> None:
         assert (rv.POSE_MISSING_REASON in sentence) is (not facts["pose_present"]), (
             f"{facts} -> {sentence}"
         )
-        pose_unreadable = facts["pose_present"] and facts["pose_parsed"] is False
+        pose_unreadable = (
+            facts["pose_present"]
+            and facts["pose_parsed"] is False
+            and facts["pose_reread_parsed"] is not True
+        )
         assert (rv.POSE_UNREADABLE_REASON in sentence) is pose_unreadable, (
             f"{facts} -> {sentence}"
         )
+        disagreed = (
+            facts["pose_present"]
+            and facts["pose_parsed"] is False
+            and facts["pose_reread_parsed"] is True
+        )
+        assert (sentence == rv.POSE_VERDICT_DISAGREEMENT_REASON) is (
+            disagreed and facts["crystal_ligand_named"] and facts["crystal_structure_present"]
+        ), f"{facts} -> {sentence}"
         settled = (
             not facts["crystal_ligand_named"]
             or not facts["crystal_structure_present"]
             or not facts["pose_present"]
             or facts["pose_parsed"] is False
         )
+
         # The "could not be matched up" wording is for a comparison that ran.
         matched = "could not be matched up" in sentence
         assert matched is not settled, f"{facts} -> {sentence}"
+
+
+def test_a_stale_verdict_the_live_read_contradicts_is_reported_as_a_disagreement() -> None:
+    """Neither verdict is asserted when the two disagree.
+
+    The stored ``pose_parsed`` and a fresh read of the same file can differ.
+    Building the reason from the stored verdict while quoting the live read's
+    note would assert the pose could not be read back in a run whose only live
+    read succeeded — the stale-artefact mistake, one layer down.
+    """
+    disagreement = rv.rmsd_unavailable_reason(
+        pose_parsed=False, pose_reread_parsed=True, resname="DGX"
+    )
+    assert disagreement == rv.POSE_VERDICT_DISAGREEMENT_REASON
+    assert rv.POSE_UNREADABLE_REASON not in disagreement
+
+    agreeing = rv.rmsd_unavailable_reason(
+        pose_parsed=False,
+        pose_reread_parsed=False,
+        recorded_note="pose has no heavy atoms",
+        resname="DGX",
+    )
+    assert rv.POSE_UNREADABLE_REASON in agreeing
+    assert "pose has no heavy atoms" in agreeing
+    assert agreeing != disagreement
 
 
 def test_an_unchecked_pose_is_never_reported_as_a_broken_one() -> None:
