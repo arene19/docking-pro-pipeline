@@ -281,7 +281,7 @@ Data in `workspaces/`, `runs/`, and `results/` is on host volumes — upgrades d
 If your vendor provides a private registry:
 
 ```bash
-docker compose down
+docker compose -f docker-compose.customer.yml down
 docker pull yourregistry/docking-pro:1.0.3
 # Update DOCKING_PRO_IMAGE in .env
 docker compose -f docker-compose.customer.yml up -d

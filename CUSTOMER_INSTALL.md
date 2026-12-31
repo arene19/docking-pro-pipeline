@@ -65,7 +65,7 @@ The desktop app (Windows/Linux) starts Docker, waits for the UI at
 `http://127.0.0.1:8000/app`, and opens a native window — you do not need to
 open Chrome manually. On Windows, failures are written to `launch.log`.
 
-**On quit:** choose **Stop services** to run `docker compose down`, or **Leave running** to keep containers up for a faster next launch. (This prompt only appears when running your own local Docker stack — it's automatically skipped for thin-client installs connected to a central server; see [Thin-client deployment](#thin-client-deployment-one-central-server-many-desktops) below.)
+**On quit:** choose **Stop services** to stop the containers (`docker compose -f docker-compose.customer.yml stop` — they are stopped, not deleted), or **Leave running** to keep them up for a faster next launch. (This prompt only appears when running your own local Docker stack — it's automatically skipped for thin-client installs connected to a central server; see [Thin-client deployment](#thin-client-deployment-one-central-server-many-desktops) below.)
 
 ### Alternative: Browser mode
 
