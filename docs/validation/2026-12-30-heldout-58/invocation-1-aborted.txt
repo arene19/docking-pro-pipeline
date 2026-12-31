@@ -1,0 +1,35 @@
+=== held-out 58: the one authorised run ===
+started_utc:  2026-12-30T19:14:49Z
+image:        docking-pro:1.0.4-dev
+head:         6cc6f1a7839003ef3f96dd13c17cc180922555e7
+origin/main:  5b8c02f88204be9bfb2aed49b3856e74340b71a3
+authorisation: heldout58-2026-12-30
+toolchain and provenance asserted before this point; see waiter.state
+provenance:   effective_n_cpu=8 run_location=populated prep_tool_tally={'meeko': 1} prep_path_versions={"pdbfixer": "1.12.0", "openmm": "8.6.1", "prepare_receptor": "/usr/local/bin/prepare_receptor"} subset='tuning'
+
+Workspace : workspaces/_heldout58
+Arm       : heldout58
+Complexes : 58
+Overrides : dock={} prep={} workflow={}
+Checkpoint: workspaces/_heldout58/arms/heldout58.json (rewritten after every complex)
+2026-12-30 19:14:51 | INFO     | docking_pro.validation.pose_levers | [-] [1/58] 1IGJ: fetching
+[1/58] 1IGJ: fetching
+2026-12-30 19:14:51 | INFO     | docking_pro.pipeline.protein_prep | [-] Downloading PDB 1IGJ from RCSB
+2026-12-30 19:14:52 | INFO     | docking_pro.validation.pose_levers | [-] [1/58] 1IGJ: redocking DGX (heldout58)
+[1/58] 1IGJ: redocking DGX (heldout58)
+2026-12-30 19:14:54 | INFO     | docking_pro.validation.pose_levers | [-] [1/58] 1IGJ/heldout58: error (2s, 0 poses)
+[1/58] 1IGJ/heldout58: error (2s, 0 poses)
+Traceback (most recent call last):
+  File "/app/scripts/run_pose_levers.py", line 299, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/app/scripts/run_pose_levers.py", line 295, in main
+    return int(args.func(args))
+               ^^^^^^^^^^^^^^^
+  File "/app/scripts/run_pose_levers.py", line 101, in cmd_dock
+    payload = run_arm(
+              ^^^^^^^^
+  File "/app/src/docking_pro/validation/pose_levers.py", line 737, in run_arm
+    raise RuntimeError(
+RuntimeError: Stopping arm 'heldout58' at the first complex: 1IGJ produced no pose (status=error). CCD chemistry for DGX does not match the crystal residue (atom count / bond assignment failed). Refusing PDB bond-guessing because it saturates aromatic rings. -- a harness that cannot dock one complex will not dock the rest, and finding that out at the end costs the whole machine window. Fix it and re-run; pass fail_fast=False to override.
+dock_exit: 1

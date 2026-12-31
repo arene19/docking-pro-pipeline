@@ -662,20 +662,75 @@ def test_the_published_seed_figures_are_what_the_committed_arms_say(publisher) -
                if abs(rmsd["baseline"][k] - rmsd["repeat"][k]) > 0.05) == 0
 
 
-def test_latest_json_lists_the_held_out_benchmark_as_unmeasured(latest) -> None:
-    """The one unmeasured thing that bears on how the headline should be read.
+def test_latest_json_publishes_the_held_out_figure_with_its_framing(latest) -> None:
+    """The one thing that bears on how the headline should be read.
 
-    ``unmeasured`` is the field built to hold exactly this, and the held-out set
-    was not in it while GNINA, cross-docking, scoring power and pocket detection
-    were.
+    RETIRED AND REPLACED, with the reasoning, rather than deleted: this was
+    ``test_latest_json_lists_the_held_out_benchmark_as_unmeasured``, which
+    asserted the held-out set sat in ``unmeasured`` beside GNINA and cross-
+    docking. That was the honest thing to publish only while no figure existed.
+    The set was measured once on 2026-12-30 and sealed, so the old assertion now
+    pins a false statement, and its sibling below
+    (``..._cannot_sit_beside_an_unmeasured_entry``) fails on the exact state the
+    old one demanded. **The behaviour being pinned is unchanged** -- the held-out
+    set's bearing on the headline must be PUBLISHED and not silently absent --
+    so what moved is only where that lives: ``unmeasured`` then, the measured
+    block now. Deleting it outright would have dropped the coverage with it.
     """
+    block = latest["held_out_pose_accuracy"]
     entries = [e for e in latest["unmeasured"] if "held-out" in e["what"].lower()]
-    assert len(entries) == 1, "the held-out benchmark belongs in the unmeasured list"
-    entry = entries[0]
-    assert "58" in entry["what"]
-    assert "tuned against" in entry["why"]
-    assert "measured twice is a tuning set" in entry["why"]
-    assert entry["how_to_measure"]
+
+    # The figure and the caveat are two halves of ONE invariant: exactly one of
+    # them is published, never neither and never both. Asserting only that the
+    # figure is present would straddle the same moved constant as the test this
+    # replaced -- a tree holding the publishing code with the result files
+    # reverted away publishes neither, and `git revert` lands exactly there.
+    assert bool(block) != bool(entries), (
+        "exactly one of the held-out figure and the held-out caveat belongs in "
+        f"latest.json; figure={'present' if block else 'absent'}, "
+        f"caveat={'present' if entries else 'absent'}"
+    )
+    if block is None:
+        # No result in the tree, so the caveat is the honest thing to publish
+        # and its sibling guard below is what checks it. Nothing here to assert
+        # about a figure that does not exist.
+        return
+
+    # The denominator is the whole claim. A sentence reading "X % on the held-out
+    # 58" is about 58, so the headline is computed over the SET SIZE and the
+    # evaluated rate goes out beside it with its own denominator labelled.
+    assert block["n_complexes"] == 58, block["n_complexes"]
+    assert "n_complexes" in block["headline_denominator"]
+    assert block["success_rate_ci95_denominator"] == "n_evaluated"
+    assert block["headline_success_rate_ci95_estimator"] == "Clopper-Pearson"
+    interval = block["headline_success_rate_ci95_clopper_pearson_pct"]
+    assert isinstance(interval, list) and len(interval) == 2, interval
+    assert interval[0] < block["headline_success_rate_pct"] < interval[1]
+
+    # Complexes that could not be evaluated count AGAINST the headline. With any
+    # exclusion the headline must therefore be strictly the lower of the two; if
+    # the two denominators were ever swapped, this is what would catch it.
+    excluded = block["excluded_from_evaluation"]
+    assert excluded, "five complexes were not evaluated; they must be named"
+    assert block["excluded_from_evaluation_unaccounted"] == 0, (
+        "every complex of the set must be either evaluated or on the excluded "
+        "list; a non-zero figure means the list is incomplete"
+    )
+    assert all(e["pdb_id"] and e["status"] for e in excluded), excluded
+    evaluated_interval = block["success_rate_ci95_clopper_pearson_pct"]
+    assert evaluated_interval[0] > interval[0], (
+        "the evaluated-rate interval must sit above the headline's: the headline "
+        "is the conservative one"
+    )
+
+    # The framing a lab reads the number with, and the reason it is only ever
+    # measured once.
+    notes = " ".join(block["notes"])
+    assert "measured twice is a tuning set" in notes
+    assert "tuned against" in notes
+    assert block["governs_release_floors"] is False
+    assert "release_floors.json" in notes and "casf2013_core_subset20" in notes
+    assert block["sealed_as"].startswith("MEASURED "), block["sealed_as"]
 
 
 def _arm_records(summary: Path) -> list[dict]:

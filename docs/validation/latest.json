@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-30T22:43:39Z",
+  "generated_at": "2026-12-31T07:53:17Z",
   "product": "Arene Docking",
   "product_version": "1.0.4",
   "generated_by": "scripts/publish_validation_results.py",
@@ -359,6 +359,68 @@
     "finding": "Negative on the one target tested: Vinardo ranked worse than Vina, lost the native pose, and the consensus matched Vina without improving on it.",
     "warning": "One target, fourteen ligands, seven hand-picked decoys that are not property-matched. It shows that the two functions differ and roughly how much they agree; it is not an enrichment measurement."
   },
+  "held_out_pose_accuracy": {
+    "measured_on": "2026-12-30",
+    "sealed_as": "MEASURED 2026-12-30 by arm heldout58-2026-12-30 at commit 6152a0321307a585ab994c2151707ae144272e35",
+    "set": "casf2013_pose_v1",
+    "subset": "held_out",
+    "arm": "heldout58",
+    "selection_policy": "vina_top -- the product's shipped default (the top-ranked Vina pose), registered as the headline before the run",
+    "n_complexes": 58,
+    "n_protein_systems": 58,
+    "success_criterion": "top-ranked pose RMSD < 2.0 A vs. the crystal pose, symmetry-corrected",
+    "success_rate_denominator": "n_evaluated",
+    "success_rate_ci95_estimator": "Clopper-Pearson",
+    "success_rate_ci95_denominator": "n_evaluated",
+    "success_rate_ci95_clopper_pearson_pct": [
+      49.8,
+      76.9
+    ],
+    "success_rate_ci95_wilson_pct": [
+      50.7,
+      75.7
+    ],
+    "headline_denominator": "n_complexes (the size of the set the prose names)",
+    "headline_success_rate_pct": 58.6,
+    "headline_success_rate_ci95_estimator": "Clopper-Pearson",
+    "headline_success_rate_ci95_clopper_pearson_pct": [
+      44.9,
+      71.4
+    ],
+    "excluded_from_evaluation": [
+      {
+        "pdb_id": "1IGJ",
+        "status": "errored"
+      },
+      {
+        "pdb_id": "2IWX",
+        "status": "errored"
+      },
+      {
+        "pdb_id": "2XYS",
+        "status": "errored"
+      },
+      {
+        "pdb_id": "3GNW",
+        "status": "errored"
+      },
+      {
+        "pdb_id": "3SU3",
+        "status": "errored"
+      }
+    ],
+    "excluded_from_evaluation_unaccounted": 0,
+    "median_rmsd_angstrom": 1.39,
+    "best_rmsd_angstrom": 0.27,
+    "worst_rmsd_angstrom": 11.32,
+    "governs_release_floors": false,
+    "notes": [
+      "Measured once, on complexes in distinct protein systems, none of which influenced any tuning decision. It will not be measured again: a held-out set measured twice is a tuning set.",
+      "This figure governs NEITHER release floor. Both floors in release_floors.json are measured on casf2013_core_subset20 -- a different, smaller set -- and both are currently unmet by a deliberate owner decision, not by this result.",
+      "Every OTHER pose-accuracy figure this product publishes was measured on complexes the code was tuned against."
+    ],
+    "results_dir": "docs/validation/2026-12-30-heldout-58"
+  },
   "unmeasured": [
     {
       "what": "GNINA accuracy (docking power or screening power)",
@@ -374,11 +436,6 @@
       "what": "Cross-docking (a ligand into a different structure of the same protein)",
       "why": "Not run. Materially harder than the self-docking that is measured.",
       "how_to_measure": "Needs a cross-docking set file; none ships."
-    },
-    {
-      "what": "Pose accuracy on the held-out 58 of casf2013_pose_v1 (the complexes that influenced no tuning decision)",
-      "why": "Measured on 2026-12-30, on a branch that has not merged, so no figure from it is published here and this entry stands until one is. Every pose-accuracy figure this product publishes today was measured on complexes the code was tuned against: the 19 behind the headline rate are all in the TUNING half of casf2013_pose_v1_split.json, and that split's own rule puts every protein system containing one of them wholly on the tuning side. The held-out 58 is the set that answers how the product does on proteins it was not shaped around, and it is measured exactly once: a held-out set measured twice is a tuning set.",
-      "how_to_measure": "Measured already. What is left is publication: when the held-out result lands on main, re-run this script and the figure goes out through this path with its framing derived from the set. Do not re-run the benchmark to publish it."
     },
     {
       "what": "Pocket-detection accuracy",

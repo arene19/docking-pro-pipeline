@@ -10,6 +10,7 @@ committed files rather than against a description of them.
 from __future__ import annotations
 
 import json
+import sys
 import os
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import pytest
 
 from docking_pro.validation import pose_levers
 from docking_pro.validation.pose_levers import (
+    held_out_status_text as pl_held_out_status_text,
     SUCCESS_RMSD_ANGSTROM,
     _ranks,
     assert_tuning_only,
@@ -101,8 +103,47 @@ def test_held_out_has_one_complex_per_system(pose_set: dict, split: dict) -> Non
     assert len(systems) == len(set(systems))
 
 
-def test_held_out_is_declared_unmeasured(split: dict) -> None:
-    assert split["held_out_status"] == "UNMEASURED"
+def test_held_out_is_sealed_against_a_second_run(split: dict) -> None:
+    """GATE DIRECTION: refuses
+
+    Was ``test_held_out_is_declared_unmeasured``, asserting the literal
+    ``UNMEASURED``.  That assertion was correct for as long as the subset had
+    never been docked, and it had to change in the run's own commit: leaving it
+    would have made the authorised run red, and deleting it would have retired
+    the only mechanical statement that the half is not silently re-dockable.
+
+    So it is strengthened rather than retired, which is the stronger claim once
+    the run has happened: the status must *name* a date, an arm and a commit in
+    the exact wording ``held_out_status_text`` builds and the gate matches, and
+    the docking gate must now refuse **every** token -- including the one that
+    opened it.  A hand-written status in some other wording would pass a
+    "not UNMEASURED" test and silently lock the published figure out of its own
+    provenance, so the wording is what gets asserted.
+    """
+    status = split["held_out_status"]
+    assert status != "UNMEASURED"
+    assert status.startswith("MEASURED "), status
+    assert "by arm heldout58-2026-12-30 at commit " in status, status
+
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    # The docking gate is shut for everyone now, the authorised token included.
+    with pytest.raises(ValueError) as caught:
+        refuse_held_out(split["held_out"][:1], split,
+                        authorisation="heldout58-2026-12-30",
+                        require_unmeasured=True)
+    # The message, not just the type: a refusal that does not say which
+    # complexes and why is the thing the earlier gate tests exist to prevent.
+    assert "a second time" in str(caught.value)
+    assert split["held_out"][0] in str(caught.value)
+    # ... while the rate gate still accepts the arm the status names, so the
+    # published figure stays re-derivable from its own artefacts. This call
+    # RETURNS the held-out ids it found and does not raise; the function
+    # signals refusal by raising, never by the value, so asserting [] here
+    # would be asserting the wrong thing about a passing call.
+    assert refuse_held_out(split["held_out"][:1], split,
+                           authorisation="heldout58-2026-12-30") == [
+        split["held_out"][0].upper()]
 
 
 def test_every_exclusion_carries_a_reason(pose_set: dict) -> None:
@@ -136,6 +177,7 @@ def test_tuning_guard_accepts_tuning_ids(split: dict) -> None:
 
 
 def test_tuning_guard_refuses_a_held_out_id(split: dict) -> None:
+    """GATE DIRECTION: refuses."""
     with pytest.raises(ValueError, match="HELD-OUT"):
         assert_tuning_only([split["held_out"][0]], split)
 
@@ -146,6 +188,7 @@ def test_tuning_guard_refuses_an_unknown_id(split: dict) -> None:
 
 
 def test_tuning_guard_reads_the_committed_split_by_default() -> None:
+    """GATE DIRECTION: refuses."""
     loaded = load_split()
     assert loaded["set"] == "casf2013_pose_v1"
     with pytest.raises(ValueError):
@@ -936,7 +979,9 @@ def test_the_lever_table_prints_the_protein_count() -> None:
 
 
 def test_the_held_out_seal_cannot_be_skipped(split: dict, tmp_path: Path) -> None:
-    """``skip_split_guard`` exists so a stubbed run can skip tuning-membership
+    """GATE DIRECTION: refuses.
+
+    ``skip_split_guard`` exists so a stubbed run can skip tuning-membership
     bookkeeping. It must not open a path to the sealed subset."""
     from docking_pro.validation.pose_levers import run_arm
 
@@ -946,7 +991,9 @@ def test_the_held_out_seal_cannot_be_skipped(split: dict, tmp_path: Path) -> Non
 
 
 def test_a_rate_cannot_be_computed_from_a_held_out_complex(split: dict) -> None:
-    """The last gate before a number: an arm file can arrive from anywhere, and
+    """GATE DIRECTION: refuses.
+
+    The last gate before a number: an arm file can arrive from anywhere, and
     the guard at docking time cannot see it."""
     from docking_pro.validation.pose_levers import summarize_arm
 
@@ -965,6 +1012,7 @@ def test_a_rate_cannot_be_computed_from_a_held_out_complex(split: dict) -> None:
 
 
 def test_the_refusal_names_the_complexes_and_says_why(split: dict) -> None:
+    """GATE DIRECTION: accepts and refuses."""
     from docking_pro.validation.pose_levers import refuse_held_out
 
     first, second = split["held_out"][0], split["held_out"][1]
@@ -976,6 +1024,240 @@ def test_the_refusal_names_the_complexes_and_says_why(split: dict) -> None:
     assert "frozen in advance" in message
     # And it passes a pure-tuning list straight through, upper-cased.
     assert refuse_held_out(["10gs"], split) == ["10GS"]
+
+
+# ---------------------------------------------------------------------------
+# The one authorised run, and the gate shutting behind it
+# ---------------------------------------------------------------------------
+
+AUTH = "heldout58-2026-12-30"
+
+
+def _split_measured(split: dict, token: str = AUTH) -> dict:
+    """The committed split as it reads after the authorised run."""
+    return {**split, "held_out_status":
+            f"MEASURED 2026-12-30 by arm {token} at commit deadbee"}
+
+
+def test_held_out_docking_opens_only_while_the_set_is_unmeasured(split: dict) -> None:
+    """GATE DIRECTION: accepts and refuses.
+
+    The benchmark has to be able to run once, or the seal protects a number
+    that never gets measured."""
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    first = split["held_out"][0]
+    unmeasured = {**split, "held_out_status": "UNMEASURED"}
+    assert refuse_held_out([first], unmeasured, authorisation=AUTH,
+                           require_unmeasured=True) == [first.upper()]
+
+
+def test_a_second_authorised_docking_run_is_refused_by_the_same_token(split: dict) -> None:
+    """GATE DIRECTION: refuses.
+
+    The mistake a later chat makes in good faith: re-running the benchmark
+    with the string that authorised it the first time."""
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    with pytest.raises(ValueError) as caught:
+        refuse_held_out([split["held_out"][0]], _split_measured(split),
+                        authorisation=AUTH, require_unmeasured=True)
+    message = str(caught.value)
+    assert "second time" in message
+    assert "tuning subset instead" in message
+
+
+def test_the_rate_gate_stays_open_for_the_arm_the_status_names(split: dict) -> None:
+    """GATE DIRECTION: accepts and refuses.
+
+    A published rate nobody can re-derive from the committed file is worse
+    than one nobody checked, so summarising the authorised arm must keep
+    working after the flip - and only that arm."""
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    first = split["held_out"][0]
+    measured = _split_measured(split)
+    assert refuse_held_out([first], measured, authorisation=AUTH) == [first.upper()]
+    with pytest.raises(ValueError, match="does not name"):
+        refuse_held_out([first], measured, authorisation="some-other-arm")
+
+
+def test_the_rate_gate_is_not_a_bare_substring_test(split: dict) -> None:
+    """GATE DIRECTION: accepts and refuses.
+
+    Regression: it was, and almost anything opened it.
+
+    The first version asked ``token in status``. Against a status reading
+    "MEASURED 2026-12-30 by arm heldout58-2026-12-30 at commit deadbee", the
+    tokens below are all substrings, so a payload claiming any of them got a
+    held-out rate out of the harness. The gate now matches the token in its
+    delimited context instead.
+    """
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    measured = _split_measured(split)
+    for loose in ("e", "2026", "MEASURED", "arm", "heldout58"):
+        with pytest.raises(ValueError, match="HELD-OUT"):
+            refuse_held_out([split["held_out"][0]], measured, authorisation=loose)
+    # ... and the real one still passes, so the tightening did not close it
+    # against the arm it exists for.
+    assert refuse_held_out([split["held_out"][0]], measured, authorisation=AUTH) \
+        == [split["held_out"][0].upper()]
+
+
+def test_the_status_text_and_the_gate_agree(split: dict) -> None:
+    """GATE DIRECTION: accepts and refuses.
+
+    The format is load-bearing: a status in any other wording would lock the
+    authorised arm out of its own figure."""
+    from docking_pro.validation.pose_levers import (
+        held_out_status_text, refuse_held_out)
+
+    status = held_out_status_text(AUTH, "2026-12-30", "abc1234")
+    measured = {**split, "held_out_status": status}
+    assert refuse_held_out([split["held_out"][0]], measured, authorisation=AUTH) \
+        == [split["held_out"][0].upper()]
+    # A hand-written status that merely mentions the arm does not satisfy it,
+    # which is the failure the sealing script exists to make impossible.
+    hand = {**split, "held_out_status": f"measured 2026-12-30, arm {AUTH}"}
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        refuse_held_out([split["held_out"][0]], hand, authorisation=AUTH)
+
+
+def test_a_drifting_token_is_refused_not_repaired(split: dict) -> None:
+    """GATE DIRECTION: accepts and refuses.
+
+    The unrecoverable failure, pinned.
+
+    The gate stripped its token and the sealing script did not, so one trailing
+    space - a shell-quoting slip on ``--held-out-authorisation``, which the
+    runner passes through unstripped - produced a status with a double space.
+    The gate then refused the authorised arm its own figure while the docking
+    gate stayed shut: figure unre-derivable, set unmeasurable, exit 0, no
+    warning. Rejected at the earliest point now, rather than repaired at one
+    of two places.
+    """
+    from docking_pro.validation.pose_levers import (
+        held_out_status_text, refuse_held_out, validate_held_out_token)
+
+    for bad in (f"{AUTH} ", f" {AUTH}", "held out 58", "run at commit zz",
+                "x by arm y"):
+        with pytest.raises(ValueError, match="Malformed authorisation token"):
+            validate_held_out_token(bad)
+    assert validate_held_out_token(AUTH) == AUTH
+
+    # The drift is now unreachable through the gate as well.
+    drifted = f"{AUTH} "
+    status = held_out_status_text(AUTH, "2026-12-30", "abc1234")
+    measured = {**split, "held_out_status": status}
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        refuse_held_out([split["held_out"][0]], measured, authorisation=drifted)
+
+
+def test_score_policy_is_gated_not_just_summarize_arm(split: dict) -> None:
+    """GATE DIRECTION: refuses.
+
+    score_policy is public and is the EARLIER point: render_per_complex_table
+    reaches a success rate through it without touching summarize_arm."""
+    from docking_pro.validation.pose_levers import score_policy
+
+    payload = {
+        "arm": "smuggled", "set": "casf2013_pose_v1",
+        "pdb_ids": [split["held_out"][0]],
+        "runs": [{"pdb_id": split["held_out"][0], "status": "pass",
+                  "poses": [{"mode_index": 1, "vina_affinity": -9.0,
+                             "rmsd_angstrom": 0.5}]}],
+    }
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        score_policy(payload, "vina_top")
+
+
+def test_the_authorised_arm_can_still_be_scored_and_tabulated(split: dict, monkeypatch) -> None:
+    """GATE DIRECTION: accepts and refuses.
+
+    The ACCEPTING direction of the gate the write-up depends on.
+
+    Every other test of this gate asks whether something wrong gets through.
+    This asks the opposite, which on a set measurable once is the direction
+    with no remedy: if ``score_policy`` refuses the authorised arm after the
+    seal, the published figure and the per-complex table cannot be produced at
+    all, and the run cannot be repeated to fix it.
+    """
+    import docking_pro.validation.pose_levers as pl
+
+    measured = _split_measured(split)
+    monkeypatch.setattr(pl, "load_split", lambda *a, **k: measured)
+    ids = [p.upper() for p in split["held_out"][:3]]
+    payload = {
+        "arm": "heldout58", "set": "casf2013_pose_v1", "subset": "held_out",
+        "held_out_authorisation": AUTH, "pdb_ids": ids,
+        "runs": [{"pdb_id": i, "status": "pass", "seconds": 50.0,
+                  "native_ligand_resname": "LIG",
+                  "poses": [{"mode_index": 1, "vina_affinity": -9.0,
+                             "rmsd_angstrom": 1.5}]} for i in ids],
+    }
+    scored = pl.score_policy(payload, "vina_top")
+    assert scored["n_evaluated"] == 3 and scored["n_pass"] == 3
+
+    table = pl.render_per_complex_table(payload)
+    assert table.startswith("| PDB |")
+    for i in ids:
+        assert i in table
+
+    # And the same payload claiming a token the status does not name is still
+    # refused, so this is not the gate simply being open.
+    denied = {**payload, "held_out_authorisation": "heldout58"}
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        pl.score_policy(denied, "vina_top")
+
+
+def test_an_empty_authorisation_is_not_an_authorisation(split: dict) -> None:
+    """GATE DIRECTION: refuses."""
+    from docking_pro.validation.pose_levers import refuse_held_out
+
+    with pytest.raises(ValueError, match="empty authorisation"):
+        refuse_held_out([split["held_out"][0]], split, authorisation="   ",
+                        require_unmeasured=True)
+
+
+def test_an_unauthorised_payload_is_still_refused_a_rate(split: dict) -> None:
+    """GATE DIRECTION: refuses.
+
+    The existing seal, restated against the new keyword: a payload with no
+    authorisation key passes None and must behave exactly as before."""
+    from docking_pro.validation.pose_levers import summarize_arm
+
+    payload = {
+        "arm": "smuggled", "set": "casf2013_pose_v1",
+        "pdb_ids": [split["held_out"][0]],
+        "runs": [{"pdb_id": split["held_out"][0], "status": "pass",
+                  "poses": [{"mode_index": 1, "vina_affinity": -9.0,
+                             "rmsd_angstrom": 0.5}]}],
+    }
+    with pytest.raises(ValueError, match="HELD-OUT"):
+        summarize_arm(payload)
+
+
+def test_before_the_flip_any_token_opens_the_rate_gate(split: dict, monkeypatch) -> None:
+    """GATE DIRECTION: accepts.
+
+    Pinned because it is a real window, not because it is desirable.
+
+    While ``held_out_status`` reads UNMEASURED the rate gate accepts any
+    non-empty token: the authorised run has to summarise its own arm before
+    the status can record the commit that summary goes into, so the gate
+    cannot require the flip it precedes.  What closes the window is the flip
+    itself, after which only the named arm is summarizable - and the docking
+    gate, which never accepts a token once the status moves, so nothing new
+    can reach the subset to be summarised in the first place.  Written down
+    here so a later reader finds it as a known shape rather than a hole.
+    """
+    import docking_pro.validation.pose_levers as pl
+
+    monkeypatch.setattr(pl, "load_split", lambda *a, **k: {
+        **split, "held_out_status": "UNMEASURED"})
+    assert pl.refuse_held_out([split["held_out"][0]], authorisation="anything") \
+        == [split["held_out"][0].upper()]
 
 
 # ---------------------------------------------------------------------------
@@ -1556,3 +1838,201 @@ def test_run_arm_records_the_resnum_so_later_arms_need_no_recovery() -> None:
     assert "native_ligand_resnum" in names
     source = Path(pose_levers.__file__).read_text(encoding="utf-8")
     assert 'native_ligand_resnum=ligand.get("resnum")' in source
+
+
+def test_the_seal_refuses_when_its_own_gate_check_would_be_vacuous(
+    split: dict, tmp_path: Path
+) -> None:
+    """GATE DIRECTION: accepts and refuses.
+
+    refuse_held_out([]) returns [] without raising -- an empty id list cannot
+    leak -- so a verification built on an empty probe reports success having
+    checked nothing. seal_held_out.py guarded both of its gate checks with
+    ``if probe_ids:``, so an arm file with no ``pdb_ids`` sealed at rc 0 and did
+    not even print its own "verified" line. The seal is the irreversible step:
+    the docking gate shuts on the flip for every token, so a silent skip there
+    is unrecoverable. A probe id outside the held-out half is vacuous for the
+    same reason -- nothing leaks, so the gate accepts whatever token it is
+    handed.
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "seal_held_out", Path(__file__).resolve().parents[1] / "scripts" / "seal_held_out.py"
+    )
+    seal = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(spec and seal or seal)
+
+    def run(arm: dict) -> tuple[int, str]:
+        sp = tmp_path / "split.json"
+        # The real split is sealed from 2026-12-30 onwards, and this test is
+        # about the gate check the seal runs BEFORE flipping it, so the copy it
+        # operates on is forced back to UNMEASURED. Without this the script
+        # exits 3 (already sealed) and never reaches the vacuity check, which
+        # would read as the vacuity guard passing.
+        pre_seal = dict(split, held_out_status="UNMEASURED")
+        sp.write_text(json.dumps(pre_seal), encoding="utf-8")
+        ap = tmp_path / "arm.json"
+        ap.write_text(json.dumps(arm), encoding="utf-8")
+        argv = ["seal_held_out.py",
+                "--split", str(sp), "--arm-file", str(ap), "--token", AUTH,
+                "--date", "2026-12-30", "--commit", "deadbeef"]
+        old_argv = sys.argv
+        sys.argv = argv
+        try:
+            rc = seal.main()
+        finally:
+            sys.argv = old_argv
+        return rc, json.loads(sp.read_text(encoding="utf-8"))["held_out_status"]
+
+    base = {"arm": "heldout58", "set": "casf2013_pose_v1", "subset": "held_out",
+            "held_out_authorisation": AUTH, "runs": []}
+
+    # No pdb_ids: the check would run on an empty list, which cannot fail.
+    rc, status = run(dict(base))
+    assert rc == 8 and status == "UNMEASURED"
+
+    # A probe id from the tuning half: nothing leaks, so the gate would accept
+    # any token at all and the check would prove nothing.
+    rc, status = run({**base, "pdb_ids": ["10GS"]})
+    assert rc == 8 and status == "UNMEASURED"
+
+    # CONTROL, the accepting direction: an honest arm still seals, or the two
+    # refusals above would be indistinguishable from a script that never works.
+    rc, status = run({**base, "pdb_ids": [split["held_out"][0].upper()]})
+    assert rc == 0
+    assert status == pl_held_out_status_text(AUTH, "2026-12-30", "deadbeef")
+
+
+def test_every_gate_test_declares_which_direction_it_asserts() -> None:
+    """The imbalance has to be countable by someone who did not write these.
+
+    A refusal test and an acceptance test read as one test written from either
+    side, and they are not: a refusal test passes when the gate is broken SHUT,
+    which on a set measurable once is the unrecoverable state. Before that was
+    noticed the direction lived only in the bodies, and no count would have
+    surfaced it -- nor could the author's. Asked twice how lopsided it was, I
+    answered "six, with one acceptance" once and "nine of thirteen" the other
+    time, and the mechanical count below is a third number. Three hand counts
+    of one file, none agreeing, is the argument for labelling; no single one of
+    those figures is. So every test of the held-out gate declares its direction
+    in its first docstring line, and this test fails loudly on one that does
+    not.
+
+    It asserts no ratio -- a threshold here would be invented. It asserts that
+    the ratio is READABLE without opening the bodies, and prints it.
+
+    SO READ WHAT IT DOES NOT DO. This is a LABELLING test, not a balance test.
+    It cannot fail on a bad ratio: fifteen refusals and one acceptance passes it
+    exactly as 8/1/7 does, and the two bare assertions below check only that
+    each direction is represented at all, not that the balance is defensible. A
+    green suite here says "every gate test declares its direction" and says
+    nothing whatever about whether the directions are balanced -- which is a
+    judgement for a reader, from the printed counts. The name invites the wrong
+    reading, so this paragraph is the correction; the counts in the output are
+    the finding.
+    """
+    import ast
+
+    src = Path(__file__).read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    # The filter IS the instrument. run_arm earns its place here because
+    # test_the_held_out_seal_cannot_be_skipped reaches the gate only through
+    # it, and was invisible to this audit until a labelled test turned up
+    # missing from the audit's own count.
+    gate_calls = ("refuse_held_out", "_authorise_held_out", "validate_held_out_token",
+                  "held_out_status_text", "score_policy", "summarize_arm",
+                  "assert_tuning_only", "render_per_complex_table", "run_arm")
+    missing, directions = [], {"refuses": 0, "accepts": 0, "accepts and refuses": 0}
+    for node in tree.body:
+        if not (isinstance(node, ast.FunctionDef) and node.name.startswith("test_")):
+            continue
+        body_src = ast.get_source_segment(src, node) or ""
+        if "held_out" not in body_src and "AUTH" not in body_src:
+            continue
+        if not any(c in body_src for c in gate_calls):
+            continue
+        if node.name == "test_every_gate_test_declares_which_direction_it_asserts":
+            continue  # it names the gate symbols as string literals
+        doc = (ast.get_docstring(node) or "").splitlines()
+        first = doc[0] if doc else ""
+        if not first.startswith("GATE DIRECTION: "):
+            missing.append(node.name)
+            continue
+        directions[first[len("GATE DIRECTION: "):].rstrip(".")] += 1
+
+    assert not missing, (
+        "these tests exercise the held-out gate but do not say which direction "
+        "they assert; add 'GATE DIRECTION: refuses' / 'accepts' / 'accepts and "
+        "refuses' as the first docstring line: " + ", ".join(sorted(missing))
+    )
+    print("gate test directions:", directions)
+    # Floor only: the instrument must be able to SEE both directions, or it is
+    # not measuring anything. This is not a balance check -- see the docstring.
+    assert directions["refuses"] > 0
+    assert directions["accepts"] + directions["accepts and refuses"] > 0
+
+
+def test_an_error_and_a_miss_are_interchangeable_for_the_fixed_58_headline() -> None:
+    """GATE DIRECTION: accepts
+
+    The amendment to the held-out protocol rests on exactly this assertion, so
+    it is asserted rather than argued.
+
+    Invocation 1 of the held-out 58 aborted at complex 1 of 58: ``fail_fast``
+    trips when ``index == 1`` produces no pose, and 1IGJ -- whose DGX ligand the
+    product cannot prepare -- happens to sort first in the registered order.
+    Invocation 2 adds ``--no-fail-fast`` so an un-preparable complex is recorded
+    as a row instead of halting the set.  The claim that this cannot flatter the
+    published figure is the claim here: over the pre-registered denominator of
+    **58**, a complex that ERRORS and a complex that docks far from the crystal
+    pose contribute identically.  Were that false, re-invoking the arm after
+    seeing one error would be a lever on the headline, and the one-shot property
+    would be spent rather than preserved.
+
+    The control is the third payload: a complex that actually docks well MUST
+    move the interval, or this test cannot fail and proves nothing.
+    """
+    ids = [f"X{i:03d}" for i in range(58)]
+
+    def payload_with_first(first_row: dict) -> dict:
+        runs = [first_row] + [
+            {"pdb_id": pid, "status": "pass", "detail": "",
+             "poses": [{"mode_index": 1, "rmsd_angstrom": 1.0, "rescores": {}}]}
+            for pid in ids[1:]
+        ]
+        return {"arm": "t", "set": "casf2013_pose_v1", "pdb_ids": ids, "runs": runs}
+
+    errored = payload_with_first(
+        {"pdb_id": ids[0], "status": "error", "detail": "CCD chemistry", "poses": []})
+    missed = payload_with_first(
+        {"pdb_id": ids[0], "status": "pass", "detail": "",
+         "poses": [{"mode_index": 1, "rmsd_angstrom": 9.0, "rescores": {}}]})
+    hit = payload_with_first(
+        {"pdb_id": ids[0], "status": "pass", "detail": "",
+         "poses": [{"mode_index": 1, "rmsd_angstrom": 0.9, "rescores": {}}]})
+
+    s_err = score_policy(errored, "vina_top")
+    s_miss = score_policy(missed, "vina_top")
+    s_hit = score_policy(hit, "vina_top")
+
+    # An error is never counted as a pass, and never silently dropped.
+    assert s_err["n_pass"] == 57 and s_err["n_errors"] == 1
+    assert s_err["errors"] == [ids[0]]
+    assert s_miss["n_pass"] == 57 and s_miss["n_errors"] == 0
+    assert s_hit["n_pass"] == 58
+
+    # The load-bearing claim: over the fixed denominator of 58 the errored and
+    # the far-docked payloads are the same published figure.
+    headline_err = clopper_pearson_interval(s_err["n_pass"], 58)
+    headline_miss = clopper_pearson_interval(s_miss["n_pass"], 58)
+    assert headline_err == headline_miss
+
+    # Control: a complex that docks well must move it, or nothing above is a test.
+    headline_hit = clopper_pearson_interval(s_hit["n_pass"], 58)
+    assert headline_hit != headline_err
+
+    # And the two differ for the reason claimed -- the denominator the harness
+    # stores is NOT 58 when a complex errors, which is why the README reports
+    # the stored field and the headline as two separate quantities.
+    assert s_err["n_evaluated"] == 57 and s_miss["n_evaluated"] == 58
