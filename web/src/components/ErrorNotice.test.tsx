@@ -6,11 +6,18 @@
  * carries them into the form. The support loop depends on a user being able to
  * read "E2104 · ref 7KQ-4F2" back to us over the phone.
  */
+import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import ErrorNotice, { codedOf, errorText } from "./ErrorNotice";
 import { ApiError, type CodedError } from "../api";
+
+// Module-level mocks, given their answers in beforeEach: vitest.config.ts sets
+// `restoreMocks`, so an answer made inside the factory is not there to rely on.
+const fixedIn = vi.fn();
+const previewReport = vi.fn();
+const sendReport = vi.fn();
 
 vi.mock("../api", async (importOriginal) => {
   const real = await importOriginal<typeof import("../api")>();
@@ -18,10 +25,17 @@ vi.mock("../api", async (importOriginal) => {
     ...real,
     api: {
       ...real.api,
-      fixedIn: vi.fn().mockResolvedValue({ fixed_in: "" }),
-      previewReport: vi.fn().mockResolvedValue({ size_bytes: 0, name_map: {}, json: "{}" }),
+      fixedIn: (...a: unknown[]) => fixedIn(...a),
+      previewReport: (...a: unknown[]) => previewReport(...a),
+      sendReport: (...a: unknown[]) => sendReport(...a),
     },
   };
+});
+
+beforeEach(() => {
+  fixedIn.mockResolvedValue({ fixed_in: "" });
+  previewReport.mockResolvedValue({ size_bytes: 0, name_map: {}, json: "{}" });
+  sendReport.mockResolvedValue({ sent: true, ticket: "AR-1042" });
 });
 
 const coded: CodedError = {
@@ -33,6 +47,29 @@ const coded: CodedError = {
 };
 
 const codedFailure = () => new ApiError("prepare failed", 500, coded);
+
+// A second, different failure: another code and another reference.
+const otherCoded: CodedError = {
+  code: "E3001",
+  title: "The results could not be exported",
+  hint: "Free some disk space, then export again.",
+  ref: "9ZZ-0A1",
+};
+
+const otherFailure = () => new ApiError("export failed", 500, otherCoded);
+
+/** How a page holds its error: Dismiss clears it, a later failure sets a new one. */
+function Host({ next }: { next: unknown }) {
+  const [error, setError] = useState<unknown>(codedFailure());
+  return (
+    <>
+      <ErrorNotice error={error} onDismiss={() => setError(null)} />
+      <button type="button" onClick={() => setError(next)}>
+        fail again
+      </button>
+    </>
+  );
+}
 
 describe("a coded failure", () => {
   it("shows the code and the reference, not just a sentence", () => {
@@ -112,5 +149,65 @@ describe("the helpers the pages use", () => {
     expect(errorText(new Error("an error"))).toBe("an error");
     expect(errorText(null)).toBe("");
     expect(errorText(42)).toBe("42");
+  });
+});
+
+describe("a failure that follows another", () => {
+  // The pages keep one <ErrorNotice> mounted for as long as they are open, so
+  // whatever it remembers about one failure is still there for the next.
+  it("does not open a report form that was left open on the last one", async () => {
+    render(<Host next={otherFailure()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Report this problem" }));
+    expect(screen.getByRole("heading", { name: "Report a problem" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "fail again" }));
+    expect(screen.getByText("E3001 \u00b7 ref 9ZZ-0A1")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Report a problem" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Report this problem" })).toBeInTheDocument();
+  });
+
+  it("does not carry the report form over a plain-text failure either", async () => {
+    const { rerender } = render(<ErrorNotice error={codedFailure()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Report this problem" }));
+
+    rerender(<ErrorNotice error="The station list could not be reached." />);
+    rerender(<ErrorNotice error={otherFailure()} />);
+
+    expect(screen.queryByRole("heading", { name: "Report a problem" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Report this problem" })).toBeInTheDocument();
+  });
+
+  it("gives a failure that replaces another a fresh report form, not the last one's", async () => {
+    const { rerender } = render(<ErrorNotice error={codedFailure()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Report this problem" }));
+    await userEvent.type(screen.getByLabelText(/What were you doing/i), "It stopped when I pressed Run");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    // The precondition: the first failure's report really was sent.
+    expect(await screen.findByRole("heading", { name: "Report sent" })).toBeInTheDocument();
+
+    // The second failure replaces the first with no empty render in between.
+    rerender(<ErrorNotice error={otherFailure()} />);
+    expect(screen.getByText("E3001 \u00b7 ref 9ZZ-0A1")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Report sent" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Report a problem" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Report this problem" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Report this problem" }));
+    expect(screen.getByLabelText(/What were you doing/i)).toHaveValue("");
+  });
+
+  it("keeps an open report form when the same failure is shown again", async () => {
+    const { rerender } = render(<ErrorNotice error={codedFailure()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Report this problem" }));
+    await userEvent.type(screen.getByLabelText(/What were you doing/i), "It stopped when I pressed Run");
+
+    // A page re-render hands over an equal failure: same code, same reference.
+    rerender(<ErrorNotice error={codedFailure()} />);
+
+    expect(screen.getByRole("heading", { name: "Report a problem" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/What were you doing/i)).toHaveValue("It stopped when I pressed Run");
   });
 });
