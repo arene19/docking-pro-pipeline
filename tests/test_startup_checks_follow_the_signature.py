@@ -210,12 +210,21 @@ def test_a_paid_variable_with_no_key_is_still_told_its_key_is_missing(customer_p
     only "what does this run as" would let it start silently as Academic instead
     of saying the key is missing. That message is the whole of P4-003's other
     half and it predates this change.
+
+    Tier test 6.05: it used to be told by a refusal to start, so the container
+    restarted in a loop and the sentence was only in ``docker logs``. It is told
+    on the first screen now: the install starts, as Academic, and
+    ``license_status()`` says the key is missing at severity ``error``.
     """
     customer_pack.setenv("DOCKING_PRO_TIER", "pro")
     assert lm._installed_license_key() == ""
-    with pytest.raises(lm.ProductionDeployError) as excinfo:
-        lm.enforce_production_deploy()
-    assert "DOCKING_PRO_LICENSE_KEY is required" in str(excinfo.value)
+    assert lm._paid_tier_is_in_play() is True  # the variable arm still fires
+    lm.enforce_production_deploy()  # starts: it must not raise
+    status = lm.license_status()
+    assert status["state"] == "missing"
+    assert status["severity"] == "error"
+    assert status["effective_tier"] == "academic"
+    assert "DOCKING_PRO_LICENSE_KEY" in str(status["message"])
 
 
 # --- the predicate itself, as an exact truth table -----------------------------

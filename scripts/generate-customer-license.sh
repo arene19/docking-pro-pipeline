@@ -47,7 +47,7 @@ if [[ ! "${EXPIRY}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
   exit 2
 fi
 # Shape is not the date: 2028-02-31 is well-formed and not a day. A key signed with
-# it grants no tier, so the install refuses to start.
+# it grants no tier, so the install runs as Academic and says the key was not accepted.
 if [[ "$(date -d "${EXPIRY}" +%Y-%m-%d 2>/dev/null || true)" != "${EXPIRY}" ]]; then
   echo "[generate-customer-license] ERROR: '${EXPIRY}' is not a real calendar date." >&2
   echo "  A key signed with it verifies as no tier at all." >&2

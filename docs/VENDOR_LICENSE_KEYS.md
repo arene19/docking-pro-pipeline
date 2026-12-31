@@ -21,8 +21,8 @@ these scripts produced. Pick the date per sale, e.g. one year out.
 
 It must be a real calendar date. `2028-02-31` is the right shape and not a day: the mint
 now refuses it, because a key signed with an unreadable date verifies as **no tier at all**,
-so the pack would assemble, pass its asserts, and then refuse to start on the customer's
-machine. A date already past is refused too.
+so the pack would assemble, pass its asserts, and then run as Academic on the customer's
+machine with a "license not accepted" notice on its first screen. A date already past is refused too.
 
 Under the perpetual-licence model the tier never expires: the date only decides which
 releases the install may take. A release whose signed `released` date is after it is refused

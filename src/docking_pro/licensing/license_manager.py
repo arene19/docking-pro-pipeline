@@ -454,7 +454,11 @@ def _paid_tier_is_in_play() -> bool:
     unstick it. ``resolve_tier`` honours the downgrade, so a pinned install
     starts. The first arm is kept for the opposite reason: a deploy whose
     variable asks for Pro with no key at all resolves to Academic, and it must
-    still be told its key is missing rather than silently run Academic.
+    still be told its key is missing rather than silently run Academic. It is told
+    on the first screen, not by a refusal to start: ``enforce_production_deploy``
+    returns without raising, the install starts as Academic, and ``license_status()``
+    reports state ``missing`` (an unverifiable key: ``invalid``) at severity
+    ``error``.
     """
     tier = os.environ.get("DOCKING_PRO_TIER", "academic").strip().lower()
     if tier in {"pro", "biotech", "premium", "enterprise"}:
@@ -614,19 +618,20 @@ def enforce_production_deploy() -> None:
         # license key — only Pro/Enterprise require a verified license (P4-003).
         return
     license_key = os.environ.get("DOCKING_PRO_LICENSE_KEY", "").strip()
-    if not license_key:
-        raise ProductionDeployError(
-            "DOCKING_PRO_LICENSE_KEY is required for Pro/Enterprise tiers in production deployments.",
-            fix_hint=(
-                "Add DOCKING_PRO_LICENSE_KEY from your vendor to .env, then restart. "
-                "Vendors: run ./scripts/generate-customer-license.sh pro <update-window-end>"
-            ),
-        )
-    if verify_license(license_key) is None:
-        raise ProductionDeployError(
-            "DOCKING_PRO_LICENSE_KEY is invalid (it does not verify as a vendor-signed key).",
-            fix_hint="Request a new license key from your vendor.",
-        )
+    if not license_key or verify_license(license_key) is None:
+        # A key that is missing, mistyped, truncated or not vendor-signed grants no
+        # tier: ``resolve_tier()`` answers Academic for it, so nothing paid runs and
+        # there is nothing left for this check to protect. It used to raise here,
+        # which made the container exit and restart in a loop: a lab owner who
+        # mistyped the key got no page at all, and the reason ("... is required for
+        # Pro/Enterprise tiers" / "... is invalid") was only in ``docker logs``
+        # (tier test 6.05, 6.06). The install now starts as Academic and says why,
+        # on the first screen and in ``/ui/client-config``: ``license_status()``
+        # reports state ``missing`` or ``invalid`` at severity ``error`` on a
+        # production deploy, and ``log_license_status()`` writes the same sentence to
+        # the log. The Enterprise checks below need a verified key, so they are
+        # skipped for an install that is not running Enterprise.
+        return
     if _is_enterprise_production_tier() and not os.environ.get("DOCKING_PRO_AUDIT_HMAC_KEY", "").strip():
         raise ProductionDeployError(
             "DOCKING_PRO_AUDIT_HMAC_KEY must be set for Enterprise production deployments.",
