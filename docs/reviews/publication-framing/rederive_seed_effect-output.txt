@@ -1,0 +1,22 @@
+control - the pass rule (< 2.0 A) must reproduce summary.json's stored counts:
+  baseline  reconstructed 17/35   stored 17/35   OK
+  repeat    reconstructed 17/35   stored 17/35   OK
+  seed7     reconstructed 12/35   stored 12/35   OK
+
+baseline vs seed7 (seed 42 -> 7)
+  paired complexes : 35
+  pass -> fail     : 5 ['1GPK', '1LOR', '2G70', '3UTU', '4TMN']
+  fail -> pass     : 0 []
+  exact McNemar p  : 0.0625
+  RMSD moved>0.05 A: 19 of 35
+
+baseline vs repeat (same seed, CONTROL)
+  paired complexes : 35
+  pass -> fail     : 0 []
+  fail -> pass     : 0 []
+  exact McNemar p  : 1.0000
+  RMSD moved>0.05 A: 0 of 35
+
+vina_top  48.6 % -> 34.3 %   moved 14.3 points
+
+oracle    71.4 % -> 68.6 %   moved 2.8 points

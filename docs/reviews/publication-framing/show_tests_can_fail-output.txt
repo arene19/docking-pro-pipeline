@@ -1,0 +1,42 @@
+baseline: all new tests green before any mutation
+  1  interval over n_evaluated only (the original defect)
+      -> RED (good)   1 failed, 1 warning in 0.52s
+      asked for: ['test_the_interval_is_published_over_the_set_size_as_well_as_the_evaluated_part']
+  2  unaccounted exclusions always zero
+      -> RED (good)   1 failed, 1 warning in 0.56s
+      asked for: ['test_an_exclusion_the_results_file_does_not_name_is_published_as_unaccounted']
+  3  unknown breadth drops the block again
+      -> RED (good)   2 failed, 1 warning in 0.73s
+      asked for: ['test_a_set_with_no_breadth_data_says_so_instead_of_dropping_the_block', 'test_a_set_whose_proteins_are_not_recorded_is_never_guessed_at']
+  4  breadth retyped instead of derived from the set file
+      -> RED (good)   1 failed, 1 warning in 0.52s
+      asked for: ['test_breadth_is_derived_from_the_set_file_rather_than_retyped']
+  5  caveat hardcoded to the clustering sentence (the original defect)
+      -> RED (good)   2 failed, 1 warning in 0.80s
+      asked for: ['test_the_independence_caveat_is_derived_from_the_set_it_describes', 'test_the_held_out_caveat_carries_the_seed_effect_with_both_of_its_clauses']
+  5b caveat keeps only the 'not significant' clause
+      -> RED (good)   1 failed, 1 warning in 0.53s
+      asked for: ['test_the_held_out_caveat_carries_the_seed_effect_with_both_of_its_clauses']
+  6  a seed figure mistyped (5 pass-to-fail -> 4)
+      -> RED (good)   1 failed, 1 warning in 0.48s
+      asked for: ['test_the_published_seed_figures_are_what_the_committed_arms_say']
+  7  the held-out set left out of `unmeasured`
+      -> RED (good)   1 failed, 1 warning in 0.57s
+      asked for: ['test_latest_json_lists_the_held_out_benchmark_as_unmeasured']
+  9  VALIDATION.md back to clustering-only disclosure
+      -> RED (good)   1 failed, 3 passed, 1 warning in 0.81s
+      asked for: ['test_validation_md_discloses_the_selection_caveat_too']
+  8  the lab page back to clustering-only disclosure
+      -> RED (good)   1 failed, 4 passed, 1 warning in 0.58s
+      asked for: ['test_the_lab_page_discloses_that_the_published_19_are_the_tuning_set']
+  10 a committed held-out run no longer trips the stale-entry guard
+      -> RED (good)   1 failed, 1 warning in 0.57s
+      asked for: ['test_a_held_out_result_in_the_tree_cannot_sit_beside_an_unmeasured_entry']
+  11 a dict-shaped run summary read as no arms at all
+      -> RED (good)   1 failed, 1 warning in 0.88s
+      asked for: ['test_a_run_summary_is_read_in_both_of_the_shapes_the_record_uses']
+
+after restoring everything: green again
+['20 passed, 1 warning in 1.84s']
+
+mutations that did not go red: none
