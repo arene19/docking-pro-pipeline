@@ -677,9 +677,11 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
         except HTTPException as exc:
             export_reason = str(exc.detail)
         station_zip = tm.is_feature_enabled(Feature.REST_API)
+        # Must agree with the gate on POST /stations/import-zip below, or the
+        # UI offers a button the server then refuses.
         may_import = station_zip and (
-            not api_rbac_active()
-            or caller is None
+            caller is None
+            or not (api_rbac_active() or getattr(caller, "rbac_enforced", False))
             or has_permission(caller.role, Permission.MANAGE_USERS)
         )
         return {
@@ -2400,7 +2402,12 @@ def register_results_export_routes(router: APIRouter, *, auth_fn) -> None:
     ):
         caller = auth_fn(x_api_key)
         # Restore is available on Pro+ so a professor can recover a project ZIP.
-        if api_rbac_active() and caller is not None:
+        # ``rbac_enforced`` is what survives a downgrade or lapse (#140/#160);
+        # ``api_rbac_active()`` alone follows the tier and would wave a resolved
+        # per-user caller through once Enterprise is gone.
+        if caller is not None and (
+            api_rbac_active() or getattr(caller, "rbac_enforced", False)
+        ):
             if not has_permission(caller.role, Permission.MANAGE_USERS):
                 raise HTTPException(
                     status_code=403,
