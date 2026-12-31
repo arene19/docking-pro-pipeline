@@ -296,14 +296,15 @@ EOF
   if [[ -f THIRD_PARTY_NOTICES.txt ]]; then
     cp THIRD_PARTY_NOTICES.txt "${release_dir}/"
   fi
-  # Pack entry point (customer-facing), one per tier. Both BETA_SUPPORT.md and the
-  # build's closing note tell the customer to open pack-root START_HERE.md, so a
-  # tier that ships neither file sends them to a file that is not there --
-  # Academic did, through the whole 2026-12-30 first-hour walk. Enterprise still
-  # ships no START_HERE.md: the closing note below is gated on the file, so it
-  # stays quiet for that tier, and BETA_SUPPORT.md now names CUSTOMER_INSTALL.md
-  # beside it, which every pack has. Give Enterprise its own entry point here
-  # rather than copying Pro's, which is titled and badged for Pro.
+  # Pack entry point (customer-facing), one per tier. The build's closing note
+  # tells the customer to open pack-root START_HERE.md, so a tier that ships no
+  # such file sends them to a file that is not there -- Academic did, through the
+  # whole 2026-12-30 first-hour walk. (BETA_SUPPORT.md said the same and no longer
+  # ships at all; see the docs=() note below.) Enterprise still ships no
+  # START_HERE.md: the closing note is gated on the file, so it stays quiet for
+  # that tier, and CUSTOMER_INSTALL.md -- which every pack has -- is what the
+  # shipped pages name instead. Give Enterprise its own entry point here rather
+  # than copying Pro's, which is titled and badged for Pro.
   if [[ "${tier}" == "pro" && -f docs/START_HERE_PRO.md ]]; then
     cp docs/START_HERE_PRO.md "${release_dir}/START_HERE.md"
   elif [[ "${tier}" == "academic" && -f docs/START_HERE_ACADEMIC.md ]]; then
@@ -395,12 +396,32 @@ EOF
   # Tier-scoped docs: Academic stays teaching/install-focused; Pro adds API /
   # science packs; Enterprise adds IT/compliance. Avoid shipping SSO/ELN/IQOQ
   # into Academic/Pro bundles where those features are locked.
+  #
+  # Two rules govern this list, both checked by scripts/assert-customer-pack.sh:
+  #
+  #   1. A page here may not link, or name as a pack path, a file the pack does
+  #      not hold. That is why BETA_SUPPORT.md is NOT here: it is the vendor's
+  #      rollout and triage playbook (which labs to ship to, in what order, what
+  #      to ask a customer for), it linked four vendor-only pages including
+  #      VENDOR_LICENSE_KEYS.md, and its own closing line tells the reader not
+  #      to ship a vendor doc in a customer pack. Its customer-facing half --
+  #      support address, SLA, diagnostics bundle -- is already in pack-root
+  #      CUSTOMER_INSTALL.md under "Support", which every tier ships.
+  #      docs/VENDOR_RELEASE.md holds the release checklist and the build-mode
+  #      section that used to ship inside UPDATES.md and DUAL_TRACK.md.
+  #
+  #   2. A page a shipped page tells the reader to read must itself ship. That
+  #      is why VALIDATION.md IS here: VALIDATION_CHECKLIST.md sends a reader
+  #      asking whether to trust a score to it for "measured redocking accuracy
+  #      ... and the command that reproduces it", and SCIENTIFIC_LIMITATIONS.md
+  #      says to read its per-target numbers "before quoting an enrichment
+  #      figure for this app". Both shipped; it did not.
   local docs=(
-    BETA_SUPPORT.md
     DUAL_TRACK.md
     CLI_QUICKSTART.md
     UPDATES.md
     SCIENTIFIC_LIMITATIONS.md
+    VALIDATION.md
     VALIDATION_CHECKLIST.md
     TIER_COMPARISON.md
   )

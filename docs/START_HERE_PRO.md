@@ -31,7 +31,7 @@ yourself and double-click `open.bat` again.
    in the GPU edition, or **Vina + PLIP** in the standard edition, so ranking
    plots and contact figures generate automatically when docking finishes. Academic stays on a fast Vina + CSV path.
 3. On an issue, use sidebar **Download diagnostics** and email
-   **arene.docking.support@gmail.com** (see `docs/BETA_SUPPORT.md`).
+   **arene.docking.support@gmail.com** (see **Support** in pack-root `CUSTOMER_INSTALL.md`).
 
 ## Your proteins, ligands, and results stay on this PC
 
@@ -84,4 +84,4 @@ new pack's `.env` over the working one: that replaces
 
 - Full install: `CUSTOMER_INSTALL.md`
 - Upgrades / rollback: `RELEASE_NOTES.txt` and `docs/UPDATES.md`
-- Support: `docs/BETA_SUPPORT.md`
+- Support: **Support** in pack-root `CUSTOMER_INSTALL.md`

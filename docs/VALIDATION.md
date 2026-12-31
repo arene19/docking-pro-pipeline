@@ -13,13 +13,17 @@ for what docking fundamentally cannot tell you, see
 > (see [Release gates](#release-gates-what-ci-will-not-let-you-lose)). What is
 > still unmeasured is listed under [Not yet measured](#not-yet-measured).
 >
+> **Paths below that are not pages of this pack** — `docs/validation/`,
+> `docs/decisions/`, `src/` and `scripts/` — name files in the vendor's
+> repository, not files in your install. Ask the vendor for any of them.
+>
 > **The machine-readable form of the docking-power, screening-power,
 > reproducibility, screening-wall-clock and Vinardo/consensus results is**
-> [`docs/validation/latest.json`](validation/latest.json) (keys `docking_power`,
+> `docs/validation/latest.json` (keys `docking_power`,
 > `screening_power`, `reproducibility`, `screening_wall_clock`,
 > `vinardo_consensus`) — cite that from a benchmark pack or a script rather than
 > parsing this Markdown. The first four are derived by
-> [`scripts/publish_validation_results.py`](../scripts/publish_validation_results.py)
+> `scripts/publish_validation_results.py`
 > from the results files committed under `docs/validation/`. **`vinardo_consensus`
 > is not derived:** that probe's raw output was never committed, so its figures
 > are transcribed from
@@ -92,7 +96,7 @@ The complexes, in full:
 ```
 
 Set definition and provenance:
-[`src/docking_pro/validation/benchmark_sets/casf2013_core_subset20.json`](../src/docking_pro/validation/benchmark_sets/casf2013_core_subset20.json).
+`src/docking_pro/validation/benchmark_sets/casf2013_core_subset20.json`.
 The PDB ids were taken from the public mirror of the v2013 core set listed in
 that file's `source_url`, not from memory; one complex was kept per
 near-duplicate cluster (e.g. 1F8B/1F8C/1F8D). That removes near-identical
@@ -156,7 +160,7 @@ not run CASF-2016.** Do not cite a CASF-2016 number for this app.
 
 `pdb_ccd_screen_v1`: three targets, 60 actives and 1,356 property-matched
 decoys — 1,416 dockings. Set file and full provenance:
-[`src/docking_pro/validation/benchmark_sets/pdb_ccd_screen_v1.json`](../src/docking_pro/validation/benchmark_sets/pdb_ccd_screen_v1.json).
+`src/docking_pro/validation/benchmark_sets/pdb_ccd_screen_v1.json`.
 Rebuild it with `python scripts/build_screening_set.py`.
 
 | Target | Protein | Receptor | Box ligand | Res. | Actives | Decoys | Prep |
@@ -322,11 +326,11 @@ than a whole target.
 
 Command: `./scripts/run-validation-benchmark.sh --engines vina`, in a clean
 workspace. The complete records behind every number on this page — settings,
-environment, and one row per attempt — are committed alongside it in
-[`docs/validation/2026-12-30/`](validation/2026-12-30):
+environment, and one row per attempt — are committed in the vendor's repository under
+`docs/validation/2026-12-30/`:
 `default_results.json` and `default_repeat_results.json` (the reproducibility
 re-run), each with a `.csv` and a `summary.md`. The superseded 2026-12-06
-bundle is kept in [`docs/validation/2026-12-06/`](validation/2026-12-06) and
+bundle is kept in `docs/validation/2026-12-06/` and
 still includes `keep_ions_results.json`, which has **not** been re-measured.
 A fresh run of the script writes the same files to
 `workspaces/_validation_benchmark/benchmark/<set>/`.
@@ -445,7 +449,7 @@ the bar a published number has to clear, and it took a fix to reach — see
 
 **What this establishes, and what it does not.** It is a statement about that pair
 of runs, and it is what the `reproducibility` block in
-[`latest.json`](validation/latest.json) is derived from. Reproducibility across
+`latest.json` is derived from. Reproducibility across
 machines, loads and configurations has **not** been established, and this page does
 not claim it. An earlier version of this section was headed "These numbers
 reproduce exactly", which said more than one pair of runs supports.
@@ -474,7 +478,7 @@ selects GNINA as the scoring engine gets a failed run, not a Vina fallback.
 
 **Resolution (2026-12-06):** GNINA cannot run on CPU without NVIDIA's CUDA and
 cuDNN libraries, and NVIDIA licenses those only for systems with NVIDIA GPUs
-(`docs/decisions/GNINA_CPU_AND_ADFR.md`). GNINA is therefore a GPU-edition
+(recorded in the GNINA CPU/ADFR decision note in the vendor's repository). GNINA is therefore a GPU-edition
 feature: the CPU image no longer ships the binary, the app hides GNINA and
 defaults to Vina on the CPU edition, and a run that asks for GNINA there is
 rejected at validation with a clear message. A GNINA accuracy number needs a
@@ -687,9 +691,10 @@ a published number always comes from a cleared workspace.
 
 Command: `./scripts/run-validation-benchmark.sh --screening`, in a clean
 workspace. Complete records in
-[`docs/validation/2026-12-26/`](validation/2026-12-26):
+`docs/validation/2026-12-26/`:
 `screening_results.json`, `screening_results.csv`, `screening_summary.md`.
-Machine-readable: [`docs/validation/latest.json`](validation/latest.json).
+Machine-readable: `docs/validation/latest.json`, in the vendor's repository
+rather than this pack.
 Environment: Vina 1.2.7, Meeko 0.7.1, RDKit 2025.09.6, Open Babel 3.2.1,
 Python 3.11.18, Linux x86_64 (WSL2), CPU only. 1 416 compounds across 3
 targets, 23.9 hours of VM-active time.
@@ -826,7 +831,7 @@ Measured for this document, on a quiet machine, to replace the null performance
 floor the screening run above could not support. **These figures are from a
 separate run and are not the 2026-12-26 run's**; nothing above has been changed.
 Reasoning in
-[`docs/decisions/SCREENING_TIMING_BASELINE.md`](decisions/SCREENING_TIMING_BASELINE.md).
+the screening-timing baseline decision note in the vendor's repository.
 
 Protocol, identical on every repeat:
 
@@ -959,7 +964,7 @@ An earlier version of this page implied they were. Consensus is off by default
 and every exported column is filled on every row, so exporting them would ship
 five permanently-empty columns to nearly every run; the reasoning, and what would
 earn them a surface, is in
-[decisions/DERIVED_COLUMN_SURFACES.md](decisions/DERIVED_COLUMN_SURFACES.md).
+the derived-column-surfaces decision note in the vendor's repository.
 
 ### What this does and does not license
 
@@ -983,7 +988,7 @@ Every figure on this page is now backed by a gate that fails a build when the
 measurement moves.
 
 Floors live in
-[`src/docking_pro/validation/release_floors.json`](../src/docking_pro/validation/release_floors.json),
+`src/docking_pro/validation/release_floors.json`,
 **not inline in CI YAML**, so loosening one is a reviewable diff with a stated
 reason and a date. Each entry records why it has the value it has. A floor
 left `null` is reported by the gate as *skipped*, never as passed — an
@@ -1085,7 +1090,7 @@ exit. A gate nobody has seen fail is not a gate.
 >
 > This does **not** turn `scripts/merge-check.sh` red. `check_release_gates.py`
 > takes a run's own results as input rather than reading
-> [`latest.json`](validation/latest.json), and the suite's release-gate tests
+> `latest.json`, and the suite's release-gate tests
 > exercise the gate's *logic* against synthetic payloads. The failure appears
 > only when someone runs the gate against a real full-set benchmark.
 >

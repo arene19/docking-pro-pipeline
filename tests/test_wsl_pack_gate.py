@@ -258,6 +258,12 @@ def _pack(tmp_path: Path, *, image_tar: bool = True, notices: bool = True,
     pack.mkdir()
     make_rootfs(pack / rootfs_name)
     (pack / "VERSION").write_text(f"{VERSION}\n", encoding="utf-8")
+    # Every pack, WSL included, gets CUSTOMER_INSTALL.md
+    # (scripts/update-customer.sh copies it unconditionally), so a fixture
+    # without it models no real pack -- and the gate's reference check
+    # refuses a pack holding no page at all rather than pass it vacuously.
+    (pack / "CUSTOMER_INSTALL.md").write_text(
+        "# Install\n\nSee `VERSION` for the build.\n", encoding="utf-8")
     if notices:
         (pack / "THIRD_PARTY_NOTICES.txt").write_text("notices\n", encoding="utf-8")
     if image_tar:

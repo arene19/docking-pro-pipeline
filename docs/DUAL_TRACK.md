@@ -30,7 +30,7 @@ The desktop app (Windows/Linux) starts Docker, waits for API health, and opens a
 
 - Base URL: `http://localhost:8000`
 - OpenAPI docs: `http://localhost:8000/docs` (when stack is running)
-- Quick start: [API_QUICKSTART.md](API_QUICKSTART.md)
+- Quick start: the **API quick start** page, included with the Pro and Enterprise packs
 
 Requires `DOCKING_PRO_TIER=pro` (or Enterprise). Optional `X-API-Key` header when configured.
 
@@ -66,27 +66,6 @@ Air-gapped labs: load image tar once; all UI and API traffic stays on `localhost
 **Diagnostics:** use **Download diagnostics** in the React app sidebar (desktop or browser at `/app`) and email the file to support.
 
 **Upgrades:** [UPDATES.md](UPDATES.md) — typically a new image tar only; desktop `.exe` rarely changes.
-
----
-
-## For maintainers: build-time vs runtime production distinction
-
-There are two independent signals that decide whether an image enforces production licensing (`is_production_deploy()` in [license_manager.py](../src/docking_pro/licensing/license_manager.py)):
-
-1. **Build-time image marker (authoritative for shipped images).** [scripts/publish-image.sh](../scripts/publish-image.sh) is the *only* place that builds with `--build-arg DOCKING_PRO_BUILD_MODE=customer`. The [Dockerfile](../Dockerfile) / [Dockerfile.gpu](../Dockerfile.gpu) bake that value into `/app/.docking_pro_build_mode` as an image layer. Once baked, this cannot be changed by editing files on the customer's disk (`docker-compose.customer.yml`, `.env`) — only by rebuilding the image.
-2. **Runtime env vars (dev/CI only).** `DOCKING_PRO_DEPLOY=customer` and `DOCKING_PRO_USE_PREBUILT=true` are ordinary environment variables read at process start. They exist so local dev workflows and CI's tier test matrix can opt into production-style license enforcement *without* rebuilding an image, and they remain honored for that purpose.
-
-`is_production_deploy()` returns `True` if **either** signal is present. This matters because `docker-compose.customer.yml` — which every customer has local read/write access to on disk — previously carried the *only* copy of `DOCKING_PRO_DEPLOY=customer`; a customer deleting that one line (or the whole file) could self-grant Pro/Enterprise tier via `DOCKING_PRO_TIER=enterprise` alone, with no license key (H-06). Any image built via `scripts/publish-image.sh` now enforces production licensing regardless of what the customer does to their compose file or `.env`, because the marker travels with the image, not the disk config.
-
-**Do not** pass `DOCKING_PRO_BUILD_MODE=customer` anywhere except `scripts/publish-image.sh` — not in `docker-compose.yml`, not in CI, not in `switch-tier.sh`. Doing so would force production license enforcement onto dev/test builds and break the existing honor-system tier-switching workflow they rely on.
-
-To verify a shipped image has the marker baked in:
-
-```bash
-docker run --rm <image> cat /app/.docking_pro_build_mode   # must print "customer"
-```
-
----
 
 ## What stays the same
 

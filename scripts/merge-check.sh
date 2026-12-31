@@ -304,7 +304,10 @@ fi
 # it, so the commit named at the start may not be the one the steps ended on. Compare HEAD
 # only (no fetch, no dirty compare: untracked files appear during a gate run on their own).
 if [ "$HEAD_KNOWN" = 1 ]; then
-  END_HEAD="$(git --no-optional-locks -C "$REPO" rev-parse HEAD 2>/dev/null)"
+  # `cd`, never `git -C "$REPO"`: $REPO is the MSYS form (/c/...), which a native git.exe cannot
+  # open once MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' are exported (CLAUDE.md has Git Bash do
+  # that for `docker exec`). With -C, every real PASS there read "now UNREADABLE" and failed.
+  END_HEAD="$(cd "$REPO" 2>/dev/null && git --no-optional-locks rev-parse HEAD 2>/dev/null)"
   case "$END_HEAD" in
     "$T_HEAD"*) ;;
     *) NOW_HEAD="${END_HEAD:0:12}"; [ -n "$NOW_HEAD" ] || NOW_HEAD=UNREADABLE
