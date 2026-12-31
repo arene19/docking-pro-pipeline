@@ -17,7 +17,7 @@ IT, or lab manager) — not a developer reference. It covers:
 6. Troubleshooting
 
 **Shared-lab sell / quote path (one page):** see
-[`ENTERPRISE_SHARED_LAB_CHECKLIST.md`](ENTERPRISE_SHARED_LAB_CHECKLIST.md) —
+the Enterprise shared-lab checklist in the vendor's repository —
 SSO on, IdP redirects, thin-client HTTPS, per-user API keys, audit HMAC
 non-claims, and smoke matrix pointers.
 
@@ -249,7 +249,7 @@ The desktop app (**Windows + Linux**; packs ship those binaries only) supports
 Enterprise SSO via a **system-browser OAuth** flow that avoids all
 embedded-WebView restrictions (Google, Okta, and Azure AD all block sign-in
 attempts from embedded WebViews as a phishing defense). See
-`docs/adr/ADR-001-desktop-sso.md` for the full architecture decision.
+the desktop-SSO architecture decision record in the vendor's repository for the full architecture decision.
 
 **Mac:** there is no native desktop binary / `.dmg` in this release. On Mac use
 Docker Desktop + `./start.sh`, then open **http://127.0.0.1:8000/app** in a

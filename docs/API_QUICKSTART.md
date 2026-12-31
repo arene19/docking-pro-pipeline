@@ -288,7 +288,7 @@ curl -s -X POST http://localhost:8000/jobs \
 
 Jobs record `submitted_by_email` alongside `submitted_api_key` for audit attribution.
 
-See `docs/SSO_SETUP.md` for SSO configuration and `docs/TIER_COMPARISON.md` for the full feature matrix.
+The SSO configuration guide is included with the Enterprise pack; see it and `docs/TIER_COMPARISON.md` for the full feature matrix.
 
 ---
 
