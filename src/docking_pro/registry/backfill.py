@@ -13,6 +13,16 @@ Even without the checkpoint the result would be identical — observations are
 keyed on ``(compound, run, target, ligand name)`` and upserted — so an
 interrupted backfill can simply be run again.
 
+Where the SMILES come from
+--------------------------
+A normal run's ``<target>_screening_results.csv`` has ``ligand_name, target_name,
+best_affinity, ...`` and **no SMILES column**, so reading the CSV alone indexed nothing
+and said nothing (tier test 2.23). The structure a ligand was docked as is in the run's
+own ``config_snapshot.yaml`` (``ligands: <name>: {smiles: ...}``), written when the run
+folder was created and kept through retention purges. A CSV that does carry a SMILES
+column still wins; the snapshot fills in the rows that have none. A row with no SMILES
+in either place is counted and reported, never dropped without a word.
+
 Nothing here writes to a run folder, and nothing in a run folder is changed:
 the backfill only reads.
 """
@@ -25,6 +35,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+import yaml
+
 from docking_pro.db.workspace_db import station_registry_connection
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import station_root, validate_station_id
@@ -34,6 +46,10 @@ from docking_pro.registry.store import record_observation, set_meta
 logger = get_logger(__name__)
 
 _CHECKPOINT_PREFIX = "backfill:run:"
+# Bump when a run would index differently from what its checkpoint recorded. v2: the
+# SMILES also come from config_snapshot.yaml. A run indexed before that (0 compounds, but
+# checkpointed as "up to date") has no version in its checkpoint, so it is read again.
+_CHECKPOINT_VERSION = 2
 
 
 @dataclass
@@ -45,6 +61,7 @@ class BackfillReport:
     compounds_registered: int = 0
     observations: int = 0
     unparseable: int = 0
+    rows_without_smiles: int = 0
     problems: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -56,6 +73,7 @@ class BackfillReport:
             "compounds_registered": self.compounds_registered,
             "observations": self.observations,
             "unparseable": self.unparseable,
+            "rows_without_smiles": self.rows_without_smiles,
             "problems": self.problems[:50],
         }
 
@@ -73,6 +91,25 @@ def _screening_csvs(run_dir: Path) -> list[Path]:
     from docking_pro.integrations.eln.payload import _collect_csvs
 
     return _collect_csvs([run_dir / "docked_poses", run_dir])
+
+
+def _snapshot_smiles(run_dir: Path) -> dict[str, str]:
+    """``ligand name -> SMILES`` from the run's ``config_snapshot.yaml`` (empty if unreadable)."""
+    path = run_dir / "config_snapshot.yaml"
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        if path.exists():
+            logger.warning("Could not read %s for the compound registry: %s", path, exc)
+        return {}
+    ligands = data.get("ligands") if isinstance(data, dict) else None
+    out: dict[str, str] = {}
+    if isinstance(ligands, dict):
+        for name, info in ligands.items():
+            raw = info.get("smiles") if isinstance(info, dict) else info
+            if isinstance(raw, str) and raw.strip():
+                out[str(name).strip()] = raw.strip()
+    return out
 
 
 def _fingerprint(paths: list[Path]) -> str:
@@ -163,7 +200,10 @@ def backfill_station(
                 previous = json.loads(str(row["value"]))
             except (TypeError, ValueError):
                 previous = {}
-            if previous.get("fingerprint") == fingerprint:
+            if (
+                previous.get("fingerprint") == fingerprint
+                and previous.get("version") == _CHECKPOINT_VERSION
+            ):
                 report.runs_skipped += 1
                 continue
 
@@ -172,14 +212,20 @@ def backfill_station(
 
         seen_keys: set[str] = set()
         observations = 0
+        without_smiles = 0
+        snapshot_smiles = _snapshot_smiles(run_dir)
         with station_registry_connection(station_id) as conn:
             for csv_path in csvs:
                 for raw_row in _read_csv_rows(csv_path):
                     ligand = _row_to_ligand(raw_row, redact_smiles=False)
-                    if ligand is None or not ligand.smiles:
+                    if ligand is None:
+                        continue
+                    smiles = ligand.smiles or snapshot_smiles.get(ligand.ligand_name)
+                    if not smiles:
+                        without_smiles += 1
                         continue
                     try:
-                        identity = compound_identity(ligand.smiles)
+                        identity = compound_identity(smiles)
                     except CompoundIdentityError as exc:
                         report.unparseable += 1
                         if len(report.problems) < 50:
@@ -204,10 +250,24 @@ def backfill_station(
         report.runs_indexed += 1
         report.observations += observations
         report.compounds_registered += len(seen_keys)
+        if without_smiles:
+            report.rows_without_smiles += without_smiles
+            if len(report.problems) < 50:
+                report.problems.append(
+                    f"{run_id}: {without_smiles} result row(s) have no SMILES, in the results CSV "
+                    "or in the run's config snapshot, so they are not in the registry"
+                )
         set_meta(
             station_id,
             checkpoint_key,
-            json.dumps({"fingerprint": fingerprint, "observations": observations}, sort_keys=True),
+            json.dumps(
+                {
+                    "fingerprint": fingerprint,
+                    "observations": observations,
+                    "version": _CHECKPOINT_VERSION,
+                },
+                sort_keys=True,
+            ),
         )
 
     _mirror_backfilled_to_team_index(station_id, mirrored)
