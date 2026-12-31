@@ -1,4 +1,16 @@
-"""Covalent tethered docking via AutoDock Vina flexres protocol."""
+"""Covalent tethered docking via AutoDock Vina flexres protocol.
+
+THE PROTOCOL IN THIS MODULE DOES NOT REACH A POSE. ``_dock_covalent_conjugate_impl``
+gives Vina the Meeko conjugate as the only flexible layer and no ligand, and
+vina==1.2.7 refuses every entry point that could produce a number in that state:
+``dock()``, ``optimize()``, ``score()`` and ``randomize()`` all raise "Ligand(s)
+was(ere) not initialized", and ``energies()`` returns ``[]``, so the row comes back
+``success=False, best_affinity=inf``. Meeko documents this tethered protocol for
+AutoDock-GPU with an empty ligand file, which is not an engine this image carries.
+Measurements, the other two defects in this path, and the four candidate protocols
+are in ``docs/reviews/COVALENT-VINA-PROTOCOL-2027-01-01.md``; which one to adopt is
+the owner's decision, so nothing here has been changed to guess at it.
+"""
 
 from __future__ import annotations
 
@@ -243,7 +255,12 @@ def _dock_covalent_conjugate_impl(
     energy_range: float = 3.0,
     n_cpu: int | None = None,
 ) -> DockingResult:
-    """Run the Vina flexres search for one verified conjugate, in this process."""
+    """Run the Vina flexres search for one verified conjugate, in this process.
+
+    No ligand is set, which is what the module docstring warns about: real Vina
+    refuses the search and this returns ``success=False`` with the refusal as
+    ``error``. Kept as it is until the protocol is decided.
+    """
     start_time = time.time()
     result = DockingResult(
         ligand_name=ligand_name,
