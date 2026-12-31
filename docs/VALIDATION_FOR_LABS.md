@@ -35,8 +35,10 @@ disagrees with those files, the files are right; please tell us.
    19 independent tests, which they are not quite. **These 19 are also the
    complexes the pose settings were tuned on, so read the figure as the
    optimistic end**; a 58-complex held-out set exists, has influenced nothing,
-   and has been measured once, on 2026-12-30 — no figure from it is published
-   here yet, and when one is it will carry its own framing, not this one's. On
+   and was measured once, on 2026-12-30: **34 of 58 — 58.6 %, exact
+   Clopper-Pearson 95 % interval 44.9–71.4 %**, over all 58 complexes. That is
+   the figure to quote for proteins this software was not shaped around, and it
+   carries its own framing, not this one's. On
    the tuning half, changing only the random seed
    moved the same figure by 14.3 points. Two runs of the
    set on 2026-12-30 agreed to three decimal places; whether that holds across
@@ -557,12 +559,6 @@ evaluated is reported as *skipped*, never as *passed*.
 Do not quote any of these for this product. Each is listed in
 [VALIDATION.md, Not yet measured](VALIDATION.md#not-yet-measured).
 
-- **Pose accuracy on proteins the software was not tuned on.** The 58 held-out
-  complexes of `casf2013_pose_v1` — one per protein system, chosen before any
-  result on the set was looked at — were measured once on 2026-12-30, and that
-  result is not published here (section 1). Every pose figure on this page was
-  measured on the tuning half. This stays the single most important thing on
-  this list until the held-out figure is published on it.
 - **GNINA accuracy**, in pose or screening terms. GNINA is a deep-learning
   rescoring engine (McNutt et al., 2021). It runs only on the GPU edition, and
   no benchmark has been run with it.
