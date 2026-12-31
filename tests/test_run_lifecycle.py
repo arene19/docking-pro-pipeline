@@ -998,3 +998,29 @@ def test_the_two_reasons_for_no_rmsd_do_not_look_the_same(station) -> None:
     measured, summary = _run_with_rmsd(station, rmsd_value=1.25, pose_parsed=True)
     assert not [w for w in measured if w.startswith(rv.RMSD_NOT_COMPUTED_PREFIX)], measured
     assert "RMSD: 1.25" in summary, summary
+
+
+def test_the_reason_reaches_the_lines_the_screens_render(station) -> None:
+    """The manifest is not a screen: assert the list the Run/Results pages show.
+
+    ``RunNotesPanel`` renders ``caveat_lines`` and falls back to ``warnings``
+    only when that list is empty, so a warning on the manifest is not by itself
+    evidence that anybody sees it. ``build_run_caveats`` reads the manifest the
+    run actually wrote and ``run_caveats_lines`` builds the list the panel, the
+    PDF and the CSV comment block all take their text from.
+    """
+    from docking_pro.export.report_export import build_run_caveats, run_caveats_lines
+    from docking_pro.pipeline import rmsd_verdict as rv
+
+    warnings, _ = _run_with_rmsd(station, rmsd_value=None, pose_parsed=False)
+    assert warnings, "precondition: the run recorded no warnings at all"
+
+    run_id = rel("runs", "_latest_run_id").read_text(encoding="utf-8").strip()
+    lines = run_caveats_lines(build_run_caveats(run_id))
+    stated = [line for line in lines if rv.RMSD_NOT_COMPUTED_PREFIX in line]
+    assert stated, (
+        "the reason is on the manifest but not in the lines the screens render: "
+        f"{lines}"
+    )
+    assert rv.POSE_UNREADABLE_REASON in stated[0], stated
+    assert "lig_one_ref" in stated[0], stated
