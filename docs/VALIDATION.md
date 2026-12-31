@@ -108,11 +108,13 @@ looked at
 (`src/docking_pro/validation/benchmark_sets/casf2013_pose_v1_split.json`):
 every protein system containing one of the 19 went wholly to the 36-complex
 **tuning** half, and the remaining **58 complexes, one per protein system, are
-held out**. That set is in `latest.json`'s `unmeasured` list: it was measured
-once, on 2026-12-30, on a branch that has not merged, and until that result is
-published no figure this product publishes was measured on proteins the code was
-not shaped around. It is measured once and no more — a held-out set measured
-twice is a tuning set.
+held out**. Those 58 were measured once, on 2026-12-30, and the result **is**
+published: **34 of 58 within 2.0 Å — 58.6 %, exact Clopper-Pearson 95 % interval
+44.9–71.4 %**. The denominator is the whole set of 58: five complexes could not
+be evaluated and count against the figure, which is the conservative reading. It
+is in `latest.json` under `held_out_pose_accuracy`, with the per-complex table
+and the full protocol in `docs/validation/2026-12-30-heldout-58/`. It is measured
+once and no more — a held-out set measured twice is a tuning set.
 
 **And the interval is not the run-to-run spread.** On the tuning half, changing
 only the random seed moved `vina_top` from 48.6 % to 34.3 % — 14.3 points —

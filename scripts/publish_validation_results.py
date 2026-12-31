@@ -79,30 +79,6 @@ UNMEASURED: list[dict[str, str]] = [
         "how_to_measure": "Needs a cross-docking set file; none ships.",
     },
     {
-        "what": (
-            "Pose accuracy on the held-out 58 of casf2013_pose_v1 "
-            "(the complexes that influenced no tuning decision)"
-        ),
-        "why": (
-            "Measured on 2026-12-30, on a branch that has not merged, so no "
-            "figure from it is published here and this entry stands until one "
-            "is. Every pose-accuracy figure this product publishes today was "
-            "measured on complexes the code was tuned "
-            "against: the 19 behind the headline rate are all in the TUNING half "
-            "of casf2013_pose_v1_split.json, and that split's own rule puts every "
-            "protein system containing one of them wholly on the tuning side. The "
-            "held-out 58 is the set that answers how the product does on proteins "
-            "it was not shaped around, and it is measured exactly once: a "
-            "held-out set measured twice is a tuning set."
-        ),
-        "how_to_measure": (
-            "Measured already. What is left is publication: when the held-out "
-            "result lands on main, re-run this script and the figure goes out "
-            "through this path with its framing derived from the set. Do not "
-            "re-run the benchmark to publish it."
-        ),
-    },
-    {
         "what": "Pocket-detection accuracy",
         "why": (
             "Not measured. Every run that places the box on an fpocket/p2rank "
@@ -538,6 +514,101 @@ def _results_dir(path: Path) -> str:
         return str(path.parent).replace("\\", "/") + "/"
 
 
+def _held_out_pose_accuracy_block() -> dict[str, Any] | None:
+    """Pose accuracy on complexes that influenced no tuning decision.
+
+    Discovered from the tree, not from a flag, and from the same files that
+    ``tests/test_validation_figures_and_caveats.py`` globs, so the published
+    record and the guard policing it cannot disagree about whether a held-out
+    result exists. Behind a flag, a ``--latest-only`` rebuild that forgot it
+    would drop this block in silence while the guard stayed green -- and the
+    guard only fires on the opposite mistake.
+
+    The headline denominator is the SET SIZE, never ``n_evaluated``: a sentence
+    reading "X % on the held-out 58" is a claim about 58, and an unevaluated
+    complex counts against it. The seal from ``casf2013_pose_v1_split.json``
+    goes out beside the figure, because the figure's whole value is that the
+    set was measured once and cannot honestly be measured again.
+    """
+    split_path = (
+        REPO_ROOT / "src" / "docking_pro" / "validation" / "benchmark_sets"
+        / "casf2013_pose_v1_split.json"
+    )
+    seal = ""
+    if split_path.is_file():
+        try:
+            seal = _load(split_path).get("held_out_status") or ""
+        except (OSError, ValueError):
+            seal = ""
+
+    for path in sorted(DOCS_VALIDATION.glob("*/summary.json")):
+        try:
+            payload = _load(path)
+        except (OSError, ValueError):
+            continue
+        # A run summary is a LIST of arms for a lever sweep and a single OBJECT
+        # for a one-arm run. Both shapes are in the tree; a reader built for one
+        # reads the other as "no arms".
+        for rec in payload if isinstance(payload, list) else [payload]:
+            if not isinstance(rec, dict):
+                continue
+            if rec.get("subset") != "held_out" or not rec.get("complete"):
+                continue
+            # The product's shipped default, registered as the headline BEFORE
+            # the run. Never the best-scoring policy: choosing one after seeing
+            # the results is exactly what turns a held-out figure into a tuning
+            # figure, which would cost the set its only reason to exist.
+            row = (rec.get("policies") or {}).get("vina_top")
+            if not isinstance(row, dict):
+                continue
+            # This summary names its exclusion buckets `errors`/`no_ligand`;
+            # _rate_interval reads the redocking spellings. Same complexes.
+            row = dict(
+                row,
+                errored_complexes=row.get("errors"),
+                no_ligand_complexes=row.get("no_ligand"),
+            )
+            n_complexes = row.get("n_complexes")
+            folder = path.parent.name
+            stamp = re.match(r"(\d{4}-\d{2}-\d{2})", folder)
+            return {
+                "measured_on": stamp.group(1) if stamp else None,
+                "sealed_as": seal,
+                "set": rec.get("set"),
+                "subset": "held_out",
+                "arm": rec.get("arm"),
+                "selection_policy": (
+                    "vina_top -- the product's shipped default (the top-ranked "
+                    "Vina pose), registered as the headline before the run"
+                ),
+                "n_complexes": n_complexes,
+                "n_protein_systems": row.get("n_protein_systems"),
+                "success_criterion": (
+                    "top-ranked pose RMSD < 2.0 A vs. the crystal pose, "
+                    "symmetry-corrected"
+                ),
+                **_rate_interval(row, n_complexes=n_complexes),
+                "median_rmsd_angstrom": row.get("median_rmsd_angstrom"),
+                "best_rmsd_angstrom": row.get("best_rmsd_angstrom"),
+                "worst_rmsd_angstrom": row.get("worst_rmsd_angstrom"),
+                "governs_release_floors": False,
+                "notes": [
+                    "Measured once, on complexes in distinct protein systems, "
+                    "none of which influenced any tuning decision. It will not "
+                    "be measured again: a held-out set measured twice is a "
+                    "tuning set.",
+                    "This figure governs NEITHER release floor. Both floors in "
+                    "release_floors.json are measured on casf2013_core_subset20 "
+                    "-- a different, smaller set -- and both are currently unmet "
+                    "by a deliberate owner decision, not by this result.",
+                    "Every OTHER pose-accuracy figure this product publishes was "
+                    "measured on complexes the code was tuned against.",
+                ],
+                "results_dir": f"docs/validation/{folder}",
+            }
+    return None
+
+
 def _docking_power_block(path: Path, *, date: str, results_dir: str) -> dict[str, Any]:
     payload = _load(path)
     bset = payload.get("benchmark_set") or {}
@@ -813,6 +884,7 @@ def main(argv: list[str] | None = None) -> int:
         "reproducibility": None,
         "screening_wall_clock": None,
         "vinardo_consensus": _vinardo_consensus_block(),
+        "held_out_pose_accuracy": _held_out_pose_accuracy_block(),
         "unmeasured": UNMEASURED,
         "citation_rules": CITATION_RULES,
     }

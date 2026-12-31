@@ -32,6 +32,15 @@ policy in `PROTOCOL.md` before any number existed.
 one independent trial per complex, no protein counted twice. That property does **not**
 hold on the tuning half, where 36 complexes cover 13 systems.
 
+**Where this is published.** `docs/validation/latest.json`, under
+`held_out_pose_accuracy`, alongside the seal from `casf2013_pose_v1_split.json`; the prose
+copies are section 1 of `docs/VALIDATION_FOR_LABS.md` and the split section of
+`docs/VALIDATION.md`. The publisher discovers this directory from the tree rather than
+from a flag, so a later `--latest-only` rebuild cannot drop the block while the guard in
+`tests/test_validation_figures_and_caveats.py` stays green — the two read the same files.
+Before this run the held-out set sat in that file's `unmeasured` list; that entry is gone,
+because it is now measured and the figure above is what replaced it.
+
 ## Two denominators, and which one this publishes
 
 The arm file's own `success_rate_ci95_pct` field reads **49.8 – 76.9 %**, which is a
