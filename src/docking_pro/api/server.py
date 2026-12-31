@@ -21,7 +21,7 @@ import yaml
 
 from docking_pro.api.body_limit import BodyLimitMiddleware
 from docking_pro.api.auth import (
-    api_identity_enforced,
+    api_rbac_active,
     assert_api_caller_can_run,
     assert_job_readable,
     assert_station_access,
@@ -241,10 +241,7 @@ def _api_redact_enabled() -> bool:
         return False
     if raw in {"1", "true", "yes"}:
         return True
-    # Unset means "redact wherever per-user identity is enforced". That follows
-    # api_identity_enforced(), not the tier: a downgrade or lapse does not turn
-    # the install back into one where nobody is identified (#140/#160).
-    return api_identity_enforced()
+    return api_rbac_active()
 
 
 _ERROR_ABSOLUTE_PATH_RE = re.compile(
