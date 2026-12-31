@@ -1108,3 +1108,135 @@ def test_a_stale_pose_verdict_the_live_read_contradicts_is_reported_as_one(stati
     agreed, _ = _run_with_rmsd(station, rmsd_value=None, pose_parsed=False)
     assert [w for w in agreed if rv.POSE_UNREADABLE_REASON in w], agreed
     assert not [w for w in agreed if rv.POSE_VERDICT_DISAGREEMENT_REASON in w], agreed
+
+
+# Tetrodotoxin: the real SA scorer puts it at 7.14, over the 6.0 default, so
+# the real pre-dock filter skips it. Chosen by measuring candidates, not
+# guessed -- CCO beside it scores 1.98 and passes, so one run exercises both
+# sides of the gate.
+_HARD_TO_MAKE_SMILES = (
+    "OC[C@]12[C@@H](O)[C@H](O)[C@@]3(O)[C@@H](O)[C@H]4O[C@](O)(N=C(N)N4)"
+    "[C@@H]1[C@@H]3O2"
+)
+
+
+def _run_with_pre_dock_skip(station, *, skipped_name: str):
+    """Drive a run whose complex ligand the real pre-dock filter removes.
+
+    ``skipped_name`` decides whether that ligand is a reference ligand, since
+    the orchestrator treats a ``_ref`` suffix as one. Nothing about the filter
+    is patched: the gate, its 6.0 threshold and its message are the product's.
+    """
+    station_id, tmp_path = station
+    config_path = _seed_run_station(
+        station_id,
+        tmp_path,
+        receptors=(
+            "receptors:\n  TargetA:\n    active: true\n    pdb_id: '6WV3'\n    chain: A\n"
+            "    native_ligand_resname: LIG\n    native_ligand_chain: B\n"
+            "    native_ligand_resnum: 501\n"
+        ),
+        ligands=(
+            "ligands:\n  lig_one:\n    active: true\n    smiles: CCO\n"
+            f"  {skipped_name}:\n    active: true\n    smiles: {_HARD_TO_MAKE_SMILES}\n"
+        ),
+    )
+    root = tmp_path / "workspaces" / station_id
+    pose = root / "results" / "docked_poses" / "TargetA" / "lig_one_docked.pdbqt"
+    pose.parent.mkdir(parents=True, exist_ok=True)
+    pose.write_text("REMARK pose\n", encoding="utf-8")
+    screening = pd.DataFrame(
+        [{"ligand_name": "lig_one", "best_affinity": -8.0, "docked_pdbqt": str(pose)}]
+    )
+
+    with patch(
+        "docking_pro.pipeline.orchestrator.virtual_screening", return_value=screening.copy()
+    ), patch(
+        "docking_pro.pipeline.orchestrator.resolve_docking_box",
+        return_value={"center": [11.0, 10.0, 10.0], "size": [20.0, 20.0, 20.0]},
+    ), patch(
+        "docking_pro.pipeline.orchestrator._prepare_receptor_conformer",
+        return_value=(
+            root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt",
+            root / "proteins" / "raw" / "6WV3.pdb",
+            root / "proteins" / "raw" / "6WV3.pdb",
+            ReceptorPrepResult(
+                pdbqt_path=str(root / "pdbqt_receptors" / "TargetA_A_protonated.pdbqt"),
+                tool="openbabel",
+            ),
+        ),
+    ), patch(
+        "docking_pro.pipeline.orchestrator.compute_admet_profile", return_value=pd.DataFrame()
+    ), patch(
+        "docking_pro.pipeline.orchestrator.plot_binding_affinities"
+    ), patch(
+        "docking_pro.pipeline.orchestrator.generate_interaction_heatmap"
+    ):
+        orch.run_pipeline(config_path=config_path, enable_flexible=False)
+
+    warnings = [str(w) for w in (_latest_manifest().get("warnings") or [])]
+    summary = rel("results", "docking_summary_report.txt").read_text(encoding="utf-8")
+    return warnings, summary
+
+
+def test_a_reference_ligand_skipped_before_docking_says_so(station) -> None:
+    """The last route to a blank verdict that #336 and #337 did not close.
+
+    A reference ligand the pre-dock filter removes is never docked, so it
+    reaches none of the RMSD machinery: no pose, no row in the screening
+    frame, no key in ``rmsd_unavailable``. The skip loop called
+    ``logger.warning`` only -- stderr, which no screen reads -- while
+    ``add_run_warning`` is used 19 times elsewhere in the same file. The
+    held-out set has one such ligand, 3SU3_ref at SA 6.34 against 6.0.
+    """
+    from docking_pro.export.report_export import build_run_caveats, run_caveats_lines
+    from docking_pro.pipeline import rmsd_verdict as rv
+
+    warnings, summary = _run_with_pre_dock_skip(station, skipped_name="lig_two_ref")
+
+    # Precondition: the filter really removed it. Without this the test would
+    # pass quietly on a run where the gate never fired -- and the seeded empty
+    # .sdf makes ligand prep warn about this name either way, so "a warning
+    # mentions it" is not evidence of anything.
+    assert "lig_two_ref: SA score 7.14 exceeds max 6.0" in summary, (
+        "the pre-dock filter did not skip it, so this asserts the wrong branch:\n" + summary
+    )
+
+    stated = [w for w in warnings if rv.RMSD_NOT_COMPUTED_PREFIX in w and "lig_two_ref" in w]
+    assert stated, f"a skipped reference ligand left no warning on the manifest: {warnings}"
+    assert "SA score 7.14" in stated[0] and "6.0" in stated[0], (
+        "the filter's own numbers must reach the reader, not a reworded summary: "
+        + stated[0]
+    )
+
+    # The manifest is not a screen.
+    run_id = rel("runs", "_latest_run_id").read_text(encoding="utf-8").strip()
+    lines = run_caveats_lines(build_run_caveats(run_id))
+    assert [ln for ln in lines if "lig_two_ref" in ln and rv.RMSD_NOT_COMPUTED_PREFIX in ln], (
+        f"on the manifest but not in the lines the screens render: {lines}"
+    )
+
+    # And the summary report says why, beside the skip it already printed.
+    assert "lig_two_ref" in summary and rv.PRE_DOCK_SKIP_REFERENCE_NOTE in summary, summary
+
+
+def test_an_ordinary_skipped_ligand_does_not_warn(station) -> None:
+    """Otherwise a screening run of 500 PAINS hits would bury the manifest.
+
+    Same molecule, same gate, same message -- only the name differs, so this
+    isolates referenceness rather than skipping. An ordinary skip is the filter
+    working, and the summary's own ``[SKIP]`` block is where it belongs.
+    """
+    from docking_pro.pipeline import rmsd_verdict as rv
+
+    warnings, summary = _run_with_pre_dock_skip(station, skipped_name="lig_two_hard")
+
+    # Scoped to the RMSD wording: ligand prep warns about the seeded empty .sdf
+    # under either name, which is not what this test is about.
+    assert not [
+        w for w in warnings if rv.RMSD_NOT_COMPUTED_PREFIX in w and "lig_two_hard" in w
+    ], ("an ordinary skipped ligand must not reach the manifest warnings: " + str(warnings))
+    assert "lig_two_hard: SA score 7.14 exceeds max 6.0" in summary, (
+        "the pre-dock filter's own [SKIP] line is still expected:\n" + summary
+    )
+    assert rv.PRE_DOCK_SKIP_REFERENCE_NOTE not in summary, summary

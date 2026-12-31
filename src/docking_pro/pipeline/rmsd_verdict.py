@@ -122,6 +122,19 @@ TEMPLATE_STATES = ("resolved", "unresolved", "not_looked_up", "unknown")
 #: the same reason: nothing else knows what they are.
 GLUE_ATOM_TYPE_PATTERN = re.compile(r"^C?G[0-9]$")
 
+# A reference ligand the pre-dock filter removes never reaches the comparison at
+# all: no pose, no row in the screening frame, no key in ``rmsd_unavailable``.
+# It is still a reference ligand with no verdict, so it belongs here with the
+# others rather than in a wording of its own somewhere else.
+PRE_DOCK_SKIP_REASON = (
+    "the pre-dock filter skipped this ligand before docking, so no pose was ever "
+    "produced to measure"
+)
+PRE_DOCK_SKIP_REFERENCE_NOTE = (
+    "this is a reference ligand, so its sanity-check RMSD was not measured"
+)
+
+
 #: Named on the pose rather than blamed for the failure. Measured: one ``CG0``
 #: atom added to a pose takes ``calculate_docking_rmsd`` from 0.100 A (control,
 #: same pose without it) to ``None``, RDKit raising *Element 'Cg' not found*,
@@ -243,6 +256,36 @@ def rmsd_unavailable_warning(*, target_name: str, ligand_name: str, reason: str)
 def rmsd_summary_suffix(reason: str) -> str:
     """The suffix printed where the summary report would print the RMSD number."""
     return f" | {RMSD_NOT_COMPUTED_PREFIX}: {reason}"
+
+
+def pre_dock_skip_warning(*, ligand_name: str, message: str) -> str:
+    """The run-warning line for a reference ligand the pre-dock filter removed.
+
+    *message* is the filter's own sentence, which already carries the numbers
+    that justify the decision (``"SA score 7.14 exceeds max 6.0"``). It is
+    quoted rather than reworded: a professor deciding whether to lower the
+    threshold needs the score and the threshold, not a paraphrase of them. The
+    leading ``"<name>: "`` the filter prefixes is dropped, because this line
+    names the ligand itself.
+    """
+    detail = (message or "").strip()
+    prefix = f"{ligand_name}:"
+    if detail.startswith(prefix):
+        detail = detail[len(prefix) :].strip()
+    reason = PRE_DOCK_SKIP_REASON
+    if detail:
+        reason = f"{reason} \u2014 the filter recorded: {detail}"
+    return f"{RMSD_NOT_COMPUTED_PREFIX} for {ligand_name}: {reason}"
+
+
+def pre_dock_skip_summary_line(message: str) -> str:
+    """The filter's own skip line, marked as a reference ligand's.
+
+    The summary report already prints every skip; what it could not say is that
+    one of them was the sanity check. Appending to the filter's sentence keeps
+    both facts on the line a reader is already looking at.
+    """
+    return f"{(message or '').strip()} \u2014 {PRE_DOCK_SKIP_REFERENCE_NOTE}"
 
 
 def pose_read_back(
