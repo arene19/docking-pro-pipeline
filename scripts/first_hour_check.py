@@ -287,9 +287,17 @@ def main() -> int:
             f"default settings -- this is what a professor shows colleagues (F11): {bad}"
         )
 
-    step(8, "the CSV a lab downloads carries the same verdict")
-    csv_text = call("GET", f"/stations/{sid}/exports/screening.csv", raw=True)
-    header = str(csv_text).splitlines()[0] if csv_text else ""
+    step(8, "the merged CSV a lab downloads carries the same verdict")
+    # exports/report.csv is the file the Export ("Download merged CSV"), Results and
+    # first-run screens download, built from the same frame step 7 read. The other
+    # route, exports/screening.csv, is the button labelled "Raw screening CSV": the
+    # pipeline's rows as stored, where Pose_Valid cannot exist (it is derived in
+    # export/derived_columns.py); asking it passed only because Pose_Valid is a
+    # prefix of Pose_Validity_Checks. The merged CSV opens with `#` limitation/caption
+    # lines, so its header is the first line that does not start with `#`; a
+    # download with no such line has an empty header and fails below.
+    csv_text = call("GET", f"/stations/{sid}/exports/report.csv", raw=True)
+    header = next((ln for ln in str(csv_text or "").splitlines() if not ln.startswith("#")), "")
     # Compare column NAMES, never substrings: Pose_Valid is a prefix of
     # Pose_Validity_Checks, so `column in header` passed a CSV with no
     # Pose_Valid at all. Exact and case-sensitive; only a leading BOM and the
