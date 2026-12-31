@@ -398,7 +398,11 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
             "verified": verified,
             "total": total,
             "integrity_error": str(integrity_error) if integrity_error else None,
-            "ok": integrity_error is None and total > 0,
+            # An empty log has nothing that fails to verify: "ok" says the chain holds, and
+            # "empty" says there was nothing in the range (tier test 6.07: a fresh upgrade
+            # with no events used to read as not-ok, i.e. as a failure).
+            "ok": integrity_error is None,
+            "empty": total == 0,
             "fmt": body.fmt,
             "start": body.start,
             "end": body.end,
@@ -691,7 +695,7 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     ):
         caller = auth_fn(x_api_key)
-        _require_feature(Feature.IDENTITY_METERING, "Identity metering")
+        _require_feature(Feature.IDENTITY_METERING, "SAML readiness")
         _require_permission(caller, Permission.VIEW_AUDIT_TRAIL, "View identity status")
         from docking_pro.identity_gov.saml_bridge import assess_saml_bridge_readiness
 

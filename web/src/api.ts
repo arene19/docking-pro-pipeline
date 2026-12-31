@@ -1479,6 +1479,8 @@ export const api = {
       total: number;
       integrity_error: string | null;
       ok: boolean;
+      /** True when the range holds no events (which is not a failed verification). */
+      empty?: boolean;
       fmt: string;
       start: string;
       end: string;

@@ -30,6 +30,7 @@ import {
 import { JOB_NOT_FOUND, liveJobWord, useAppState } from "../state";
 import { HELP } from "../helpTips";
 import { LabelWithTip, Tip } from "../Tip";
+import { webhookUrlProblem } from "../webhookUrl";
 import { BatchPanel } from "../components/BatchPanel";
 import { NoStationCard } from "../components/NoStationNotice";
 import ErrorNotice from "../components/ErrorNotice";
@@ -51,6 +52,7 @@ export function RunPage() {
     setJobBusy,
     settleJob,
     clearJobRun,
+    licenseStatus,
   } = useAppState();
   const [master, setMaster] = useState<MasterConfig | null>(null);
   const [projectName, setProjectName] = useState("Docking project");
@@ -446,23 +448,7 @@ export function RunPage() {
   }
 
   function validateWebhook(url: string): string | null {
-    const u = url.trim();
-    if (!u) return null;
-    try {
-      const parsed = new URL(u);
-      if (!["https:", "http:"].includes(parsed.protocol)) {
-        return "Webhook URL must use https (or http://localhost for local testing).";
-      }
-      if (parsed.protocol === "http:" && parsed.hostname !== "localhost") {
-        return "Only https webhooks are allowed (except localhost).";
-      }
-      if (parsed.username || parsed.password) {
-        return "Webhook URL must not include credentials.";
-      }
-    } catch {
-      return "Invalid webhook URL.";
-    }
-    return null;
+    return webhookUrlProblem(url, Boolean(licenseStatus?.production));
   }
 
   // Clear cancelling flag once the job reaches a terminal status.
@@ -1200,6 +1186,11 @@ export function RunPage() {
               <input
                 type="url"
                 placeholder="https://hooks.example.com/..."
+                title={
+                  licenseStatus?.production
+                    ? "A public https address. http and localhost addresses are refused on this install."
+                    : undefined
+                }
                 value={workflow.webhook_url}
                 onChange={(e) => setWorkflow({ ...workflow, webhook_url: e.target.value })}
               />
