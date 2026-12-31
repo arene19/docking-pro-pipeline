@@ -66,6 +66,7 @@ from docking_pro.pipeline.config_utils import (
 from docking_pro.pipeline.cancel import clear_cancel, PipelineCancelledError
 from docking_pro.pipeline.covalent_prep import (
     prepare_covalent_ligand_for_target,
+    resolve_covalent_residue_token,
     stored_ligand_warhead,
 )
 from docking_pro.pipeline.ligand_prep import desalt_ligand_smiles_dict
@@ -1386,6 +1387,12 @@ def _run_pipeline_locked(
                 flex_res_list = target_info.get("flexible_residues", []) if enable_flexible else []
                 energy_range = float(dock_cfg.get("energy_range", 3.0))
                 covalent_residue = str(target_info.get("covalent_residue", "")).strip()
+                # The token as the lab wrote it addresses the structure they picked it on.
+                # The prepared receptor may number its residues differently, so the covalent
+                # branch below resolves the token against the file it actually prepares and
+                # everything downstream of the prep uses that one (see
+                # covalent_prep.resolve_covalent_residue_token).
+                prepared_covalent_residue = covalent_residue
 
                 if ensemble_enabled:
                     tier_manager.require_pro("Ensemble docking")
@@ -1476,6 +1483,10 @@ def _run_pipeline_locked(
                                 f"Covalent docking requires covalent_residue for target {target_name}"
                             )
                         receptor_pdb_path = protonated_pdb if protonated_pdb.exists() else raw_pdb
+                        # Resolved once per target, but INSIDE the per-ligand try below: a site
+                        # that cannot be identified must drop its ligands with the reason in
+                        # the run warnings, not abort the target (06#5).
+                        covalent_site: dict[tuple[str, str], tuple[str, str]] = {}
                         conjugate_paths = {}
                         ligand_meta = {}
                         for ligand_name, smiles in flat_ligands.items():
@@ -1486,13 +1497,24 @@ def _run_pipeline_locked(
                             if isinstance(ligand_info, str):
                                 ligand_info = {"smiles": ligand_info}
                             try:
+                                site_key = (str(receptor_pdb_path), covalent_residue)
+                                if site_key not in covalent_site:
+                                    covalent_site[site_key] = resolve_covalent_residue_token(
+                                        covalent_residue,
+                                        receptor_pdb=receptor_pdb_path,
+                                        author_pdb=raw_pdb,
+                                        expected_type=target_info.get("covalent_residue_type"),
+                                    )
+                                prepared_covalent_residue, prepared_residue_type = covalent_site[
+                                    site_key
+                                ]
                                 conjugate_paths[ligand_name] = prepare_covalent_ligand_for_target(
                                     ligand_name,
                                     smiles,
                                     ligand_info if isinstance(ligand_info, dict) else {},
                                     receptor_pdb=receptor_pdb_path,
-                                    covalent_residue=covalent_residue,
-                                    covalent_residue_type=target_info.get("covalent_residue_type"),
+                                    covalent_residue=prepared_covalent_residue,
+                                    covalent_residue_type=prepared_residue_type,
                                     random_seed=random_seed,
                                 )
                             except PipelineCancelledError:
@@ -1572,7 +1594,9 @@ def _run_pipeline_locked(
                             docking_mode=docking_mode,
                             conjugate_paths=conjugate_paths,
                             ligand_meta=ligand_meta,
-                            covalent_residue=covalent_residue,
+                            # The prepared-receptor token: verify_covalent_tether compares it
+                            # with the BEGIN_RES marker Meeko wrote, which is in that frame.
+                            covalent_residue=prepared_covalent_residue,
                             param_fingerprint=engine_fingerprint,
                         )
                         if df_member is not None and not df_member.empty:
