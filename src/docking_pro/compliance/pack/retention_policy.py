@@ -380,6 +380,9 @@ def purge_old_audit_events(
 
     row_ids = [int(row["id"]) for row in rows]
     integrity_failures = 0
+    # Without the audit key verification itself refuses (ProductionDeployError, not an
+    # integrity failure), so on a customer deploy with no key this purge never reaches the
+    # archive or the delete, strict or not.
     for row in rows:
         try:
             verify_audit_event(row)
@@ -394,9 +397,6 @@ def purge_old_audit_events(
         )
 
     if not dry_run:
-        # Strict + no audit key: refuse before the archive is written and rows are deleted,
-        # not after, when only the audit of the deletion fails.
-        refuse_if_audit_unsigned_under_strict()
         archive_file = _write_audit_archive(rows, reference)
         archive_path = str(archive_file)
         archived_ids = _archived_row_ids(archive_file)

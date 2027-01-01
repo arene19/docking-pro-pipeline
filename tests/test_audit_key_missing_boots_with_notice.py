@@ -437,7 +437,12 @@ def test_strict_refuses_legal_holds_before_touching_the_store(enterprise_pack) -
     assert len(list_holds()) == 1, "a refused clear must leave the hold in place"
 
 
-def test_strict_refuses_an_audit_event_purge_before_archiving_or_deleting(enterprise_pack) -> None:
+def test_an_audit_event_purge_refuses_with_no_key_and_deletes_nothing(enterprise_pack) -> None:
+    """Strict or not, with no key: the purge verifies each matched row first, which needs the key.
+
+    That refusal comes before the archive is written and before anything is deleted, so no
+    extra strict guard is needed (and none can be reached: the verification raises first).
+    """
     from datetime import datetime, timedelta, timezone
 
     from docking_pro.compliance.pack.retention_policy import purge_old_audit_events
@@ -447,18 +452,19 @@ def test_strict_refuses_an_audit_event_purge_before_archiving_or_deleting(enterp
     enterprise_pack.mp.setenv(VAR, "a" * 64)
     audit_events.record_audit_event("login_success", "alice@example.com", {})
     enterprise_pack.mp.delenv(VAR)
-    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
     later = datetime.now(timezone.utc) + timedelta(days=30)
 
-    with pytest.raises(lm.ProductionDeployError, match=VAR):
-        purge_old_audit_events(1, user="admin@example.com", now=later)
-    assert len(query_audit_events()) == 1, "a refused purge must delete nothing"
-    assert not list(enterprise_pack.root.rglob("audit_events_archive")), "and must write no archive"
+    for strict in ("0", "1"):
+        enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", strict)
+        with pytest.raises(lm.ProductionDeployError, match=VAR):
+            purge_old_audit_events(1, user="admin@example.com", now=later)
+        assert len(query_audit_events()) == 1, "a refused purge must delete nothing"
+        assert not list(enterprise_pack.root.rglob("audit_events_archive")), "and must write no archive"
 
-    # Control: not strict, the same purge deletes the row (and cannot sign that it did).
-    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "0")
-    result = purge_old_audit_events(1, user="admin@example.com", now=later)
-    assert result.events_deleted == 1
+    # Control: with the key the same call deletes the row, so the refusal above is about the key.
+    enterprise_pack.mp.setenv(VAR, "a" * 64)
+    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    assert purge_old_audit_events(1, user="admin@example.com", now=later).events_deleted == 1
 
 
 def _seed_old_run(station: str) -> Path:
