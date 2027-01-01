@@ -623,7 +623,7 @@ def test_an_issuer_that_throws_does_not_take_the_process_down(monkeypatch) -> No
         lm._DEV_LICENSE_ISSUER, lm._DEV_LICENSE_PUBLIC_KEY_B64 = saved
 
 
-def test_tier_refusals_point_at_a_signed_key_not_the_env_var() -> None:
+def test_tier_refusals_point_at_a_signed_key_not_the_env_var(no_development_licence) -> None:
     """DOCKING_PRO_TIER grants nothing now, so a refusal must not offer it as the fix.
 
     ``pipeline/`` still carries the old hint (dry_run.py, prep_policy.py): those

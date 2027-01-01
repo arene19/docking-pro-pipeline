@@ -461,7 +461,7 @@ def _write_manifest(root, run_id: str, manifest: dict) -> None:
     (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
-def test_build_run_caveats_defaults_when_no_run_id() -> None:
+def test_build_run_caveats_defaults_when_no_run_id(no_development_licence) -> None:
     caveats = build_run_caveats(None)
     assert caveats["warnings"] == []
     assert caveats["status"] is None
@@ -502,7 +502,7 @@ def test_build_run_caveats_reads_warnings_status_and_hbond_skips(monkeypatch, tm
     assert any("missing required H-bond" in line for line in lines)
 
 
-def test_build_run_caveats_missing_manifest_returns_defaults(monkeypatch, tmp_path) -> None:
+def test_build_run_caveats_missing_manifest_returns_defaults(monkeypatch, tmp_path, no_development_licence) -> None:
     from docking_pro.paths import clear_paths_cache, get_project_root, set_active_station
 
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
@@ -538,7 +538,7 @@ def test_export_csv_bytes_includes_run_caveats_when_present(monkeypatch, tmp_pat
     assert "OpenBabel fallback used for lig1" in text
 
 
-def test_export_csv_bytes_states_no_caveats_when_clean(monkeypatch, tmp_path) -> None:
+def test_export_csv_bytes_states_no_caveats_when_clean(monkeypatch, tmp_path, no_development_licence) -> None:
     from docking_pro.paths import clear_paths_cache, get_project_root, set_active_station
 
     monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
