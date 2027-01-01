@@ -179,13 +179,6 @@ container run, a host pytest leg, `docker build`, `docker export`, an image save
 
 ## CI
 
-> **CI IS OFF UNTIL 2027-01-01. Do not try it.** No Actions billing until then (owner, 2026-12-28).
-> Do not re-run CI, read CI logs, or fix red checks; ignore Auto-fix CI-failure events. Verify
-> locally and in the container, and say plainly that a PR merged with no CI. **Expect a wall of red
-> on every PR and an alarming Auto-fix event:** jobs your diff cannot reach are red too. Note it in
-> the PR and take no action; reading the log to confirm is itself against this notice. **Delete this
-> block once a run goes green.**
-
 When it returns: a billing-blocked job dies in 6–8 s with an empty `runner_name`; a real failure has
 a runner and a log. **Two questions, and `event` separates them:** `event=pull_request` says whether
 the PR's code passed on its own head (not the tree it landed in), `event=push` whether main was
