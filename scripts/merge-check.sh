@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ONE COMMAND IN FRONT OF EVERY MERGE. Pass or fail, no reading required.
 #
-#   bash scripts/merge-check.sh --session <local_…>   # everything, about an hour
-#   bash scripts/merge-check.sh --quick               # rules + suite, no image build
+#   bash scripts/merge-check.sh --session <local_…>   # everything: the suite at all three tiers
+#   bash scripts/merge-check.sh --quick               # rules + the academic suite, no image build
 #   bash scripts/merge-check.sh --only "<step>"       # one step, never a pass
 #   bash scripts/merge-check.sh --minutes <n>         # correct the lock file's estimate
 #   bash scripts/merge-check.sh --list                # what it would run
@@ -30,6 +30,12 @@
 #     stamp and a NOTE. The verdict names the commit at the START; if HEAD moved while the
 #     gate ran, the verdict is FAIL. MERGE_CHECK_STAMP_NO_FETCH=1 is for tests: it adds
 #     --no-fetch, which can only make a run refuse, never make a stale tree look current.
+#   * THE SUITE RUNS AT EVERY TIER CI RUNS IT AT. Hosted CI runs tests/ three times, with
+#     DOCKING_PRO_TIER = academic, pro, enterprise; on 2027-01-01 that matrix found 4 failures
+#     that exist only under enterprise on a main that 233 merges had passed this gate, which then
+#     set no tier at all. So `suite` is the academic leg and `suite-pro` and `suite-enterprise`
+#     follow it, one after another inside the same lock hold (one heavy run at a time), each with
+#     its own result line, and a `suite tiers:` roll-up names all three. --quick stays academic only.
 #   * MERGE_CHECK_FAKE=1 replaces every step with a stub, so the script's own
 #     control (tests/test_merge_check.py) can prove it fails when a step fails
 #     without a container. It prints a banner and always exits non-zero at the
@@ -75,14 +81,16 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-STEPS=(rules suite web image first-hour)
+STEPS=(rules suite suite-pro suite-enterprise web image first-hour)
 [ "$QUICK" = 1 ] && STEPS=(rules suite)
 [ -n "$ONLY" ] && STEPS=($ONLY)
 
 describe() {
   case "$1" in
     rules) echo "the git guard, the rulebook size limit and the host-safe tests" ;;
-    suite) echo "the whole pytest suite in the container, tree mounted at /app" ;;
+    suite) echo "the whole pytest suite in the container at DOCKING_PRO_TIER=academic, tree mounted at /app" ;;
+    suite-pro) echo "the same suite again at DOCKING_PRO_TIER=pro (CI's second matrix leg)" ;;
+    suite-enterprise) echo "the same suite again at DOCKING_PRO_TIER=enterprise (CI's third matrix leg)" ;;
     web)   echo "the React tests and the production build" ;;
     image) echo "build the customer image and run the release gate on it" ;;
     first-hour) echo "install-free walk: demo project, dock on Run-tab defaults, read the verdict" ;;
@@ -98,7 +106,7 @@ describe() {
 step_minutes() {
   case "$1" in
     rules) echo 5 ;;  # a guess: tests/test_tree_stamp.py makes many local git calls; correct it from "took"
-    suite) echo 52 ;;
+    suite|suite-pro|suite-enterprise) echo 52 ;;  # each tier leg: a guess at the old single leg; correct from "took"
     web) echo 2 ;;
     image) echo 3 ;;
     first-hour) echo 4 ;;
@@ -111,7 +119,7 @@ if [ -z "$MINUTES" ]; then
 fi
 
 if [ "$LIST" = 1 ]; then
-  for s in "${STEPS[@]}"; do printf '%-11s %s\n' "$s" "$(describe "$s")"; done
+  for s in "${STEPS[@]}"; do printf '%-16s %s\n' "$s" "$(describe "$s")"; done
   exit 0
 fi
 
@@ -220,7 +228,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 needs_machine=0
-for s in "${STEPS[@]}"; do case "$s" in suite|image|first-hour) needs_machine=1 ;; esac; done
+for s in "${STEPS[@]}"; do case "$s" in suite|suite-pro|suite-enterprise|image|first-hour) needs_machine=1 ;; esac; done
 
 if [ "$needs_machine" = 1 ] && [ "$USE_LOCK" = 1 ] && [ "${MERGE_CHECK_FAKE:-0}" != 1 ]; then
   if mkdir "$LOCK" 2>/dev/null; then
@@ -251,12 +259,24 @@ run_rules() {
 docker_or_host_pytest() {
   python -m pytest -q -p no:cacheprovider --no-header "$@"
 }
-run_suite() {
-  local tree; tree="$(cygpath -w "$REPO" 2>/dev/null || echo "$REPO")"
-  MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' docker run --rm --name "mc-${TAG}-suite" \
-    -v "${tree}:/app" -w /app -e HOME=/tmp "$IMAGE_DEV" \
+# One tier's leg. DOCKING_PRO_TIER is passed with -e, as CI's `docker compose run` does; without
+# it the leg runs at whatever the image defaults to, which is how 4 enterprise-only failures
+# got past 233 merges. The tier line is printed here, not only in the summary, so a red leg
+# says which tier it was even when the scroll is read from the bottom.
+run_suite_tier() {
+  local tier="$1" name="$2" tree rc
+  tree="$(cygpath -w "$REPO" 2>/dev/null || echo "$REPO")"
+  MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' docker run --rm --name "$name" \
+    -v "${tree}:/app" -w /app -e HOME=/tmp -e DOCKING_PRO_TIER="$tier" "$IMAGE_DEV" \
     sh -c 'python -m pytest tests/ -q -p no:cacheprovider --no-header --tb=line'
+  rc=$?
+  if [ "$rc" = 0 ]; then echo "[merge-check] suite tier=${tier}: PASS"
+  else echo "[merge-check] suite tier=${tier}: FAIL (exit ${rc})"; fi
+  return "$rc"
 }
+run_suite() { run_suite_tier academic "mc-${TAG}-suite"; }
+run_suite_pro() { run_suite_tier pro "mc-${TAG}-suite-pro"; }
+run_suite_enterprise() { run_suite_tier enterprise "mc-${TAG}-suite-enterprise"; }
 run_web() {
   ( cd web && npm ci --silent && npm test -- --run && npm run build )
 }
@@ -272,6 +292,7 @@ run_first_hour() {
 }
 
 declare -a RESULTS
+declare -a TIER_RESULTS=()
 FAILED=0
 for s in "${STEPS[@]}"; do
   echo; echo "======== ${s}: $(describe "$s") ========"
@@ -282,6 +303,8 @@ for s in "${STEPS[@]}"; do
     case "$s" in
       rules) run_rules ;;
       suite) run_suite ;;
+      suite-pro) run_suite_pro ;;
+      suite-enterprise) run_suite_enterprise ;;
       web) run_web ;;
       image) run_image ;;
       first-hour) run_first_hour ;;
@@ -292,10 +315,16 @@ for s in "${STEPS[@]}"; do
   took="$(( (SECONDS - t0) / 60 ))m$(( (SECONDS - t0) % 60 ))s"
   if [ "$rc" = 0 ]; then RESULTS+=("PASS $s (from $started, took $took)")
   else RESULTS+=("FAIL $s (from $started, took $took, exit $rc)"); FAILED=1; fi
+  # The per-tier roll-up: one word per suite leg that ran, in the order it ran.
+  case "$s" in suite) tier=academic ;; suite-pro) tier=pro ;; suite-enterprise) tier=enterprise ;; *) tier="" ;; esac
+  if [ -n "$tier" ]; then
+    if [ "$rc" = 0 ]; then TIER_RESULTS+=("${tier}=PASS"); else TIER_RESULTS+=("${tier}=FAIL"); fi
+  fi
 done
 
 echo; echo "======== merge-check ========"
 printf '%s\n' "${RESULTS[@]}"
+if [ "${#TIER_RESULTS[@]}" -gt 0 ]; then echo "suite tiers: ${TIER_RESULTS[*]}"; fi
 if [ "${MERGE_CHECK_FAKE:-0}" = 1 ]; then
   echo "THIS WAS A FAKE RUN (MERGE_CHECK_FAKE=1). Nothing was tested. ($TREE_DESC)"
   exit 3

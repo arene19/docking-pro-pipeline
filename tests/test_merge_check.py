@@ -30,7 +30,9 @@ from _bash import resolve_posix_bash
 ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / "scripts" / "merge-check.sh"
 DRIVER = ROOT / "scripts" / "first_hour_check.py"
-STEPS = ["rules", "suite", "web", "image", "first-hour"]
+# `suite` is the academic leg; CI runs tests/ at all three tiers, so the gate does too.
+TIER_LEGS = [("suite", "academic"), ("suite-pro", "pro"), ("suite-enterprise", "enterprise")]
+STEPS = ["rules", *[step for step, _tier in TIER_LEGS], "web", "image", "first-hour"]
 
 bash = resolve_posix_bash()
 needs_bash = pytest.mark.skipif(bash is None, reason="no bash on PATH")
@@ -78,6 +80,24 @@ def test_one_failing_step_fails_the_whole_run_and_is_named(step: str) -> None:
 
 
 @needs_bash
+def test_the_fake_run_rolls_the_three_suite_tiers_up_in_one_line() -> None:
+    """One line the owner can read: which tier went red, with the other two still reported."""
+    green = run_gate(MERGE_CHECK_FAKE="1")
+    assert "suite tiers: academic=PASS pro=PASS enterprise=PASS" in green.stdout, green.stdout
+    red = run_gate(MERGE_CHECK_FAKE="1", MERGE_CHECK_FAKE_FAIL="suite-enterprise")
+    assert "suite tiers: academic=PASS pro=PASS enterprise=FAIL" in red.stdout, red.stdout
+    assert "suite tiers" not in run_gate("--only", "rules", MERGE_CHECK_FAKE="1").stdout
+
+
+@needs_bash
+def test_quick_stays_the_academic_suite_and_never_grows_the_tier_legs() -> None:
+    """--quick is the fast mid-work loop; the extra tiers belong to the full gate alone."""
+    out = run_gate("--quick", MERGE_CHECK_FAKE="1")
+    assert [ln.split()[1] for ln in out.stdout.splitlines() if ln.startswith("PASS ")] == [
+        "rules", "suite"], out.stdout
+
+
+@needs_bash
 def test_a_partial_run_is_never_reported_as_a_pass() -> None:
     """--quick and --only are useful mid-work and must not be mistaken for the gate."""
     for args in (("--quick",), ("--only", "rules")):
@@ -95,14 +115,17 @@ def test_an_unknown_step_is_a_failure_rather_than_a_silent_skip() -> None:
 
 
 @needs_bash
+@pytest.mark.parametrize("step", [step for step, _tier in TIER_LEGS])
 def test_the_gate_refuses_to_run_heavy_steps_while_another_chat_holds_the_lock(
-    tmp_path: Path,
+    tmp_path: Path, step: str,
 ) -> None:
-    """One heavy run at a time. A held lock means NOT RUN, which is not a pass."""
+    """One heavy run at a time. A held lock means NOT RUN, which is not a pass. Every tier's
+    leg is a heavy run: a `needs_machine` list that forgot one would run it on a box that is not
+    ours."""
     lock = tmp_path / "suite.lock"
     lock.mkdir()
     (lock / "owner").write_text("somebody else's leg\n", encoding="utf-8")
-    out = run_gate("--only", "suite", MERGE_CHECK_LOCK=str(lock))
+    out = run_gate("--only", step, MERGE_CHECK_LOCK=str(lock))
     assert out.returncode == 75, out.stdout + out.stderr
     assert "NOT RUN" in out.stderr
     assert (lock / "owner").read_text(encoding="utf-8") == "somebody else's leg\n"
@@ -173,6 +196,23 @@ case "$verb" in
     done
     [ -n "$image" ] || { echo "Unable to find image" >&2; exit 125; }
     case "$name" in
+      *-suite|*-suite-pro|*-suite-enterprise)
+        # A tier leg of the suite. It fails only when the tier CI would have found it red at was
+        # really passed in with -e (STUB_FAIL=tier-enterprise), so a gate that named the tier in
+        # its own output but never handed it to the container cannot go red here. The legs must
+        # not overlap: one heavy run at a time.
+        tier=""
+        for a in "$@"; do case "$a" in DOCKING_PRO_TIER=*) tier="${a#DOCKING_PRO_TIER=}" ;; esac; done
+        [ -f "$MERGE_CHECK_LOCK/owner" ] && cp "$MERGE_CHECK_LOCK/owner" "$STUB_STATE/owner-seen"
+        [ -d "$MERGE_CHECK_LOCK" ] && : > "$STUB_STATE/lock-held.$name"
+        echo "$tier" > "$STUB_STATE/tier.$name"
+        if ls "$STUB_STATE"/running.* >/dev/null 2>&1; then
+          echo "$name started while another leg was still running" > "$STUB_STATE/overlap"; exit 99
+        fi
+        : > "$STUB_STATE/running.$name"; sleep 0.2; rm -f "$STUB_STATE/running.$name"
+        case ",$STUB_FAIL," in
+          *",tier-$tier,"*) echo "FAILED tests/test_tier.py::test_only_red_as_$tier - stubbed"; exit 1 ;;
+        esac ;;
       *-mode) [ "$(cat "$STUB_STATE/$(echo "$image" | tr ':/' '__')")" = customer ] ;;
       *-pytest) case ",$STUB_FAIL," in *,smoke-pytest,*) exit 1 ;; esac ;;
       *-boot) echo cid123 ;;
@@ -224,6 +264,16 @@ class ImageRun:
              "--session", SESSION, *args],
             cwd=self.tree, capture_output=True, text=True, timeout=120, env=env,
         )
+
+    def have_dev_image(self) -> None:
+        """The dev image the suite legs run in exists on the scripted docker."""
+        (self.state / "docking-pro_1.0.4").write_text("dev\n", encoding="utf-8")
+
+    @property
+    def legs(self) -> list[str]:
+        """The tier each suite container was handed, in the order the gate started them."""
+        return [m[1] for c in self.calls if c.startswith("docker run")
+                if (m := re.search(r"-e DOCKING_PRO_TIER=(\w+)", c))]
 
     @property
     def calls(self) -> list[str]:
@@ -280,6 +330,54 @@ def test_a_failed_build_is_not_rescued_by_yesterdays_image(image_run) -> None:
 
 
 @needs_bash
+def test_the_suite_runs_once_per_tier_one_after_another_inside_one_lock_hold(image_run) -> None:
+    """CI runs tests/ at academic, pro and enterprise; the gate must hand each its own tier."""
+    image_run.have_dev_image()
+    out = image_run("--only", " ".join(step for step, _tier in TIER_LEGS))
+    assert out.returncode == 2, "three green steps are a partial run, not a pass: " + out.stdout
+    assert "suite tiers: academic=PASS pro=PASS enterprise=PASS" in out.stdout, out.stdout
+    assert image_run.legs == [tier for _step, tier in TIER_LEGS], image_run.calls
+    assert [c.split("--name ")[1].split()[0] for c in image_run.calls] == [
+        "mc-abcd1234-suite", "mc-abcd1234-suite-pro", "mc-abcd1234-suite-enterprise"]
+    for call in image_run.calls:
+        assert "-v " in call and ":/app -w /app" in call, f"tree not mounted at /app: {call}"
+        assert "python -m pytest tests/" in call, call
+    assert not (image_run.state / "overlap").exists(), "two suite legs were live at once"
+    for step, tier in TIER_LEGS:
+        name = "mc-abcd1234-" + step
+        assert (image_run.state / f"tier.{name}").read_text().strip() == tier
+        assert (image_run.state / f"lock-held.{name}").exists(), f"{name} ran outside the lock"
+    assert out.stdout.count("lock taken") == 1 and out.stdout.count("lock released") == 1
+    assert "[merge-check] suite tier=enterprise: PASS" in out.stdout
+    assert not image_run.lock.exists()
+
+
+@needs_bash
+@pytest.mark.parametrize("step, tier", TIER_LEGS)
+def test_a_red_tier_fails_the_gate_names_itself_and_does_not_hide_the_others(
+    image_run, step: str, tier: str,
+) -> None:
+    """The control for the new legs: a failure that exists at one tier only is seen at that tier."""
+    image_run.have_dev_image()
+    out = image_run("--only", " ".join(s for s, _t in TIER_LEGS), fail=f"tier-{tier}")
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert f"FAIL {step} " in out.stdout, out.stdout
+    assert f"[merge-check] suite tier={tier}: FAIL (exit 1)" in out.stdout
+    want = " ".join(f"{t}={'FAIL' if t == tier else 'PASS'}" for _s, t in TIER_LEGS)
+    assert f"suite tiers: {want}" in out.stdout, out.stdout
+    assert image_run.legs == [t for _s, t in TIER_LEGS], "a red leg stopped the ones after it"
+    assert "Safe to merge" not in out.stdout
+
+
+@needs_bash
+def test_a_leg_that_cannot_start_is_a_failure_and_not_a_skip(image_run) -> None:
+    """No dev image on the box: every tier leg fails; none quietly passes."""
+    out = image_run("--only", " ".join(s for s, _t in TIER_LEGS))
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert "suite tiers: academic=FAIL pro=FAIL enterprise=FAIL" in out.stdout, out.stdout
+
+
+@needs_bash
 @pytest.mark.parametrize("signal_name, code", [("TERM", 143), ("INT", 130)])
 def test_a_signal_stops_the_gate_instead_of_only_dropping_its_lock(
     image_run, signal_name: str, code: int,
@@ -326,9 +424,14 @@ def test_the_owner_file_estimates_the_steps_this_run_will_do(image_run) -> None:
         assert span == minutes
         return minutes
 
+    image_run.have_dev_image()
     one_step = estimate("--only", "image")
-    # The slower full gate of 2026-12-29 took 59 minutes against a claim of 30.
-    assert 59 <= estimate("--only", " ".join(STEPS)) <= 90
+    # The slower full gate of 2026-12-29 took 59 minutes against a claim of 30. It has since
+    # grown two more suite legs, each about as long as the first, so the claim must grow with
+    # them: a full run quoting an hour would be read as a death after an hour.
+    one_leg = estimate("--only", "suite")
+    assert estimate("--only", " ".join(s for s, _t in TIER_LEGS)) == 3 * one_leg
+    assert estimate("--only", " ".join(STEPS)) >= 2 * 59 + one_leg
     assert one_step < 10
     assert estimate("--only", "image", "--minutes", "17") == 17
     assert not image_run.lock.exists(), "the lock outlived the run"
