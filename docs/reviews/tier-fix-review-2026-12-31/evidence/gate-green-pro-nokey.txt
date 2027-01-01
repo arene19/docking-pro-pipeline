@@ -1,0 +1,28 @@
+== green-pro-nokey  base=http://127.0.0.1:8204  station=gate-green-pro-nokey
+REST_API               | GET    /stations                                                              -> 200 | {"stations": [{"id": "gate-green-pro-nokey", "name": "gate-green-pro-nokey", "description": "tier gate probe",
+GNINA(caps)            | GET    /stations/<S>/results/capabilities                                     -> 200 | {"station_id": "gate-green-pro-nokey", "tier": "academic", "permissions": {"export": true, "export_reason": nu
+P2RANK(caps)           | GET    /stations/<S>/setup/capabilities                                       -> 200 | {"station_id": "gate-green-pro-nokey", "tier": "academic", "pocket_engines": ["fpocket"], "max_ensemble_frames
+P2RANK                 | POST   /stations/<S>/receptors/NOPE/pockets/detect                            -> 403 | {"code": "E5003", "title": "This feature needs a higher tier", "hint": "Your licence does not include this fea
+COVALENT(warheads)     | GET    /stations/<S>/ligands/warheads                                         -> 200 | {"choices": ["acrylamide", "chloroacetamide", "custom"], "presets": [{"name": "acrylamide", "label": "Acrylami
+TAUTOMER_ENUM          | POST   /stations/<S>/ligands/chemistry/tautomers/preview                      -> 403 | {"code": "E5003", "title": "This feature needs a higher tier", "hint": "Your licence does not include this fea
+STEREOISOMER_ENUM      | POST   /stations/<S>/ligands/chemistry/stereoisomers                          -> 403 | {"code": "E5003", "title": "This feature needs a higher tier", "hint": "Your licence does not include this fea
+ADMET_DASHBOARD        | GET    /stations/<S>/results/admet                                            -> 403 | {"code": "E5003", "title": "This feature needs a higher tier", "hint": "Your licence does not include this fea
+PLIP                   | GET    /stations/<S>/results/plip                                             -> 200 | {"station_id": "gate-green-pro-nokey", "view_scope": "comparable", "selected_run_id": null, "total": 0, "offse
+LOCAL_BATCH(caps)      | GET    /stations/<S>/batch/capabilities                                       -> 200 | {"station_id": "gate-green-pro-nokey", "tier": "academic", "max_batch_ligands": 100, "cloud_backends": ["local
+RUN_COMPARISON         | GET    /stations/<S>/runs/compare?run_a=a&run_b=b                             -> 403 | {"code": "E5003", "title": "This feature needs a higher tier", "hint": "Your licence does not include this fea
+LIBRARY_PRESETS        | GET    /stations/<S>/library-presets                                          -> 200 | {"station_id": "gate-green-pro-nokey", "enabled": false, "disclaimer": "Example / demo mini-libraries for work
+PUBLICATION_FIGURES    | GET    /stations/<S>/results/publication-figures/plan                         -> 403 | {"code": "E5003", "title": "This feature needs a higher tier", "hint": "Your licence does not include this fea
+MEDCHEM_PACK           | GET    /stations/<S>/exports/medchem-pack.pdf                                 -> 403 | {"code": "E5003", "title": "This feature needs a higher tier", "hint": "Your licence does not include this fea
+DIVERSITY_EXPORT       | GET    /stations/<S>/exports/report.csv?diversity_mode=scaffold               -> 400 | "diversity_mode must be off|per_scaffold|per_cluster"
+COMPOUND_REGISTRY      | GET    /compounds/meta                                                        -> 200 | {"decision_states": ["untriaged", "shortlisted", "ordered", "rejected"], "identity_caveat": "Compounds are gro
+BENCHMARK_PACK         | POST   /stations/<S>/results/benchmark                                        -> 403 | {"code": "E5003", "title": "This feature needs a higher tier", "hint": "Your licence does not include this fea
+LOCAL_BATCH(csv)       | POST   /stations/<S>/batch/csv/parse                                          -> 403 | "Batch CSV queue requires Pro tier or higher"
+TEAM_WORKSPACE         | GET    /admin/users                                                           -> 403 | "User management requires Enterprise tier"
+AUDIT_TRAIL            | GET    /admin/team-runs                                                       -> 403 | "Team workspace audit requires Enterprise tier"
+CLOUD_BATCH            | GET    /admin/usage/dashboard                                                 -> 403 | "Usage dashboard requires Enterprise tier"
+ELN_CONNECTORS         | GET    /admin/eln/connectors                                                  -> 403 | "ELN connectors requires Enterprise tier"
+COMPLIANCE_PACK        | GET    /admin/compliance/legal-holds                                          -> 403 | "Legal holds requires Enterprise tier"
+IDENTITY(metering)     | GET    /admin/identity/metering                                               -> 403 | "Identity metering requires Enterprise tier"
+IDENTITY(scim)         | GET    /admin/identity/scim                                                   -> 403 | "SCIM status requires Enterprise tier"
+IDENTITY(saml)         | GET    /admin/identity/saml-readiness                                         -> 403 | "SAML readiness requires Enterprise tier"
+ADMIN(caps)            | GET    /admin/capabilities                                                    -> 200 | {"tier": "academic", "sso_enabled": false, "rbac_active": false, "caller": {"email": null, "role": null}, "per

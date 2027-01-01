@@ -1,0 +1,10 @@
+######## 6.07 red: Pro stack upgraded to an Enterprise key, same data
+HTTP 200 tier=enterprise state=valid severity=ok effective_tier=enterprise licensed_tier=enterprise production=True provenance=vendor
+Pro-era runs: 2
+GET /admin/audit/runs/<pro-era run> -> 404 {"detail": "Audit trail not found"}
+POST /admin/audit/events/prepare (new Enterprise log, 0 events) -> 200 {"verified": 0, "total": 0, "integrity_error": null, "ok": false, "fmt": "jsonl", "start": "2026-12-01", "end": "2027-01-02"}
+######## 6.07 green: Pro stack upgraded to an Enterprise key, same data
+HTTP 200 tier=enterprise state=valid severity=ok effective_tier=enterprise licensed_tier=enterprise production=True provenance=vendor
+Pro-era runs: 4
+GET /admin/audit/runs/<pro-era run> -> 404 {"detail": "Audit trail not found"}
+POST /admin/audit/events/prepare (new Enterprise log, 0 events) -> 200 {"verified": 0, "total": 0, "integrity_error": null, "ok": true, "empty": true, "fmt": "jsonl", "start": "2026-12-01", "end": "2027-01-02"}

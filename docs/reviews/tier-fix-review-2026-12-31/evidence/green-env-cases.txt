@@ -1,0 +1,33 @@
+## names and value LENGTHS of the forwarded Enterprise variables inside the containers (values never printed)
+-- red-ent
+ESIGN_REAUTH_SECRET=absent WEBHOOK_SECRET=absent WEBHOOK_URL=absent WEBHOOK_ALLOWLIST=absent SCIM_TOKEN=absent RETENTION_DAYS=absent ELN_ENABLED=absent FORCE_DOWNGRADE=absent LICENSE_SEATS=absent AUDIT_HMAC_KEY=64
+-- green-ent
+ESIGN_REAUTH_SECRET=32 WEBHOOK_SECRET=32 WEBHOOK_URL=32 WEBHOOK_ALLOWLIST=0 SCIM_TOKEN=32 RETENTION_DAYS=2 ELN_ENABLED=9 FORCE_DOWNGRADE=0 LICENSE_SEATS=0 AUDIT_HMAC_KEY=64
+######## green x / ent-empty-settings
+HTTP 200 tier=enterprise state=valid severity=ok effective_tier=enterprise licensed_tier=enterprise production=True provenance=vendor
+Traceback (most recent call last):
+  File "C:\Users\Admin\AppData\Local\Temp\claude\s\576883435400\scratchpad\tools\fixprobe.py", line 4, in <module>
+    base, label, envname = sys.argv[1:4]
+    ^^^^^^^^^^^^^^^^^^^^
+ValueError: not enough values to unpack (expected 3, got 1)
+######## green x / ent-odd-values
+HTTP 200 tier=enterprise state=valid severity=ok effective_tier=enterprise licensed_tier=enterprise production=True provenance=vendor
+Traceback (most recent call last):
+  File "C:\Users\Admin\AppData\Local\Temp\claude\s\576883435400\scratchpad\tools\fixprobe.py", line 4, in <module>
+    base, label, envname = sys.argv[1:4]
+    ^^^^^^^^^^^^^^^^^^^^
+ValueError: not enough values to unpack (expected 3, got 1)
+######## green x / ent-force-downgrade
+HTTP 200 tier=academic state=downgraded severity=info effective_tier=academic licensed_tier=enterprise production=True provenance=vendor
+Traceback (most recent call last):
+  File "C:\Users\Admin\AppData\Local\Temp\claude\s\576883435400\scratchpad\tools\fixprobe.py", line 4, in <module>
+    base, label, envname = sys.argv[1:4]
+    ^^^^^^^^^^^^^^^^^^^^
+ValueError: not enough values to unpack (expected 3, got 1)
+######## green x / ent-as-pro
+HTTP 200 tier=pro state=valid severity=ok effective_tier=pro licensed_tier=pro production=True provenance=vendor
+Traceback (most recent call last):
+  File "C:\Users\Admin\AppData\Local\Temp\claude\s\576883435400\scratchpad\tools\fixprobe.py", line 4, in <module>
+    base, label, envname = sys.argv[1:4]
+    ^^^^^^^^^^^^^^^^^^^^
+ValueError: not enough values to unpack (expected 3, got 1)

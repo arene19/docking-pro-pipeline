@@ -1,0 +1,26 @@
+################ red / pro-nokey
+container: restarting restarts=4 health=unhealthy  /health -> 000
+last log line: docking_pro.licensing.license_manager.ProductionDeployError: DOCKING_PRO_LICENSE_KEY is required for Pro/Enterprise tiers in production deployments.
+################ red / pro-badsig
+container: running restarts=3 health=starting  /health -> 000
+last log line: docking_pro.licensing.license_manager.ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it does not verify as a vendor-signed key).
+################ red / pro-trunc
+container: running restarts=3 health=starting  /health -> 000
+last log line: docking_pro.licensing.license_manager.ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it does not verify as a vendor-signed key).
+################ red / ent-nokey
+container: running restarts=3 health=starting  /health -> 000
+last log line: docking_pro.licensing.license_manager.ProductionDeployError: DOCKING_PRO_LICENSE_KEY is required for Pro/Enterprise tiers in production deployments.
+################ red / ent-badsig
+container: running restarts=3 health=starting  /health -> 000
+last log line: docking_pro.licensing.license_manager.ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it does not verify as a vendor-signed key).
+################ red / ent-forged-foreign-ent
+container: running restarts=3 health=starting  /health -> 000
+last log line: docking_pro.licensing.license_manager.ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it does not verify as a vendor-signed key).
+################ red / ent-nohmac
+container: restarting restarts=4 health=unhealthy  /health -> 000
+last log line: docking_pro.licensing.license_manager.ProductionDeployError: DOCKING_PRO_AUDIT_HMAC_KEY must be set for Enterprise production deployments.
+################ red / ent-url-nosecret
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 11:01:59 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=enterprise state=valid severity=ok effective_tier=enterprise licensed_tier=enterprise production=True provenance=vendor
+[red-ent-url-nosecret] app says: tier=enterprise state=valid severity=ok effective=enterprise

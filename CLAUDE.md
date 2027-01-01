@@ -147,12 +147,12 @@ container run, a host pytest leg, `docker build`, `docker export`, an image save
 
 ## Merging
 
-- **NOTHING MERGES UNTIL `bash scripts/merge-check.sh --session <id>` PRINTS PASS.** One command:
-  tests, web, the customer image and its release gate, then the professor's first hour. Its suite,
-  image and first-hour steps take the suite lock themselves; **`--only rules` and `--only web` take
-  NO lock and are heavy anyway.** `--quick` and `--only` print *PARTIAL RUN*, never a pass; a stub
-  run exits 3. **Merging on a FAIL means saying in the PR body which step failed and why it does
-  not apply.**
+- **NOTHING MERGES UNTIL `bash scripts/merge-check.sh --ci --session <id>` PRINTS PASS.** Push and
+  open the PR first: green CI on that commit is the suite, and the diff decides the local steps. CI
+  down, out of minutes or edited by the PR: drop `--ci`. Image, first-hour and a local suite take
+  the lock; **`--only rules` and `--only web` take NO lock.** `--quick` and
+  `--only` never print a pass. **Merging on a FAIL means saying in the PR body which step failed and
+  why it does not apply.**
 - **WHO MERGES: THE CHAT THAT BUILT IT**, once PASS. Run `gh pr list --state open` first:
   **another chat's open PR is not yours to merge**, and yours does not wait behind it; whoever
   merges second re-verifies on the main the first one made.

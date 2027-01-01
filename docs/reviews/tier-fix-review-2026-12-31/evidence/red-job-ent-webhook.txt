@@ -1,0 +1,3 @@
+[W_red] station rev-ent-red target VKORC1_Human; pocket detect (fpocket) -> HTTP 200; 5 pocket(s); 
+[W_red] dry-run HTTP 200: ok=True ""
+RESULT W_red | station=rev-ent-red job=bba044f7-5ba4-4e12-9a40-584b7d4bc361 | completed | 32s | rows=1 | warfarin_S=-10.932 | err=""
