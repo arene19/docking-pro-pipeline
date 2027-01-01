@@ -2,3 +2,4 @@
 rows-*.txt -text
 decoded-validity.txt -text
 pr338-reproduce-after-fix.txt -text
+posebusters-2iwx-run-*.txt -text

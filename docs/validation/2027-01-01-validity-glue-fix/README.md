@@ -32,11 +32,44 @@ The 447 rows of the **53 glue-free complexes** are identical before and after (`
 each, then `cmp`); the only rows that differ are the 22 of 2IWX, 2XYS and 3GNW; 3SU3's 9 are identical.
 The 58 poses exist only in the sealed workspace, so the poses are not committed.
 
+## Confirmed under PoseBusters, the checker the benchmark used (2027-01-01, after the merge)
+
+`rows-*.txt` and `decoded-validity.txt` above were measured with PoseBusters **absent**, so on the
+built-in geometry checker. `confirm_2iwx_posebusters.py` settles the one claim that needed the real
+checker, and `posebusters-2iwx-run-1.txt` is its output (two runs byte-identical, exit 0):
+
+| 2IWX, all 9 modes | `bond_angles` | mode-1 strain |
+|---|---|---|
+| before the fix | fails on 9/9 | 1.865 x 10^7 kcal/mol |
+| after the fix | fails on 0/9 | 28.66 kcal/mol |
+
+`checker: "posebusters"` on every one of those verdicts, which is the control that stops this being
+the fallback checker under PoseBusters' name. 1KEL (no glue) identical before and after; 3SU3 still
+unreadable; 2XYS and 3GNW read on every mode. The 1.865 x 10^7 agrees with the 1.86 x 10^7 the arm
+file recorded, which is the only evidence here that this PoseBusters run is comparable to the
+benchmark's. The probe was shown able to go red: with the fix disabled in both arms it exits 1 on
+the two claim checks.
+
+**PoseBusters is deliberately NOT in this machine's shared host python** — installing it there
+un-skips ~50 host tests and moves the documented host baseline under every other chat. Isolated venv:
+
+```
+python -m venv pb-venv && pb-venv/Scripts/python.exe -m pip install \
+    posebusters biopython cryptography requests matplotlib seaborn pypdf fpdf2 pytest
+pb-venv/Scripts/python.exe -I docs/validation/2027-01-01-validity-glue-fix/confirm_2iwx_posebusters.py
+```
+
+Measured there: PoseBusters 0.7.1, RDKit 2026.09.3, pandas 3.1.2, Python 3.12.10.
+
 ## Not checked
 
-* Host run only: RDKit 2026.09.1, Python 3.12.10, PoseBusters **not installed**, so the built-in
-  geometry checker and `compute_strain=False`. The 2IWX `bond_angles` failure was PoseBusters' in
-  the benchmark; its disappearance is shown under the built-in checker, not reproduced in PoseBusters.
+* **Not the benchmark's container** (RDKit 2025.09.6, Python 3.11): the PoseBusters confirmation ran
+  on the host at RDKit 2026.09.3, a third RDKit, and PoseBusters' own version there is not known to
+  match the one the arm used. The strain figures agreeing to the quoted precision is the check that
+  stands in for it.
+* In that venv `tests/test_pose_validity.py` runs instead of skipping: 50 tests, and
+  `test_a_clean_affinity_figure_is_not_marked` is flaky on the host, failing 3 of 5 runs with this
+  fix and 2 of 5 without it (n=5 each). Pre-existing, not chased here.
 * `pr338-reproduce-after-fix.txt`: PR #338's `reproduce.py` now exits 1 on exactly three lines, each
   asserting the old reader (2XYS/3GNW "as-is pose_parsed equals the stored one", 2IWX "bond_angles
   failure"). They are the behaviour this fix changes; the folder was left as measured.
