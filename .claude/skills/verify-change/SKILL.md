@@ -31,8 +31,9 @@ this run will differ, because other chats judge a dead hold by it.
 ## 2. Before you start: the machine is shared
 
 With `--ci` the run holds the box for about ten minutes, or not at all for a tests-or-records-only
-change. Without it, about 20 minutes: the suite runs in four containers, each on its own copy of
-the tree (5m27s on 2027-01-01, against 35m05s in one). `merge-check.sh` takes the suite lock
+change. Without it, about 40 minutes: the suite runs three times, once per tier CI tests (`suite` =
+academic, `suite-pro`, `suite-enterprise`), one after another inside one lock hold, each in four containers on
+its own copy of the tree (5m27s for one leg on 2027-01-01, against 35m05s in one). `merge-check.sh` takes the suite lock
 itself and exits **75 (NOT RUN)** if anyone holds it, so do not take the lock by hand
 first. Look before you queue:
 

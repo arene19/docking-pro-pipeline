@@ -1006,7 +1006,8 @@ def test_a_current_clean_tree_is_not_refused_and_the_verdict_names_the_commit(
     done = gate(tree, MERGE_CHECK_FAKE="1")
     assert done.rc == 3 and "FAKE RUN" in done.out, done.out + done.err
     assert [ln.split()[1] for ln in done.out.splitlines() if ln.startswith("PASS ")] == [
-        "rules", "suite", "web", "image", "first-hour"], "the steps did not all run"
+        "rules", "suite", "suite-pro", "suite-enterprise", "web", "image", "first-hour",
+    ], "the steps did not all run"
     assert suffix(scratch, tree) in done.out
     assert "ALLOWED" not in done.out and "NOTE:" not in done.out
 
