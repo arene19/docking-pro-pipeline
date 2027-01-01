@@ -6,6 +6,7 @@ import { OnboardingChecklist } from "./components/OnboardingChecklist";
 import { supportHref } from "./components/ProductSettings";
 import { clearDesktopSession, isDesktopShell } from "./desktop";
 import { triggerDownload } from "./download";
+import { setSignOutNotice } from "./signOutNotice";
 import { liveJobWord, useAppState } from "./state";
 import { TIER_ROWS_FALLBACK } from "./tierRows";
 
@@ -139,7 +140,11 @@ export function Layout() {
       }
       await signOut();
       if (savedLoginError) {
-        setDiagMsg(`Signed out, but the saved login could not be removed: ${savedLoginError}`);
+        const notice = `Signed out, but the saved login could not be removed: ${savedLoginError}`;
+        setDiagMsg(notice);
+        // Layout is replaced by the login page the moment sign-out lands; leave
+        // the notice where that page will find it (#15).
+        setSignOutNotice(notice);
       }
       // Stay in SPA — do not hard-reload (that re-injects local_api_key).
     } catch (e) {

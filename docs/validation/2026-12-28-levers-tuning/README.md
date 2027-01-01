@@ -36,6 +36,10 @@ document before reading `consensus` or `valid_*` anywhere in these files.
 * `summary.json` - the same scored per selection policy, with Clopper-Pearson
   and Wilson intervals.
 
+The RMSD values inside `baseline_arm.json` and `summary.json` are not labelled in
+the files themselves; they are the superseded superimposing (`GetBestRMS`) values
+described above and must not be quoted.
+
 Reproduce with:
 
 ```

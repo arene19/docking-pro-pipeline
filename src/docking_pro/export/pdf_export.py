@@ -463,6 +463,14 @@ _PLIP_TYPE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("Metal_Residues", "Me", "Metal"),
 )
 
+# What the PDF PRINTS for a type, where it differs from the key the pipeline writes into
+# ``Key_Interactions_PLIP`` ("H-bond:"). Latin-1 only (core PDF fonts). PLIP detects these
+# contacts by distance and geometry, so they are candidates, and 4.1 A is the
+# donor-acceptor cutoff it applies (owner decision, KNOWN-PROBLEMS #3).
+_PLIP_DISPLAY_LABELS: dict[str, str] = {
+    "H_Bond_Residues": "H-bond candidate (donor-acceptor <= 4.1 A)",
+}
+
 # Maestro Ligand Interaction Diagram default neighborhood is ~4 A.
 # We keep every residue within this cutoff (no count cap).
 PLIP_PDF_DISTANCE_CUTOFF_A = 4.0
@@ -534,12 +542,16 @@ def _plip_residues_for_type(
     residues = _plip_residue_tokens(row.get(column))
     if not residues:
         raw = str(row.get("Key_Interactions_PLIP") or "")
-        marker = f"{label}:"
-        if marker.lower() in raw.lower():
-            idx = raw.lower().find(marker.lower())
-            chunk = raw[idx + len(marker) :]
-            chunk = chunk.split(";")[0]
-            residues = _plip_residue_tokens(chunk)
+        # The text written by the pipeline says "H-bond:"; a later run may write the
+        # printed label instead, so accept either.
+        for name in (label, _PLIP_DISPLAY_LABELS.get(column, label)):
+            marker = f"{name}:"
+            if marker.lower() in raw.lower():
+                idx = raw.lower().find(marker.lower())
+                chunk = raw[idx + len(marker) :]
+                chunk = chunk.split(";")[0]
+                residues = _plip_residue_tokens(chunk)
+                break
     return _plip_filter_by_distance(residues, cutoff_a=cutoff_a)
 
 
@@ -572,7 +584,7 @@ def _plip_detail_line(
         residues = _plip_residues_for_type(row, column, label, cutoff_a=cutoff_a)
         if not residues:
             continue
-        chunks.append(f"{label}: {', '.join(residues)}")
+        chunks.append(f"{_PLIP_DISPLAY_LABELS.get(column, label)}: {', '.join(residues)}")
     if chunks:
         return "; ".join(chunks)
     raw = str(row.get("Key_Interactions_PLIP") or "").strip()

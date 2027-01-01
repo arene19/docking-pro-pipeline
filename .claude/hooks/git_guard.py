@@ -76,19 +76,29 @@ def violations(cmd, cwd):
     for s in segments(strip_heredocs(cmd)):
         if not re.match(r"^(?:git|gh)\b", s):
             continue
+        # Global options between `git` and the subcommand (`git -C x stash`,
+        # `git -c k=v push`) must not hide it from the patterns below.
+        s = re.sub(
+            r"^git(?:\s+(?:-C\s+\S+|-c\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+"
+            r"|--no-pager|--no-optional-locks|-P))+\s+",
+            "git ",
+            s,
+        )
         if re.match(r"^git\s+stash\b", s) and not re.match(r"^git\s+stash\s+list\b", s):
             out.append("`git stash` - the stash stack is shared across every worktree.")
         if re.match(r"^git\s+push\b", s):
             if re.search(r"(?:^|\s)(?:--force|--force-with-lease|-f)(?:=\S*)?(?:\s|$)", s):
                 out.append("force-push.")
+            elif re.search(r"(?:^|\s|:)\+\S", s):
+                out.append("force-push (a +refspec).")
             if re.search(r"(?:^|\s)--delete(?:\s|$)", s):
                 out.append("remote branch deletion.")
         if re.match(r"^git\s+branch\b", s) and re.search(r"(?:^|\s)-[Dd](?:\s|$)", s):
             out.append("branch deletion.")
         if re.match(r"^gh\s+pr\s+merge\b", s):
-            if "--delete-branch" in s:
+            if "--delete-branch" in s or re.search(r"(?:^|\s)-[A-Za-z]*d[A-Za-z]*(?:\s|$)", s):
                 out.append("`--delete-branch` on `gh pr merge`.")
-            if "--squash" in s or "--rebase" in s:
+            if "--squash" in s or "--rebase" in s or re.search(r"(?:^|\s)-[A-Za-z]*[sr][A-Za-z]*(?:\s|$)", s):
                 out.append("squash/rebase merge - this repo is merge commits only (`--merge`).")
         if re.match(r"^git\s+(?:commit|add)\b", s) and "UPGRADE_IMAGE_PIN_PROMPT" in s:
             out.append("staging docs/UPGRADE_IMAGE_PIN_PROMPT.md, which must stay untracked.")

@@ -289,6 +289,34 @@ def _stems(directory: Path, suffixes: tuple[str, ...]) -> list[str]:
         return []
 
 
+def _config_ligands() -> list[str]:
+    """Ligand names the active station's own config holds.
+
+    A ligand can be named in the config with no artefact left on disk (its file
+    tidied away, or never written), and its name then reached the bundle
+    verbatim. Only the station's own file is read: never the product default,
+    whose demo names are not this lab's.
+    """
+    try:
+        import yaml
+
+        from docking_pro.paths import get_active_station, station_root
+
+        sid = get_active_station()
+        if not sid:
+            return []
+        root = station_root(sid)
+        for name in ("config_master.yaml", "config.yaml"):
+            path = root / name
+            if path.exists():
+                data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+                ligands = data.get("ligands") if isinstance(data, dict) else None
+                return [str(k) for k in ligands] if isinstance(ligands, dict) else []
+    except Exception:  # noqa: BLE001 - a names helper must never break a report
+        return []
+    return []
+
+
 def _station_names() -> list[str]:
     root = get_project_root() / "workspaces"
     try:
@@ -452,6 +480,7 @@ def local_names() -> dict[str, list[str]]:
                 + _pose_ligand_stems()
                 + _result_csv_ligands()
                 + _engine_output_stems()
+                + _config_ligands()
             )
         ),
         "receptor": sorted(
@@ -481,6 +510,12 @@ def build_name_map(names: dict[str, Iterable[str]]) -> dict[str, str]:
         for index, name in enumerate(values, start=1):
             mapping[name] = f"<{kind}-{index}>"
     return mapping
+
+
+def visible_name_map(name_map: dict[str, str], payload: dict[str, Any]) -> dict[str, str]:
+    """The entries of ``name_map`` whose placeholder appears in ``payload``."""
+    text = json.dumps(payload, ensure_ascii=False)
+    return {real: alias for real, alias in name_map.items() if alias in text}
 
 
 def pseudonymise(text: str, name_map: dict[str, str]) -> str:
@@ -676,8 +711,10 @@ def register_report_routes(router: APIRouter, *, auth_fn) -> None:
             "payload": payload,
             "size_bytes": payload_size(payload),
             # Stays on this machine; shown so the user can read our answer back
-            # onto their own names.
-            "name_map": name_map,
+            # onto their own names. Only names that were actually replaced in
+            # this payload: the full map lists every station folder, which
+            # another station's user must not be shown (KNOWN-PROBLEMS #292).
+            "name_map": visible_name_map(name_map, payload),
             "endpoint": report_endpoint(),
             "support_email": support_email(),
         }
@@ -746,7 +783,7 @@ def register_report_routes(router: APIRouter, *, auth_fn) -> None:
         return {
             "filename": f"arene-report-{code}-{stamp}.json",
             "content": json.dumps(payload, indent=2),
-            "name_map": name_map,
+            "name_map": visible_name_map(name_map, payload),
             "support_email": support_email(),
         }
 

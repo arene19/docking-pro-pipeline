@@ -510,7 +510,17 @@ def provision_user_checking_seats(
         else:
             try:
                 if metering_enforcement_active():
-                    seat_limit = load_entitlements().seats
+                    entitlements = load_entitlements()
+                    if entitlements.limits_unknown:
+                        # An unreadable quota is unknown, not unlimited: the same
+                        # refusal metering.assert_can_add_seat makes.
+                        raise PermissionError(
+                            "License seat limit cannot be determined: "
+                            f"{entitlements.error}. Fix the entitlements configuration "
+                            "(or unset it for an unlimited licence) before approving "
+                            "another billable user."
+                        )
+                    seat_limit = entitlements.seats
                     billable_roles = frozenset(BILLABLE_ROLES)
             except NotImplementedError:
                 seat_limit = None
