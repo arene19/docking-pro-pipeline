@@ -779,13 +779,22 @@ def test_the_rulebook_check_goes_red_on_a_wrong_exit_an_invented_flag_and_no_com
 
 
 def test_the_rulebook_agrees_with_the_script(stale_and_current) -> None:
-    """Reads the real CLAUDE.md. VACUOUS until the stamp bullet is in it (count 0); once it is,
+    """Reads the real CLAUDE.md. The stamp bullet must BE there (count >= 1) and must be right:
     the command it quotes is run in a stale temp repo and must exit 3 with a STALE: line, and
-    every flag the bullet names must exist in tree-stamp.sh or merge-check.sh."""
+    every flag the bullet names must exist in tree-stamp.sh or merge-check.sh.
+
+    The count assertion is the half that corrupting the bullet does not exercise. Without it this
+    test passes on a CLAUDE.md with no stamp rule at all, so deleting the rule would be invisible
+    while mangling it went red."""
     stale, _current = stale_and_current
     text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8", errors="replace")
     count, problems = rulebook_problems(text, stale)
     assert problems == [], problems
+    assert count >= 1, (
+        "CLAUDE.md quotes no tree-stamp command, so this test checked nothing. The rule requiring "
+        "`bash scripts/tree-stamp.sh --require-current` before any claim about a tree, an image or "
+        "a build has been removed or reworded past recognition; restore it rather than this line."
+    )
     print(f"rulebook stamp commands checked: {count}")
 
 
