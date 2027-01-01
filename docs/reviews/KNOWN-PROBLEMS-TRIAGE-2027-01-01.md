@@ -31,6 +31,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 | #64 | Webhook test polls with the real sleep (the patch replaced the global one) | **no deterministic red**: frequency of the flake was never measured |
 | #74 F1 | A ligand named only in the station config is pseudonymised | pytest, red without |
 | #142 (owner said yes, 2027-01-01) | R/S labels come from the docked species when the station holds its structure; descriptors stay on the parent. If the station holds no structure for the species the parent's label still shows. | pytest, red without |
+| #23(b) (owner said newest completed, 2027-01-01) | `latest_run_id` returns the newest completed run (newest run of any kind if none completed); affects every default-to-latest panel and export. Host failures in the 6 test files that use it are the same 20 names with and without the change. | pytest, red without |
 | #292 | Report preview/download returns only the names actually replaced, not every station folder | pytest |
 
 ## Not fixed
@@ -42,7 +43,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 
 ## Needs you (one line each, with my recommendation)
 1. #3 PLIP panels call contacts "H-bond" without a distance. *Recommend:* label them "H-bond candidate (≤ 3.5 Å)"; the wording is yours.
-2. #23(b) "latest run" is the newest folder even if it failed. *Recommend:* newest **completed** run.
+2. ~~#23(b)~~ answered; done (see above).
 3. #74 F2 names under 3 characters are never hidden in bug reports. *Recommend:* leave as is (short names match inside ordinary words).
 4. ~~#142~~ answered yes; done (see above).
 5. #178 API callers' `workflow.run_enable_flexible / force_reprotonation / report_current_only` keys are ignored on the single-job route (PLIP's is honoured). *Recommend:* honour them, as documented; it changes docking for API callers who set them.

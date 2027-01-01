@@ -15,10 +15,18 @@ INSPECTION_SCOPES = frozenset({"all"})
 
 
 def latest_run_id() -> str | None:
-    """Return the most recent run id from run history."""
-    history = list_run_history(limit=1)
+    """Return the newest run that COMPLETED; the newest run of any kind if none did.
+
+    A run that failed, was cancelled or is still going has no results worth
+    defaulting to, so a lab that cancels a run keeps seeing the previous good one
+    (owner decision, 2027-01-01, KNOWN-PROBLEMS #23b).
+    """
+    history = list_run_history(limit=200)
     if not history:
         return None
+    for entry in history:
+        if str(entry.get("status") or "").startswith("completed"):
+            return entry.get("run_id")
     return history[0].get("run_id")
 
 
