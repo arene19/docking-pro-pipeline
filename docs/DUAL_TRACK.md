@@ -5,7 +5,7 @@ One Docker image powers three customer entry points. Pick the interface that mat
 | Persona | Interface | How to start | Tier |
 |---------|-----------|--------------|------|
 | Wet-lab researcher | **Desktop app** (Tauri WebView) | Windows: `open.bat`; Linux: `./start-desktop.sh` | Academic+ |
-| ELN / LIMS integrator | **REST API** on port 8000 | `./start.sh` (or desktop app) + API key | Pro+ |
+| ELN / LIMS integrator | **REST API** on port 8000 | `./start.sh` (or desktop app) + API key | All (React UI mode) |
 | Comp chem / HPC | **CLI** via Docker | `scripts/docking-pro-run.sh` | All |
 
 ---
