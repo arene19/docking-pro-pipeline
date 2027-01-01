@@ -57,3 +57,11 @@ def test_an_unusable_n_cpu_does_not_fail_the_run(tmp_path):
     """A manifest field must never be the reason a finished run reports nothing."""
     execution = _manifest(tmp_path, {"docking_params": {"n_cpu": "nonsense"}})["execution"]
     assert execution["cpu_threads"] == multiprocessing.cpu_count()
+
+
+def test_a_nonsense_pin_is_reported_as_all_cores(tmp_path):
+    """KNOWN-PROBLEMS #126: -1 / 'nonsense' fall back to every core; say so."""
+    for bad in (-1, "nonsense", 0):
+        execution = _manifest(tmp_path, {"docking_params": {"n_cpu": bad}})["execution"]
+        assert execution["cpu_threads"] == multiprocessing.cpu_count()
+        assert execution["cpu_source"] == "all_cores", bad

@@ -20,9 +20,9 @@ reading code. A conclusion reached by reading is not a result.
 | What would run | `bash scripts/merge-check.sh --list` | Runs nothing |
 
 Get your id with `get_session` on yourself, and **pass a full `local_…` id**. The tag is
-`${SESSION:6:8}`, so the default `unknown` yields `mc-n-` and an id of 6 characters or
-fewer yields `mc--` — neither ties the lock or the containers to a chat, and `--session`
-re-derives the tag with no fallback. (Measured on #268's head; queued as its defect.)
+`${SESSION:6:8}`; when that is empty (the default `unknown`, or an id of 6 characters or
+fewer) merge-check falls back to the tag `nosess`, which ties neither the lock nor the
+containers to a chat, so pass the full id anyway.
 
 `--only`, `--session` and `--minutes` exit **64** without a value. The lock's owner file
 quotes an estimate summed from the steps you asked for; pass `--minutes <n>` when you know

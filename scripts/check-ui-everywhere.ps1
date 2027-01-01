@@ -16,6 +16,14 @@ $Version = (Get-Content (Join-Path $Root "VERSION") -Raw).Trim()
 $problems = New-Object System.Collections.Generic.List[string]
 $passed = 0
 function Bad($m) { $problems.Add($m) }
+# A native command that writes to stderr throws under $ErrorActionPreference = "Stop"
+# in Windows PowerShell 5.1 when its stderr is redirected, even on success; the exit
+# code ($LASTEXITCODE) is what these checks read. Run such calls with Continue (#94).
+function Invoke-Native([scriptblock]$Block) {
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { & $Block 2>$null } finally { $ErrorActionPreference = $saved }
+}
 function Good($m) { $script:passed++; if (-not $Quiet) { Write-Host "ok    $m" } }
 function Hash($p) { (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash }
 $latin1 = [System.Text.Encoding]::GetEncoding(28591)
@@ -101,9 +109,9 @@ else {
             if ($m) { $images += $m.Matches[0].Groups[1].Value.Trim() }
         }
         foreach ($img in ($images | Select-Object -Unique)) {
-            $null = docker image inspect $img 2>$null
+            $null = Invoke-Native { docker image inspect $img }
             if ($LASTEXITCODE -ne 0) { continue }
-            $list = docker run --rm --entrypoint ls $img /app/web/dist/assets 2>$null
+            $list = Invoke-Native { docker run --rm --entrypoint ls $img /app/web/dist/assets }
             if ($list -contains $name) { Good "Docker image $img serves the current web UI" } else { Bad "Docker image $img has an old web UI (rebuild it)" }
         }
     }
@@ -112,7 +120,7 @@ else {
         $running = ((& wsl.exe -l -q --running) -join "`n") -replace "`0", "" -split "`r?`n" | ForEach-Object { $_.Trim() }
         foreach ($d in @("AreneDocking", "AreneDocking-spike")) {
             if ($distros -notcontains $d) { continue }
-            $list = & wsl.exe -d $d -u root -e ls /app/web/dist/assets 2>$null
+            $list = Invoke-Native { & wsl.exe -d $d -u root -e ls /app/web/dist/assets }
             if ($running -notcontains $d) { & wsl.exe --terminate $d | Out-Null }
             if ($list -contains $name) { Good "no-Docker app $d serves the current web UI" } else { Bad "no-Docker app $d has an old web UI" }
         }
