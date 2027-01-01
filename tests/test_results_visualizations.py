@@ -75,16 +75,15 @@ def test_plot_binding_affinities_multi_ligand_vertical(monkeypatch, tmp_path) ->
     assert out.is_file()
 
 
-@patch("matplotlib.pyplot.close")
-@patch("matplotlib.pyplot.savefig")
-@patch("matplotlib.pyplot.subplots")
-def test_plot_binding_affinities_uses_signed_scores(mock_subplots, _mock_savefig, _mock_close) -> None:
+@patch("matplotlib.figure.Figure")
+def test_plot_binding_affinities_uses_signed_scores(mock_figure, tmp_path) -> None:
     fig = MagicMock()
     ax = MagicMock()
-    mock_subplots.return_value = (fig, ax)
+    fig.subplots.return_value = ax
+    mock_figure.return_value = fig
 
     df = pd.DataFrame({"ligand_name": ["warfarin_S", "aspirin"], "best_affinity": [-8.06, -7.11]})
-    plot_binding_affinities(df, target_name="VKORC1", output_path="/tmp/test_affinities.png")
+    plot_binding_affinities(df, target_name="VKORC1", output_path=tmp_path / "test_affinities.png")
 
     bar_args = ax.bar.call_args[0][1]
     assert list(bar_args) == [-8.06, -7.11]
@@ -93,27 +92,25 @@ def test_plot_binding_affinities_uses_signed_scores(mock_subplots, _mock_savefig
     ax.set_xlim.assert_called_once_with(-0.5, 1.5)
 
 
-@patch("matplotlib.pyplot.close")
-@patch("matplotlib.pyplot.savefig")
-@patch("matplotlib.pyplot.subplots")
-def test_plot_binding_affinities_single_ligand_pads_x_axis(mock_subplots, _mock_savefig, _mock_close) -> None:
+@patch("matplotlib.figure.Figure")
+def test_plot_binding_affinities_single_ligand_pads_x_axis(mock_figure, tmp_path) -> None:
     fig = MagicMock()
     ax = MagicMock()
-    mock_subplots.return_value = (fig, ax)
+    fig.subplots.return_value = ax
+    mock_figure.return_value = fig
 
     df = pd.DataFrame({"ligand_name": ["aspirin"], "best_affinity": [-4.937], "success": [True]})
-    plot_binding_affinities(df, target_name="HIV_Protease", output_path="/tmp/single_affinities.png")
+    plot_binding_affinities(df, target_name="HIV_Protease", output_path=tmp_path / "single_affinities.png")
 
     ax.set_xlim.assert_called_once_with(-1.5, 1.5)
 
 
-@patch("matplotlib.pyplot.close")
-@patch("matplotlib.pyplot.savefig")
-@patch("matplotlib.pyplot.subplots")
-def test_plot_binding_affinities_skips_failed_inf_rows(mock_subplots, _mock_savefig, _mock_close) -> None:
+@patch("matplotlib.figure.Figure")
+def test_plot_binding_affinities_skips_failed_inf_rows(mock_figure, tmp_path) -> None:
     fig = MagicMock()
     ax = MagicMock()
-    mock_subplots.return_value = (fig, ax)
+    fig.subplots.return_value = ax
+    mock_figure.return_value = fig
 
     df = pd.DataFrame(
         {
@@ -122,7 +119,7 @@ def test_plot_binding_affinities_skips_failed_inf_rows(mock_subplots, _mock_save
             "success": [False, True],
         }
     )
-    plot_binding_affinities(df, target_name="HIV_Protease", output_path="/tmp/filtered_affinities.png")
+    plot_binding_affinities(df, target_name="HIV_Protease", output_path=tmp_path / "filtered_affinities.png")
 
     bar_args = ax.bar.call_args[0][1]
     assert list(bar_args) == [-4.937]

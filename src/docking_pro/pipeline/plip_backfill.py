@@ -63,12 +63,19 @@ def _default_receptor_pdb(target_name: str) -> str:
     protonated = rel("proteins", "protonated")
     if not protonated.is_dir():
         return ""
-    wanted = target_name.replace("_", "").lower()
+    # Not .strip(): the stem side is not stripped either, and stripping only one
+    # side made a padded target name stop matching its own file.
+    wanted = target_name.lower()
     for path in sorted(protonated.glob("*.pdb")):
-        stem = path.stem.replace("_", "").lower()
-        # Receptor prep appends chain/member suffixes, so allow a prefix of the
-        # target's own name but never another target's file.
-        if stem == wanted or stem.startswith(wanted):
+        stem = path.stem.lower()
+        # Receptor prep appends chain/member suffixes after an underscore
+        # (receptor_basename builds f"{target}_{chains}_protonated"), so the
+        # underscore is what marks the end of the target's own name. Stripping
+        # underscores before comparing destroyed that boundary: target "T1"
+        # matched "T10_A_protonated" and was profiled against another protein,
+        # and because "0" sorts before "_" it won even when T1's own receptor
+        # was on disk. Require the separator, or an exact stem.
+        if stem == wanted or stem.startswith(f"{wanted}_"):
             return str(path)
     logger.warning(
         "No protonated receptor found for target %s — skipping PLIP backfill for it", target_name
