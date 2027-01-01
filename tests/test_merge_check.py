@@ -772,7 +772,10 @@ def test_every_host_mount_is_built_from_a_path_the_platform_understands() -> Non
     assert '-v "$(pwd)/tests:/app/tests:ro"' not in smoke
     assert 'cygpath -w "$(pwd)/tests"' in smoke
     gate = GATE.read_text(encoding="utf-8")
-    assert 'cygpath -w "$REPO"' in gate
+    # The suite used to mount the tree and needed the same conversion. It now copies the tree in
+    # through stdin, so the gate has no host path to convert, and must not grow one unnoticed.
+    assert not re.search(r"""\s-v ["$]|--volume|type=bind""", gate)
+    assert '<"$work/tree.tar"' in gate
 
 
 def test_the_walk_downloads_the_structure_before_asking_about_the_site(monkeypatch) -> None:
