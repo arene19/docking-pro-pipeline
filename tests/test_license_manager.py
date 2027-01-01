@@ -448,9 +448,18 @@ def test_enforce_production_deploy_requires_sso_cookie_secret(monkeypatch) -> No
     enforce_production_deploy()
 
 
-def test_enforce_production_deploy_requires_webhook_secret_when_url_set(monkeypatch) -> None:
-    """N-008: Enterprise production with webhook URL must require signing secret."""
-    from docking_pro.licensing.license_manager import ProductionDeployError, enforce_production_deploy
+def test_enforce_production_deploy_reports_a_webhook_url_without_its_secret(monkeypatch) -> None:
+    """N-008 moved, it did not go: delivery refuses, the boot reports.
+
+    This used to assert ``ProductionDeployError``. A URL with no secret is a
+    configuration mistake a lab makes in `.env`, and refusing the boot for it
+    answered that mistake with a container that never comes up (the tier test's
+    rows 6.05 and 6.06 one door along). Owner's call, 2027-01-01: start, send
+    nothing — ``_post_webhook`` still refuses an unsigned payload — and put the
+    reason on the screen. See ``tests/test_webhook_secret_is_documented_as_required.py``.
+    """
+    from docking_pro.licensing.license_manager import enforce_production_deploy
+    from docking_pro.shared.deploy_notices import deploy_notices
 
     install_test_keypair(monkeypatch)
     monkeypatch.delenv("DOCKING_PRO_LICENSE_SECRET", raising=False)
@@ -464,8 +473,8 @@ def test_enforce_production_deploy_requires_webhook_secret_when_url_set(monkeypa
     monkeypatch.delenv("DOCKING_PRO_SSO_ENABLED", raising=False)
     monkeypatch.delenv("DOCKING_PRO_LICENSE_PRIVATE_KEY", raising=False)
 
-    with pytest.raises(ProductionDeployError, match="DOCKING_PRO_WEBHOOK_SECRET"):
-        enforce_production_deploy()
+    enforce_production_deploy()
+    assert [n["code"] for n in deploy_notices()] == ["webhook_secret_missing"]
 
     monkeypatch.setenv("DOCKING_PRO_WEBHOOK_SECRET", "unit-test-webhook-secret")
     enforce_production_deploy()
