@@ -23,8 +23,10 @@ GitHub takes about half an hour, on its own machines, so several chats can wait 
 once. The part on this PC is about ten minutes, one chat at a time. A change that touches
 only tests or review notes skips that part, and the line then says `PASS (light)`.
 GitHub minutes are paid for: about 100 for each push to a pull request. If they run out,
-the same command without `--ci` runs everything here and takes about 20 minutes.
-`--quick` runs only the fast half and is never a pass.
+the same command without `--ci` runs everything here and takes about 40 minutes: the test suite
+runs once at each tier hosted CI tests (academic, pro, enterprise), one after another, because
+CI once found four failures that exist only at the enterprise tier on a main that the gate had passed.
+`--quick` runs only the fast half (the academic suite alone) and is never a pass.
 The full run refuses a stale or uncommitted tree before anything runs, and says which commit it tested.
 
 ## How to ask for work
