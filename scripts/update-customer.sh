@@ -5,7 +5,10 @@
 # (DOCKING_PRO_TIER + license key). Use --all-tiers to ship academic, pro, and
 # enterprise folders from the same image build.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+# Resolved BEFORE the cd: a relative $0 no longer points at this folder after it,
+# which made the +12m helper unfindable unless run from the repo root (#219).
+_HERE="$(cd "$(dirname "$0")" && pwd)"
+cd "${_HERE}/.."
 
 VERSION=""
 CUSTOMER_TIER="academic"
@@ -70,8 +73,8 @@ if [[ "${ALL_TIERS}" -eq 1 || "${CUSTOMER_TIER}" != "academic" ]]; then
   # it with exit 1 before any of its own validation ran. A literal date therefore
   # behaves identically with or without the helper, and a relative one says so
   # rather than being reported as a malformed date.
-  if [[ -r "$(dirname "$0")/lib/maintenance_window.sh" ]]; then
-    source "$(dirname "$0")/lib/maintenance_window.sh"
+  if [[ -r "${_HERE}/lib/maintenance_window.sh" ]]; then
+    source "${_HERE}/lib/maintenance_window.sh"
     MAINTENANCE_END="$(resolve_maintenance_end "${MAINTENANCE_END}")" || exit 2
   elif [[ "${MAINTENANCE_END}" == +* ]]; then
     echo "[update-customer] ERROR: '${MAINTENANCE_END}' is a relative window, and" >&2

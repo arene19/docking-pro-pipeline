@@ -34,6 +34,16 @@ CASES = [
     ("false || " + S, MAIN, True, "after ||"),
     ("(cd /tmp; " + S + ")", MAIN, True, "in subshell"),
     ("GIT_DIR=x " + S, MAIN, True, "after env assignment"),
+    ("git -C x " + "stash", MAIN, True, "stash behind -C"),
+    ("git -c core.x=1 " + "stash", MAIN, True, "stash behind -c"),
+    ("git -C x push --force", MAIN, True, "force push behind -C"),
+    ("git push origin +main", MAIN, True, "+refspec force"),
+    ("git push origin HEAD:+main", MAIN, True, "colon +refspec force"),
+    ("gh pr merge 5 -s", MAIN, True, "short squash"),
+    ("gh pr merge 5 -r", MAIN, True, "short rebase"),
+    ("gh pr merge 5 --merge -d", MAIN, True, "short delete-branch"),
+    ("gh pr merge 5 -m", MAIN, False, "short merge allowed"),
+    ("git -C x status", MAIN, False, "benign behind -C"),
 ]
 
 fails = 0
@@ -77,4 +87,19 @@ for tool, cmd, want, label in DISPATCH:
           + "exit=" + str(got) + " want=" + str(want))
 print()
 print("DISPATCH FAILURES:", dfails, "of", len(DISPATCH))
-sys.exit(1 if (fails or dfails) else 0)
+# The settings matcher decides whether the hook runs at all for a tool. The
+# dispatch cases above pin only the tool-name gate inside the hook, so reverting
+# the matcher to "Bash" would keep them green and switch the PowerShell guard off
+# (#252). Pin the matcher itself.
+SETTINGS = os.path.join(HOOKS, "..", "settings.json")
+with open(SETTINGS, encoding="utf-8") as fh:
+    _settings = json.load(fh)
+_matchers = [
+    block.get("matcher", "")
+    for block in _settings.get("hooks", {}).get("PreToolUse", [])
+    if any("git_guard" in h.get("command", "") for h in block.get("hooks", []))
+]
+mfails = 0 if any(set(m.split("|")) >= {"Bash", "PowerShell"} for m in _matchers) else 1
+print()
+print(("PASS " if not mfails else "FAIL ") + "settings matcher covers Bash and PowerShell: " + repr(_matchers))
+sys.exit(1 if (fails or dfails or mfails) else 0)
