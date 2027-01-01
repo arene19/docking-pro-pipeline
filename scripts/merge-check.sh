@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ONE COMMAND IN FRONT OF EVERY MERGE. Pass or fail, no reading required.
 #
-#   bash scripts/merge-check.sh --session <local_…>   # everything, about an hour
+#   bash scripts/merge-check.sh --session <local_…>   # everything, about 20 minutes
 #   bash scripts/merge-check.sh --ci --session <…>    # a full gate; GitHub CI on this commit is the suite
 #   bash scripts/merge-check.sh --quick               # rules + suite, no image build
 #   bash scripts/merge-check.sh --only "<step>"       # one step, never a pass
@@ -114,8 +114,8 @@ describe() {
 # summary prints; use --minutes for one unusual run.
 step_minutes() {
   case "$1" in
-    rules) echo 5 ;;  # a guess: tests/test_tree_stamp.py makes many local git calls; correct it from "took"
-    suite) echo 52 ;;
+    rules) echo 9 ;;  # 8m42s on a busy box, 2027-01-01
+    suite) echo 8 ;;  # 5m27s in four parts on 2027-01-01; the same commit took 35m05s mounted, in one
     web) echo 2 ;;
     image) echo 3 ;;
     first-hour) echo 4 ;;

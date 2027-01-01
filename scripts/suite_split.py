@@ -23,7 +23,27 @@ MARK = "SUITE-PART "
 
 # Seconds a file took inside its part, for files that take long for their number of tests.
 # It only balances the parts: a wrong or missing entry makes a run slower, never incomplete.
-SLOW_FILES: dict[str, int] = {}
+# Measured 2027-01-01, four parts at once.
+SLOW_FILES: dict[str, int] = {
+    "tests/test_orchestrator_run_records.py": 88,
+    "tests/test_tier_downgrade_disclosure_real_callers.py": 78,
+    "tests/test_orchestrator_post_dock_hbond.py": 65,
+    "tests/test_redocking_validation.py": 50,
+    "tests/test_user_isolation_probe.py": 33,
+    "tests/test_coverage_claims_are_true.py": 32,
+    "tests/test_plip_enable_tier_gate.py": 27,
+    "tests/test_run_lifecycle.py": 24,
+    "tests/test_jobs_route_honours_workflow_plip.py": 17,
+    "tests/test_app_import_smoke.py": 17,
+    "tests/test_api_server.py": 17,
+    "tests/test_product_routes.py": 15,
+    "tests/test_pose_validity_glue.py": 14,
+    "tests/test_api_station_access.py": 13,
+    "tests/test_stereo_tier_gate.py": 12,
+    "tests/test_customer_pack_asserts.py": 12,
+    "tests/test_validation_interactions_pr18.py": 12,
+    "tests/test_api_route_gates_survive_downgrade.py": 11,
+}
 SECONDS_PER_TEST = 0.05
 
 
