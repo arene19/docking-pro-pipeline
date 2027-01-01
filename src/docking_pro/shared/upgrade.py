@@ -34,7 +34,12 @@ TIER_COMPARISON_ROWS: list[tuple[str, str, str, str, Feature | None]] = [
     ("Run comparison", "—", "✓", "✓", Feature.RUN_COMPARISON),
     ("Publication figures", "—", "✓", "✓", Feature.PUBLICATION_FIGURES),
     ("PDF embedded figures", "—", "✓", "✓", Feature.PDF_EMBEDDED_FIGURES),
-    ("REST API", "—", "✓", "✓", Feature.REST_API),
+    # Not "—" on Academic. _require_jobs_api() lets any tier through when
+    # DOCKING_PRO_UI=react, because the app's own screens drive the same job
+    # routes, and react is the default and what the customer pack ships: an
+    # Academic install has always answered POST /jobs (tier test 6.03). The
+    # Feature stays, since a Streamlit-only install still gates on it.
+    ("REST API", "✓ (React UI mode)", "✓", "✓", Feature.REST_API),
     ("Benchmark / enrichment pack", "Teaser", "✓", "✓", Feature.BENCHMARK_PACK),
     # Anchored after BENCHMARK_PACK, matching the Feature enum's own ordering.
     # NOT a teaser. Each of the three "Teaser" rows has a real Academic panel:

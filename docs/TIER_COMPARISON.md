@@ -53,7 +53,14 @@ Vinardo and consensus scoring need no GPU: both run in the standard CPU edition.
 | Cross-project "which project has this compound" | — | — | ✓ |
 | Guided first docking (first paid hour) | Academic quick start | ✓ | ✓ |
 | PDF reports with embedded figures | — | ✓ | ✓ |
-| REST API (port 8000) | — | ✓ | ✓ |
+| REST API (port 8000) | ✓ (React UI mode) | ✓ | ✓ |
+
+The REST API row is a ✓ on Academic because the app's own screens are REST clients:
+the React UI at `/app` drives the same `/jobs`, `/stations` and results routes your
+scripts would, so `DOCKING_PRO_UI=react` — the default, and what the Docker pack
+ships — answers them on every tier. A Streamlit-only install
+(`DOCKING_PRO_UI=streamlit`) refuses them below Pro. What a Pro license adds is the
+Pro capabilities those routes reach, not the routes.
 
 ## Deployment & collaboration
 
