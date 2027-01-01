@@ -18,10 +18,11 @@ No suite lock was taken and no container was started, and none was needed: a det
 
 Of the **44 triage rows**, 4 are live in full, 6 are part-fixed with a named remainder still
 present, 33 are closed on main (fixed, or settled by an owner decision), and 1 could not be
-reproduced and reads as wrong. Of the **54 merged PRs** whose bodies record no verification,
+reproduced and reads as wrong. **47 of the 359 merged PR bodies record no verification at all**;
+the table here covers the union of those 47 and the brief's list of 25, **54 PRs**, of which
 9 have a test that this pass showed going red without the change, 4 changed code and have
 nothing covering it, and 41 changed only documents or notes and have nothing asserting what they
-changed. The brief's list of 25 PRs does not survive re-derivation: 7 of the 25 do record a test
+changed. The brief's list of 25 does not survive re-derivation: 7 of the 25 do record a test
 or a result in the body, and 29 merged PRs that record none are missing from it.
 
 **The one finding that is not a bookkeeping result:** PR #335 added the tree-stamp rule to
@@ -50,7 +51,7 @@ other verdict classes too. The row ids are PR numbers in that audit:
 #125 #126 #142 #155 #159 #165 #169 #172 #178 #219 #229 #252 #254 #273 #274 #292 #298 #304 #305
 #306.
 
-**The brief I was given was wrong about this body of work too.** It said three rows were fixed in
+**The brief I was given understated this body of work as well.** It said three rows were fixed in
 PR #364 (#6, #26, #52). #364 is the merge that was main's head when this pass started, and its own
 ledger (`docs/reviews/KNOWN-PROBLEMS-TRIAGE-2027-01-01.md`) claims about thirty. The table below
 is a check of the tree, not of either document.
