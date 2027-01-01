@@ -42,6 +42,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 | #87 CDN redirect (owner said GitHub hosts only, 2027-01-01) | A manifest-named `github.com` may redirect once to `*.githubusercontent.com` over HTTPS; everything else is still refused; payload still checked against the signed SHA-256. | pytest, red without |
 | #74 F2 (owner said keep) | Names under 3 characters stay unhidden in bug-report bundles. No change. | decision |
 | #172 banner (owner said hide for plain Academic, 2027-01-01) | `first_run_licence_notice()` returns None when Academic is requested and no key exists; refused keys and Pro/Enterprise-without-key still warn. (Stale "DOCKING_PRO_TIER grants" wording in docs/scripts still unswept.) | pytest, red without (the one failing test in that file is the host `fcntl` baseline) |
+| #306 (owner said keep shipping VALIDATION.md in every tier, 2027-01-01) | No change. | decision |
 | #292 | Report preview/download returns only the names actually replaced, not every station folder | pytest |
 
 ## Not fixed
@@ -60,7 +61,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 6. ~~#54~~ answered; done (see above).
 7. ~~#172 banner~~ answered; done.
 8. ~~#87~~ answered; done (see above).
-9. #306 Every pack ships VALIDATION.md (accuracy figures). *Recommend:* yes, because shipped pages point to it.
+9. ~~#306~~ answered: keep.
 10. #116 No release is published, so "Check for updates" says HTTP 404. Yours alone.
 
 ## Wording for you to approve (published figures: I will not edit these)
