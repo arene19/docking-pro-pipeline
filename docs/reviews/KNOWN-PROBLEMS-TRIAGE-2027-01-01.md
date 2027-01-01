@@ -34,6 +34,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 | #23(b) (owner said newest completed, 2027-01-01) | `latest_run_id` returns the newest completed run (newest run of any kind if none completed); affects every default-to-latest panel and export. Host failures in the 6 test files that use it are the same 20 names with and without the change. | pytest, red without |
 | #178 (owner said honour them, 2027-01-01) | Single-job route and job recovery resolve flexible / re-protonation / report-scope as explicit request value, else `workflow.run_*`, else the documented default (fields are now `null` unless sent). | tests written; **host cannot import the API layer (`fcntl`), so they ran on neither side here: the container gate is the first run, and no red control was shown** |
 | #3 (owner said "H-bond contact", 2027-01-01) | Web interaction card and PDF table label read "H-bond contact". The interaction picture's legend (viz code) is unchanged. | vitest + pytest pins |
+| #54 (owner said yes, 2027-01-01) | `/admin/runs/history` returns `runs_missing_audit_log` (Enterprise only) and the Admin history page shows a warning naming the runs. | pytest red without; vitest on the wording |
 | #292 | Report preview/download returns only the names actually replaced, not every station folder | pytest |
 
 ## Not fixed
@@ -49,7 +50,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 3. #74 F2 names under 3 characters are never hidden in bug reports. *Recommend:* leave as is (short names match inside ordinary words).
 4. ~~#142~~ answered yes; done (see above).
 5. ~~#178~~ answered; done (see above).
-6. #54 Nothing tells an admin that a run folder was deleted. *Recommend:* show "log missing" on the Admin run history.
+6. ~~#54~~ answered; done (see above).
 7. #172 Streamlit-only banner says "No verified license" on Academic. *Recommend:* leave; no professor sees it.
 8. #87 Update client refuses GitHub's CDN redirect. *Recommend:* allow only `github.com`/`githubusercontent.com` hosts over HTTPS, and only once a release exists.
 9. #306 Every pack ships VALIDATION.md (accuracy figures). *Recommend:* yes, because shipped pages point to it.
