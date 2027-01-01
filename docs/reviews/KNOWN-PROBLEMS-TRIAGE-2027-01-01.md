@@ -33,7 +33,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 | #292 | Report preview/download returns only the names actually replaced, not every station folder | pytest |
 
 ## Not fixed
-- **#20, #23(a), #45 (pipeline/viz, need an Opus 5 chat):** I tried to start one as asked; auto mode refused the session start because the request reached me from another chat, not from you. Not retried. Briefs are ready (see the PR description).
+- **#20, #23(a), #45 (pipeline/viz, need an Opus 5 chat):** I tried to start one as asked; auto mode refused the session start because the request reached me from another chat, not from you. Not retried; the fixes are not started. Details of each are in the audit rows.
 - **#125** (tautomer refusal not in Run Caveats; Streamlit rollback UI): API/hand-edited-config only and reaches `report_export`/pipeline code. Not started.
 - **#172** stale "DOCKING_PRO_TIER grants" wording in docs/scripts: not swept.
 - **#274:** not reproduced (this git prints an absolute `--git-common-dir` from a subdirectory); no change made.
