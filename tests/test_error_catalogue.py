@@ -159,7 +159,16 @@ def test_references_do_not_use_ambiguous_characters():
 
 
 def test_references_are_unique_enough_to_find_one_report():
-    assert len({new_ref() for _ in range(2000)}) == 2000
+    """Up to two chance collisions are allowed: one is not a defect in the refs.
+
+    A ref is six characters from a 31-letter alphabet (887,503,681 values), so
+    2000 random draws contain a repeat in about 1 run in 440 (birthday bound,
+    computed, not measured). The pro leg of CI run 53121199753 got 1999 unique
+    of 2000, which is exactly one repeat. Three or more repeats is about 2e-9;
+    a three-character ref repeats about 65 times (measured 63), so the test still fails on the
+    defect it guards.
+    """
+    assert len({new_ref() for _ in range(2000)}) >= 1998
 
 
 def test_log_message_contains_the_code_and_the_ref_the_user_sees():

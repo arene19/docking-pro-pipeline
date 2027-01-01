@@ -1,8 +1,30 @@
 #!/usr/bin/env python3
-"""End-to-end verification of the Arene Docking scientific pipeline (no Streamlit UI)."""
+"""End-to-end verification of the Arene Docking scientific pipeline (no Streamlit UI).
+
+Which tier it runs as
+---------------------
+``DOCKING_PRO_TIER`` grants no tier (only a vendor-signed licence key does), so
+this script cannot become Pro by being told to. What it can do, when the
+checkout's ``tests/`` directory is present, is what the test suite does: arm the
+in-process development issuer (``tests/license_test_keys.py``), which mints a key
+signed by a keypair made in this process and lets the production verifier check
+it. ``tests/`` is not in the shipped image and ``scripts/`` is not either, so a
+customer pack cannot reach this; ``arm_development_licence_issuer`` also refuses
+any caller inside ``docking_pro``.
+
+* With ``tests/`` present and ``DOCKING_PRO_TIER=pro``, the run is a Pro run and
+  PLIP parsing and the ADMET profile are asserted.
+* Without it (or as Academic) the run is an Academic run. PLIP and ADMET are not
+  in that tier, so their checks print an explicit ``SKIPPED`` line saying so
+  instead of failing on a file the tier does not produce, and the export check
+  expects only the columns the tier exports.
+* ``--require-paid-tier`` turns "could not get a paid tier" into a failure. CI
+  passes it, so the run cannot go green by quietly losing those two checks.
+"""
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -18,7 +40,8 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from docking_pro.export.pdf_export import export_pdf_bytes
-from docking_pro.export.report_export import EXPORT_COLUMNS, export_csv_bytes
+from docking_pro.export.report_export import _active_export_columns, export_csv_bytes
+from docking_pro.licensing.tier_manager import Feature, TierManager, get_tier_manager
 from docking_pro.paths import clear_paths_cache, rel, set_active_station, station_root
 from docking_pro.pipeline.config_utils import build_config_from_inputs
 from docking_pro.pipeline.dry_run import validate_pipeline_config
@@ -38,6 +61,7 @@ LIGAND_SMILES = "CC(=O)OC1=CC=CC=C1C(=O)O"
 
 GREEN = "\033[92m"
 RED = "\033[91m"
+YELLOW = "\033[93m"
 RESET = "\033[0m"
 
 
@@ -152,6 +176,41 @@ def _prepare_receptor_config(station_id: str) -> tuple[dict, str]:
         return config, "6WV3_fixture"
 
 
+def _arm_development_licence() -> str | None:
+    """Arm the test suite's in-process licence issuer. None on success, else why not.
+
+    Loaded by path, under its own module name, so ``tests/`` is never put on
+    ``sys.path`` (it holds modules that would shadow installed ones). Only this
+    script's ``__main__`` calls it: ``arm_development_licence_issuer`` refuses a
+    caller inside ``docking_pro``, and ``tests/`` and ``scripts/`` are not in the
+    shipped image.
+    """
+    keys_path = ROOT / "tests" / "license_test_keys.py"
+    if not keys_path.is_file():
+        return f"{keys_path} is not present (tests/ is not mounted)"
+    spec = importlib.util.spec_from_file_location("license_test_keys", keys_path)
+    if spec is None or spec.loader is None:
+        return f"{keys_path} cannot be loaded"
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["license_test_keys"] = module
+    spec.loader.exec_module(module)
+    module.arm_development_issuer()
+    return None
+
+
+def _tier_features() -> tuple[bool, bool]:
+    """Whether the tier in force licenses PLIP and ADMET. Asks the gates the pipeline asks."""
+    manager = get_tier_manager()
+    return (
+        manager.is_feature_enabled(Feature.PLIP),
+        manager.is_feature_enabled(Feature.ADMET_DASHBOARD),
+    )
+
+
+def _skipped(module: str, why: str) -> None:
+    print(f"{YELLOW}[SKIPPED] {module}: {why}{RESET}")
+
+
 def _reset_station() -> str:
     if station_exists(STATION_ID):
         delete_station(STATION_ID)
@@ -237,7 +296,10 @@ def _assert_export(run_dir: Path) -> None:
     assert not export_df.empty, "Export CSV is empty"
     for column in ("Ligand_ID", "Docking_Score_kcal_mol", "SMILES"):
         assert column in export_df.columns, f"Export CSV missing column {column}"
-    missing = [column for column in EXPORT_COLUMNS if column not in export_df.columns]
+    # The export drops the ADMET and GNINA-only columns on a tier without them
+    # (``_active_export_columns`` is the export's own answer), so demanding all of
+    # EXPORT_COLUMNS of an Academic run would fail on columns it must not have.
+    missing = [column for column in _active_export_columns() if column not in export_df.columns]
     assert not missing, f"Export CSV missing expected columns: {missing[:5]}"
 
 
@@ -252,7 +314,14 @@ def _assert_run_archive(run_dir: Path, ligand_name: str) -> None:
     ), f"{ligand_name!r} missing from manifest ligand_scores"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    require_paid_tier = "--require-paid-tier" in args
+    unknown = [arg for arg in args if arg != "--require-paid-tier"]
+    if unknown:
+        print(f"usage: verify_pipeline_e2e.py [--require-paid-tier] (got {unknown})", file=sys.stderr)
+        return 2
+
     os.environ.setdefault("DOCKING_PRO_TIER", "academic")
     os.environ.setdefault("DOCKING_PRO_ROOT", str(ROOT))
     os.environ.setdefault("MPLBACKEND", "Agg")
@@ -262,6 +331,24 @@ def main() -> int:
     run_dir: Path | None = None
 
     try:
+        with verify_module("Licence Tier"):
+            not_armed = _arm_development_licence()
+            plip_licensed, admet_licensed = _tier_features()
+            print(
+                f"[info] Tier in force: {TierManager.resolve_tier().value} "
+                f"(PLIP {'on' if plip_licensed else 'off'}, ADMET {'on' if admet_licensed else 'off'}"
+                f"{'; no development licence: ' + not_armed if not_armed else ''})"
+            )
+            if require_paid_tier and not (plip_licensed and admet_licensed):
+                raise VerificationError(
+                    "Licence Tier",
+                    "--require-paid-tier: the run resolved as "
+                    f"{TierManager.resolve_tier().value}, which lacks PLIP or ADMET. "
+                    "DOCKING_PRO_TIER grants no tier; this script needs tests/ mounted "
+                    "(tests/license_test_keys.py) and DOCKING_PRO_TIER=pro to arm the test issuer"
+                    f"{' (' + not_armed + ')' if not_armed else ''}.",
+                )
+
         with verify_module("Station Setup"):
             station_id = _reset_station()
             config, profile = _prepare_receptor_config(station_id)
@@ -299,11 +386,17 @@ def main() -> int:
         with verify_module("Docking"):
             _assert_docking(screening_results, run_dir)
 
-        with verify_module("PLIP Parsing"):
-            _assert_plip(run_dir, LIGAND_NAME)
+        if plip_licensed:
+            with verify_module("PLIP Parsing"):
+                _assert_plip(run_dir, LIGAND_NAME)
+        else:
+            _skipped("PLIP Parsing", "PLIP is not included in the Academic tier, so no interaction profile is produced")
 
-        with verify_module("ADMET"):
-            _assert_admet(run_dir, LIGAND_NAME)
+        if admet_licensed:
+            with verify_module("ADMET"):
+                _assert_admet(run_dir, LIGAND_NAME)
+        else:
+            _skipped("ADMET", "the ADMET profile is not included in the Academic tier")
 
         with verify_module("Export Validation"):
             _assert_export(run_dir)
@@ -311,10 +404,21 @@ def main() -> int:
         with verify_module("Run Archive"):
             _assert_run_archive(run_dir, LIGAND_NAME)
 
-        print(
-            f"{GREEN}[SUCCESS] Pipeline E2E Verification Passed. "
-            f"All scientific modules are fully operational.{RESET}"
-        )
+        skipped = [
+            name
+            for name, licensed in (("PLIP Parsing", plip_licensed), ("ADMET", admet_licensed))
+            if not licensed
+        ]
+        if skipped:
+            print(
+                f"{YELLOW}[PARTIAL] Pipeline E2E Verification passed on the Academic tier; "
+                f"NOT checked: {', '.join(skipped)}.{RESET}"
+            )
+        else:
+            print(
+                f"{GREEN}[SUCCESS] Pipeline E2E Verification Passed. "
+                f"All scientific modules are fully operational.{RESET}"
+            )
         print(f"[info] Run artifacts: {run_dir}")
         return 0
 

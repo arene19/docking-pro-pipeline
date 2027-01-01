@@ -38,6 +38,20 @@ docker compose run --rm --no-deps docking-pro \
   python /app/scripts/verify_pipeline_e2e.py
 ```
 
+## Which tier it runs as
+
+`DOCKING_PRO_TIER` grants no tier; only a vendor-signed licence key does. So:
+
+- **Pro run (what CI does):** `DOCKING_PRO_TIER=pro` with `tests/` mounted (the `docking-pro`
+  service mounts it). The script arms the test suite's in-process licence issuer
+  (`tests/license_test_keys.py`) and the run is a verified Pro run, so PLIP parsing and the
+  ADMET profile are asserted. Add `--require-paid-tier` to make the script fail if it did not
+  get Pro.
+- **Academic run (no `tests/`, or `DOCKING_PRO_TIER=academic`):** PLIP and ADMET are not in the
+  tier, so those two checks print `[SKIPPED] ...`, the export check expects only the columns
+  Academic exports, and the final line reads `[PARTIAL] ... NOT checked: PLIP Parsing, ADMET.`
+  instead of `[SUCCESS]`.
+
 ## Expected output
 
 On success you should see green text:
