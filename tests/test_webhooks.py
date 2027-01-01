@@ -9,6 +9,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
+import time as _time
+
+# Captured before any test patches ``time.sleep`` (see the notify_run_webhook_async test).
+_REAL_SLEEP = _time.sleep
 
 from docking_pro.integrations.webhooks import (
     WEBHOOK_URL_ENV,
@@ -143,6 +147,12 @@ def test_notify_run_webhook_async_does_not_raise_on_failure(
     import threading
     import time
 
+    # ``webhooks.time`` IS the global ``time`` module, so the patch above replaced
+    # ``time.sleep`` for this test's own polling loop too: a poll that found no
+    # worker on its first pass added a call to ``mock_sleep`` and broke the
+    # ``call_count == 2`` assertion (KNOWN-PROBLEMS #64). Poll with the real one.
+    real_sleep = _REAL_SLEEP
+
     mock_session = MagicMock()
     mock_session_cls.return_value = mock_session
     mock_session.request.side_effect = requests.exceptions.Timeout
@@ -160,7 +170,7 @@ def test_notify_run_webhook_async_does_not_raise_on_failure(
         ]
         worker = fresh[0] if fresh else None
         if worker is None:
-            time.sleep(0.01)
+            real_sleep(0.01)
     assert worker is not None, "the webhook worker thread never started"
 
     worker.join(timeout=10)

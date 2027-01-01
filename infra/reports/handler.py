@@ -27,7 +27,7 @@ Design notes, because the cheap version of each of these is wrong:
 
 from __future__ import annotations
 
-import gzip
+import zlib
 import hashlib
 import json
 import logging
@@ -97,10 +97,13 @@ def _event_body(event: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
         return None, f"the report is larger than {MAX_BODY_BYTES // (1024 * 1024)} MB"
     if raw[:2] == b"\x1f\x8b":
         try:
-            raw = gzip.decompress(raw)
+            # Bounded: gzip.decompress() inflates the whole stream before any
+            # size can be checked, so a small bomb became a large allocation.
+            inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            raw = inflater.decompress(raw, MAX_BODY_BYTES + 1)
         except Exception:
             return None, "the body is not valid gzip"
-        if len(raw) > MAX_BODY_BYTES:
+        if len(raw) > MAX_BODY_BYTES or inflater.unconsumed_tail:
             return None, "the report is too large once decompressed"
     try:
         parsed = json.loads(raw.decode("utf-8", "replace"))

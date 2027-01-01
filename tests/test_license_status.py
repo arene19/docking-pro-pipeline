@@ -202,13 +202,20 @@ def test_dev_build_without_key_is_academic_and_says_so(monkeypatch, no_developme
 
 
 def test_first_run_notice_without_a_licence(monkeypatch, no_development_licence):
-    """Requirement 3: a lab with no verified licence is told on the first screen."""
+    """Requirement 3: a lab that asked for a paid tier, or whose key was refused, is told.
+
+    A plain Academic install with no key at all is NOT warned (owner decision,
+    KNOWN-PROBLEMS #172): nothing is wrong with it.
+    """
     monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
+    assert lm.first_run_licence_notice() is None, "plain Academic, no key: no banner"
+    monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
     notice = lm.first_run_licence_notice()
     assert notice is not None
     assert "running as Academic" in notice["headline"]
     assert "DOCKING_PRO_LICENSE_KEY" in notice["body"] and ".env" in notice["body"]
     assert "Nothing of yours is deleted" in notice["body"]
+    monkeypatch.setenv("DOCKING_PRO_TIER", "academic")
     monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", "garbage-key-value")
     notice = lm.first_run_licence_notice()
     assert notice is not None and "was not accepted" in notice["body"]
