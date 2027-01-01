@@ -13,6 +13,12 @@ suite; what was RUN on the fixes is in the run status line. PRs after #307 are o
   sample of the GOODs. Per them:
   112 good, 19 had a real mistake that now has a fix on a branch with a PR, 44 are live but not fixed,
   3 could not be told.
+- **Since then (2027-01-01):** the owner asked for all 44 to be fixed. Rows #20, #23(a) and #45 --
+  the three that sit in `src/docking_pro/pipeline/` or `src/docking_pro/viz/`, which CLAUDE.md puts
+  on an Opus 5 chat -- are fixed in PR #365, each reproduced first and each carrying a test that
+  goes red without the fix. #45 was recorded as "Not reproduced"; it reproduces. #23(b) is an owner
+  decision and is untouched. The count in the bullet above is the audit's own, as of 2026-12-31;
+  the status column on each row is what is current.
 - **What a professor on the Academic pack could have hit (per checkers):** upload errors showing raw
   JSON with no Report button (#81); the wizard snapping back to "Docking finished" on every revisit
   (#31); a Methods paragraph that said nothing about flexible-receptor docking (#113); docs saying
@@ -68,10 +74,10 @@ RUN STATUS: **PASS, and merged.** `bash scripts/merge-check.sh --no-lock --sessi
 | #17 | PR 13: Web — what the Run, Setup and Ligands pages show is what is save... | good |  |
 | #18 | PR 14: Web — sign-in and API key changes cannot leak one user's state t... | fixed (`claude/audit-18-remember-key-doc`; PR #315) | Leak fixes good. Docs said the key is remembered 'once per browser' but the browser default is session-only; two docs corrected + test. Residual: browser default for 'Remember this device' is an OWNER-DECISION; SettingsPage/StationsPage switchApiKey drops 'remember'. |
 | #19 | Follow-ups: Windows cancel, custom_pdb_path containment, SSO token-exch... | good |  |
-| #20 | Run lifecycle: cancel lands, live runs are spared, RMSD runs, uploads d... | live but not fixed (DEV-ONLY) | PR good. Sibling confirmed (Pro): chimerax_export.py KeyError 'pdb_id' for an uploaded receptor turns publication figures into a 400. Cosmetic: _run_owner docstring. |
+| #20 | Run lifecycle: cancel lands, live runs are spared, RMSD runs, uploads d... | fixed (`claude/interesting-tereshkova-d295a4`; PR #365) | PR good. Sibling confirmed (Pro): chimerax_export.py KeyError 'pdb_id' for an uploaded receptor turns publication figures into a 400. Reproduced and fixed 2027-01-01: the upload route pops pdb_id, and the loop runs over every receptor, so one uploaded target also 400'd the fetched ones beside it. Still open, cosmetic: _run_owner docstring. |
 | #21 | Validation and interactions: correct checks, directional contacts (PR 18) | good |  |
 | #22 | PR 16: Streamlit — gate destructive result actions, save station access... | good |  |
-| #23 | PR 17: scope PLIP analysis and pharmacophore filters to the run that pr... | live but not fixed (WRONG-RESULT Pro; OWNER-DECISION for part b) | (a) plip_backfill._default_receptor_pdb prefix match: T1 picks T10_A_protonated (pipeline file, would need Opus 5). Academic cannot reach (PLIP is Pro). (b) latest_run_id takes the newest run folder whatever its status: UX, owner decision. |
+| #23 | PR 17: scope PLIP analysis and pharmacophore filters to the run that pr... | (a) fixed (`claude/interesting-tereshkova-d295a4`; PR #365); (b) still live (OWNER-DECISION) | (a) plip_backfill._default_receptor_pdb prefix match: T1 picks T10_A_protonated. Academic cannot reach (PLIP is Pro). Reproduced and fixed 2027-01-01, and it was worse than this row: "0" sorts before "_", so T10's file won even when T1's own receptor was on disk, not only when T1 had none. (b) latest_run_id takes the newest run folder whatever its status: UX, owner decision, untouched. |
 | #24 | PR 19: bound the API's memory, disk and threads | fixed (`claude/audit-24-sdf-cap-note`; PR #319) | SDF export 'Capped' note never fired when poses_per_ligand >= 2. Near-unreachable on Academic (batch limit 100). Residual: exports/pymol.pml silently clamps top_n to 200 (not examined). |
 | #25 | Geometry and prep: keep modified residues, read real scores, centre the... | good | OWNER-DECISION flag only: the box-centre change sits between the 78.9% and 52.6% figures; whether to isolate its effect is the owner's call. |
 | #26 | Cloud, licensing and batch: build-marker bypass, result overwrite, plai... | live but not fixed (DEV-ONLY) | Pro LOCAL_BATCH: batch_start sets worker.launched before thread.start(), outside the lock; a status/cancel poll in that window can de-register a live batch. Confirmed by 2nd. |
@@ -93,7 +99,7 @@ RUN STATUS: **PASS, and merged.** `bash scripts/merge-check.sh --no-lock --sessi
 | #42 | 08#8, 08#9: private PLIP scratch dir, and report a scoreless ligand | good |  |
 | #43 | 09#10: read ligand_2d's atom ids back off the atoms | good |  |
 | #44 | 06#12: report an unparseable receptor PDB instead of raising out of dry... | good |  |
-| #45 | 09#2: build publication figures off pyplot's global current figure | live but not fixed (DEV-ONLY) | Pro: publication_plots uses Figure() but analysis.py plots still use pyplot globals, so a figures request overlapping a finishing job can cross figures. Not reproduced. Fix touches pipeline/viz, so an Opus 5 chat. |
+| #45 | 09#2: build publication figures off pyplot's global current figure | fixed (`claude/interesting-tereshkova-d295a4`; PR #365) | Pro: publication_plots uses Figure() but analysis.py plots still use pyplot globals, so a figures request overlapping a finishing job can cross figures. **Now reproduced** (2027-01-01), so no longer DEV-ONLY: the pipeline runs on a thread in the API process (server.py:1013) and publication_plots calls into analysis.py, so driven concurrently one file took the other's figure and the other came out an empty default figure. Fixed on matplotlib.figure.Figure. plt.rcParams stays global by design. |
 | #46 | 07#8: pass Open Babel the pH option it actually has | good | Real Open Babel 3.1.1 behaviour checked in WSL by a 2nd checker. |
 | #47 | Tests: give the job fixtures relative completion dates (unblocks #24) | good |  |
 | #48 | API: keep the worker alive, and server paths out of responses (02#7, 02... | good |  |
