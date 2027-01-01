@@ -176,6 +176,9 @@ case "$verb" in
       *-mode) [ "$(cat "$STUB_STATE/$(echo "$image" | tr ':/' '__')")" = customer ] ;;
       *-pytest) case ",$STUB_FAIL," in *,smoke-pytest,*) exit 1 ;; esac ;;
       *-boot) echo cid123 ;;
+      *-suite-1) [ ! -t 0 ] && tar -tf - > "$STUB_STATE/suite-tree"
+        case ",$STUB_FAIL," in *,TERM,*) kill -TERM "$PPID"; sleep 2 ;; esac ;;
+      *-suite-*) cat > /dev/null ;;
       *) echo "an unnamed or unexpected container: $name" >&2; exit 1 ;;
     esac ;;
   inspect) echo true ;;
@@ -203,7 +206,8 @@ class ImageRun:
         for folder in (self.tree / "scripts", self.tree / "web", self.tree / "tests",
                        self.state, stubs):
             folder.mkdir(parents=True)
-        for name in ("merge-check.sh", "smoke-test-image.sh", "write-lock-owner.sh"):
+        for name in ("merge-check.sh", "smoke-test-image.sh", "write-lock-owner.sh",
+                     "suite_split.py"):
             shutil.copy(ROOT / "scripts" / name, self.tree / "scripts" / name)
         shutil.copy(ROOT / "VERSION", self.tree / "VERSION")
         for name, body in (("npm", NPM_STUB), ("docker", DOCKER_STUB), ("ps", PS_STUB)):
@@ -290,6 +294,32 @@ def test_a_signal_stops_the_gate_instead_of_only_dropping_its_lock(
     assert "lock released" in out.stdout and not image_run.lock.exists()
     assert image_run.calls[-1].startswith("docker build"), (
         f"it kept working after giving up the lock: {image_run.calls}")
+
+
+@needs_bash
+def test_suite_parts_that_exit_0_without_running_the_tests_are_not_a_pass(image_run) -> None:
+    """The scripted containers all exit 0 and report nothing: only the judge can notice."""
+    (image_run.state / "docking-pro_1.0.4").write_text("dev\n", encoding="utf-8")
+    (image_run.tree / "web" / "node_modules").mkdir()
+    (image_run.tree / "web" / "node_modules" / "big.js").write_text("x", encoding="utf-8")
+    out = image_run("--only", "suite")
+    assert "FAIL suite" in out.stdout and out.returncode == 1, out.stdout + out.stderr
+    assert "expected one report from each of 4 parts" in out.stdout
+    runs = [c for c in image_run.calls if c.startswith("docker run")]
+    assert sorted(c.split("SUITE_SHARD=")[1].split()[0] for c in runs) == [
+        "1/4", "2/4", "3/4", "4/4"]
+    copied = (image_run.state / "suite-tree").read_text(encoding="utf-8")
+    assert "./scripts/merge-check.sh" in copied and "node_modules" not in copied
+
+
+@needs_bash
+def test_a_signal_during_the_suite_stops_its_containers_before_the_lock_goes(image_run) -> None:
+    (image_run.state / "docking-pro_1.0.4").write_text("dev\n", encoding="utf-8")
+    out = image_run("--only", "suite", fail="TERM")
+    assert out.returncode == 143, out.stdout + out.stderr
+    assert "docker rm -fv " + " ".join(
+        f"mc-abcd1234-suite-{i}" for i in range(1, 5)) in image_run.calls, image_run.calls
+    assert "lock released" in out.stdout and not image_run.lock.exists()
 
 
 # --------------------------------------------------------------------------

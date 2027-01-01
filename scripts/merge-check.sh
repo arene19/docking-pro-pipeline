@@ -49,6 +49,8 @@ LOCK="${MERGE_CHECK_LOCK:-C:/Users/Admin/AppData/Local/DockingProBuild/suite.loc
 HELPER="${MERGE_CHECK_LOCK_HELPER:-C:/Users/Admin/AppData/Local/DockingProBuild/write-lock-owner.sh}"
 IMAGE_DEV="${MERGE_CHECK_DEV_IMAGE:-docking-pro:1.0.4}"
 IMAGE_CUSTOMER="${MERGE_CHECK_CUSTOMER_IMAGE:-docking-pro:merge-check}"
+SHARDS="${MERGE_CHECK_SHARDS:-4}"
+case "$SHARDS" in [1-8]) ;; *) echo "merge-check: MERGE_CHECK_SHARDS must be 1 to 8, not $SHARDS" >&2; exit 64 ;; esac
 SESSION="${MERGE_CHECK_SESSION:-unknown}"
 TAG="${SESSION:6:8}"; [ -n "$TAG" ] || TAG="nosess"
 QUICK=0; LIST=0; ONLY=""; USE_LOCK=1; MINUTES=""; CI=0; ALLOW_BEHIND=0; ALLOW_DIRTY=0
@@ -97,7 +99,7 @@ STEPS=(rules suite web image first-hour)
 describe() {
   case "$1" in
     rules) echo "the git guard, the rulebook size limit and the host-safe tests" ;;
-    suite) echo "the whole pytest suite in the container, tree mounted at /app" ;;
+    suite) echo "the whole pytest suite in containers, in parts that must add up, tree copied to /app" ;;
     web)   echo "the React tests and the production build" ;;
     image) echo "build the customer image and run the release gate on it" ;;
     first-hour) echo "install-free walk: demo project, dock on Run-tab defaults, read the verdict" ;;
@@ -264,7 +266,14 @@ fi
 
 # ---------------------------------------------------------------- the lock ---
 HELD=0
-release() { if [ "$HELD" = 1 ]; then rm -rf "$LOCK"; HELD=0; echo "[merge-check] lock released"; fi; }
+SUITE_CONTAINERS=""
+# The suite's containers run in the background, so a signal no longer waits for them: stop them
+# first, or the lock would be given up while they still load the machine.
+release() {
+  [ -z "$SUITE_CONTAINERS" ] || docker rm -fv $SUITE_CONTAINERS >/dev/null 2>&1
+  SUITE_CONTAINERS=""
+  if [ "$HELD" = 1 ]; then rm -rf "$LOCK"; HELD=0; echo "[merge-check] lock released"; fi
+}
 # A handler that returns RESUMES the script: `trap release TERM` gave up the lock and then
 # ran the remaining steps without it, and could still print PASS. So a signal must exit.
 trap release EXIT
@@ -303,11 +312,37 @@ run_rules() {
 docker_or_host_pytest() {
   python -m pytest -q -p no:cacheprovider --no-header "$@"
 }
+# The tree is COPIED onto Linux disk, not mounted: through the Windows mount a source file took
+# about 7 ms to read and the suite sat idle for 50 minutes. Each part gets its own copy, so the
+# parts cannot see each other's writes. --mode: the mount showed every file as 0777.
 run_suite() {
-  local tree; tree="$(cygpath -w "$REPO" 2>/dev/null || echo "$REPO")"
-  MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' docker run --rm --name "mc-${TAG}-suite" \
-    -v "${tree}:/app" -w /app -e HOME=/tmp "$IMAGE_DEV" \
-    sh -c 'python -m pytest tests/ -q -p no:cacheprovider --no-header --tb=line'
+  local work i pids=() ids=()
+  work="$(mktemp -d)" || return 1
+  tar -C "$REPO" --mode=a+rwx --exclude=./.git --exclude=node_modules --exclude=./.claude/worktrees \
+    --exclude=./desktop/src-tauri/target -cf "$work/tree.tar" . || { rm -rf "$work"; return 1; }
+  for ((i = 1; i <= SHARDS; i++)); do ids+=("mc-${TAG}-suite-$i"); done
+  SUITE_CONTAINERS="${ids[*]}"
+  for ((i = 1; i <= SHARDS; i++)); do
+    MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' docker run --rm -i --name "mc-${TAG}-suite-$i" \
+      --mount type=volume,dst=/app,volume-nocopy=true -w /app -e HOME=/tmp \
+      -e "SUITE_SHARD=$i/$SHARDS" -e PYTHONPATH=/app/scripts "$IMAGE_DEV" \
+      sh -c 'tar -xf - -C /app && exec python -m pytest tests/ -q -p no:cacheprovider -p suite_split --no-header --tb=short </dev/null' \
+      <"$work/tree.tar" >"$work/part-$i.log" 2>&1 &
+    pids+=($!)
+  done
+  for ((i = 1; i <= SHARDS; i++)); do
+    wait "${pids[i - 1]}"
+    rc=$?
+    printf '\nSUITE-EXIT %s %s\n' "$i" "$rc" >>"$work/part-$i.log"
+    echo "[merge-check] suite part $i of $SHARDS exited $rc"
+    [ "$rc" = 0 ] || grep -v '^SUITE-PART ' "$work/part-$i.log" | tail -n 150
+  done
+  SUITE_CONTAINERS=""
+  [ -z "${MERGE_CHECK_SUITE_LOGS:-}" ] || cp "$work"/part-*.log "$MERGE_CHECK_SUITE_LOGS/"
+  cat "$work"/part-*.log | python -I scripts/suite_split.py judge "$SHARDS"
+  rc=$?
+  rm -rf "$work"
+  return "$rc"
 }
 run_web() {
   ( cd web && npm ci --silent && npm test -- --run && npm run build )
