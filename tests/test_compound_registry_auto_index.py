@@ -96,17 +96,37 @@ def test_seen_before_alone_is_enough_on_pro(tmp_path, monkeypatch):
     assert never.json()["checked"][0]["known"] is False  # control: not everything is "known"
 
 
-def test_academic_is_not_touched(tmp_path, monkeypatch):
-    """The registry list stays Pro+, and the Academic seen-before check writes nothing."""
+def test_academic_gets_the_answer_but_none_of_the_paid_views(tmp_path, monkeypatch):
+    """Academic recognises what it docked; the cross-run views stay Pro+.
+
+    This test asserted the opposite until 2027-01-01: ``known is False`` and no
+    registry file on Academic, which is what I wrote when the catch-up landed,
+    reasoning that the registry is a paid feature. That was wrong about the
+    product. "Already docked here" is ticked for every tier in the tier table and
+    ``/compounds/meta`` reports it enabled on Academic, but nothing other than the
+    catch-up ever writes a registry entry -- so on the tier the beta ships the
+    answer was no, for every compound, forever (tier test 6.04, tier-fix review
+    2026-12-31; owner: fix the code, not the copy).
+
+    What is paid is the cross-run list, the exports and the triage log, and the
+    403s below are the control for that: writing the registry file on Academic
+    buys none of them.
+    """
     client, station_id, routes = _app(tmp_path, monkeypatch, "academic")
     _write_run(tmp_path, station_id, "run-1", {"aspirin": ASPIRIN})
     assert client.get(f"/stations/{station_id}/compounds").status_code == 403
+
     seen = client.post(f"/stations/{station_id}/compounds/seen-before", json={"smiles": ASPIRIN})
     assert seen.status_code == 200
-    assert seen.json()["checked"][0]["known"] is False
+    assert seen.json()["checked"][0]["known"] is True
+    never = client.post(f"/stations/{station_id}/compounds/seen-before", json={"smiles": CAFFEINE})
+    assert never.json()["checked"][0]["known"] is False  # control: not everything is "known"
+
     from docking_pro.registry.store import registry_exists
 
-    assert registry_exists(station_id) is False
+    assert registry_exists(station_id) is True
+    assert client.post(f"/stations/{station_id}/compounds/backfill").status_code == 403
+    assert client.get(f"/stations/{station_id}/compounds/export/csv").status_code == 403
 
 
 def test_the_catch_up_is_throttled_and_never_breaks_the_answer(tmp_path, monkeypatch):
