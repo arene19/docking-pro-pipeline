@@ -2,13 +2,15 @@
 # ONE COMMAND IN FRONT OF EVERY MERGE. Pass or fail, no reading required.
 #
 #   bash scripts/merge-check.sh --session <local_…>   # everything, about an hour
+#   bash scripts/merge-check.sh --ci --session <…>    # a full gate; GitHub CI on this commit is the suite
 #   bash scripts/merge-check.sh --quick               # rules + suite, no image build
 #   bash scripts/merge-check.sh --only "<step>"       # one step, never a pass
 #   bash scripts/merge-check.sh --minutes <n>         # correct the lock file's estimate
 #   bash scripts/merge-check.sh --list                # what it would run
 #   --allow-behind / --allow-dirty   run a full gate on a stale / dirty tree anyway (the verdict says so)
 # Exits: 0 pass, 1 fail, 2 green partial run, 3 stub run, 64 bad flag, 70 owner file not
-#   written, 75 machine busy (NOT RUN), 76 REFUSED stale tree, 77 REFUSED dirty tree (nothing was run).
+#   written, 75 machine busy (NOT RUN), 76 REFUSED stale tree, 77 REFUSED dirty tree,
+#   78 REFUSED --ci without a green CI run on this commit (nothing was run).
 #
 # Why this exists: on 2026-12-28 #172 merged and broke the release gate for 15
 # hours and 72 merges. Every piece below already existed; nothing ran them
@@ -30,6 +32,11 @@
 #     stamp and a NOTE. The verdict names the commit at the START; if HEAD moved while the
 #     gate ran, the verdict is FAIL. MERGE_CHECK_STAMP_NO_FETCH=1 is for tests: it adds
 #     --no-fetch, which can only make a run refuse, never make a stale tree look current.
+#   * --ci swaps the hour-long local suite for GitHub's run of it on all three tiers, and only
+#     for a commit this script has itself seen green (scripts/ci_suite_status.py). It is checked
+#     before the lock, so a red or unfinished CI costs the machine nothing. A change made ONLY of
+#     files that cannot reach the product or its image check (reaches_product) then skips web,
+#     image and first-hour; the script decides that from the diff, never from a flag.
 #   * MERGE_CHECK_FAKE=1 replaces every step with a stub, so the script's own
 #     control (tests/test_merge_check.py) can prove it fails when a step fails
 #     without a container. It prints a banner and always exits non-zero at the
@@ -44,7 +51,7 @@ IMAGE_DEV="${MERGE_CHECK_DEV_IMAGE:-docking-pro:1.0.4}"
 IMAGE_CUSTOMER="${MERGE_CHECK_CUSTOMER_IMAGE:-docking-pro:merge-check}"
 SESSION="${MERGE_CHECK_SESSION:-unknown}"
 TAG="${SESSION:6:8}"; [ -n "$TAG" ] || TAG="nosess"
-QUICK=0; LIST=0; ONLY=""; USE_LOCK=1; MINUTES=""; ALLOW_BEHIND=0; ALLOW_DIRTY=0
+QUICK=0; LIST=0; ONLY=""; USE_LOCK=1; MINUTES=""; CI=0; ALLOW_BEHIND=0; ALLOW_DIRTY=0
 
 # An option that takes a value must get one. `--only` as the last argument used to
 # set ONLY to nothing, which reads downstream as "no --only": all five steps ran and
@@ -66,16 +73,24 @@ while [ $# -gt 0 ]; do
     --minutes) need_value "$1" "${2:-}"; MINUTES="$2"; shift
       case "$MINUTES" in *[!0-9]*|0*) echo "merge-check: --minutes needs a whole number above 0, not $MINUTES" >&2; exit 64 ;; esac ;;
     --no-lock) USE_LOCK=0 ;;
+    --ci) CI=1 ;;
     --allow-behind) ALLOW_BEHIND=1 ;;
     --allow-dirty) ALLOW_DIRTY=1 ;;
     --session) need_value "$1" "${2:-}"; SESSION="$2"; TAG="${SESSION:6:8}"; [ -n "$TAG" ] || TAG="nosess"; shift ;;
-    -h|--help) sed -n '2,11p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "merge-check: unknown argument $1" >&2; exit 64 ;;
   esac
   shift
 done
 
+# CI tested the commit as it merges into main, so neither waiver can be combined with it.
+if [ "$CI" = 1 ] && { [ "$QUICK" = 1 ] || [ -n "$ONLY" ] || [ "$ALLOW_BEHIND" = 1 ] || [ "$ALLOW_DIRTY" = 1 ]; }; then
+  echo "merge-check: --ci is a full gate on a current, clean commit: not with --quick, --only, --allow-behind or --allow-dirty" >&2
+  exit 64
+fi
+
 STEPS=(rules suite web image first-hour)
+[ "$CI" = 1 ] && STEPS=(rules web image first-hour)
 [ "$QUICK" = 1 ] && STEPS=(rules suite)
 [ -n "$ONLY" ] && STEPS=($ONLY)
 
@@ -210,6 +225,43 @@ if [ "$DIRTY" = 1 ]; then
 fi
 TREE_DESC="tested tree at start: head=${T_HEAD} behind=${T_BEHIND}${BEHIND_MARK} dirty=${T_DIRTY}${DIRTY_MARK} fetched=${T_FETCHED}"
 
+# ------------------------------------------------------------- CI as the suite ---
+# Can this changed path alter the app, its image, or what the image step runs? Unknown means yes.
+# docs/ outside these three folders ships in customer packs; the image step runs some tests.
+reaches_product() {
+  case "$1" in
+    docs/reviews/*|docs/validation/*|docs/decisions/*) return 1 ;;
+    tests/*/*) return 0 ;;
+    tests/test_*.py) grep -qF "$1" scripts/smoke-test-image.sh; [ $? != 1 ] ;;
+    *) return 0 ;;
+  esac
+}
+no_ci() { echo "merge-check: REFUSED (no green CI), nothing was run. $1" >&2; exit 78; }
+declare -a RESULTS
+SKIPPED=""
+if [ "$CI" = 1 ]; then
+  SHA="$(git rev-parse --verify HEAD)" || no_ci "HEAD is unreadable."
+  CHANGED="$(git diff --name-only --no-renames origin/main...HEAD)" || no_ci "The diff is unreadable."
+  case "$CHANGED" in *.github/*) no_ci "This change edits CI itself, so CI cannot vouch for it: run the full gate without --ci." ;; esac
+  ACTIONS="repos/{owner}/{repo}/actions"
+  JSON="$(gh api "$ACTIONS/workflows/ci.yml/runs?head_sha=$SHA&per_page=100")" || no_ci "GitHub did not answer."
+  RUN_ID="$(printf '%s' "$JSON" | python -I scripts/ci_suite_status.py run "$SHA")" || no_ci "See the reason above."
+  RUN_ID="${RUN_ID%$'\r'}"
+  JSON="$(gh api "$ACTIONS/runs/$RUN_ID/jobs?per_page=100")" || no_ci "GitHub did not answer."
+  CI_LINE="$(printf '%s' "$JSON" | python -I scripts/ci_suite_status.py jobs "$SHA")" || no_ci "See the reason above."
+  CI_LINE="${CI_LINE%$'\r'}"
+  [ -n "$CI_LINE" ] || no_ci "The CI check said nothing."
+  RESULTS+=("PASS suite (GitHub CI $CI_LINE)")
+  LIGHT=1; [ -n "$CHANGED" ] || LIGHT=0
+  while IFS= read -r f; do if reaches_product "$f"; then LIGHT=0; break; fi; done <<< "$CHANGED"
+  if [ "$LIGHT" = 1 ]; then
+    STEPS=(rules)
+    SKIPPED="web image first-hour"
+    RESULTS+=("SKIP $SKIPPED (every changed file is a test or a record that cannot reach the product)")
+  fi
+  printf '%s\n' "${RESULTS[@]}"
+fi
+
 # ---------------------------------------------------------------- the lock ---
 HELD=0
 release() { if [ "$HELD" = 1 ]; then rm -rf "$LOCK"; HELD=0; echo "[merge-check] lock released"; fi; }
@@ -243,10 +295,10 @@ fi
 # ---------------------------------------------------------------- the steps ---
 run_rules() {
   python -I .claude/hooks/test_git_guard.py || return 1
-  # tests/test_tree_stamp.py needs git and bash. The runtime image has no git, so inside the
+  # tests/test_tree_stamp.py and tests/test_merge_check_ci.py need git and bash. The runtime image has no git, so inside the
   # suite step its tests skip and could never go red there: they run here, on the host.
   docker_or_host_pytest tests/test_rulebook_stays_small.py tests/test_documented_flags_exist.py \
-    tests/test_tree_stamp.py
+    tests/test_tree_stamp.py tests/test_merge_check_ci.py
 }
 docker_or_host_pytest() {
   python -m pytest -q -p no:cacheprovider --no-header "$@"
@@ -271,7 +323,6 @@ run_first_hour() {
   bash scripts/first-hour-check.sh "$IMAGE_CUSTOMER" "mc-${TAG}-firsthour"
 }
 
-declare -a RESULTS
 FAILED=0
 for s in "${STEPS[@]}"; do
   echo; echo "======== ${s}: $(describe "$s") ========"
@@ -320,6 +371,9 @@ fi
 if [ "$FULL" = 0 ]; then
   echo "PARTIAL RUN: $(printf '%s ' "${STEPS[@]}")-- this is not a merge-check pass. ($TREE_DESC)"
   [ "$FAILED" = 0 ] && exit 2
+fi
+if [ "$FAILED" = 0 ] && [ -n "$SKIPPED" ]; then
+  echo "PASS (light): CI and rules passed; $SKIPPED skipped as unreachable by this change. Safe to merge. ($TREE_DESC)"; exit 0
 fi
 if [ "$FAILED" = 0 ]; then echo "PASS: every step ran and passed. Safe to merge. ($TREE_DESC)"; exit 0; fi
 echo "FAIL: do not merge. Fix the step above, or say in the PR why it does not apply. ($TREE_DESC)"
