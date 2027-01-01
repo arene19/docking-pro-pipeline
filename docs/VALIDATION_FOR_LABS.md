@@ -535,9 +535,15 @@ reason.
   median error at most 1.6 Å) and a cut-down screening run (floors: mean AUC at
   least 0.50, no single target below 0.40).
 
-These floors are targets the current build does not meet (last measured: 52.6 %
-success, 1.65 Å median error); the release check reports that as a failure
-rather than hiding it.
+The redocking floors above (at least 70 % success, median error at most 1.6 Å)
+are not met by the current build. The last measurement, on the 20-complex
+redocking set (`casf2013_core_subset20`, 2026-12-30), had 10 of the 19 evaluated
+complexes within 2 Å (52.6 %) and a median error of 1.65 Å; one complex has no
+usable ligand and is not counted, receptor preparation used two toolchains
+(Meeko for 15 complexes, ADFR for 4), and several complexes share a protein. It
+is a different measurement, on a different set, from the held-out figure in
+`VALIDATION.md`. The release check reports the unmet floors as a failure rather
+than hiding it.
 
 **What it is good for.** Catching *regressions*: a library update or code change
 that quietly makes the app worse or less reproducible. A floor that cannot be

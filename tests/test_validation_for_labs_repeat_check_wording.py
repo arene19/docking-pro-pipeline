@@ -16,10 +16,12 @@ def test_the_repeat_check_is_not_called_the_strongest_claim() -> None:
 
 
 def test_the_floors_note_says_they_are_not_currently_met() -> None:
-    assert (
-        "These floors are targets the current build does not meet (last measured: 52.6 % "
-        "success, 1.65 Å median error)"
-    ) in TEXT
+    assert "These floors are targets" not in TEXT, "the old sentence did not name its set"
+    assert "The redocking floors above (at least 70 % success, median error at most 1.6 Å) are not met" in TEXT
+    assert "`casf2013_core_subset20`, 2026-12-30" in TEXT
+    assert "10 of the 19 evaluated complexes within 2 Å (52.6 %)" in TEXT
+    assert "It is a different measurement, on a different set, from the held-out figure" in TEXT
+    assert "confidence interval" not in TEXT.split("The redocking floors above")[1].split("**What it is good for")[0]
 
 
 def test_the_selection_levers_summary_does_not_say_neither_lever_gains() -> None:
