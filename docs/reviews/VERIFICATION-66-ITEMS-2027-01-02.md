@@ -115,8 +115,9 @@ is a check of the tree, not of either document.
 | Not reproducible; the row reads as wrong | **1** — #274 |
 | Total | 44 |
 
-Of the 4 that are live in full, **three are PR #365's work and #365 is still open** (#20, #23(a),
-#45), and the fourth is #125, also #365's. #116 is the owner's to close and nobody else's. So the
+Of the 4 live in full, **three are PR #365's work and #365 is still open** (#20, #45, #125); so is
+#23(a), counted above under part-fixed because #23(b) is closed. The fourth, **#116, is the
+owner's to close and nobody else's** — no release exists for an update check to find. So the
 honest reading is: **the code side of the 44 is one unmerged PR away from done, and that PR is not
 mine to merge.**
 
@@ -125,9 +126,11 @@ mine to merge.**
 - **#229, #305, #159 were confirmed fixed by an empty grep**, which is only evidence once the grep
   is shown able to find something. Each carries a control hit in the same file. Two of them (#159,
   #305) needed the wrapped-Markdown flatten first.
-- **#254's and #52's paths in the audit were wrong** (`scripts/start.sh` for a root-level
-  `start.sh`; `api/audit_events.py` for `compliance/audit_events.py`). A first grep at the audit's
-  path returned nothing, which would have read as "fixed" without an `ls`.
+- **Two paths I probed first were wrong, and both greps came back silently empty.** `start.sh` is
+  at the repository root, not `scripts/start.sh` (#254); the CSV writer is in
+  `compliance/audit_events.py`, not `api/audit_events.py` (#52). Neither path is the audit's — the
+  rows name no path, and I supplied one. An empty grep at a guessed path reads exactly like
+  "fixed": **`ls` before calling anything gone.**
 - **#172's "not swept" is an overstatement**: the sweep finds one stale hit, in a backlog record.
 - **Rust is read, not compiled** (#15, #32): no `cargo` ran on this box.
 - **No vitest ran** (#6, #15, #88, #3's web half): `web/node_modules` here holds no vitest, and
