@@ -1,3 +1,7 @@
+> **Superseded by `HANDOVER-2026-12-29.md`.** `main` has moved from `e29acb5` to `3003adf`
+> (638 commits), the update client and the `verification_policy` defect listed below as open
+> are both done, the CI and model rules here are out of date, and "no open PRs" is false.
+
 # Handover — Arene Docking, end of 2026-12-25
 
 For the next chat. `main` is at **e29acb5**. No open pull requests.

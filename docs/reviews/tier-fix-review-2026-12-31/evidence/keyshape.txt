@@ -1,0 +1,32 @@
+#### GREEN tree
+exact                      {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+trailing space             {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+leading space              {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+trailing newline           {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+trailing CRLF              {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+double-quoted              {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+single-quoted              {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+key with a space inside    {"enforce": "starts", "tier": "academic", "state": "invalid/error"}
+last char dropped          {"enforce": "starts", "tier": "academic", "state": "invalid/error"}
+last char changed          {"enforce": "starts", "tier": "academic", "state": "invalid/error"}
+first char changed         {"enforce": "starts", "tier": "academic", "state": "invalid/error"}
+upper-cased                {"enforce": "starts", "tier": "academic", "state": "invalid/error"}
+doubled                    {"enforce": "starts", "tier": "academic", "state": "invalid/error"}
+empty string               {"enforce": "starts", "tier": "academic", "state": "missing/error"}
+only spaces                {"enforce": "starts", "tier": "academic", "state": "missing/error"}
+#### RED tree (54df6c4)
+exact                      {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+trailing space             {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+leading space              {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+trailing newline           {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+trailing CRLF              {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+double-quoted              {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+single-quoted              {"enforce": "starts", "tier": "pro", "state": "valid/ok"}
+key with a space inside    {"enforce": "RAISES ProductionDeployError", "tier": "academic", "state": "invalid/error"}
+last char dropped          {"enforce": "RAISES ProductionDeployError", "tier": "academic", "state": "invalid/error"}
+last char changed          {"enforce": "RAISES ProductionDeployError", "tier": "academic", "state": "invalid/error"}
+first char changed         {"enforce": "RAISES ProductionDeployError", "tier": "academic", "state": "invalid/error"}
+upper-cased                {"enforce": "RAISES ProductionDeployError", "tier": "academic", "state": "invalid/error"}
+doubled                    {"enforce": "RAISES ProductionDeployError", "tier": "academic", "state": "invalid/error"}
+empty string               {"enforce": "RAISES ProductionDeployError", "tier": "academic", "state": "missing/error"}
+only spaces                {"enforce": "RAISES ProductionDeployError", "tier": "academic", "state": "missing/error"}

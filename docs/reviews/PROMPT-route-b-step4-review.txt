@@ -1,0 +1,22 @@
+Owner prompt, written 2026-12-29. Paste into a NEW chat -- not the one that built step
+4 -- on the newest model at extra high effort, after PROMPT-route-b-step4.txt has
+produced a PR. At most one reviewing chat; this is it.
+
+Why a review at all: the start-up path is something a lab sees, which is the repo's own
+test for when a second chat is worth its cost.
+
+----------------------------------------------------------------------------------
+
+Review what the LocalWsl chat built (plan step 4 of the Docker-free Windows route).
+Fresh chat, nothing relayed: its report is not evidence.
+
+Goal: I want to know whether a professor can really open the app with no Docker, or
+  whether only the chat that built it can.
+Done when: you have started the app against a distro state you set up yourself, and
+  each failure path (WSL off, port taken, stale distro) is shown able to FAIL -- break
+  the guard, watch the check go red, put it back. Then the three lines: what ran, what
+  you did not check, what is hardest to undo.
+Don't: fix anything past a one-line obvious defect, reopen settled plan decisions,
+  touch the Docker route, or re-run their commands and call agreement corroboration.
+Check it: run /verify-change yourself, full gate, and quote your own run -- not theirs.
+Ask me only for: money, accounts, or a product choice.

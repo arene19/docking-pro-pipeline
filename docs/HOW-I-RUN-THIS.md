@@ -6,10 +6,11 @@ their own rules in `CLAUDE.md`; this is the human half.
 ## The one command
 
 ```
-bash scripts/merge-check.sh --session <this chat's id>
+bash scripts/merge-check.sh --ci --session <this chat's id>
 ```
 
-It installs nothing and asks nothing. It runs the tests, builds the app the way a
+It installs nothing and asks nothing. It checks that GitHub ran all the tests on this exact
+change and they passed, builds the app the way a
 customer gets it, and then walks the professor's first hour: load the demo, dock on
 the settings the app ships with, and read the verdict the user would read. It ends
 in one line, `PASS` or `FAIL`.
@@ -18,7 +19,11 @@ in one line, `PASS` or `FAIL`.
 read the output; a chat that merges on a FAIL has broken a standing rule, and the
 PR body has to say which step failed and why it does not apply.
 
-It takes about an hour and uses the whole machine, so one chat runs it at a time.
+GitHub takes about half an hour, on its own machines, so several chats can wait on it at
+once. The part on this PC is about ten minutes, one chat at a time. A change that touches
+only tests or review notes skips that part, and the line then says `PASS (light)`.
+GitHub minutes are paid for: about 100 for each push to a pull request. If they run out,
+the same command without `--ci` runs everything here and takes about an hour.
 `--quick` runs only the fast half and is never a pass.
 The full run refuses a stale or uncommitted tree before anything runs, and says which commit it tested.
 

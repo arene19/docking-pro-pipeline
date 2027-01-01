@@ -1,0 +1,22 @@
+######## red (ent-settings env in the pack .env)
+HTTP 200 tier=enterprise state=valid severity=ok effective_tier=enterprise licensed_tier=enterprise production=True provenance=vendor
+message: 
+== red http://127.0.0.1:8302
+tier=enterprise state=valid
+GET /admin/identity/scim           -> 200 | {"enabled": false, "base_path": "/scim/v2", "note": "SCIM token is never returned via this endpoint."}
+GET /scim/v2/Users (right token)   -> 404 | {"detail": "Not Found"}
+GET /scim/v2/Users (wrong token)   -> 404 | {"detail": "Not Found"}
+GET /admin/retention/config        -> 200 | {"retention_days": null, "default_days": 90}
+GET /admin/eln/connectors          -> 200 | {"connectors": [{"key": "benchling", "display_name": "Benchling", "enabled": false, "registered": true, "configured": false, "required_env_vars": ["DOCKING_PRO_BENCHLING_BASE_URL", "DOCKING_PRO_BENCHLING_API_KEY", "DOCKING_PRO_BENCHLING_SCHEMA_ID (or DOCKING_PRO_BENCHLING_ASSAY_ID)"], "optional_env_vars": ["DOCKING_PRO_BENCHLING_PROJECT_ID"]}, {"key": "cdd", "display_name": "CDD Vault", "enabled":
+POST /admin/audit/esign (no token) -> 400 | {"detail": "DOCKING_PRO_ESIGN_REAUTH_SECRET must be set for electronic signatures in production deployments. Generate a PIN with `openssl rand -hex 16`, add it to `.env`, restart."}
+######## green (ent-settings env in the pack .env)
+HTTP 200 tier=enterprise state=valid severity=ok effective_tier=enterprise licensed_tier=enterprise production=True provenance=vendor
+message: 
+== green http://127.0.0.1:8202
+tier=enterprise state=valid
+GET /admin/identity/scim           -> 200 | {"enabled": true, "base_path": "/scim/v2", "note": "SCIM token is never returned via this endpoint."}
+GET /scim/v2/Users (right token)   -> 200 | {"schemas": ["urn:ietf:params:scim:api:messages:2.0:ListResponse"], "totalResults": 0, "startIndex": 1, "itemsPerPage": 0, "Resources": []}
+GET /scim/v2/Users (wrong token)   -> 401 | {"detail": "Invalid SCIM bearer token"}
+GET /admin/retention/config        -> 200 | {"retention_days": 45, "default_days": 45}
+GET /admin/eln/connectors          -> 200 | {"connectors": [{"key": "benchling", "display_name": "Benchling", "enabled": true, "registered": true, "configured": false, "required_env_vars": ["DOCKING_PRO_BENCHLING_BASE_URL", "DOCKING_PRO_BENCHLING_API_KEY", "DOCKING_PRO_BENCHLING_SCHEMA_ID (or DOCKING_PRO_BENCHLING_ASSAY_ID)"], "optional_env_vars": ["DOCKING_PRO_BENCHLING_PROJECT_ID"]}, {"key": "cdd", "display_name": "CDD Vault", "enabled": 
+POST /admin/audit/esign (no token) -> 400 | {"detail": "E-sign re-authentication PIN is required (set via Admin or pass password_or_reauth_token; matches DOCKING_PRO_ESIGN_REAUTH_SECRET)."}

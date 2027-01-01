@@ -1,0 +1,13 @@
+## openapi on every green tier + red control
+red-pro /openapi.json -> 500  /docs -> 200  /app/ -> 200
+green-pro /openapi.json -> 200  /docs -> 200  /app/ -> 200
+green-ent /openapi.json -> 200  /docs -> 200  /app/ -> 200
+green-acad /openapi.json -> 200  /docs -> 200  /app/ -> 200
+## registry on Enterprise green (rev-ent-green)
+GET /compounds -> 200 total=1 registry_present=True sample=[['inchikey', 'skeleton', 'canonical_smiles']]
+seen-before [station] warfarin_S               -> 200 known=True runs=3 | {"input_smiles": "CC(=O)C[C@@H](c1ccccc1)C2=C(c3ccccc3OC2=O)O", "known": true, "inchikey": "PJVWKTKQMONHTI-HNNXBMFYSA-N", "ske
+seen-before [station] aspirin                  -> 200 known=False runs=None | {"input_smiles": "CC(=O)OC1=CC=CC=C1C(=O)O", "known": false, "inchikey": "BSYNRYMUTXBXSQ-UHFFFAOYSA-N", "skeleton": "BSYNR
+seen-before [station] ibuprofen                -> 200 known=False runs=None | {"input_smiles": "CC(C)Cc1ccc(C(C)C(=O)O)cc1", "known": false, "inchikey": "HEFNNWSXXWATRW-UHFFFAOYSA-N", "skeleton": "HEF
+seen-before [undocked] caffeine                -> 200 known=False runs=None | {"input_smiles": "Cn1cnc2c1c(=O)n(C)c(=O)n2C", "known": false, "inchikey": "RYYVLZVUVIJVGH-UHFFFAOYSA-N", "skeleton": "RYY
+POST /compounds/backfill -> 200 {"station_id": "rev-ent-green", "runs_seen": 3, "runs_indexed": 0, "runs_skipped": 3, "compounds_registered": 0, "observations": 0, "unparseable": 0, "rows_without_smil
+GET /compounds/export/csv -> 200 first lines: ['# Arene Docking compound registry — project rev-ent-green', '# app_version: 1.0.4', '# tier: enterprise']
