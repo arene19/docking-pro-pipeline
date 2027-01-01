@@ -53,13 +53,14 @@ ship as **Academic**, **Pro**, or **Enterprise** — each unlocks its licensed f
 
 | OS | Action |
 |----|--------|
-| **Windows** | Double-click **`open.bat`** (or the single **Arene Docking** shortcut it creates) |
+| **Windows** | Double-click **`open.bat`**. Packs that ship the desktop app (`bin\Arene Docking.exe`) also get a single **Arene Docking** shortcut; a browser-mode pack has none, and `open.bat` opens http://127.0.0.1:8000/app instead. |
 | **Linux / WSL** | `./start-desktop.sh`, or the `.deb` / `.AppImage` / `docking-pro-desktop` binary in `bin/` (tier is set by your pack’s `.env`) |
 | **Mac** | **Browser mode only** for now (no native `.dmg` yet): `./start.sh`, then open **http://127.0.0.1:8000/app**. Do not use `./start-desktop.sh` on Mac — the shipped desktop binary is Linux/Windows. |
 
-If Windows shows **"Open File - Security Warning"** the first time, right-click
-`bin\Arene Docking.exe` → Properties → check **Unblock**, then double-click
-`open.bat` again.
+If your pack ships `bin\Arene Docking.exe` and Windows shows **"Open File -
+Security Warning"** the first time, right-click it → Properties → check
+**Unblock**, then double-click `open.bat` again. A browser-mode pack has no
+such file and needs no unblocking.
 
 The desktop app (Windows/Linux) starts Docker, waits for the UI at
 `http://127.0.0.1:8000/app`, and opens a native window — you do not need to
@@ -284,8 +285,8 @@ The script loads the new image first (if that fails, nothing changes; GPU instal
 | `Cannot connect to Docker daemon` | Start Docker Desktop / `sudo service docker start` |
 | Port 8000 in use | `open.bat` reports the unrelated container name/ID or local process PID in `launch.log` and stops nothing automatically. Close that owner yourself, then retry. |
 | Port 8501 in use (Streamlit rollback) | Stop other apps on 8501 or change port in `docker-compose.customer.yml` |
-| Desktop app missing | Vendor ships `bin/Arene Docking.exe` (Windows) or Linux `bin/docking-pro-desktop` / AppImage / `.deb`. If those are missing from your pack, contact support — customers should not rebuild Tauri from source. |
-| Windows security warning on launch | Right-click `bin\Arene Docking.exe` → Properties → check **Unblock**, then double-click `open.bat` again. |
+| Desktop app missing | Some packs are browser-mode by design and ship no desktop binary at all: `open.bat` (Windows) or `./start.sh` opens the app in your browser, and there is nothing to fix. A pack that offers a desktop shortcut it cannot start is a different matter — contact support; customers should not rebuild Tauri from source. |
+| Windows security warning on launch | Right-click `bin\Arene Docking.exe` → Properties → check **Unblock**, then double-click `open.bat` again. Browser-mode packs have no such file. |
 | Windows launch fails | Confirm the pack is in a local path such as `C:\AreneDocking`, then read `launch.log`. `open.bat` is the supported customer launcher; WSL development shortcuts are not customer launchers. |
 | Quit left Docker running | Expected if you chose **Leave running** — run `docker compose -f docker-compose.customer.yml down` from the install folder, or relaunch and choose **Stop services** |
 | App crash / restart loop; logs show `PermissionError` on `workspaces/.api_jobs.json.lock` | Host `workspaces/` (or `runs`/`results`) is root-owned — common if Docker created the folder before your user did. From the pack folder: `sudo chown -R "$USER:$USER" workspaces runs results` (Linux/WSL), then `./start.sh` or `./start-desktop.sh` again. Launchers now `mkdir` these dirs as your user before compose. |
