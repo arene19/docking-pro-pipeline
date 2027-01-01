@@ -18,8 +18,9 @@ Nothing records a run into the registry when it finishes; the registry is filled
 (Pro+), the list and the seen-before check now bring it up to date first
 (:func:`refresh_registry`): the backfill is idempotent and skips a run whose results have
 not changed, and a short throttle keeps a burst of calls (a search box, a paste box) from
-walking every run folder each time. The Academic tier is not touched: it has no registry
-list, and the seen-before check there keeps reading what the station already has.
+walking every run folder each time. Academic gets that catch-up too, because it is promised
+the same answer: what stays Pro is the cross-run list, the exports and the triage log, not the
+registry file the check reads.
 """
 
 from __future__ import annotations
@@ -265,8 +266,14 @@ def create_compound_registry_router() -> APIRouter:
             )
         with active_station_context(resolved):
             clear_paths_cache()
-            if get_tier_manager().is_feature_enabled(Feature.COMPOUND_REGISTRY):
-                refresh_registry(resolved)
+            # Every tier is promised this answer, so every tier gets the catch-up
+            # that makes it true. The registry FILE is not the paid feature -- the
+            # cross-run list, the exports and the triage log are, and they still
+            # refuse below Pro. Gating the catch-up here was why a pure Academic
+            # install answered known:false for a compound it had just docked
+            # (tier test 6.04, tier-fix review 2026-12-31): nothing else ever
+            # writes the registry, so on Academic there was nothing to read.
+            refresh_registry(resolved)
             if len(ligands) == 1 and body.smiles and not body.ligands:
                 answer = seen_before(resolved, body.smiles)
                 return {"station_id": resolved, "checked": [answer], "known_count": int(answer["known"])}
