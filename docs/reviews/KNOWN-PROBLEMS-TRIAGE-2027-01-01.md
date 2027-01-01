@@ -1,7 +1,11 @@
 # The 44 "live but not fixed" rows, re-checked on origin/main 286cd04 (2027-01-01)
 
-Checked by reading current main (and running git_guard / grep probes where noted). Rows marked
-(audit) are carried from the audit table and were NOT re-run today.
+Only these rows were re-read against current main today: #6, #26, #52 (the three fixed here),
+#142, #20, #88, #104, #126, #172, #273 (code or text read; none run). #105: the probe I tried errored,
+so the audit's wording is carried. **Every other row, and every reason given for it, is carried
+forward from the audit of 2026-12-31 unverified**; the "can wait" and "owner decision" verdicts for
+them rest on the audit's own reasons.
+
 
 ## Fix now (a lab can hit it, or paid tier loses data / is told the wrong direction)
 - #6 GNINA runs: the Results overview says "lower / more negative = stronger" even when the score is a pK (higher is better). Confirmed still on main (ResultsOverviewPanel.tsx). Pro+ only.
