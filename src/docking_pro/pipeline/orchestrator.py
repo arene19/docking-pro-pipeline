@@ -525,6 +525,39 @@ def _append_manifest_warning(manifest_path: str, warning: str) -> None:
             logger.warning("Could not write manifest warning to %s: %s", manifest_path, exc)
 
 
+_NO_AUDIT_RECORD_WARNING = (
+    "No audit record was written for this run: DOCKING_PRO_AUDIT_HMAC_KEY "
+    "is not set. Add it to the install folder's .env and restart."
+)
+
+
+def _write_run_audit_or_note_why_not(
+    run_dir: Path,
+    config: dict[str, Any],
+    *,
+    receptor_paths: list[Any],
+    manifest_path: str | Path,
+) -> bool:
+    """Write the per-run audit record, or say on the run why there is none.
+
+    Without the audit signing key on a customer deploy nothing is signed with a
+    built-in key: the run says its audit record was not written and why. This is
+    only reachable without ``DOCKING_PRO_AUDIT_STRICT`` (strict refused at the
+    start of the run). Returns whether a record was written.
+    """
+    if audit_signing_key_missing():
+        logger.warning(_NO_AUDIT_RECORD_WARNING)
+        _append_manifest_warning(str(manifest_path), _NO_AUDIT_RECORD_WARNING)
+        return False
+    write_audit_trail(
+        run_dir,
+        config,
+        receptor_paths=receptor_paths,
+        authenticated_user=authenticated_user_from_env(),
+    )
+    return True
+
+
 def _upsert_run_status(
     *,
     run_id: str,
@@ -845,10 +878,12 @@ def _run_pipeline_locked(
     from docking_pro.licensing.license_manager import enforce_production_deploy
 
     enforce_production_deploy()
-    if get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
+    if not dry_run and get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
         # Strict + no audit key: refuse now, naming the variable, rather than
         # after the compute when the per-run record cannot be signed. Without
         # strict the run goes ahead and the audit trail is off (see below).
+        # A dry run validates the configuration and writes no audit record,
+        # so it is not refused.
         refuse_if_audit_unsigned_under_strict()
 
     config_file = Path(config_path) if config_path else rel("config", "default.yaml")
@@ -2207,23 +2242,12 @@ def _run_pipeline_locked(
             if raw.is_file():
                 receptor_paths.append(raw)
         if tier_manager.is_feature_enabled(Feature.AUDIT_TRAIL):
-            if audit_signing_key_missing():
-                # Only reachable without DOCKING_PRO_AUDIT_STRICT (strict refused at
-                # the start of the run). Nothing is signed with a built-in key; the
-                # run says its audit record was not written and why.
-                no_audit = (
-                    "No audit record was written for this run: DOCKING_PRO_AUDIT_HMAC_KEY "
-                    "is not set. Add it to the install folder's .env and restart."
-                )
-                logger.warning(no_audit)
-                _append_manifest_warning(manifest_path, no_audit)
-            else:
-                write_audit_trail(
-                    run_dir,
-                    config,
-                    receptor_paths=receptor_paths,
-                    authenticated_user=authenticated_user_from_env(),
-                )
+            _write_run_audit_or_note_why_not(
+                run_dir,
+                config,
+                receptor_paths=receptor_paths,
+                manifest_path=manifest_path,
+            )
         _upsert_run_status(
             run_id=run_id,
             project_name=project_name,

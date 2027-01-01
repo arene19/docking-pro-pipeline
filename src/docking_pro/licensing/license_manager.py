@@ -545,7 +545,9 @@ def validate_deploy_secrets() -> list[str]:
         warnings.append(
             "DOCKING_PRO_AUDIT_HMAC_KEY is unset — required for Enterprise audit "
             "signing in production, so the audit trail is OFF (nothing is signed with a "
-            "built-in key) and DOCKING_PRO_AUDIT_STRICT=1 would refuse audited actions; "
+            "built-in key). With DOCKING_PRO_AUDIT_STRICT=1, which the customer pack "
+            "ships, audited actions (starting a run, SSO sign-in, e-signatures, role and "
+            "station-access changes) are refused until it is set; "
             "generate with `openssl rand -hex 32`."
         )
     sso_enabled = os.environ.get("DOCKING_PRO_SSO_ENABLED", "").strip().lower() in {

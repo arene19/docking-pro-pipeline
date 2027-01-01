@@ -112,13 +112,42 @@ def test_the_notice_is_true_about_strict_mode(enterprise_pack) -> None:
     assert "refused" not in loose["message"]
 
 
-def test_no_notice_once_the_key_is_set_and_no_key_value_on_screen(enterprise_pack) -> None:
-    """The control: the notice is satisfiable, and a key value never reaches it."""
+def test_no_notice_once_the_key_is_set(enterprise_pack) -> None:
+    """The control: the notice is satisfiable, so the banner test can go red."""
+    assert _notice_codes() == ["audit_hmac_key_missing"]
     enterprise_pack.mp.setenv(VAR, "s3cret-audit-key-not-for-the-screen")
     lm.enforce_production_deploy()
     assert deploy_notices() == []
-    enterprise_pack.mp.delenv(VAR)
-    assert all("s3cret-audit-key" not in n["message"] for n in deploy_notices())
+
+
+def test_the_notice_never_echoes_an_environment_value(enterprise_pack) -> None:
+    """The notice is on every page load: no secret from the environment may ride in it.
+
+    It can fail: the notice is present (the key is missing) and several secret-looking
+    values are in the environment while it is built, in both strict modes.
+    """
+    secrets = {
+        "DOCKING_PRO_SSO_COOKIE_SECRET": "cookie-secret-value-not-for-the-screen-0123456789",
+        "DOCKING_PRO_API_KEY": "api-key-value-not-for-the-screen-0123456789",
+        "DOCKING_PRO_WEBHOOK_SECRET": "webhook-secret-value-not-for-the-screen-0123",
+    }
+    for name, value in secrets.items():
+        enterprise_pack.mp.setenv(name, value)
+    for strict in ("", "1"):
+        enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", strict)
+        notices = [n for n in deploy_notices() if n["code"] == "audit_hmac_key_missing"]
+        assert len(notices) == 1
+        for value in (*secrets.values(), enterprise_pack.enterprise_key):
+            assert value not in notices[0]["message"]
+
+
+def test_a_blank_key_counts_as_missing(enterprise_pack) -> None:
+    """``DOCKING_PRO_AUDIT_HMAC_KEY=   `` (an .env line with nothing after the =) is no key."""
+    enterprise_pack.mp.setenv(VAR, "   ")
+    assert audit_trail.audit_signing_key_missing() is True
+    assert _notice_codes() == ["audit_hmac_key_missing"]
+    with pytest.raises(lm.ProductionDeployError, match=VAR):
+        audit_trail._sign_record({"x": 1})
 
 
 def test_no_notice_for_installs_that_have_no_audit_trail(enterprise_pack) -> None:
@@ -145,6 +174,8 @@ def test_no_notice_off_a_customer_deploy(enterprise_pack) -> None:
 def test_the_startup_log_carries_the_same_reason(enterprise_pack) -> None:
     warnings = lm.validate_deploy_secrets()
     assert any(VAR in w and "audit trail is OFF" in w for w in warnings)
+    # The pack ships DOCKING_PRO_AUDIT_STRICT=1, so the log has to say what strict does.
+    assert any(VAR in w and "DOCKING_PRO_AUDIT_STRICT=1" in w and "refused" in w for w in warnings)
 
 
 # --- nothing is signed with the built-in key -----------------------------------
@@ -241,6 +272,130 @@ def test_strict_with_the_key_set_refuses_nothing(enterprise_pack) -> None:
     enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
     enterprise_pack.mp.setenv(VAR, "a" * 64)
     audit_events.refuse_if_audit_unsigned_under_strict()
+
+
+# --- the two places a run meets the missing key ---------------------------------
+
+
+def _start_run(pack, *, dry_run: bool) -> None:
+    """Enter the orchestrator's locked body with a config path that does not exist.
+
+    The strict guard sits before the config is read, so a refusal shows as
+    ``ProductionDeployError`` and anything else shows as ``FileNotFoundError``: the
+    absent file is the probe that the guard did not fire.
+    """
+    from docking_pro.pipeline import orchestrator
+
+    orchestrator._run_pipeline_locked(
+        str(pack.root / "absent.yaml"),
+        enable_plip=False,
+        plip_requested=None,
+        dry_run=dry_run,
+        report_all=False,
+        force_reprotonation=False,
+        enable_flexible=False,
+        progress_callback=None,
+        outcome=None,
+        skip_pre_dock_filter=False,
+    )
+
+
+def test_strict_refuses_a_run_before_any_compute(enterprise_pack) -> None:
+    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    with pytest.raises(lm.ProductionDeployError, match=VAR):
+        _start_run(enterprise_pack, dry_run=False)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["loose", "dry_run_under_strict", "key_set_under_strict", "academic_under_strict"],
+)
+def test_the_run_guard_does_not_fire_where_it_should_not(enterprise_pack, case) -> None:
+    """Controls: each of these reaches the config read (FileNotFoundError), so the
+    refusal above is specific to strict + no key + a real run on an audited tier."""
+    mp = enterprise_pack.mp
+    dry_run = case == "dry_run_under_strict"
+    if case != "loose":
+        mp.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    if case == "key_set_under_strict":
+        mp.setenv(VAR, "a" * 64)
+    if case == "academic_under_strict":
+        mp.setenv("DOCKING_PRO_TIER", "academic")
+        mp.delenv("DOCKING_PRO_LICENSE_KEY")
+    with pytest.raises(FileNotFoundError):
+        _start_run(enterprise_pack, dry_run=dry_run)
+
+
+def test_a_finished_run_says_on_itself_that_it_has_no_audit_record(enterprise_pack) -> None:
+    """Not strict, no key: the run completes, writes no audit files, and says why."""
+    import json
+
+    from docking_pro.pipeline import orchestrator
+
+    run_dir = enterprise_pack.root / "runs" / "run_nokey"
+    run_dir.mkdir(parents=True)
+    manifest_path = run_dir / "manifest.json"
+    manifest_path.write_text(json.dumps({"run_id": "run_nokey", "status": "completed"}), encoding="utf-8")
+
+    wrote = orchestrator._write_run_audit_or_note_why_not(
+        run_dir, {"project_name": "No Key"}, receptor_paths=[], manifest_path=manifest_path
+    )
+
+    assert wrote is False
+    assert not (run_dir / "audit.jsonl").exists()
+    assert not (run_dir / "audit.head.json").exists()
+    (warning,) = json.loads(manifest_path.read_text(encoding="utf-8"))["warnings"]
+    assert VAR in warning and ".env" in warning
+
+    # Control: with the key the same call writes the record and adds no warning.
+    enterprise_pack.mp.setenv(VAR, "a" * 64)
+    manifest_path.write_text(json.dumps({"run_id": "run_nokey", "status": "completed"}), encoding="utf-8")
+    wrote = orchestrator._write_run_audit_or_note_why_not(
+        run_dir,
+        {"project_name": "No Key", "ligands": {}, "receptors": {}, "docking_params": {}},
+        receptor_paths=[],
+        manifest_path=manifest_path,
+    )
+    assert wrote is True
+    assert (run_dir / "audit.jsonl").is_file()
+    assert "warnings" not in json.loads(manifest_path.read_text(encoding="utf-8"))
+
+
+def test_the_startup_sweep_recovers_every_orphan_under_strict_with_no_key(enterprise_pack) -> None:
+    """Strict + no key must not stop the sweep at the first orphaned run.
+
+    Three runs left ``in_progress``; the audit event each one's failure would record
+    cannot be signed. The sweep must still mark all three failed (and reach each one's
+    webhook) rather than raising out of the first.
+    """
+    import json
+
+    from docking_pro.workflow import run_manager
+
+    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    runs = enterprise_pack.root / "runs"
+    names = ["run_001", "run_002", "run_003"]
+    for name in names:
+        (runs / name).mkdir(parents=True)
+        (runs / name / "manifest.json").write_text(
+            json.dumps({"run_id": name, "status": "in_progress", "started_at": "2020-01-01T00:00:00+00:00"}),
+            encoding="utf-8",
+        )
+
+    recovered = run_manager.sweep_stale_in_progress_runs(stale_after_seconds=0)
+
+    assert recovered == names
+    for name in names:
+        assert json.loads((runs / name / "manifest.json").read_text(encoding="utf-8"))["status"] == "failed"
+
+    # Control: the same call from the UI/API path (may_raise left at its default) still
+    # refuses under strict, so the flag above is what changed the sweep and nothing else.
+    (runs / "run_004").mkdir()
+    (runs / "run_004" / "manifest.json").write_text(
+        json.dumps({"run_id": "run_004", "status": "in_progress"}), encoding="utf-8"
+    )
+    with pytest.raises(lm.ProductionDeployError, match=VAR):
+        run_manager.mark_run_failed(runs / "run_004", "cancelled from the UI")
 
 
 # --- the API says it in words --------------------------------------------------
