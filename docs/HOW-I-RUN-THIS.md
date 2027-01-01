@@ -18,8 +18,9 @@ in one line, `PASS` or `FAIL`.
 read the output; a chat that merges on a FAIL has broken a standing rule, and the
 PR body has to say which step failed and why it does not apply.
 
-It takes about an hour and uses the whole machine, so one chat runs it at a time.
-`--quick` runs only the fast half and is never a pass.
+It takes about three hours and uses the whole machine, so one chat runs it at a time: the test suite runs
+once at each tier hosted CI tests (academic, pro, enterprise), because CI is off until the minutes reset.
+`--quick` runs only the fast half (the academic suite alone) and is never a pass.
 The full run refuses a stale or uncommitted tree before anything runs, and says which commit it tested.
 
 ## How to ask for work

@@ -29,7 +29,9 @@ this run will differ, because other chats judge a dead hold by it.
 
 ## 2. Before you start: the machine is shared
 
-The full run takes about an hour (59 minutes on 2026-12-29) and the whole box. `merge-check.sh` takes the suite lock
+The full run takes about three hours and the whole box: it runs the suite three times, once per tier CI tests
+(`suite` = academic, `suite-pro`, `suite-enterprise`), one after another inside one lock hold. Before the tier
+legs existed it took about an hour (59 minutes on 2026-12-29). `merge-check.sh` takes the suite lock
 itself and exits **75 (NOT RUN)** if anyone holds it, so do not take the lock by hand
 first. Look before you queue:
 
