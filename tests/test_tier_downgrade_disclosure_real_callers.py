@@ -41,7 +41,10 @@ import pytest
 from docking_pro.export.report_export import build_run_caveats
 from docking_pro.paths import clear_paths_cache, set_active_station
 from docking_pro.pipeline.orchestrator import run_pipeline
-from docking_pro.pipeline.prep_policy import STEREOISOMER_ENUM_TIER_MESSAGE
+from docking_pro.pipeline.prep_policy import (
+    STEREOISOMER_ENUM_TIER_MESSAGE,
+    TAUTOMER_ENUM_TIER_MESSAGE,
+)
 from docking_pro.workspace.manager import create_station, delete_station, save_station_config
 
 
@@ -223,6 +226,10 @@ def _stereo_downgrade_lines(texts) -> list[str]:
     return [str(text) for text in texts if STEREOISOMER_ENUM_TIER_MESSAGE in str(text)]
 
 
+def _tautomer_downgrade_lines(texts) -> list[str]:
+    return [str(text) for text in texts if TAUTOMER_ENUM_TIER_MESSAGE in str(text)]
+
+
 def _api_payload_kwargs(enable_plip: bool) -> dict:
     """What the REST ``/jobs`` route hands the worker (``server.py`` ~640)."""
     from docking_pro.api.server import DockJobRequestModel, _run_options_from_payload
@@ -392,3 +399,67 @@ def test_pro_stereoisomer_request_expands_and_says_nothing(pro_station) -> None:
     policy = (manifest.get("ligand_prep") or {}).get("policy") or {}
     assert policy.get("stereoisomers") is True
     assert not _stereo_downgrade_lines(manifest.get("warnings") or [])
+
+
+# --------------------------------------------------------------------------- audit #125
+
+
+def test_academic_tautomer_request_is_disclosed(academic_station) -> None:
+    """A refused tautomer request reaches Run Caveats, not just the policy record.
+
+    Audit #125: the sibling of the stereoisomer hole above. The manifest already
+    recorded ``tautomers_requested`` / ``tautomer_note`` and the methods paragraph
+    read them, but the orchestrator never raised a run warning, so Run Caveats --
+    the surface whose whole job is saying what did NOT run -- stayed silent about
+    a Pro feature the run had quietly skipped.
+    """
+    station_id, tmp_path = academic_station
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, _run_config(tautomer_enum=True, max_tautomers=3))
+    station_root = tmp_path / "workspaces" / station_id
+
+    _run_with_kwargs(config_path, station_root, {})
+
+    run_id, manifest = _latest_run(station_root)
+    policy = (manifest.get("ligand_prep") or {}).get("policy") or {}
+    assert policy.get("tautomers") is False, "the expansion should have been dropped"
+    assert policy.get("tautomers_requested") is True
+
+    disclosures = _tautomer_downgrade_lines(manifest.get("warnings") or [])
+    assert disclosures, (
+        "the run asked for tautomer enumeration, dropped it to the tier gate and "
+        f"manifest.json records no downgrade; warnings were {manifest.get('warnings') or []!r}"
+    )
+    assert len(disclosures) == 1, f"the downgrade is disclosed more than once: {disclosures!r}"
+    caveats = build_run_caveats(run_id)
+    assert _tautomer_downgrade_lines(caveats.get("warnings") or []), (
+        "the downgrade does not reach the Run Caveats every export surface reads"
+    )
+
+
+def test_academic_run_without_tautomer_request_says_nothing(academic_station) -> None:
+    """Control: no request, no caveat. Without this the fix could warn always."""
+    station_id, tmp_path = academic_station
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, _run_config())
+    station_root = tmp_path / "workspaces" / station_id
+
+    _run_with_kwargs(config_path, station_root, {})
+
+    _run_id, manifest = _latest_run(station_root)
+    assert not _tautomer_downgrade_lines(manifest.get("warnings") or [])
+
+
+def test_pro_tautomer_request_expands_and_says_nothing(pro_station) -> None:
+    """Licensed: the expansion is recorded as having run and nothing is disclosed."""
+    station_id, tmp_path = pro_station
+    config_path = _seed_station_artifacts(station_id, tmp_path)
+    save_station_config(station_id, _run_config(tautomer_enum=True, max_tautomers=3))
+    station_root = tmp_path / "workspaces" / station_id
+
+    _run_with_kwargs(config_path, station_root, {})
+
+    _run_id, manifest = _latest_run(station_root)
+    policy = (manifest.get("ligand_prep") or {}).get("policy") or {}
+    assert policy.get("tautomers") is True
+    assert not _tautomer_downgrade_lines(manifest.get("warnings") or [])
