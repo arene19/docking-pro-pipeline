@@ -1,4 +1,10 @@
-"""Headless REST API for docking jobs (Pro tier)."""
+"""Headless REST API for docking jobs.
+
+The job routes are Pro-gated only in Streamlit-only installs: in React UI mode
+(the default, and what the customer pack ships) the app's own screens are the
+first client of these routes, so they answer on every tier. See
+``_require_jobs_api``.
+"""
 
 from __future__ import annotations
 
