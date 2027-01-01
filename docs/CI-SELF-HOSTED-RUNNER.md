@@ -1,0 +1,124 @@
+# Free CI on a self-hosted runner (WSL Ubuntu)
+
+Hosted Actions minutes ran out on 2027-01-01 and the owner will not pay. This runs four CI jobs on
+the owner's own box instead. **It is off until the repository variable `CI_RUNS_ON` is set to
+`docking-ci`; unset it and CI is exactly what it was (hosted).**
+
+## Trust assumption (read before turning it on)
+
+**A job on this runner is arbitrary code running as the Linux user `amar` in WSL.** That user is in the
+`docker` group (root on the Docker Desktop VM) and WSL mounts `C:` at `/mnt/c`, so a job can read the
+signing keys in the main checkout (`vendor.env`), the licence key (`.env`), every chat's worktree and
+the suite lock. This is acceptable only because:
+
+- the repository is **private** with one collaborator (`arene19`), and fork pull requests do not run
+  workflows (`gh api repos/arene19/docking-pro-pipeline/actions/permissions/fork-pr-workflows-private-repos`);
+- nobody who can push a branch or open a PR is untrusted.
+
+**If the repository ever goes public, gains a collaborator you do not trust, or enables fork-PR
+workflows, remove the runner first** (`gh api -X DELETE repos/arene19/docking-pro-pipeline/actions/runners/<id>`
+and `systemctl --user disable --now docking-ci-runner` in WSL). The hooks below protect the *shared
+daemon* from honest mistakes; they do not contain hostile code.
+
+## What runs where
+
+`runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}` on exactly four jobs: **`test`** (the three tier
+legs), **`e2e`**, **`sdk-tests`**, **`web-build`**. With the variable set, every other job is
+**skipped** (`if: vars.CI_RUNS_ON == ''`) rather than queued on a hosted runner that has no minutes
+and turns red in seconds. Skipped is not passed: while the variable is set nothing runs
+`customer-deploy`, `customer-image-smoke`, `api-smoke`, `desktop-cargo-check`, `desktop-launch-smoke`,
+`gpu-image-smoke`, `validation-smoke-gate` or `desktop-build` (a `v*` tag builds no desktop artifacts),
+and `ci-summary` is skipped too. `scripts/merge-check.sh` covers the customer image and the first hour
+locally; the rest has no coverage until the variable is unset.
+
+`tests/test_ci_runner_lock.py` fails if a fifth job is routed to the runner, if a non-runner job loses its
+skip guard, or if a runner job gains `sudo`, `image prune`, `compose up/down` or `docker rm/stop/kill`.
+
+## Why only those four: the daemon is shared
+
+WSL's `docker` is the **same daemon** as Windows and as the live `docking-pro-api` container, so:
+
+| Hazard | What keeps the runner off it |
+|---|---|
+| `docker-compose.yml` fixes `container_name: docking-pro-api` (live) | runner jobs only `compose run --no-deps` (run containers are named `dpci-docking-pro-run-*`); no job that runs `up` is routed here (`desktop-launch-smoke` is skipped) |
+| `compose build` retags `docking-pro:1.0.4` | runner `.env`: `DOCKING_PRO_IMAGE=docking-pro:ci-runner` |
+| compose project `repo` owns the live network/containers | runner `.env`: `COMPOSE_PROJECT_NAME=dpci` |
+| `gpu-image-smoke` runs `sudo docker image prune --all --force` (every chat's images) | not routed; test asserts no `prune` in a runner job |
+| `desktop-cargo-check` needs `sudo apt` (no passwordless sudo) | not routed |
+| Both variables must actually reach jobs | `job-started.sh` **fails the job** if either is missing |
+| A cancelled step leaves its container running in the daemon | `job-completed.sh` removes containers labelled compose project `dpci` (the literal, never the variable) and network `dpci_default` |
+
+Left behind on purpose: the image `docking-pro:ci-runner` (layer cache), and the build cache, which is
+shared with everyone. Nothing here prunes either.
+
+## The suite lock
+
+`CLAUDE.md` allows one heavy run at a time, so **each runner job holds `suite.lock` for its whole
+duration** (runner job hooks; `scripts/ci-runner/ci-lock.sh`). Same protocol as every chat: write a
+ticket `<epoch>-ci-<run>-<job>-<pid>` in `suite.queue/`, wait for every **older READY ticket under 3 h**
+and for `mkdir suite.lock`, write the owner file, remove the ticket. Release removes the directory only
+if the owner file carries the token this runner wrote. The hook waits up to 8 h, then fails the job.
+
+Consequences: a CI job queues behind merge-checks (its ticket is always the newest), and the six jobs of
+one run (three test legs, e2e, sdk-tests, web-build) each queue separately, so a PR's CI can take hours.
+The lock is released between jobs, so another chat's gate can run in the gaps.
+
+**The owner file** is written by `ci-lock.sh`, not `write-lock-owner.sh`, because that helper records
+`MSYS <pid> / WINDOWS <pid>` and the holder here is a Linux process with **no Windows pid**. The file says
+`pid: WSL Ubuntu <n> (Runner.Worker of this job; verified) -- NO WINDOWS PID EXISTS for it`, and the
+command that tests it: `wsl.exe -d Ubuntu -- ps -p <n> -o pid,etime,cmd`. `<n>` is the job's
+`Runner.Worker`, found by walking up from the hook (the hook itself exits at once); if no such ancestor
+is found the file says `UNVERIFIED`. Container prefix is `dpci-`. Its `session:` line is
+`docking-ci-runner`; that is how the runner recognises its own hold.
+
+**Stale** (all of): no `dpci-*` container, the `ps -p` above empty, the runner service not `active`, and
+the clock well past the estimate. Then tell the box owner; do not remove it. The runner itself clears
+its own hold when it (re)starts or starts a job and finds the recorded `Runner.Worker` dead; it never
+clears a lock whose owner file is not its own.
+
+## Install / refresh (WSL Ubuntu, user `amar`, no sudo)
+
+The runner tarball (v2.339.1, SHA-256 `54f81005…ba11f`) is verified by the script before extraction.
+
+```powershell
+gh api -X POST repos/arene19/docking-pro-pipeline/actions/runners/registration-token --jq .token |
+  wsl.exe -d Ubuntu -- bash <repo>/scripts/ci-runner/install-runner.sh --token-stdin
+wsl.exe -d Ubuntu -- bash <repo>/scripts/ci-runner/install-runner.sh --refresh    # after a hook changes
+gh api repos/arene19/docking-pro-pipeline/actions/runners --jq '.runners[] | [.name,.status,.busy] | @tsv'
+```
+
+It installs hooks as **copies** in `~/ci-runner/hooks/`, writes `~/ci-runner/runner/.env`, registers the
+runner `docking-ci-wsl` with label `docking-ci`, and starts a systemd **user** unit
+`docking-ci-runner.service`. Refresh from a tree that has merged to `main`, not from a branch.
+
+### Keeping WSL up
+
+A user service lives only while WSL does. Without `loginctl enable-linger` (needs no sudo for the
+user themself where polkit allows it; the installer tries) and with no open WSL session, the distro can
+stop and the runner goes offline: jobs then **wait up to 24 h for a runner and fail**. After a Windows
+reboot nothing starts WSL until something calls `wsl.exe`. Checking is one command (the `gh api` line above);
+if it says `offline`, `wsl.exe -d Ubuntu -- systemctl --user start docking-ci-runner`.
+
+## Turning it on and off
+
+```powershell
+gh variable set CI_RUNS_ON --body docking-ci --repo arene19/docking-pro-pipeline   # on
+gh variable delete CI_RUNS_ON --repo arene19/docking-pro-pipeline                  # off: hosted again
+```
+
+Set it only after a clean smoke run (below) and only when the runner shows `online`. When hosted minutes
+return, delete the variable.
+
+## Verifying a run
+
+- Lock visibly held: the job's **"Set up job" / hook step log** prints `LOCK HELD` and the owner file; while
+  it runs, `cat C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock/owner`.
+- Nothing of anyone else's changed: `docker ps -a`, `docker images`, `docker network ls` before and after;
+  the only new things are image `docking-pro:ci-runner` and, during a job, `dpci-*` containers.
+
+## Not established
+
+- Runner behaviour under cancellation (`cancel-in-progress` from PR #367): the job-completed hook is
+  expected to run on a cancelled job; it has not been watched doing so.
+- That `actions/setup-python@v5` finds a Python 3.11 build for Ubuntu 26.04 (the `sdk-tests` job); see the PR body.
+- Disk growth of the build cache on the shared daemon over weeks.
