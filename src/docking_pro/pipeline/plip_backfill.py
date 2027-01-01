@@ -63,7 +63,9 @@ def _default_receptor_pdb(target_name: str) -> str:
     protonated = rel("proteins", "protonated")
     if not protonated.is_dir():
         return ""
-    wanted = target_name.strip().lower()
+    # Not .strip(): the stem side is not stripped either, and stripping only one
+    # side made a padded target name stop matching its own file.
+    wanted = target_name.lower()
     for path in sorted(protonated.glob("*.pdb")):
         stem = path.stem.lower()
         # Receptor prep appends chain/member suffixes after an underscore

@@ -168,7 +168,11 @@ def test_export_success_not_counted_when_render_fails(tmp_path, monkeypatch) -> 
 def _chimerax_station(tmp_path, receptors: dict) -> dict:
     """Lay out a config plus a protonated receptor and one pose per target."""
     config_path = tmp_path / "config.yaml"
-    config_path.write_text(yaml.safe_dump({"receptors": receptors}), encoding="utf-8")
+    # sort_keys=False: safe_dump sorts by default, which silently reordered the
+    # receptors and broke the "uploaded one is visited first" property below.
+    config_path.write_text(
+        yaml.safe_dump({"receptors": receptors}, sort_keys=False), encoding="utf-8"
+    )
     clean_dir = tmp_path / "clean"
     clean_dir.mkdir(exist_ok=True)
     dock_root = tmp_path / "dock"

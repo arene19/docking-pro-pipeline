@@ -159,6 +159,36 @@ def test_concurrent_analysis_plots_keep_their_own_figures(plots, tmp_path) -> No
     )
 
 
+def test_adjust_text_is_always_given_the_axes() -> None:
+    """adjustText defaults ``ax`` to ``plt.gca()``, which is no longer our axes.
+
+    Once the figure stopped being registered with pyplot, an ``adjust_text`` call
+    with no ``ax`` laid the ligand labels out against a brand-new empty pyplot
+    axes -- wrong label positions on a published figure, plus a stray pyplot
+    figure left open. Parsed rather than grepped so reformatting cannot hide a
+    call, and the count is asserted so "no calls found" cannot pass as "all
+    calls are fine".
+    """
+    import ast
+
+    from docking_pro.pipeline import analysis
+
+    tree = ast.parse(Path(analysis.__file__).read_text(encoding="utf-8"))
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "adjust_text"
+    ]
+    assert len(calls) == 2, f"expected 2 adjust_text calls, found {len(calls)}"
+    missing = [c.lineno for c in calls if not any(k.arg == "ax" for k in c.keywords)]
+    assert not missing, (
+        f"adjust_text called without ax= (at lines {missing}); it would fall back to "
+        "plt.gca(), which is not the Figure these helpers build."
+    )
+
+
 def test_analysis_module_does_not_save_or_close_the_current_figure() -> None:
     """Guard the fix: no pyplot global-figure call may come back into analysis.py.
 

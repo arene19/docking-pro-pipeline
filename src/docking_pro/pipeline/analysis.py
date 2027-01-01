@@ -1709,6 +1709,11 @@ def generate_chemical_space_map(
         try:
             adjust_text(
                 texts,
+                # ax is required now that the figure is not registered with pyplot:
+                # adjustText falls back to plt.gca(), which under a bare Figure() is a
+                # brand-new empty axes, so the labels were placed against the wrong
+                # axes and a stray pyplot figure was left open.
+                ax=ax,
                 x=plot_df["PC1"].values,
                 y=plot_df["PC2"].values,
                 expand=(1.5, 1.8),
@@ -1717,6 +1722,7 @@ def generate_chemical_space_map(
         except TypeError:
             adjust_text(
                 texts,
+                ax=ax,
                 expand_points=(2.0, 2.0),
                 force_text=(0.8, 1.2),
                 arrowprops={"arrowstyle": "-", "color": "gray", "lw": 0.5, "alpha": 0.6},
