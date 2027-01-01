@@ -123,3 +123,30 @@ def test_customer_install_documents_mplconfigdir_and_rel_fallback() -> None:
     assert "MPLCONFIGDIR=/tmp/matplotlib" in text
     assert "paths.rel()" in text
     assert "active station" in text.lower() or "DOCKING_PRO_STATION" in text
+
+
+def test_a_docked_stereoisomer_keeps_its_own_cip_label(tmp_path, monkeypatch) -> None:
+    """KNOWN-PROBLEMS #142: the stereo columns read the docked species, not the parent."""
+    monkeypatch.setenv("DOCKING_PRO_ROOT", str(tmp_path))
+    monkeypatch.setenv("DOCKING_PRO_TIER", "pro")
+    from docking_pro.paths import clear_paths_cache, get_project_root, rel
+    from docking_pro.export.report_export import build_export_dataframe
+
+    get_project_root.cache_clear()
+    clear_paths_cache()
+    pose_dir = rel("results", "docked_poses", "T1")
+    pose_dir.mkdir(parents=True)
+    pd.DataFrame(
+        [{"ligand_name": "cmpd_R", "best_affinity": -7.5, "success": True, "Target": "T1", "scoring_engine": "vina"}]
+    ).to_csv(pose_dir / "T1_screening_results.csv", index=False)
+    # Only the PARENT has a descriptor row, and its structure marks no stereo.
+    pd.DataFrame(
+        [{"Name": "cmpd", "SMILES": "CC(O)CN", "MW": 75.0, "LogP": -0.5, "QED": 0.4, "Lipinski": True}]
+    ).to_csv(rel("results", "admet_profile.csv"), index=False)
+    # The station knows the docked R species.
+    rel("config.yaml").write_text("ligands:\n  cmpd_R: C[C@@H](O)CN\n", encoding="utf-8")
+
+    df = build_export_dataframe(collapse_by_parent=False)
+    row = df[df["Ligand_ID"] == "cmpd_R"].iloc[0]
+    assert "R" in str(row["Stereocenters"]) or "S" in str(row["Stereocenters"]), row["Stereocenters"]
+    assert "unassigned" not in str(row["Stereocenters"])

@@ -235,3 +235,18 @@ def test_backup_filter_uses_rbac_rule() -> None:
     admin = ApiCaller(email="", role=Role.ADMIN, granted_station_ids=frozenset(), api_key="k", rbac_enforced=True)
     assert filter_stations_for_caller(stations, admin) == stations
     assert filter_stations_for_caller(stations, None) == stations
+
+
+def test_run_history_lists_runs_whose_audit_log_has_gone(env) -> None:
+    """KNOWN-PROBLEMS #54: a deleted run folder is no longer invisible to an admin."""
+    gone = [{"station_id": env["alpha"], "run_id": "run_deleted"}]
+    with patch(
+        "docking_pro.compliance.audit_trail.audit_runs_missing_their_log", return_value=gone
+    ):
+        res = env["as"](ADMIN).get(
+            f"/admin/runs/history?station_id={env['alpha']}", headers=HEADERS
+        )
+    assert res.status_code == 200, res.text
+    assert res.json()["runs_missing_audit_log"] == [
+        {"run_id": "run_deleted", "station_id": env["alpha"]}
+    ]

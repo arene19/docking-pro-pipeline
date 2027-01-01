@@ -346,3 +346,49 @@ def test_stub_cloud_poll_fails_and_matches_list_status(enterprise_client, monkey
     job = listed.json()["jobs"][0]
     assert job["status"] == "failed"
     assert job["poll_status"]["status"] == "failed"
+
+
+@pytest.mark.skipif(
+    __import__("importlib").util.find_spec("rdkit") is None,
+    reason="rdkit required for master config I/O",
+)
+def test_worker_counts_as_running_until_its_thread_has_started(client, monkeypatch) -> None:
+    """KNOWN-PROBLEMS #26: a status/cancel poll between registration and
+    Thread.start() must still see the batch as running, or it de-registers it."""
+    import threading
+
+    import pandas as pd
+
+    from docking_pro.api import batch_routes
+
+    station_id = _make_station(client, "Start Race")
+    _arm_receptor(client, station_id)
+    monkeypatch.setattr(
+        "docking_pro.api.batch_routes.run_batch_queue",
+        lambda *_a, **_k: pd.DataFrame([{"ligand_id": "a", "status": "success"}]),
+    )
+    seen: list[bool] = []
+    real_start = threading.Thread.start
+
+    def spying_start(self):
+        worker = batch_routes._batch_workers.get(station_id)
+        if worker is not None:
+            seen.append(worker.running)
+        return real_start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", spying_start)
+    res = client.post(
+        f"/stations/{station_id}/batch/start",
+        json={
+            "receptor_name": "T1",
+            "ligands": {"a": "CCO"},
+            "cloud": False,
+            "cloud_backend": "local",
+            "skip_pre_dock_filter": True,
+            "enable_plip": False,
+        },
+        headers=HEADERS,
+    )
+    assert res.status_code == 200, res.text
+    assert seen == [True]
+    _wait_batch_done(client, station_id)

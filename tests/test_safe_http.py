@@ -201,3 +201,13 @@ def test_unsafe_url_errors_never_include_the_path(dns: FakeDNS) -> None:
 )
 def test_redact_url(url: str, expected: str) -> None:
     assert redact_url(url) == expected
+
+
+def test_the_pinned_host_adapter_pins_behind_a_proxy_too() -> None:
+    """KNOWN-PROBLEMS #11: the proxy path must carry the same hostname pin."""
+    from docking_pro.integrations.safe_http import _PinnedHostAdapter
+
+    adapter = _PinnedHostAdapter("lab.example.org")
+    manager = adapter.proxy_manager_for("http://proxy.invalid:3128")
+    assert manager.connection_pool_kw["assert_hostname"] == "lab.example.org"
+    assert manager.connection_pool_kw["server_hostname"] == "lab.example.org"

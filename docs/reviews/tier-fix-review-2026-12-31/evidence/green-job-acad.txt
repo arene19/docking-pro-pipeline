@@ -1,0 +1,3 @@
+[ACAD_green] station rev-acad-green target VKORC1_Human; pocket detect (fpocket) -> HTTP 200; 5 pocket(s); 
+[ACAD_green] dry-run HTTP 200: ok=True ""
+RESULT ACAD_green | station=rev-acad-green job=967c8812-c935-4335-90aa-0132c9c89148 | completed | 59s | rows=2 | warfarin_S=-10.932; aspirin=-6.812 | err=""

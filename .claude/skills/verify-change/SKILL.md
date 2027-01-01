@@ -13,15 +13,16 @@ reading code. A conclusion reached by reading is not a result.
 
 | When | Command | Counts as a pass? |
 |---|---|---|
-| Before any merge | `bash scripts/merge-check.sh --session <your local_… id>` | Yes, only on exit 0 |
+| Before any merge | push, open the PR, wait for CI, then `bash scripts/merge-check.sh --ci --session <your local_… id>` | Yes, only on exit 0 |
+| CI down, out of minutes, or edited by the PR | `bash scripts/merge-check.sh --session <id>` | Yes, only on exit 0 |
 | Mid-work, fast loop | `bash scripts/merge-check.sh --quick --session <id>` | Never (exits 2 on green) |
 | One step | `bash scripts/merge-check.sh --only "<step>" --session <id>` | Never |
 | What would run | `bash scripts/merge-check.sh --list` | Runs nothing |
 
 Get your id with `get_session` on yourself, and **pass a full `local_…` id**. The tag is
-`${SESSION:6:8}`, so the default `unknown` yields `mc-n-` and an id of 6 characters or
-fewer yields `mc--` — neither ties the lock or the containers to a chat, and `--session`
-re-derives the tag with no fallback. (Measured on #268's head; queued as its defect.)
+`${SESSION:6:8}`; when that is empty (the default `unknown`, or an id of 6 characters or
+fewer) merge-check falls back to the tag `nosess`, which ties neither the lock nor the
+containers to a chat, so pass the full id anyway.
 
 `--only`, `--session` and `--minutes` exit **64** without a value. The lock's owner file
 quotes an estimate summed from the steps you asked for; pass `--minutes <n>` when you know
@@ -29,7 +30,9 @@ this run will differ, because other chats judge a dead hold by it.
 
 ## 2. Before you start: the machine is shared
 
-The full run takes about an hour (59 minutes on 2026-12-29) and the whole box. `merge-check.sh` takes the suite lock
+With `--ci` the run holds the box for about ten minutes, or not at all for a tests-or-records-only
+change. Without it, about 20 minutes: the suite runs in four containers, each on its own copy of
+the tree (5m27s on 2027-01-01, against 35m05s in one). `merge-check.sh` takes the suite lock
 itself and exits **75 (NOT RUN)** if anyone holds it, so do not take the lock by hand
 first. Look before you queue:
 
@@ -55,6 +58,7 @@ do not edit `scripts/merge-check.sh` while it runs, because bash reads it lazily
 | 3 | Fake run (`MERGE_CHECK_FAKE=1`). Nothing was tested — and it overrides every other code below, so never probe exit codes with it set. |
 | 64 | Bad *flag*, or a flag without its value. A bad step name is 1, not this. |
 | 70 | The lock owner file was not written |
+| 78 | `--ci`, and CI is missing, unfinished or red on this commit: nothing was run. |
 | 75 | Machine busy: NOT RUN — **only for `suite`, `image` and `first-hour`.** `--only rules` and `--only web` never consult the lock (read from the `needs_machine` guard, not run). |
 
 On a FAIL, read the failing step's own output (the traceback, not the count line) before

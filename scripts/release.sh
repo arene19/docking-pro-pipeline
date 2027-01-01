@@ -14,7 +14,10 @@
 # Nothing is published until every local check has passed. The upload is the
 # last thing that happens, and --dry-run stops immediately before it.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+# Resolved BEFORE the cd: a relative $0 no longer points at this folder after it,
+# which made the +12m helper unfindable unless run from the repo root (#219).
+_HERE="$(cd "$(dirname "$0")" && pwd)"
+cd "${_HERE}/.."
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
 pass() { echo -e "${GREEN}[release] PASS${NC} $*"; }
@@ -113,6 +116,9 @@ command -v gh >/dev/null 2>&1 || fail "gh is not installed; it is how this publi
 gh auth status >/dev/null 2>&1 || fail "gh is not logged in (gh auth login)"
 command -v python3 >/dev/null 2>&1 || fail "python3 is not on PATH"
 
+# --promote and --pull re-sign or withdraw an existing release and cut no key, so
+# they need no window (#72): requiring one made their own "[now]" commands fail.
+if [[ -z "${PROMOTE}" && "${PULL}" -ne 1 ]]; then
 # The window is checked HERE rather than where it is used. update-customer.sh owns
 # the refusal, but it runs after verify-release.sh -- so without this an operator
 # cutting a paid release with no window waits through the whole verify step to be
@@ -126,8 +132,8 @@ fi
 # it with exit 1 before any of its own validation ran. A literal date therefore
 # behaves identically with or without the helper, and a relative one says so
 # rather than being reported as a malformed date.
-if [[ -r "$(dirname "$0")/lib/maintenance_window.sh" ]]; then
-  source "$(dirname "$0")/lib/maintenance_window.sh"
+if [[ -r "${_HERE}/lib/maintenance_window.sh" ]]; then
+  source "${_HERE}/lib/maintenance_window.sh"
   MAINTENANCE_END="$(resolve_maintenance_end "${MAINTENANCE_END}")" || exit 2
 elif [[ "${MAINTENANCE_END}" == +* ]]; then
   echo "[release] ERROR: '${MAINTENANCE_END}' is a relative window, and" >&2
@@ -142,6 +148,7 @@ if [[ ! "${MAINTENANCE_END}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
 fi
 if [[ "${MAINTENANCE_END}" < "$(date -u +%Y-%m-%d)" ]]; then
   fail "--maintenance-end '${MAINTENANCE_END}' is already past; the pack would be born outside its own window"
+fi
 fi
 
 if [[ -f vendor.env ]]; then
@@ -194,11 +201,14 @@ if [[ -n "${PROMOTE}" ]]; then
 
   # Re-sign rather than re-build: the payloads are the bytes customers already
   # tested on beta, and rebuilding would produce different ones.
-  python3 - "${tmp}/latest.json" <<'PY'
+  python3 - "${tmp}/latest.json" "https://github.com/${RELEASES_REPO}/releases/download/stable/latest.json" <<'PY'
 import json, sys
 path = sys.argv[1]
 manifest = json.load(open(path, encoding="utf-8"))
 manifest["channel"] = "stable"
+# The signed manifest_url redirect must follow the channel, or stable installs
+# would be sent back to the beta manifest (#76).
+manifest["manifest_url"] = sys.argv[2]
 manifest.pop("signature", None)
 json.dump(manifest, open(path, "w", encoding="utf-8"), indent=2, sort_keys=True)
 PY

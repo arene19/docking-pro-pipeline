@@ -1,0 +1,10 @@
+#### GREEN
+dev start, TIER=enterprise, no key         -> academic missing error
+dev start, TIER=pro, no key                -> academic missing error
+customer start, TIER=enterprise, no key    -> academic missing error
+dev start, TIER=enterprise, key=garbage    -> academic invalid warning
+#### RED
+dev start, TIER=enterprise, no key         -> academic missing error
+dev start, TIER=pro, no key                -> academic missing error
+customer start, TIER=enterprise, no key    -> academic missing error
+dev start, TIER=enterprise, key=garbage    -> academic invalid warning

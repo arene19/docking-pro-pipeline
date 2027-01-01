@@ -176,6 +176,9 @@ case "$verb" in
       *-mode) [ "$(cat "$STUB_STATE/$(echo "$image" | tr ':/' '__')")" = customer ] ;;
       *-pytest) case ",$STUB_FAIL," in *,smoke-pytest,*) exit 1 ;; esac ;;
       *-boot) echo cid123 ;;
+      *-suite-1) [ ! -t 0 ] && tar -tf - > "$STUB_STATE/suite-tree"
+        case ",$STUB_FAIL," in *,TERM,*) kill -TERM "$PPID"; sleep 2 ;; esac ;;
+      *-suite-*) cat > /dev/null ;;
       *) echo "an unnamed or unexpected container: $name" >&2; exit 1 ;;
     esac ;;
   inspect) echo true ;;
@@ -203,7 +206,8 @@ class ImageRun:
         for folder in (self.tree / "scripts", self.tree / "web", self.tree / "tests",
                        self.state, stubs):
             folder.mkdir(parents=True)
-        for name in ("merge-check.sh", "smoke-test-image.sh", "write-lock-owner.sh"):
+        for name in ("merge-check.sh", "smoke-test-image.sh", "write-lock-owner.sh",
+                     "suite_split.py"):
             shutil.copy(ROOT / "scripts" / name, self.tree / "scripts" / name)
         shutil.copy(ROOT / "VERSION", self.tree / "VERSION")
         for name, body in (("npm", NPM_STUB), ("docker", DOCKER_STUB), ("ps", PS_STUB)):
@@ -292,6 +296,32 @@ def test_a_signal_stops_the_gate_instead_of_only_dropping_its_lock(
         f"it kept working after giving up the lock: {image_run.calls}")
 
 
+@needs_bash
+def test_suite_parts_that_exit_0_without_running_the_tests_are_not_a_pass(image_run) -> None:
+    """The scripted containers all exit 0 and report nothing: only the judge can notice."""
+    (image_run.state / "docking-pro_1.0.4").write_text("dev\n", encoding="utf-8")
+    (image_run.tree / "web" / "node_modules").mkdir()
+    (image_run.tree / "web" / "node_modules" / "big.js").write_text("x", encoding="utf-8")
+    out = image_run("--only", "suite")
+    assert "FAIL suite" in out.stdout and out.returncode == 1, out.stdout + out.stderr
+    assert "expected one report from each of 4 parts" in out.stdout
+    runs = [c for c in image_run.calls if c.startswith("docker run")]
+    assert sorted(c.split("SUITE_SHARD=")[1].split()[0] for c in runs) == [
+        "1/4", "2/4", "3/4", "4/4"]
+    copied = (image_run.state / "suite-tree").read_text(encoding="utf-8")
+    assert "./scripts/merge-check.sh" in copied and "node_modules" not in copied
+
+
+@needs_bash
+def test_a_signal_during_the_suite_stops_its_containers_before_the_lock_goes(image_run) -> None:
+    (image_run.state / "docking-pro_1.0.4").write_text("dev\n", encoding="utf-8")
+    out = image_run("--only", "suite", fail="TERM")
+    assert out.returncode == 143, out.stdout + out.stderr
+    assert "docker rm -fv " + " ".join(
+        f"mc-abcd1234-suite-{i}" for i in range(1, 5)) in image_run.calls, image_run.calls
+    assert "lock released" in out.stdout and not image_run.lock.exists()
+
+
 # --------------------------------------------------------------------------
 # The owner file: other chats judge a dead hold by its times, so they must be true.
 # --------------------------------------------------------------------------
@@ -327,8 +357,8 @@ def test_the_owner_file_estimates_the_steps_this_run_will_do(image_run) -> None:
         return minutes
 
     one_step = estimate("--only", "image")
-    # The slower full gate of 2026-12-29 took 59 minutes against a claim of 30.
-    assert 59 <= estimate("--only", " ".join(STEPS)) <= 90
+    # Too low makes a live run look dead (2026-12-29: 59 minutes against a claim of 30).
+    assert 17 <= estimate("--only", " ".join(STEPS)) <= 40  # 2027-01-01: the steps took 17m24s
     assert one_step < 10
     assert estimate("--only", "image", "--minutes", "17") == 17
     assert not image_run.lock.exists(), "the lock outlived the run"
@@ -742,7 +772,10 @@ def test_every_host_mount_is_built_from_a_path_the_platform_understands() -> Non
     assert '-v "$(pwd)/tests:/app/tests:ro"' not in smoke
     assert 'cygpath -w "$(pwd)/tests"' in smoke
     gate = GATE.read_text(encoding="utf-8")
-    assert 'cygpath -w "$REPO"' in gate
+    # The suite used to mount the tree and needed the same conversion. It now copies the tree in
+    # through stdin, so the gate has no host path to convert, and must not grow one unnoticed.
+    assert not re.search(r"""\s-v ["$]|--volume|type=bind""", gate)
+    assert '<"$work/tree.tar"' in gate
 
 
 def test_the_walk_downloads_the_structure_before_asking_about_the_site(monkeypatch) -> None:

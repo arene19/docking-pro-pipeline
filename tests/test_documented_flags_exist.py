@@ -59,7 +59,7 @@ of the interface -- the wrapper resembles the command. **The control was drawn
 from the only flags that could not have exposed it:** ``--screening`` and
 ``--host`` are exactly the two that wrapper consumes itself, so they are in its
 text whatever happens downstream, and ``release.sh`` -- the red control -- has no
-``$@`` at all and parses thirty-one flags of its own. A control taken from the
+``$@`` at all and has 31 distinct ``--x`` strings in its text (its parser handles 11 flags). A control taken from the
 subset an instrument can see reports on the instrument, not on the claim.
 
 The consequence, had nobody checked: this file states that fixing one of the four
