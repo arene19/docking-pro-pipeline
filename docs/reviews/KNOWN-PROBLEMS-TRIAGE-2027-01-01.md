@@ -37,6 +37,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 | #54 (owner said yes, 2027-01-01) | `/admin/runs/history` returns `runs_missing_audit_log` (Enterprise only) and the Admin history page shows a warning naming the runs. | pytest red without; vitest on the wording |
 | #159 (owner approved the exact sentence, 2027-01-01, both sentences) | VALIDATION_FOR_LABS §7: repeat-check bullet reworded, and a sentence added saying the nightly floors are not currently met (52.6 % / 1.65 Å, figures as in docs/VALIDATION.md). | text pin test |
 | #298 (owner approved both exact sentences, 2027-01-01) | Selection-levers README: "three docking arms" now says repeat is identical to baseline;  "Neither lever gains a complex on any arm" (and its echo "neither lever ever gains") reworded to "raises the top-1 count". | text pin test |
+| #155 (owner approved the exact sentence, 2027-01-01) | levers-tuning README says the RMSDs in the two JSON files are unlabelled superseded values that must not be quoted. JSON files untouched. | text pin test |
 | #292 | Report preview/download returns only the names actually replaced, not every station folder | pytest |
 
 ## Not fixed

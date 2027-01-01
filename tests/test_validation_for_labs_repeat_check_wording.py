@@ -39,3 +39,20 @@ def test_the_selection_levers_summary_does_not_say_neither_lever_gains() -> None
     assert "neither lever ever gains" not in text
     assert "Neither lever raises the top-1 count on any arm" in text
     assert "repeat is pose-for-pose identical to baseline, so two are independent" in text
+
+
+def test_the_tuning_directory_readme_warns_about_its_unlabelled_json_files() -> None:
+    """KNOWN-PROBLEMS #155 (owner-approved sentence, 2027-01-01)."""
+    text = " ".join(
+        (
+            Path(__file__).resolve().parents[1]
+            / "docs"
+            / "validation"
+            / "2026-12-28-levers-tuning"
+            / "README.md"
+        )
+        .read_text(encoding="utf-8")
+        .split()
+    )
+    assert "are not labelled in the files themselves" in text
+    assert "must not be quoted" in text
