@@ -324,8 +324,13 @@ run_rules() {
   local work i pids=()
   work="$(mktemp -d)" || return 1
   trap 'kill "${pids[@]}" 2>/dev/null; rm -rf "$work"; exit 143' TERM
+  # On the build PC, Git's own usr/bin/bash.exe forks about 14 times slower than a byte-identical
+  # copy under any other path (measured 2027-01-01, cause not found), and these tests are mostly
+  # forks. So they use a copy. If it cannot be made they use the original: slower, same tests.
+  mkdir -p "$work/bin"
+  [ "$OSTYPE" != msys ] || cp /usr/bin/bash.exe "$work/bin/bash.exe" || rm -f "$work/bin/bash.exe"
   for ((i = 1; i <= SHARDS; i++)); do
-    SUITE_SHARD="$i/$SHARDS" SUITE_SPLIT_BY=test PYTHONPATH=scripts PYTHONDONTWRITEBYTECODE=1 \
+    PATH="$work/bin:$PATH" SUITE_SHARD="$i/$SHARDS" SUITE_SPLIT_BY=test PYTHONPATH=scripts PYTHONDONTWRITEBYTECODE=1 \
       python -m pytest -q -p no:cacheprovider -p suite_split --no-header \
       tests/test_rulebook_stays_small.py tests/test_documented_flags_exist.py \
       tests/test_tree_stamp.py tests/test_merge_check_ci.py </dev/null >"$work/part-$i.log" 2>&1 &
