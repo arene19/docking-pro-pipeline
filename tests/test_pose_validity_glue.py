@@ -211,6 +211,25 @@ def test_a_pose_with_no_glue_gets_no_rewritten_copy(tmp_path: Path) -> None:
     assert sorted(p.name for p in work.iterdir()) == ["valid_pose_model0.pdb"]
 
 
+@pytest.mark.parametrize(
+    "error", [PermissionError("denied"), UnicodeDecodeError("utf-8", b"\xe9", 0, 1, "bad byte")]
+)
+def test_a_pose_the_glue_scan_cannot_read_is_left_to_the_converter(monkeypatch, error) -> None:
+    """The scan is an addition in front of the converter, so it must not add a way to fail.
+
+    Only the scan's own ``open`` is refused here; the converter's still works, so the pose is
+    read exactly as it was before the scan existed.
+    """
+    from docking_pro.pipeline import pose_validity
+
+    def refuse(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(pose_validity, "open", refuse, raising=False)
+    mol, reason = pose_mol_from_pdbqt(FIXTURES / "valid_pose.pdbqt", PROBE_SMILES)
+    assert mol is not None, reason
+
+
 def test_the_glue_fix_does_not_touch_the_rmsd_metric() -> None:
     """The published 34/58 was measured with this exact function; its source must not move.
 
