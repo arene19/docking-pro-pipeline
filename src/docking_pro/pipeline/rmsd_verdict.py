@@ -135,13 +135,17 @@ PRE_DOCK_SKIP_REFERENCE_NOTE = (
 )
 
 
-#: Named on the pose rather than blamed for the failure. Measured: one ``CG0``
-#: atom added to a pose takes ``calculate_docking_rmsd`` from 0.100 A (control,
-#: same pose without it) to ``None``, RDKit raising *Element 'Cg' not found*,
-#: while ``pose_mol_from_pdbqt`` parses both and records ``pose_parsed: True``.
-#: So this is the one case where the pose side can be pointed at even though
-#: the comparison recorded nothing -- but "carries" is the claim, not "failed
-#: because of", because a pose can carry these and fail for another reason too.
+#: Named on the pose rather than blamed for the failure. Measured on a
+#: synthetic pose: one ``CG0`` atom takes ``calculate_docking_rmsd`` from
+#: 0.100 A (control, the same pose without it) to ``None``, RDKit raising
+#: *Element 'Cg' not found*; one ``G0`` alone does the same with *Element 'G'
+#: not found*, so handling only ``CG0`` would not be enough.
+#:
+#: Do not read a ``pose_parsed: True`` into this. That holds on the synthetic
+#: pose and on one of the four held-out complexes; on the other three the
+#: validity reader recorded ``False``. "Carries" is therefore the whole claim,
+#: not "failed because of": which reader failed, and why, differs per pose.
+#: The four are diagnosed in ``docs/validation/2026-12-31-heldout-rmsd-blank-cause/``.
 GLUE_ATOMS_CLAUSE = (
     "the docked pose carries macrocycle ring-closure pseudo-atoms ({types}), which the "
     "RMSD comparison's reader cannot interpret"
@@ -220,9 +224,13 @@ def rmsd_unavailable_reason(
     if settled:
         # A pose file's atom types are a fact about the file, true alongside
         # whatever else is wrong, so it is reported as its own finding rather
-        # than as an explanation of the others: the validity reader maps these
-        # pseudo-atoms to carbon and fails for its own reasons, and only the
-        # RMSD comparison's reader chokes on them by name.
+        # than as an explanation of the others. Do not phrase it as the cause
+        # of the validity reader's verdict either, and do not phrase it as
+        # unrelated to it: that reader maps these pseudo-atoms to carbon, which
+        # on the held-out poses is sometimes the same cause reaching it by a
+        # different route and sometimes not. Only the RMSD comparison's reader
+        # is known to choke on them by name, which is all this clause says.
+        # See ``docs/validation/2026-12-31-heldout-rmsd-blank-cause/``.
         return "; ".join([*settled, glue] if glue else settled)
 
     # The comparison was attempted and produced nothing. Report the pair, not a

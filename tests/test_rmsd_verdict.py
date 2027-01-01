@@ -289,11 +289,14 @@ def test_glue_atoms_are_read_off_the_file_both_ways(tmp_path) -> None:
 
 
 def test_a_pose_with_glue_atoms_names_them_instead_of_shrugging(tmp_path) -> None:
-    """Measured, not guessed: one CG0 atom defeats the RMSD reader.
+    """Measured, not guessed: one glue atom defeats the RMSD reader.
 
     Control: the same pose without it measures 0.100 A against a 3-atom crystal
-    ligand, and ``pose_mol_from_pdbqt`` parses BOTH — which is why the recorded
-    ``pose_parsed`` is ``True`` here and why the wording may not lean on it.
+    ligand. ``CG0`` and ``G0`` are each fatal on their own, by different RDKit
+    messages. The ``pose_parsed=True`` passed in below is this test's chosen
+    input, not a general fact about glued poses — on three of the four held-out
+    complexes the validity reader recorded ``False``. The wording may not lean
+    on it either way. See ``docs/validation/2026-12-31-heldout-rmsd-blank-cause/``.
     """
     with_glue = rv.rmsd_unavailable_reason(
         pose_parsed=True, resname="M1S", template="resolved", pose_glue_atoms=["CG0", "G1"]
@@ -326,9 +329,12 @@ def test_glue_atoms_do_not_override_a_settled_finding(tmp_path) -> None:
 def test_glue_atoms_are_named_beside_an_unreadable_pose() -> None:
     """Two true things about one file, so both are said.
 
-    The validity reader maps these pseudo-atoms to carbon and fails for its own
-    reasons, so the glue clause is not offered as the explanation of its
-    verdict — only as what the RMSD comparison's own reader cannot take. The
+    The validity reader maps these pseudo-atoms to carbon, so its verdict has
+    its own route and this clause does not claim to explain it — nor to be
+    unrelated to it; on the held-out poses it is sometimes the same underlying
+    cause arriving by that route. The clause says only what the RMSD
+    comparison's own reader cannot take. See
+    ``docs/validation/2026-12-31-heldout-rmsd-blank-cause/``. The
     setup checklist reaches exactly this combination: it re-reads the pose
     live, and a pose that fails that read can still carry glue atoms.
     """
