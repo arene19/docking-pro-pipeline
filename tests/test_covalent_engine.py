@@ -146,11 +146,15 @@ def test_real_vina_refuses_a_flexible_residue_with_no_ligand() -> None:
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "the covalent protocol is undecided: AutoDock Vina 1.2.7 refuses every "
-        "search entry point with a flexible residue and no ligand, and the engine "
-        "Meeko documents for tethered docking (AutoDock-GPU) is not in the image. "
-        "docs/reviews/COVALENT-VINA-PROTOCOL-2027-01-01.md puts the choice to the "
-        "owner. When a protocol lands, this test passes and the marker comes off."
+        "covalent runs are refused in this build, and this is why: AutoDock Vina "
+        "1.2.7 refuses every search entry point with a flexible residue and no "
+        "ligand, and the engine Meeko documents for tethered docking "
+        "(AutoDock-GPU) is not in the image. The owner chose refusal over an "
+        "unbenchmarked protocol on 2027-01-01; "
+        "docs/reviews/COVALENT-VINA-PROTOCOL-2027-01-01.md records that decision "
+        "and the candidates it was made between. This test is the requirement, "
+        "not the protocol: when an engine that can search the tether ships, it "
+        "passes and the marker comes off."
     ),
 )
 def test_real_vina_covalent_run_returns_a_pose(tmp_path, monkeypatch) -> None:
