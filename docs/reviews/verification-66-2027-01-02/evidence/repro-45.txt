@@ -1,0 +1,7 @@
+=== ROW #45: two plot_binding_affinities calls, 10 rows and 2 rows ===
+  (10 and 2 rows give different figure widths, so a swap or a blank is visible)
+2027-01-02 01:07:54 | WARNING  | matplotlib.font_manager | [-] findfont: Failed to find font weight medium for DejaVu Sans, now using 400.
+2027-01-02 01:07:54 | WARNING  | matplotlib.font_manager | [-] findfont: Failed to find font weight semibold for DejaVu Sans, now using 700.
+  serial      big.png=(3558, 1457)  small.png=(1608, 1458)  errors=[]
+  concurrent  big.png=(3318, 1380)  small.png=(3318, 1380)  errors=[]
+  pyplot figures still open at the end: 0

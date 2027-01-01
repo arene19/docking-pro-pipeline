@@ -1,0 +1,11 @@
+=== ROW #20: export_chimerax_visualizations with a receptor that has no pdb_id ===
+  no pdb_id (the defect): KeyError(KeyError('pdb_id'))  -> the chimerax-export route wraps this as HTTP 400 detail "'pdb_id'"
+2027-01-02 01:07:50 | INFO     | docking_pro.viz.chimerax_export | [-] No docked poses folder found at C:\Users\Admin\AppData\Local\Temp\tmprwe_0aeu\dock\Fetched; skipping
+  CONTROL pdb_id present: returned (0, 0)  -> NO ERROR
+
+=== ROW #23(a): _default_receptor_pdb('T1') picks T10's file ===
+  T1 absent, T10 present (the defect): _default_receptor_pdb('T1') -> T10_A_protonated.pdb
+  both present (ordering): _default_receptor_pdb('T1') -> T10_A_protonated.pdb
+2027-01-02 01:07:50 | WARNING  | docking_pro.pipeline.plip_backfill | [-] No protonated receptor found for target T1 — skipping PLIP backfill for it
+  CONTROL no match: _default_receptor_pdb('T1') -> (empty)
+  CONTROL only T1: _default_receptor_pdb('T1') -> T1_A_protonated.pdb
