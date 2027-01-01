@@ -25,14 +25,17 @@ from pathlib import Path
 
 import pytest
 import yaml
+from _bash import resolve_posix_bash
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER_DIR = ROOT / "scripts" / "ci-runner"
 LOCK_SH = RUNNER_DIR / "ci-lock.sh"
 CI_YML = ROOT / ".github" / "workflows" / "ci.yml"
 
+BASH = resolve_posix_bash()  # an absolute path: a bare name is the WSL launcher on Windows
+
 posix_only = pytest.mark.skipif(
-    sys.platform == "win32" or shutil.which("bash") is None,
+    sys.platform == "win32" or BASH is None,
     reason="the hooks run in WSL/Linux; pids and kill -0 are Linux semantics",
 )
 
@@ -66,7 +69,7 @@ def _env(tmp_path: Path, holder_pid: int, **extra: str) -> dict[str, str]:
 
 def _run(cmd: str, env: dict[str, str]) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["bash", str(LOCK_SH), cmd], env=env, capture_output=True, text=True, timeout=60
+        [BASH, str(LOCK_SH), cmd], env=env, capture_output=True, text=True, timeout=60
     )
 
 
@@ -160,7 +163,7 @@ def test_acquire_is_not_blocked_by(tmp_path, live_pid, age_s, body, why) -> None
 @posix_only
 def test_two_racing_acquires_exactly_one_wins(tmp_path, live_pid) -> None:
     env = _env(tmp_path, live_pid)
-    procs = [subprocess.Popen(["bash", str(LOCK_SH), "acquire"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(2)]
+    procs = [subprocess.Popen([BASH, str(LOCK_SH), "acquire"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(2)]
     codes = sorted(p.wait(timeout=60) for p in procs)
     assert codes == [0, 1], codes
 
@@ -256,3 +259,16 @@ def test_jobs_on_the_runner_cannot_touch_the_shared_daemon_destructively() -> No
     sources.append(("build-image action", (ROOT / ".github" / "actions" / "build-image" / "action.yml").read_text(encoding="utf-8")))
     for name, text in sources:
         assert not forbidden.search(text), f"{name}: {forbidden.search(text).group(0)!r}"
+
+
+def test_runner_jobs_allow_for_the_lock_wait_but_still_bound_the_hold() -> None:
+    """The hook's wait for the suite lock runs inside the job and can take hours behind merge-checks.
+    A job timeout of 10-90 minutes would cancel the job while it queues, so on the runner the four jobs
+    get a long one; the step timeouts are what still stop a hung step from holding the lock."""
+    for name in RUNNER_JOBS:
+        job = _jobs()[name]
+        t = str(job["timeout-minutes"])
+        assert "vars.CI_RUNS_ON" in t and "720" in t, f"{name}: {t}"
+        timed = [s for s in job["steps"] if "timeout-minutes" in s]
+        assert timed, f"{name}: no step has its own timeout, so a hung step would hold the lock for 12 hours"
+

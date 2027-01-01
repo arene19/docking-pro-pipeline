@@ -7,9 +7,11 @@ on:
   pull_request:
 
 jobs:
+  # On the self-hosted runner a job's wait for the suite lock (hours, behind merge-checks) runs inside the job, so
+  # the four runner jobs get 720 min while vars.CI_RUNS_ON is set and bound the HOLD with the step timeouts below.
   test:
     runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}  # self-hosted while vars.CI_RUNS_ON is set
-    timeout-minutes: 90
+    timeout-minutes: ${{ vars.CI_RUNS_ON && 720 || 90 }}
 
     strategy:
       fail-fast: false
@@ -20,9 +22,11 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build Docker image
+        timeout-minutes: 40
         uses: ./.github/actions/build-image
 
       - name: Run pytest (tier=${{ matrix.tier }})
+        timeout-minutes: 90
         env:
           DOCKING_PRO_TIER: ${{ matrix.tier }}
         # The docking-pro service only mounts src/tests/config/...; many tests
@@ -105,7 +109,7 @@ jobs:
 
   e2e:
     runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}  # self-hosted while vars.CI_RUNS_ON is set
-    timeout-minutes: 30
+    timeout-minutes: ${{ vars.CI_RUNS_ON && 720 || 30 }}
     needs: test
     if: github.event_name == 'push' || github.event_name == 'pull_request'
 
@@ -113,9 +117,11 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build Docker image
+        timeout-minutes: 40
         uses: ./.github/actions/build-image
 
       - name: Run pipeline E2E verification
+        timeout-minutes: 30
         env:
           # The script asserts ADMET and PLIP outputs, which are Pro features
           # (Academic runs skip ADMET, so its check always failed).
@@ -143,7 +149,7 @@ jobs:
 
   sdk-tests:
     runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}  # self-hosted while vars.CI_RUNS_ON is set
-    timeout-minutes: 10
+    timeout-minutes: ${{ vars.CI_RUNS_ON && 720 || 10 }}
 
     steps:
       - uses: actions/checkout@v4
@@ -154,10 +160,12 @@ jobs:
           python-version: '3.11'
 
       - name: Install SDK (with dev extras)
+        timeout-minutes: 10
         working-directory: sdk/python
         run: pip install -e ".[dev]"
 
       - name: Run SDK test suite
+        timeout-minutes: 10
         working-directory: sdk/python
         run: python -m pytest tests/ -q --tb=short
 
@@ -188,7 +196,7 @@ jobs:
 
   web-build:
     runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}  # self-hosted while vars.CI_RUNS_ON is set
-    timeout-minutes: 15
+    timeout-minutes: ${{ vars.CI_RUNS_ON && 720 || 15 }}
 
     steps:
       - uses: actions/checkout@v4
@@ -201,6 +209,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - name: Build React UI
+        timeout-minutes: 15
         working-directory: web
         run: |
           npm ci
@@ -210,6 +219,7 @@ jobs:
       # beside its label instead of under it. Three PRs shipped unrendered UI
       # before this step existed.
       - name: Test React UI
+        timeout-minutes: 15
         working-directory: web
         run: npm test
 

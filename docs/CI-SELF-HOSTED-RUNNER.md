@@ -59,6 +59,11 @@ ticket `<epoch>-ci-<run>-<job>-<pid>` in `suite.queue/`, wait for every **older 
 and for `mkdir suite.lock`, write the owner file, remove the ticket. Release removes the directory only
 if the owner file carries the token this runner wrote. The hook waits up to 8 h, then fails the job.
 
+**Timeouts.** The wait happens inside the job (the hook is the "Set up runner" step), and a job's
+`timeout-minutes` is measured from when the runner takes it. So while the variable is set the four jobs get
+`timeout-minutes: 720`, and their long steps carry their own `timeout-minutes` (the old job limits), which
+bound the *hold*: a hung test step releases the lock after at most its step limit, not after 12 hours.
+
 Consequences: a CI job queues behind merge-checks (its ticket is always the newest), and the six jobs of
 one run (three test legs, e2e, sdk-tests, web-build) each queue separately, so a PR's CI can take hours.
 The lock is released between jobs, so another chat's gate can run in the gaps.
