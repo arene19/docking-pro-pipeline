@@ -32,7 +32,7 @@
 #     stamp and a NOTE. The verdict names the commit at the START; if HEAD moved while the
 #     gate ran, the verdict is FAIL. MERGE_CHECK_STAMP_NO_FETCH=1 is for tests: it adds
 #     --no-fetch, which can only make a run refuse, never make a stale tree look current.
-#   * --ci swaps the hour-long local suite for GitHub's run of it on all three tiers, and only
+#   * --ci swaps the local suite for GitHub's run of it on all three tiers, and only
 #     for a commit this script has itself seen green (scripts/ci_suite_status.py). It is checked
 #     before the lock, so a red or unfinished CI costs the machine nothing. A change made ONLY of
 #     files that cannot reach the product or its image check (reaches_product) then skips web,
@@ -109,8 +109,8 @@ describe() {
 
 # How long each step holds the machine, in minutes, rounded up. The owner file quotes
 # the sum and other chats judge a dead hold by it, so one constant for every run is a
-# false claim in either direction. From the full gates of 2026-12-29: the suite took 37
-# and 51 minutes, and the slower whole gate 59. Correct these from the "took" column the
+# false claim in either direction. Before 2027-01-01 the
+# suite alone took 35 to 51 minutes. Correct these from the "took" column the
 # summary prints; use --minutes for one unusual run.
 step_minutes() {
   case "$1" in

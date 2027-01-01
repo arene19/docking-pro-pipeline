@@ -357,8 +357,8 @@ def test_the_owner_file_estimates_the_steps_this_run_will_do(image_run) -> None:
         return minutes
 
     one_step = estimate("--only", "image")
-    # The slower full gate of 2026-12-29 took 59 minutes against a claim of 30.
-    assert 59 <= estimate("--only", " ".join(STEPS)) <= 90
+    # Too low makes a live run look dead (2026-12-29: 59 minutes against a claim of 30).
+    assert 17 <= estimate("--only", " ".join(STEPS)) <= 40  # 2027-01-01: the steps took 17m24s
     assert one_step < 10
     assert estimate("--only", "image", "--minutes", "17") == 17
     assert not image_run.lock.exists(), "the lock outlived the run"
