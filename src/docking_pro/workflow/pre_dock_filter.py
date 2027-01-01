@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from rdkit import Chem
 from rdkit.Chem.FilterCatalog import FilterCatalog, FilterCatalogParams
 
@@ -29,11 +31,16 @@ def filter_ligands_pre_dock(
     skip_pains: bool = True,
     max_sa_score: float = 6.0,
     skip_sa: bool = False,
+    exempt: Collection[str] = (),
 ) -> tuple[dict[str, str], list[str]]:
     """Return ligands passing PAINS/SA gates and human-readable skip messages.
 
     When ``skip_sa`` is True the SA gate is disabled (scores are still computed
     later in ADMET/export). PAINS remains controlled by ``skip_pains``.
+
+    *exempt* names ligands the two judgement gates -- PAINS and SA -- must not
+    apply to. It does NOT lift the parse check: a SMILES RDKit cannot read
+    cannot be docked however the molecule got here.
     """
     passed: dict[str, str] = {}
     skip_messages: list[str] = []
@@ -43,6 +50,18 @@ def filter_ligands_pre_dock(
         mol = Chem.MolFromSmiles(str(smiles).strip())
         if mol is None:
             skip_messages.append(f"{name}: invalid SMILES")
+            continue
+
+        # Both judgement gates ask "is this a sensible molecule to pursue".
+        # For a reference ligand neither question arises: it exists as a solved
+        # crystal structure, nobody is going to synthesise it, and it is
+        # already a known binder of this very receptor -- an assay-interference
+        # alert says nothing about a pose that has been measured. Dropping it
+        # costs a professor the one result that tells them whether to trust the
+        # others. Owner decision, 2026-12-31, widened to PAINS the same day.
+        # The parse check above still applies.
+        if name in exempt:
+            passed[name] = smiles
             continue
 
         if catalog is not None and name not in PAINS_BYPASS_LIGAND_IDS:
