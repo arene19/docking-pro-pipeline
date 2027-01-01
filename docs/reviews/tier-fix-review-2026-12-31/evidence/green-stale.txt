@@ -1,0 +1,3 @@
+job 200 6c374784-ef60-41ef-911c-d4d524f95166
+completed at +36.8s; first known:true at +40.8s (staleness after completion: 3.9s)
+last 8 samples (t, status, known): [(32.2, 'running', False), (33.2, 'running', False), (34.7, 'running', False), (35.8, 'running', False), (36.9, 'completed', False), (37.9, 'completed', False), (39.0, 'completed', False), (40.8, 'completed', True)]

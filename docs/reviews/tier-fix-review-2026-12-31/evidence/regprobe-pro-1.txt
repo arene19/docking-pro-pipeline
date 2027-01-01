@@ -1,0 +1,24 @@
+######## red Pro, station rev-pro-red (two completed runs; ligands aspirin, warfarin_S)
+== red-pro http://127.0.0.1:8301 station=rev-pro-red
+station ligand records: 3
+GET /compounds -> 200 total=0 registry_present=False sample=[]
+seen-before [station] warfarin_S               -> 200 known=False runs=None | {"input_smiles": "CC(=O)C[C@@H](c1ccccc1)C2=C(c3ccccc3OC2=O)O", "known": false, "inchikey": "PJVWKTKQMONHTI-HNNXBMFYSA-N", "skeleton": "PJVWKTKQMONHTI
+seen-before [station] aspirin                  -> 200 known=False runs=None | {"input_smiles": "CC(=O)OC1=CC=CC=C1C(=O)O", "known": false, "inchikey": "BSYNRYMUTXBXSQ-UHFFFAOYSA-N", "skeleton": "BSYNRYMUTXBXSQ", "reason": null, 
+seen-before [station] ibuprofen                -> 200 known=False runs=None | {"input_smiles": "CC(C)Cc1ccc(C(C)C(=O)O)cc1", "known": false, "inchikey": "HEFNNWSXXWATRW-UHFFFAOYSA-N", "skeleton": "HEFNNWSXXWATRW", "reason": null
+seen-before [undocked] caffeine                -> 200 known=False runs=None | {"input_smiles": "Cn1cnc2c1c(=O)n(C)c(=O)n2C", "known": false, "inchikey": "RYYVLZVUVIJVGH-UHFFFAOYSA-N", "skeleton": "RYYVLZVUVIJVGH", "reason": null
+seen-before [bad] not_smiles                   -> 200 known=False runs=None | {"input_smiles": "not_smiles", "known": false, "inchikey": null, "skeleton": null, "reason": "RDKit could not parse SMILES: 'not_smiles'"}
+seen-before [bad] empty                        -> 400 {"detail": "No ligands to check"}
+POST /compounds/backfill -> 200 {"station_id": "rev-pro-red", "runs_seen": 2, "runs_indexed": 2, "runs_skipped": 0, "compounds_registered": 0, "observations": 0, "unparseable": 0, "problems": []}
+GET /compounds/export/csv -> 200 first lines: ['# Arene Docking compound registry — project rev-pro-red', '# app_version: 1.0.4', '# tier: pro']
+######## green Pro, station rev-pro-green (two completed runs; ligands aspirin, warfarin_S)
+== green-pro http://127.0.0.1:8201 station=rev-pro-green
+station ligand records: 3
+GET /compounds -> 200 total=2 registry_present=True sample=[['inchikey', 'skeleton', 'canonical_smiles'], ['inchikey', 'skeleton', 'canonical_smiles']]
+seen-before [station] warfarin_S               -> 200 known=True runs=2 | {"input_smiles": "CC(=O)C[C@@H](c1ccccc1)C2=C(c3ccccc3OC2=O)O", "known": true, "inchikey": "PJVWKTKQMONHTI-HNNXBMFYSA-N", "skeleton": "PJVWKTKQMONHTI"
+seen-before [station] aspirin                  -> 200 known=True runs=2 | {"input_smiles": "CC(=O)OC1=CC=CC=C1C(=O)O", "known": true, "inchikey": "BSYNRYMUTXBXSQ-UHFFFAOYSA-N", "skeleton": "BSYNRYMUTXBXSQ", "reason": null, "
+seen-before [station] ibuprofen                -> 200 known=False runs=None | {"input_smiles": "CC(C)Cc1ccc(C(C)C(=O)O)cc1", "known": false, "inchikey": "HEFNNWSXXWATRW-UHFFFAOYSA-N", "skeleton": "HEFNNWSXXWATRW", "reason": null
+seen-before [undocked] caffeine                -> 200 known=False runs=None | {"input_smiles": "Cn1cnc2c1c(=O)n(C)c(=O)n2C", "known": false, "inchikey": "RYYVLZVUVIJVGH-UHFFFAOYSA-N", "skeleton": "RYYVLZVUVIJVGH", "reason": null
+seen-before [bad] not_smiles                   -> 200 known=False runs=None | {"input_smiles": "not_smiles", "known": false, "inchikey": null, "skeleton": null, "reason": "RDKit could not parse SMILES: 'not_smiles'"}
+seen-before [bad] empty                        -> 400 {"detail": "No ligands to check"}
+POST /compounds/backfill -> 200 {"station_id": "rev-pro-green", "runs_seen": 2, "runs_indexed": 0, "runs_skipped": 2, "compounds_registered": 0, "observations": 0, "unparseable": 0, "rows_without_smiles": 0, "problems": []}
+GET /compounds/export/csv -> 200 first lines: ['# Arene Docking compound registry — project rev-pro-green', '# app_version: 1.0.4', '# tier: pro']

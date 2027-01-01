@@ -1,0 +1,390 @@
+################ green / pro-nokey
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:55:57 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=missing severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: No license key found. This install is set up for Pro, but Pro features stay locked until a valid license key is added (DOCKING_PRO_LICENSE_KEY in the install folder's .env). Running as Academic.
+[green-pro-nokey] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-pro-nokey/compounds                                       -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-pro-nokey/compounds/backfill                              -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-pro-nokey/compounds/export/csv                            -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-pro-nokey/cloud/jobs                                      -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-pro-nokey] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-pro-nokey] app says: tier=academic state=missing severity=error effective=academic
+################ green / pro-badsig
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:56:09 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=invalid severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: License not accepted: the license key's signature does not match this product (wrong or edited key). Running as Academic. Ask your vendor for a new key. Nothing of yours has been removed: results, exports and user accounts stay exactly as they are, an
+[green-pro-badsig] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-pro-badsig/compounds                                      -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-pro-badsig/compounds/backfill                             -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-pro-badsig/compounds/export/csv                           -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-pro-badsig/cloud/jobs                                     -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-pro-badsig] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-pro-badsig] app says: tier=academic state=invalid severity=error effective=academic
+################ green / pro-trunc
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:56:21 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=invalid severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: License not accepted: the license key is not in a recognised format (it may be truncated or mistyped). Running as Academic. Ask your vendor for a new key. Nothing of yours has been removed: results, exports and user accounts stay exactly as they are, 
+[green-pro-trunc] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-pro-trunc/compounds                                       -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-pro-trunc/compounds/backfill                              -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-pro-trunc/compounds/export/csv                            -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-pro-trunc/cloud/jobs                                      -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-pro-trunc] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-pro-trunc] app says: tier=academic state=invalid severity=error effective=academic
+################ green / ent-nokey
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:56:34 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=missing severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: No license key found. This install is set up for Enterprise, but Enterprise features stay locked until a valid license key is added (DOCKING_PRO_LICENSE_KEY in the install folder's .env). Running as Academic.
+[green-ent-nokey] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-ent-nokey/compounds                                       -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-ent-nokey/compounds/backfill                              -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-ent-nokey/compounds/export/csv                            -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-ent-nokey/cloud/jobs                                      -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-ent-nokey] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-ent-nokey] app says: tier=academic state=missing severity=error effective=academic
+################ green / ent-badsig
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:56:46 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=invalid severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: License not accepted: the license key's signature does not match this product (wrong or edited key). Running as Academic. Ask your vendor for a new key. Nothing of yours has been removed: results, exports and user accounts stay exactly as they are, an
+[green-ent-badsig] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-ent-badsig/compounds                                      -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-ent-badsig/compounds/backfill                             -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-ent-badsig/compounds/export/csv                           -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-ent-badsig/cloud/jobs                                     -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-ent-badsig] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-ent-badsig] app says: tier=academic state=invalid severity=error effective=academic
+################ green / ent-trunc
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:56:59 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=invalid severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: License not accepted: the license key's signature does not match this product (wrong or edited key). Running as Academic. Ask your vendor for a new key. Nothing of yours has been removed: results, exports and user accounts stay exactly as they are, an
+[green-ent-trunc] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-ent-trunc/compounds                                       -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-ent-trunc/compounds/backfill                              -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-ent-trunc/compounds/export/csv                            -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-ent-trunc/cloud/jobs                                      -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-ent-trunc] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-ent-trunc] app says: tier=academic state=invalid severity=error effective=academic
+################ green / ent-forged-foreign-ent
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:57:11 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=invalid severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: License not accepted: the license key's signature does not match this product (wrong or edited key). Running as Academic. Ask your vendor for a new key. Nothing of yours has been removed: results, exports and user accounts stay exactly as they are, an
+[green-ent-forged-foreign-ent] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-ent-forged-foreign-ent/compounds                          -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-ent-forged-foreign-ent/compounds/backfill                 -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-ent-forged-foreign-ent/compounds/export/csv               -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-ent-forged-foreign-ent/cloud/jobs                         -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-ent-forged-foreign-ent] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-ent-forged-foreign-ent] app says: tier=academic state=invalid severity=error effective=academic
+################ green / ent-forged-edited-tier
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:57:24 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=invalid severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: License not accepted: the license key's signature does not match this product (wrong or edited key). Running as Academic. Ask your vendor for a new key. Nothing of yours has been removed: results, exports and user accounts stay exactly as they are, an
+[green-ent-forged-edited-tier] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-ent-forged-edited-tier/compounds                          -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-ent-forged-edited-tier/compounds/backfill                 -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-ent-forged-edited-tier/compounds/export/csv               -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-ent-forged-edited-tier/cloud/jobs                         -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-ent-forged-edited-tier] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-ent-forged-edited-tier] app says: tier=academic state=invalid severity=error effective=academic
+################ green / ent-forged-edited-expiry
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:57:37 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=invalid severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: License not accepted: the license key's signature does not match this product (wrong or edited key). Running as Academic. Ask your vendor for a new key. Nothing of yours has been removed: results, exports and user accounts stay exactly as they are, an
+[green-ent-forged-edited-expiry] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-ent-forged-edited-expiry/compounds                        -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-ent-forged-edited-expiry/compounds/backfill               -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-ent-forged-edited-expiry/compounds/export/csv             -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-ent-forged-edited-expiry/cloud/jobs                       -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-ent-forged-edited-expiry] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-ent-forged-edited-expiry] app says: tier=academic state=invalid severity=error effective=academic
+################ green / ent-forged-legacy-hmac
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:57:51 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=invalid severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: License not accepted: the license key is an old-style key, and keys of that kind are no longer accepted anywhere (the secret behind them shipped inside the product, so they could be forged). Running as Academic. Ask your vendor for a new key. Nothing 
+[green-ent-forged-legacy-hmac] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-ent-forged-legacy-hmac/compounds                          -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-ent-forged-legacy-hmac/compounds/backfill                 -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-ent-forged-legacy-hmac/compounds/export/csv               -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-ent-forged-legacy-hmac/cloud/jobs                         -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-ent-forged-legacy-hmac] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-ent-forged-legacy-hmac] app says: tier=academic state=invalid severity=error effective=academic
+################ green / ent-forged-garbage
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:58:05 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=invalid severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: License not accepted: the license key is not in a recognised format (it may be truncated or mistyped). Running as Academic. Ask your vendor for a new key. Nothing of yours has been removed: results, exports and user accounts stay exactly as they are, 
+[green-ent-forged-garbage] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-ent-forged-garbage/compounds                              -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-ent-forged-garbage/compounds/backfill                     -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-ent-forged-garbage/compounds/export/csv                   -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-ent-forged-garbage/cloud/jobs                             -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-ent-forged-garbage] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-ent-forged-garbage] app says: tier=academic state=invalid severity=error effective=academic
+################ green / ent-badsig-settings
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:58:19 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=invalid severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: License not accepted: the license key's signature does not match this product (wrong or edited key). Running as Academic. Ask your vendor for a new key. Nothing of yours has been removed: results, exports and user accounts stay exactly as they are, an
+[green-ent-badsig-settings] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-ent-badsig-settings/compounds                             -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-ent-badsig-settings/compounds/backfill                    -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-ent-badsig-settings/compounds/export/csv                  -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-ent-badsig-settings/cloud/jobs                            -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-ent-badsig-settings] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-ent-badsig-settings] app says: tier=academic state=invalid severity=error effective=academic
+################ green / ent-nokey-settings
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:58:33 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=missing severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+message: No license key found. This install is set up for Enterprise, but Enterprise features stay locked until a valid license key is added (DOCKING_PRO_LICENSE_KEY in the install folder's .env). Running as Academic.
+[green-ent-nokey-settings] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-ent-nokey-settings/compounds                              -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-ent-nokey-settings/compounds/backfill                     -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-ent-nokey-settings/compounds/export/csv                   -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-ent-nokey-settings/cloud/jobs                             -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-ent-nokey-settings] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-ent-nokey-settings] app says: tier=academic state=missing severity=error effective=academic
+################ green / ent-tier-with-pro-key
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:58:47 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=pro state=valid severity=ok effective_tier=pro licensed_tier=pro production=True provenance=vendor
+message: 
+[green-ent-tier-with-pro-key] gate.py: 27 routes; 200 on a route Academic refuses: ['TAUTOMER_ENUM POST /stations/<S>/ligands/chemistry/tautomers/preview -> 200', 'STEREOISOMER_ENUM POST /stations/<S>
+  GET   /stations/gate-green-ent-tier-with-pro-key/compounds                           -> 200 | {"station_id": "gate-green-ent-tier-with-pro-key", "query": "", "matched_as": "all", "tota
+  POST  /stations/gate-green-ent-tier-with-pro-key/compounds/backfill                  -> 200 | {"station_id": "gate-green-ent-tier-with-pro-key", "runs_seen": 0, "runs_indexed": 0, "run
+  GET   /stations/gate-green-ent-tier-with-pro-key/compounds/export/csv                -> 200 | # Arene Docking compound registry — project gate-green-ent-tier-with-pro-key # app_version
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-ent-tier-with-pro-key/cloud/jobs                          -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-ent-tier-with-pro-key] extra paid routes answering 200: ['GET /stations/gate-green-ent-tier-with-pro-key/compounds', 'POST /stations/gate-green-ent-tier-with-pro-key/compounds/backfill', 'GET /
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-ent-tier-with-pro-key] app says: tier=pro state=valid severity=ok effective=pro
+################ green / academic
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:59:02 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=missing severity=info effective_tier=academic licensed_tier=None production=True provenance=none
+message: No license key is installed, so this is the Academic edition. Pro and Enterprise features need a vendor-signed key: put it in DOCKING_PRO_LICENSE_KEY in the install folder's .env and restart.
+[green-academic] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-academic/compounds                                        -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-academic/compounds/backfill                               -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-academic/compounds/export/csv                             -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-academic/cloud/jobs                                       -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-academic] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-academic] app says: tier=academic state=missing severity=info effective=academic
+################ green / academic-settings
+container: running restarts=0 health=healthy  /health -> 200
+last log line: 2027-01-01 10:59:15 | INFO     | docking_pro.api.react_static | [-] Mounted React UI at /app from /app/web/dist (HTML no-cache)
+HTTP 200 tier=academic state=missing severity=info effective_tier=academic licensed_tier=None production=True provenance=none
+message: No license key is installed, so this is the Academic edition. Pro and Enterprise features need a vendor-signed key: put it in DOCKING_PRO_LICENSE_KEY in the install folder's .env and restart.
+[green-academic-settings] gate.py: 27 routes; 200 on a route Academic refuses: none
+  GET   /stations/gate-green-academic-settings/compounds                               -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  POST  /stations/gate-green-academic-settings/compounds/backfill                      -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /stations/gate-green-academic-settings/compounds/export/csv                    -> 403 | {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docke
+  GET   /admin/users                                                                   -> 403 | {"detail": "User management requires Enterprise tier"}
+  GET   /admin/audit/events/export?start=2026-12-01&end=2027-01-02&fmt=jsonl           -> 403 | {"detail": "Audit event export requires Enterprise tier"}
+  POST  /admin/audit/esign                                                             -> 403 | {"detail": "E-sign requires Enterprise tier"}
+  GET   /admin/retention/config                                                        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+  GET   /admin/eln/connectors                                                          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+  GET   /admin/compliance/legal-holds                                                  -> 403 | {"detail": "Legal holds requires Enterprise tier"}
+  GET   /admin/identity/metering                                                       -> 403 | {"detail": "Identity metering requires Enterprise tier"}
+  GET   /admin/usage/dashboard                                                         -> 403 | {"detail": "Usage dashboard requires Enterprise tier"}
+  GET   /stations/gate-green-academic-settings/cloud/jobs                              -> 403 | {"detail": "Cloud batch requires Enterprise tier or higher"}
+[green-academic-settings] extra paid routes answering 200: none
+  GET /scim/v2/Users -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/login -> 404 | {"detail": "Not Found"}
+  GET /auth/sso/providers -> 404 | {"detail": "Not Found"}
+  GET /auth/login -> 404 | {"detail": "Not Found"}
+[green-academic-settings] app says: tier=academic state=missing severity=info effective=academic
+################ green / ent-nohmac
+container: restarting restarts=4 health=unhealthy  /health -> 000
+last log line: docking_pro.licensing.license_manager.ProductionDeployError: DOCKING_PRO_AUDIT_HMAC_KEY must be set for Enterprise production deployments.
+################ green / ent-url-nosecret
+container: restarting restarts=4 health=unhealthy  /health -> 000
+last log line: docking_pro.licensing.license_manager.ProductionDeployError: DOCKING_PRO_WEBHOOK_SECRET must be set when DOCKING_PRO_WEBHOOK_URL is configured for Enterprise production deployments.
