@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}  # self-hosted while vars.CI_RUNS_ON is set
+    runs-on: ${{ vars.CI_RUNS_ON || 'docking-ci' }}  # self-hosted while vars.CI_RUNS_ON is set
     timeout-minutes: 90
 
     strategy:
@@ -104,7 +104,7 @@ jobs:
             python -m pytest tests/test_api_server.py -q --tb=line -p no:cacheprovider
 
   e2e:
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}  # self-hosted while vars.CI_RUNS_ON is set
+    runs-on: ${{ vars.CI_RUNS_ON || 'docking-ci' }}  # self-hosted while vars.CI_RUNS_ON is set
     timeout-minutes: 30
     needs: test
     if: github.event_name == 'push' || github.event_name == 'pull_request'
@@ -142,7 +142,7 @@ jobs:
             python /app/scripts/verify_pipeline_e2e.py --require-paid-tier
 
   sdk-tests:
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}  # self-hosted while vars.CI_RUNS_ON is set
+    runs-on: ${{ vars.CI_RUNS_ON || 'docking-ci' }}  # self-hosted while vars.CI_RUNS_ON is set
     timeout-minutes: 10
 
     steps:
@@ -187,7 +187,7 @@ jobs:
         run: cargo check
 
   web-build:
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}  # self-hosted while vars.CI_RUNS_ON is set
+    runs-on: ${{ vars.CI_RUNS_ON || 'docking-ci' }}  # self-hosted while vars.CI_RUNS_ON is set
     timeout-minutes: 15
 
     steps:
