@@ -461,24 +461,90 @@ def test_strict_refuses_an_audit_event_purge_before_archiving_or_deleting(enterp
     assert result.events_deleted == 1
 
 
-def test_strict_refuses_the_retention_route_before_deleting(enterprise_pack) -> None:
+def _seed_old_run(station: str) -> Path:
+    """A finished run far older than any retention window, with a bulk artifact to purge."""
+    import json
+
+    from docking_pro.paths import active_station_context, rel
+
+    with active_station_context(station):
+        run_dir = rel("runs", "run_old")
+        run_dir.mkdir(parents=True, exist_ok=True)
+        manifest = {
+            "run_id": "run_old",
+            "project_name": "Old",
+            "started_at": "2020-01-01T00:00:00+00:00",
+            "completed_at": "2020-01-01T01:00:00+00:00",
+            "status": "completed",
+        }
+        (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (run_dir / "config_snapshot.yaml").write_text("project_name: Old\n", encoding="utf-8")
+        (run_dir / "batch_results.csv").write_text("ligand,score\na,-7.0\n", encoding="utf-8")
+        return run_dir.resolve()
+
+
+def test_strict_refuses_a_retention_purge_before_deleting_anything(enterprise_pack) -> None:
+    """The function every caller uses (API route, legacy Streamlit button) refuses first.
+
+    With real data to delete, so the test fails if the guard is removed: the audit call
+    after the purge would still raise, but the run's artifacts would already be gone.
+    """
+    from docking_pro.compliance.retention import apply_retention_policy
+
+    station = _station_then_strict(enterprise_pack)
+    results = _seed_old_run(station) / "batch_results.csv"
+    assert results.is_file()
+
+    with pytest.raises(lm.ProductionDeployError, match=VAR):
+        apply_retention_policy(30, station_id=station, dry_run=False)
+    assert results.is_file(), "a refused purge must delete nothing"
+
+    # A dry run deletes nothing, so strict does not refuse it (IQ/OQ uses it).
+    preview = apply_retention_policy(30, station_id=station, dry_run=True)
+    assert preview.purged == [] and results.is_file()
+
+    # Control: not strict, the same call purges the bulk artifact.
+    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "0")
+    apply_retention_policy(30, station_id=station, dry_run=False)
+    assert not results.exists()
+
+
+def test_strict_does_not_refuse_a_retention_purge_on_a_tier_without_an_audit_trail(enterprise_pack) -> None:
+    """Academic has no audit trail to keep: the guard must leave its purge alone."""
+    from docking_pro.compliance.retention import apply_retention_policy
+
+    station = _station_then_strict(enterprise_pack)
+    results = _seed_old_run(station) / "batch_results.csv"
+    enterprise_pack.mp.setenv("DOCKING_PRO_TIER", "academic")
+    enterprise_pack.mp.delenv("DOCKING_PRO_LICENSE_KEY")
+
+    apply_retention_policy(30, station_id=station, dry_run=False)
+    assert not results.exists()
+
+
+def test_the_retention_route_answers_503_and_deletes_nothing_under_strict(enterprise_pack) -> None:
     from fastapi.testclient import TestClient
 
     from docking_pro.api.server import create_app
 
+    station = _station_then_strict(enterprise_pack)
+    results = _seed_old_run(station) / "batch_results.csv"
     enterprise_pack.mp.setenv("DOCKING_PRO_UI", "react")
+    enterprise_pack.mp.setenv("DOCKING_PRO_API_REQUIRE_KEY", "0")
     enterprise_pack.mp.setenv("DOCKING_PRO_API_KEY", "k" * 24)
     client = TestClient(create_app(), raise_server_exceptions=False)
     headers = {"X-API-Key": "k" * 24}
-    body = {"retention_days": 30}
+    body = {"retention_days": 30, "station_id": station}
 
-    loose = client.post("/admin/retention/apply", json=body, headers=headers)
-    assert loose.status_code == 200, loose.text  # control: the route works without strict
-
-    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
     strict = client.post("/admin/retention/apply", json=body, headers=headers)
-    assert strict.status_code == 503
+    assert strict.status_code == 503, strict.text
     assert VAR in strict.json()["detail"]
+    assert results.is_file(), "the 503 must not be the answer to a purge that already happened"
+
+    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "0")
+    loose = client.post("/admin/retention/apply", json=body, headers=headers)
+    assert loose.status_code == 200, loose.text  # control: the route itself works
+    assert not results.exists()
 
 
 # --- the API says it in words --------------------------------------------------

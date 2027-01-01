@@ -545,15 +545,12 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         caller = auth_fn(x_api_key)
         _require_feature(Feature.AUDIT_TRAIL, "Data retention")
         _require_permission(caller, Permission.DELETE_STATIONS, "Apply retention")
-        from docking_pro.compliance.audit_events import (
-            record_audit_event_best_effort,
-            refuse_if_audit_unsigned_under_strict,
-        )
+        from docking_pro.compliance.audit_events import record_audit_event_best_effort
         from docking_pro.compliance.retention import apply_retention_policy
 
-        # Strict + no audit key: refuse before anything is deleted, not after, when
-        # only the audit of a purge that already happened can fail.
-        refuse_if_audit_unsigned_under_strict()
+        # Under strict with no audit key apply_retention_policy refuses before it
+        # deletes anything (the guard lives in the function, so the legacy Streamlit
+        # screen is covered too).
         result = apply_retention_policy(
             body.retention_days,
             station_id=body.station_id,
