@@ -1,0 +1,33 @@
+RDKit 2026.09.3, posebusters_available() = True
+
+1. EVERY MODE, BEFORE vs AFTER
+  2IWX  before (9 modes): 9x parsed=True failures=['bond_angles'] checker=posebusters
+  2IWX  after  (9 modes): 9x parsed=True failures=[] checker=posebusters
+  2IWX  mode-1 strain: 1.865e+07 -> 28.66 kcal/mol
+  2XYS  before (4 modes): 4x parsed=False failures=['pose_parsed'] checker=none
+  2XYS  after  (4 modes): 4x parsed=True failures=[] checker=posebusters
+  2XYS  mode-1 strain: None -> 10.27 kcal/mol
+  3GNW  before (9 modes): 9x parsed=False failures=['pose_parsed'] checker=none
+  3GNW  after  (9 modes): 9x parsed=True failures=[] checker=posebusters
+  3GNW  mode-1 strain: None -> 47.92 kcal/mol
+  3SU3  before (9 modes): 9x parsed=False failures=['pose_parsed'] checker=none
+  3SU3  after  (9 modes): 9x parsed=False failures=['pose_parsed'] checker=none
+  3SU3  mode-1 strain: None -> None kcal/mol
+  1KEL  before (9 modes): 9x parsed=True failures=[] checker=posebusters
+  1KEL  after  (9 modes): 9x parsed=True failures=[] checker=posebusters
+  1KEL  mode-1 strain: 70.3 -> 70.3 kcal/mol
+
+2. THE INSTRUMENT IS THE ONE NAMED
+  [PASS] 2IWX checked by PoseBusters in both arms (saw ['posebusters'])
+  [PASS] every verdict says posebusters exactly when the pose parsed
+
+3. CONTROLS
+  [PASS] 1KEL (no glue atom) is identical before and after
+  [PASS] 3SU3 (open ring) stays unreadable after the fix
+
+4. THE CLAIM
+  [PASS] 2IWX bond_angles failed on EVERY mode before the fix
+  [PASS] 2IWX bond_angles fails on NO mode after it
+  [PASS] 2XYS and 3GNW read on every mode after it
+
+RESULT: PASS (every check above held)

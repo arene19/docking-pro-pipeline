@@ -4,7 +4,9 @@
 
 "before" is the shipped reader with the one new step switched off (``_without_glue_dummies``
 replaced by the identity), which is the reader as it was; "after" is the shipped reader.
-Read-only on the workspace.  Host checker (PoseBusters is not installed here), no strain.
+Read-only on the workspace.  Built-in geometry checker, no strain: PoseBusters is not in this
+machine's shared host python, and is deliberately kept out of it (see README.md, which has a venv
+recipe and the PoseBusters confirmation of the 2IWX result).
 """
 from __future__ import annotations
 
