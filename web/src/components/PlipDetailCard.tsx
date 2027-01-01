@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Tip } from "../Tip";
 
-const CONTACT_FIELDS: Array<[string, string, string]> = [
-  ["H-bond", "Num_H_Bonds", "H_Bond_Residues"],
+// "H-bond contact", not "H-bond": PLIP detects these by distance and geometry, so
+// they are candidate contacts, not confirmed bonds (KNOWN-PROBLEMS #3).
+export const CONTACT_FIELDS: Array<[string, string, string]> = [
+  ["H-bond contact", "Num_H_Bonds", "H_Bond_Residues"],
   ["Hydrophobic", "Num_Hydrophobic", "Hydrophobic_Residues"],
   ["Pi-stack", "Num_Pi_Stacking", "Pi_Stacking_Residues"],
   ["Salt", "Num_Salt_Bridges", "Salt_Bridge_Residues"],

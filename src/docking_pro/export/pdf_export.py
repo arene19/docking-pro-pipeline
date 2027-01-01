@@ -454,7 +454,7 @@ def _score_band(
 
 
 _PLIP_TYPE_COLUMNS: tuple[tuple[str, str, str], ...] = (
-    ("H_Bond_Residues", "Hb", "H-bond"),
+    ("H_Bond_Residues", "Hb", "H-bond contact"),
     ("Hydrophobic_Residues", "Hy", "Hydrophobic"),
     ("Pi_Stacking_Residues", "Pi", "Pi-stack"),
     ("Salt_Bridge_Residues", "Sa", "Salt"),
