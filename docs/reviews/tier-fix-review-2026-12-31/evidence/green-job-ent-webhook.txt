@@ -1,0 +1,3 @@
+[W_green] station rev-ent-green target VKORC1_Human; pocket detect (fpocket) -> HTTP 200; 5 pocket(s); 
+[W_green] dry-run HTTP 200: ok=True ""
+RESULT W_green | station=rev-ent-green job=faddb4f3-5c63-4a84-a3f4-09697b52df1d | completed | 32s | rows=1 | warfarin_S=-10.932 | err=""
