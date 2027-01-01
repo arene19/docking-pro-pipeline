@@ -1,0 +1,60 @@
+# Health check for the self-hosted runner (docs/CI-SELF-HOSTED-RUNNER.md). Always targets the
+# runner, whatever vars.CI_RUNS_ON says. It fails if the hooks did not hold the suite lock, the
+# environment that keeps jobs off the live stack did not reach the steps, or the language setups
+# the real jobs use do not work on this box. Run it after a reboot or a hook change:
+#   gh workflow run ci-runner-selftest.yml --repo arene19/docking-pro-pipeline
+# It takes the suite lock like any job, so it queues behind merge-checks.
+name: CI runner self-test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/ci-runner/**
+      - .github/workflows/ci-runner-selftest.yml
+
+jobs:
+  selftest:
+    runs-on: docking-ci
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The lock is held, by this job's Runner.Worker, and the isolating env reached the steps
+        run: |
+          set -eu
+          echo "runner=$RUNNER_NAME os=$RUNNER_OS user=$(id -un) job=$GITHUB_JOB"
+          echo "COMPOSE_PROJECT_NAME=$COMPOSE_PROJECT_NAME DOCKING_PRO_IMAGE=$DOCKING_PRO_IMAGE"
+          test "$COMPOSE_PROJECT_NAME" = dpci
+          test "$DOCKING_PRO_IMAGE" = docking-pro:ci-runner
+          LOCK="${DOCKING_CI_LOCK_DIR:-/mnt/c/Users/Admin/AppData/Local/DockingProBuild/suite.lock}"
+          echo "--- owner file of $LOCK (held by this job):"
+          cat "$LOCK/owner"
+          grep -q '^session: docking-ci-runner' "$LOCK/owner"
+          grep -q "^pid: WSL Ubuntu [0-9]* (Runner.Worker of this job; verified)" "$LOCK/owner"
+          pid=$(sed -n 's/^pid: WSL Ubuntu \([0-9]*\) .*/\1/p' "$LOCK/owner")
+          echo "--- the pid it names, right now:"; ps -o pid=,etimes=,args= -p "$pid" | cut -c1-110
+          ps -o args= -p "$pid" | grep -q Runner.Worker
+          echo "--- docker ps (daemon shared with the live stack):"
+          docker ps --format '   {{.Names}}  {{.Image}}'
+          echo "--- compose, as it will resolve in the real jobs:"
+          docker compose config | grep -E '^name:|^    image:'
+          docker compose config | grep -q '^name: dpci$'
+          docker compose config | grep -q 'image: docking-pro:ci-runner'
+
+      - name: Python 3.11 (what sdk-tests uses)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Python is 3.11
+        run: python --version && python --version | grep -q '^Python 3\.11\.'
+
+      - name: Node 24 (what web-build uses)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Node is 24
+        run: node --version && node --version | grep -q '^v24\.'
