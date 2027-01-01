@@ -182,12 +182,12 @@ The table below covers the **union**: the brief's 25 plus the re-derived 47, **5
 | **#227** | `scripts/release.sh`, `scripts/update-customer.sh`, `scripts/rebuild-all-tiers.sh`, `docs/SHIPPING_RUNBOOK.md` | **yes** | Put the invented `--customer "…" --tier pro --expires …` command back into the runbook: `2 failed, 7 passed` — `test_documented_flags_exist_in_the_scripts_they_are_passed_to` and `test_the_runbook_mints_a_key_the_way_the_script_takes_one`. **Negative result in the same pass:** reverting only a `--help` usage string from `YYYY-MM-DD\|+12m` to `YYYY-MM-DD` reddened **nothing** (`22 passed, 3 skipped` across `test_maintenance_window_relative_form.py`, `test_documented_flags_exist.py`, `test_release_script_window_and_promote.py`). The usage strings this PR also edited are uncovered. |
 | **#199** | `Dockerfile.wsl`, `scripts/wsl/*`, ships `tests/test_wsl_dockerfile_stage.py` (193 lines) | **yes** | `ARG BASE_IMAGE` → `ARG BASE_IMAGE=python:3.12-slim`: `1 failed, 9 passed` — `test_the_stage_has_no_default_base_image`. Its body is the literal string `-`. |
 | **#117** | `api/product_routes.py` — a shipped support address when nothing is configured | **yes** | Deleted the two-line fallback: `1 failed, 27 passed` — `test_an_unconfigured_install_names_the_shipped_support_address`. |
-| **#105** | `.claude/hooks/git_guard.py`, `.claude/settings.json`, `CLAUDE.md`, 37 handover documents | **yes** | `"matcher": "Bash\|PowerShell"` → `"Bash"`: `python -I .claude/hooks/test_git_guard.py` prints `FAIL settings matcher covers Bash and PowerShell: ['Bash']` and **exits 1** (clean tree: `PASS ... ['Bash\|PowerShell']`, exit 0). The exit code was checked separately, because a script that prints FAIL and exits 0 is not a test. |
+| **#105** | `.claude/hooks/git_guard.py`, `.claude/settings.json`, `CLAUDE.md`, and 34 files under `docs/reviews/` (6 other paths, 40 in all) | **yes** | `"matcher": "Bash\|PowerShell"` → `"Bash"`: `python -I .claude/hooks/test_git_guard.py` prints `FAIL settings matcher covers Bash and PowerShell: ['Bash']` and **exits 1** (clean tree: `PASS ... ['Bash\|PowerShell']`, exit 0). The exit code was checked separately, because a script that prints FAIL and exits 0 is not a test. |
 | **#37** | a **revert** of #35/#36; deleted 135 lines of their tests | **yes, and the revert is no longer in force** | Current main carries the 10#4 staging fix again (`with tempfile.TemporaryDirectory(prefix="docking_pro_s3_import_")`), re-landed by #38/#40. Putting #37's behaviour back (`staged = results_dir`): `2 failed, 26 passed` — `test_import_results_from_s3_rejects_prefix_without_results` and `test_import_results_from_s3_returns_the_downloaded_results`. |
 | **#158** | `web/src/api.ts` — adds `"unlicensed"` to the `LicenseStatus.state` union and two optional fields | **no** | `git grep -rn 'LicenseStatus' -- tests/` → **empty**. Control: 19 test files name a `web/src` path, six of them name `api.ts`, three with its full path (`test_api_coded_errors.py`, `test_doc_claims_match_code.py`, `test_setup_coded_errors.py`) — for coded errors and session keys, not for this union; control `web/src/NO_SUCH.ts` → 0. A union member that is merely *missing* is not a type error, so `tsc` cannot catch it either. Nothing asserts that the client's set of states matches the server's. |
 | **#70** | moved `desktop/{index,quit,settings}.html` into `desktop/ui/`, changed `tauri.conf.json`, dropped 10 lines of `ci.yml` | **no** | `git grep -rn 'desktop/ui\|tauri.conf' -- tests/` → **empty**. Control: 5 test files do read `desktop/` paths, so the instrument works. Two files it touched are named by tests (`.github/workflows/ci.yml` by `test_batch26_remaining.py` and `test_merge_check_ci.py`; `.gitignore` by `test_tree_stamp.py`) but neither asserts anything #70 changed. |
-| **#93** | `scripts/build-desktop-windows.ps1`, `build-desktop-linux.sh`, `apply-ui-everywhere.ps1` — `cargo clean -p` so icons and shell pages are re-embedded | **no** | `git grep -rln 'build-desktop' -- tests/` finds two files, and both hits are incidental: `test_maintenance_window_is_chosen_not_inherited.py` reads `apply-ui-everywhere.ps1` for maintenance windows, `test_wsl_dockerfile_stage.py` names it in a docstring. Nothing asserts the clean or the icon copy. |
-| **#95** | `scripts/sync-shortcuts.ps1` — a new icon file name per icon version | **no** | `git grep -rn 'sync-shortcuts' -- .` finds it only in three other scripts. No test anywhere. The only check is `scripts/check-ui-everywhere.ps1`, which runs on the owner's box by hand, not in the gate. |
+| **#93** | `scripts/build-desktop-windows.ps1`, `build-desktop-linux.sh`, `apply-ui-everywhere.ps1` — `cargo clean -p` so icons and shell pages are re-embedded | **no** | `git grep -rln 'build-desktop' -- tests/` → **0 files**. The third file it touched is named by two tests, both incidentally: `git grep -rln 'apply-ui-everywhere' -- tests/` finds `test_maintenance_window_is_chosen_not_inherited.py`, which reads that script for maintenance windows, and `test_wsl_dockerfile_stage.py`, which names it in a docstring. Nothing asserts the clean or the icon copy. |
+| **#95** | `scripts/sync-shortcuts.ps1` — a new icon file name per icon version | **no** | `git grep -rl 'sync-shortcuts' -- .` names only `apply-ui-everywhere.ps1`, `check-ui-everywhere.ps1` and `link-desktop-to-wsl.ps1` (and this page); `git grep -rl 'sync-shortcuts' -- tests/` → **0**. No test anywhere. The only check is `scripts/check-ui-everywhere.ps1`, which runs on the owner's box by hand, not in the gate. |
 
 ## The 44 that changed only documents or notes
 
@@ -237,11 +237,11 @@ PRs.
 | Wrong (a row that does not reproduce) | **1** |
 | **Still unknown after this pass** | **0 rows, 0 PRs** — every item got a verdict |
 
-"Still unknown" is zero only for the question each item was asked. Four verdicts rest on reading
-rather than running, and every one is named above: **#15 and #32 were not compiled** (no `cargo`
-on this box), and **#6, #15, #88 and #3's web half were not run** (no vitest installed here). If
-any of those four must be a run rather than a read, it needs the container gate or a `npm ci`, and
-neither happened in this pass.
+"Still unknown" is zero only for the question each item was asked. **Five rows rest on reading
+rather than running**, and every one is named above: **#15 and #32 were not compiled** (no `cargo`
+on this box), and **#3 (web half), #6, #15 and #88 were not run** (no vitest installed here) —
+#15 is in both. If any of those five must be a run rather than a read, it needs the container gate
+or an `npm ci`, and neither happened in this pass.
 
 # What I did not check
 
@@ -250,8 +250,9 @@ neither happened in this pass.
   pass its owner file named `local_c3a8501e-9ab1-4a3b-82ae-e238e552d2ed` ("PR363 re-gate"), with
   `ahk-c3a8501e-*` containers running and six tickets in the queue. **The brief I was given said
   #369 held it; I did not check that at the time and am not asserting it.**
-- **No CI.** Actions works again, and a documents-only diff can go through it; the local probes
-  above are all host-level.
+- **No CI was used for any probe above.** Every verdict here is a local read or a local run.
+  Actions works again and is what gates this PR itself (`merge-check.sh --ci`), but no row or PR
+  row below rests on a CI result.
 - **The 120-test `import fcntl` wall.** `python -c "import fcntl"` raises on this box (control:
   `json` imports). The host legs I ran deliberately avoid the API layer, except
   `tests/test_product_routes.py`, which ran clean: `28 passed, 2 warnings in 22.95s`.
