@@ -64,6 +64,14 @@ class _PinnedHostAdapter(HTTPAdapter):
         pool_kwargs["server_hostname"] = self._server_hostname
         return super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
 
+    def proxy_manager_for(self, proxy, **proxy_kwargs):  # type: ignore[no-untyped-def]
+        # Behind HTTPS_PROXY requests builds a ProxyManager instead of the pool
+        # manager above; without the same pin the IP-addressed URL fails
+        # certificate verification (#11).
+        proxy_kwargs["assert_hostname"] = self._server_hostname
+        proxy_kwargs["server_hostname"] = self._server_hostname
+        return super().proxy_manager_for(proxy, **proxy_kwargs)
+
 
 def is_credential_header(name: str, extra: Iterable[str] = ()) -> bool:
     lowered = name.strip().lower()

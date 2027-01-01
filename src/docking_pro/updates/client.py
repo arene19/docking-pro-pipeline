@@ -71,6 +71,7 @@ be tested without it, and the UI that calls it arrives with the installer.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -436,7 +437,7 @@ def download_payload(
     except urllib.error.HTTPError as exc:
         target.unlink(missing_ok=True)
         raise UpdateRefused(f"the update host answered HTTP {exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
         target.unlink(missing_ok=True)
         raise UpdateRefused(f"the payload could not be downloaded ({getattr(exc, 'reason', exc)})") from exc
 
@@ -604,9 +605,13 @@ class CodeLayerApplier:
         logger.info("Unpacked the %s app layer into %s.", version, new_layer)
 
         self._point_at(new_layer)
-        if self.restart is not None:
-            self.restart()
-        healthy = True if self.health_check is None else bool(self.health_check())
+        healthy = False
+        try:
+            if self.restart is not None:
+                self.restart()
+            healthy = True if self.health_check is None else bool(self.health_check())
+        except Exception as exc:  # noqa: BLE001 - a failed start is an unhealthy start (#87)
+            logger.error("Starting version %s raised %s; treating it as unhealthy.", version, exc)
         if not healthy:
             if previous is not None and previous.exists():
                 logger.error("Version %s did not come back healthy; returning to %s.", version, previous.name)
