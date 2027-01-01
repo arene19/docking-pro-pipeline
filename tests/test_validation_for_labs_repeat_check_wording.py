@@ -56,3 +56,13 @@ def test_the_tuning_directory_readme_warns_about_its_unlabelled_json_files() -> 
     )
     assert "are not labelled in the files themselves" in text
     assert "must not be quoted" in text
+
+
+def test_validation_md_says_the_tuning_numbers_are_not_the_products_accuracy() -> None:
+    """KNOWN-PROBLEMS #305 (owner-approved wording, 2027-01-01)."""
+    text = " ".join(
+        (Path(__file__).resolve().parents[1] / "docs" / "VALIDATION.md")
+        .read_text(encoding="utf-8")
+        .split()
+    )
+    assert "numbers shown only to illustrate spread; they are not the product's accuracy" in text
