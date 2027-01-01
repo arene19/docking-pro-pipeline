@@ -160,3 +160,125 @@ def test_export_success_not_counted_when_render_fails(tmp_path, monkeypatch) -> 
     assert total == 1
     assert success == 0
     assert (out_dir / "TargetA" / "lig_load.cxc").is_file()
+
+
+# --------------------------------------------------------------------------- audit #20
+
+
+def _chimerax_station(tmp_path, receptors: dict) -> dict:
+    """Lay out a config plus a protonated receptor and one pose per target."""
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump({"receptors": receptors}), encoding="utf-8")
+    clean_dir = tmp_path / "clean"
+    clean_dir.mkdir(exist_ok=True)
+    dock_root = tmp_path / "dock"
+    for target in receptors:
+        (clean_dir / f"{target}.pdb").write_text("ATOM\n", encoding="utf-8")
+        dock_dir = dock_root / target
+        dock_dir.mkdir(parents=True, exist_ok=True)
+        (dock_dir / f"lig_{target}_docked.pdbqt").write_text(
+            "MODEL     1\nHETATM    1  C   LIG A   1       0.000   0.000   0.000\nENDMDL\n",
+            encoding="utf-8",
+        )
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir(exist_ok=True)
+    return {
+        "config_path": config_path,
+        "clean_dir": clean_dir,
+        "raw_dir": raw_dir,
+        "dock_dir": dock_root,
+        "output_dir": tmp_path / "vis",
+    }
+
+
+def test_export_survives_an_uploaded_receptor_with_no_pdb_id(tmp_path) -> None:
+    """Audit #20: an uploaded receptor must not 400 the whole station's figures.
+
+    The upload route pops ``pdb_id`` along with the other fetch-only keys, and
+    this function used to subscript it — ``KeyError('pdb_id')``, which the
+    chimerax-export route turns into an HTTP 400. The loop runs over every
+    receptor, so the uploaded one also took down the fetched targets beside it.
+    ``Uploaded`` is first here so an unfixed tree never reaches ``Fetched``.
+    """
+    from docking_pro.viz import chimerax_export
+
+    layout = _chimerax_station(
+        tmp_path,
+        {
+            # Exactly what save_uploaded_receptor + the stale-key pop leave behind.
+            "Uploaded": {
+                "custom_pdb_path": str(tmp_path / "upload.pdb"),
+                "source": "upload",
+                "active": True,
+                "padding": 8.0,
+                "retain_heterogens": True,
+            },
+            "Fetched": {"pdb_id": "1ABC", "active": True, "chain_mode": "single", "chain": "A"},
+        },
+    )
+
+    with patch.object(chimerax_export, "convert_pdbqt_to_pdb", side_effect=lambda src, dst: src):
+        success, total = chimerax_export.export_chimerax_visualizations(
+            render_headless=False, **layout
+        )
+
+    assert total == 2, "both receptors should have been visited"
+    assert success == 2
+    out_dir = layout["output_dir"]
+    assert (out_dir / "Uploaded" / "lig_load.cxc").is_file()
+    assert (out_dir / "Fetched" / "lig_load.cxc").is_file(), (
+        "the uploaded receptor took the fetched target down with it"
+    )
+
+
+def test_export_still_overlays_the_crystal_when_pdb_id_is_present(tmp_path) -> None:
+    """Control for audit #20: the crystal overlay itself must still happen.
+
+    Without this, the #20 fix could have passed by never overlaying anything.
+    """
+    from docking_pro.viz import chimerax_export
+
+    layout = _chimerax_station(
+        tmp_path,
+        {
+            "Fetched": {
+                "pdb_id": "1ABC",
+                "native_ligand_resname": "LIG",
+                "active": True,
+                "chain_mode": "single",
+                "chain": "A",
+            }
+        },
+    )
+    (layout["raw_dir"] / "1ABC.pdb").write_text("ATOM\n", encoding="utf-8")
+
+    with patch.object(chimerax_export, "convert_pdbqt_to_pdb", side_effect=lambda src, dst: src):
+        chimerax_export.export_chimerax_visualizations(render_headless=False, **layout)
+
+    cxc = (layout["output_dir"] / "Fetched" / "lig_load.cxc").read_text(encoding="utf-8")
+    assert "1ABC.pdb" in cxc, "the deposited crystal structure is no longer opened"
+
+
+def test_export_writes_no_crystal_overlay_for_an_uploaded_receptor(tmp_path) -> None:
+    """Audit #20: with no pdb_id there is no deposited structure to overlay."""
+    from docking_pro.viz import chimerax_export
+
+    layout = _chimerax_station(
+        tmp_path,
+        {
+            "Uploaded": {
+                "custom_pdb_path": str(tmp_path / "upload.pdb"),
+                "native_ligand_resname": "LIG",
+                "source": "upload",
+                "active": True,
+            }
+        },
+    )
+    # A stray file named for the empty pdb_id must not be picked up either.
+    (layout["raw_dir"] / ".pdb").write_text("ATOM\n", encoding="utf-8")
+
+    with patch.object(chimerax_export, "convert_pdbqt_to_pdb", side_effect=lambda src, dst: src):
+        chimerax_export.export_chimerax_visualizations(render_headless=False, **layout)
+
+    cxc = (layout["output_dir"] / "Uploaded" / "lig_load.cxc").read_text(encoding="utf-8")
+    assert "raw" not in cxc, f"an uploaded receptor should overlay no crystal: {cxc!r}"

@@ -1243,8 +1243,8 @@ def plot_binding_affinities(
     scoring_engine: str = "vina",
 ) -> None:
     """Generate vertical bar plots of docking / ranking scores."""
-    import matplotlib.pyplot as plt
     import seaborn as sns
+    from matplotlib.figure import Figure
 
     output_path = Path(output_path) if output_path else rel("figures", "affinities.png")
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1278,7 +1278,8 @@ def plot_binding_affinities(
         fig_h = 4.5
         bar_width = min(0.65, 0.8)
 
-    fig, ax = plt.subplots(figsize=(fig_w, fig_h))
+    fig = Figure(figsize=(fig_w, fig_h))
+    ax = fig.subplots()
     colors = sns.color_palette("viridis", n)
     x_pos = np.arange(n)
 
@@ -1358,8 +1359,7 @@ def plot_binding_affinities(
                  wrap=True, color="#c0392b")
 
     fig.tight_layout(pad=1.2, rect=(0, 0.06, 1, 1) if caption else None)
-    plt.savefig(output_path, dpi=300, bbox_inches="tight", pad_inches=0.35, facecolor="white")
-    plt.close()
+    fig.savefig(output_path, dpi=300, bbox_inches="tight", pad_inches=0.35, facecolor="white")
 
 
 def generate_summary_report(
@@ -1502,8 +1502,8 @@ def generate_interaction_heatmap(
     include_ligands: list[str] | None = None,
 ) -> None:
     """Build publication-ready heatmaps from a PLIP interaction CSV."""
-    import matplotlib.pyplot as plt
     import seaborn as sns
+    from matplotlib.figure import Figure
 
     csv_path = Path(csv_path) if csv_path else rel("results", "interaction_profile.csv")
     output_dir = Path(output_dir) if output_dir else rel("results", "plots")
@@ -1573,7 +1573,8 @@ def generate_interaction_heatmap(
             n_bins = max_val + 1
             cmap = ListedColormap(sns.color_palette("Blues", n_colors=n_bins))
             norm = BoundaryNorm(boundaries, ncolors=n_bins)
-            fig, ax = plt.subplots(figsize=figsize)
+            fig = Figure(figsize=figsize)
+            ax = fig.subplots()
             sns.heatmap(
                 matrix_df,
                 cmap=cmap,
@@ -1596,9 +1597,8 @@ def generate_interaction_heatmap(
             ax.set_ylabel("Ligand Name", fontweight="bold", labelpad=10)
             ax.set_xlabel("Receptor Residues", fontweight="bold", labelpad=10)
             ax.set_title(f"PLIP Interaction Matrix: {receptor}", fontweight="bold", fontsize=14, pad=20)
-            plt.tight_layout()
-            plt.savefig(output_path, dpi=300, bbox_inches="tight", facecolor="white")
-            plt.close()
+            fig.tight_layout()
+            fig.savefig(output_path, dpi=300, bbox_inches="tight", facecolor="white")
             logger.info("Interaction heatmap saved: %s", output_path)
         except Exception as exc:
             logger.warning("Could not generate heatmap for %s: %s", receptor, exc)
@@ -1611,8 +1611,8 @@ def generate_chemical_space_map(
     affinity_column: str | None = None,
 ) -> None:
     """Build a 2D PCA chemical-space map colored by binding affinity."""
-    import matplotlib.pyplot as plt
     import seaborn as sns
+    from matplotlib.figure import Figure
 
     output_dir = Path(output_dir) if output_dir else rel("results", "plots")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -1667,7 +1667,8 @@ def generate_chemical_space_map(
         plot_df[affinity_column or "affinity"] = 0
         affinity_column = affinity_column or "affinity"
 
-    fig, ax = plt.subplots(figsize=(9, 6))
+    fig = Figure(figsize=(9, 6))
+    ax = fig.subplots()
     sns.scatterplot(
         data=plot_df,
         x="PC1",
@@ -1729,11 +1730,10 @@ def generate_chemical_space_map(
         ax.legend(handles, labels, title="Ranking score (kcal/mol)", bbox_to_anchor=(1.05, 1), loc="upper left")
     sns.despine(ax=ax, top=True, right=True)
     ax.grid(True, linestyle="--", alpha=0.3)
-    plt.tight_layout()
+    fig.tight_layout()
 
     out_path = output_dir / "publication_chemical_space.png"
-    plt.savefig(out_path, dpi=300)
-    plt.close()
+    fig.savefig(out_path, dpi=300)
     logger.info("Chemical space map saved: %s", out_path)
 
     _chemical_space_scaffold_map(plot_df, smiles_dict, output_dir)
@@ -1756,8 +1756,8 @@ def _chemical_space_scaffold_map(
     affinity map is a published figure, and silently changing what its colours
     mean would invalidate every caption already written against it.
     """
-    import matplotlib.pyplot as plt
     import seaborn as sns
+    from matplotlib.figure import Figure
 
     try:
         from docking_pro.chemistry.diversity import cluster_assignments
@@ -1799,7 +1799,8 @@ def _chemical_space_scaffold_map(
         _legend_label(cluster_id, smi) for cluster_id, smi in zip(cluster_ids, smiles)
     ]
 
-    fig, ax = plt.subplots(figsize=(9.5, 6))
+    fig = Figure(figsize=(9.5, 6))
+    ax = fig.subplots()
     sns.scatterplot(
         data=frame,
         x="PC1",
@@ -1836,10 +1837,9 @@ def _chemical_space_scaffold_map(
     )
     sns.despine(ax=ax, top=True, right=True)
     ax.grid(True, linestyle="--", alpha=0.3)
-    plt.tight_layout()
+    fig.tight_layout()
 
     out_path = output_dir / "publication_chemical_space_scaffolds.png"
-    plt.savefig(out_path, dpi=300, bbox_inches="tight")
-    plt.close()
+    fig.savefig(out_path, dpi=300, bbox_inches="tight")
     logger.info("Scaffold-coloured chemical space map saved: %s", out_path)
     return out_path
