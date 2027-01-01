@@ -68,3 +68,30 @@ def test_validation_md_says_the_tuning_numbers_are_not_the_products_accuracy() -
         .split()
     )
     assert "numbers shown only to illustrate spread; they are not the product's accuracy" in text
+
+
+def test_the_levers_sentence_about_1h23_is_true_of_the_committed_data() -> None:
+    """KNOWN-PROBLEMS #298: "what consensus recovers (1H23, on baseline and repeat) it gives
+    back elsewhere" is checked against summary.json, not recalled from the README."""
+    import json
+
+    folder = Path(__file__).resolve().parents[1] / "docs" / "validation" / "2026-12-30-selection-levers"
+    arms = {a["arm"]: a for a in json.loads((folder / "summary.json").read_text(encoding="utf-8"))}
+
+    def passes(arm: str, policy: str) -> dict[str, bool]:
+        return {r["pdb_id"]: bool(r.get("success")) for r in arms[arm]["policies"][policy]["per_complex"]}
+
+    for arm in ("baseline", "repeat", "seed7"):
+        base = passes(arm, "vina_top")
+        for policy in ("consensus", "valid_vina_top"):
+            now = passes(arm, policy)
+            gained = {k for k in now if now[k] and not base.get(k)}
+            lost = {k for k in now if base.get(k) and not now[k]}
+            assert len(gained) - len(lost) <= 0, (arm, policy, "a lever raised the top-1 count")
+            if policy == "consensus" and arm in ("baseline", "repeat"):
+                assert "1H23" in gained and lost, (arm, "consensus recovers 1H23 and gives something back")
+            if policy == "consensus" and arm == "seed7":
+                assert not gained
+            if policy == "valid_vina_top":
+                assert not gained and not lost
+
