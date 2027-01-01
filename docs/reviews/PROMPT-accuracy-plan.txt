@@ -1,0 +1,158 @@
+=== ACCURACY AUDIT + IMPROVEMENT PLAN · ONE CHAT · RUN ALONE ===
+MODEL: Opus 5, effort extra high. This reads src/docking_pro/pipeline/ and
+validation/; 5.5 and 5.6 get safety-flagged on this project's pipeline code. If
+you are flagged, switch to Opus 5 extra high and continue — never narrow the task.
+
+START BY READING, FROM origin/main, NOT FROM A STALE WORKTREE:
+  docs/validation/latest.json           every number this product may quote
+  docs/VALIDATION.md                    the prose for those numbers
+  docs/SCIENTIFIC_LIMITATIONS.md        what docking cannot tell you
+  docs/decisions/POSE_ACCURACY_LEVERS.md  PR 155, the pose work already done —
+                                        READ ITS TOP BANNER FIRST: every number
+                                        on that page predates the RMSD metric
+                                        fix and none has been re-measured
+  src/docking_pro/validation/release_floors.json  the gates that hold them,
+                                        two of which are deliberately unmet
+
+GOAL
+A professor evaluating this app can answer, in one sitting and from one page:
+"how accurate is each part of this, how do you know, and what are you doing
+about the parts that are poor?" — and the answer is backed by a measurement we
+can reproduce, not by a claim.
+
+Audit all seven accuracy axes. For each one, state what is measured today, on
+what n, under what protocol, and what the number would have to be for a lab to
+act on it. Then produce ONE prioritised plan to improve the poor ones, ordered
+by (accuracy gained per week of work), with each item's cost in machine-hours
+and the evidence that it would help.
+
+The seven axes, with where they stand on origin/main as of 2026-12-30:
+
+1. DOCKING POWER — measured, and WORSE THAN THIS PRODUCT PUBLISHED UNTIL TODAY.
+   52.6 % (10/19) top-pose RMSD < 2 A on casf2013_core_subset20; median 1.65 A;
+   worst 7.82 A; reproduced to three decimals across two clean-workspace runs.
+   This REPLACED 78.9 % / 1.07 A on 2026-12-30. Nothing regressed: PR #281
+   replaced AllChem.GetBestRMS, which superimposes the pose onto the crystal
+   ligand and therefore scores shape with position discarded, with the
+   symmetry-aware rdMolAlign.CalcRMS, which moves neither molecule. The old
+   figure measured the wrong quantity. Read
+   docs/VALIDATION.md#why-526--replaces-789--the-change-separated before you
+   quote anything, and do not restate 78.9 % as a current figure anywhere.
+   Both release floors — 70 % success, 1.6 A median — are now UNMET and were
+   deliberately left unchanged. A red gate that is honest is the state we want;
+   do not lower a floor to make it green.
+   What PR 155 found on the 36-complex tuning split — top-1 82.9 % against an
+   oracle ceiling of 94.3 %, three of four misses at mode 9, i.e. "the search
+   finds the pose and the RANKING buries it" — WAS MEASURED UNDER THE OLD
+   METRIC AND HAS NOT BEEN RE-MEASURED. Its own page says so at the top. Treat
+   it as the leading HYPOTHESIS, never as a finding, and re-measuring the
+   selection-policy family under CalcRMS on the tuning split is step one of this
+   whole plan: if it survives, it is the cheapest accuracy win available; if it
+   does not, the plan's priority order changes. What does NOT depend on the
+   metric, and stands: 19 complexes are too few to tune against — the binomial
+   interval on 10/19 is 28.9-75.6 %, wider than it was on 15/19 — and the figure
+   rests on 13 protein systems, not 19.
+
+2. SCREENING POWER — measured and poor. pdb_ccd_screen_v1, 3 targets / 1416
+   compounds: mean ROC-AUC 0.5912, ca2 at 0.4807 (BELOW CHANCE), EF@1 % zero on
+   two of three targets, mean BEDROC 0.0866 against a 0.075 random baseline.
+   This is the number that loses a sale to anyone who knows the field. Decide
+   and argue whether the cause is the scoring function, the receptor
+   conformation, the protonation handling, the presumed-inactive decoy
+   definition, or the set's 20-active-per-target size — and say which
+   experiment would distinguish them. 3 targets cannot support a conclusion
+   about the method; say what n would.
+
+3. AFFINITY / SCORING POWER — never measured, and no set ships for it. The app
+   exports a Heuristic_Binder_Band and several score-derived efficiency columns
+   that a reader will take for affinity. Either get a number (CASF-2016 needs a
+   registered download — see "Ask me only for") or state plainly what it would
+   take, and meanwhile check that every surface carrying those columns says it
+   is a ranking and not a Kd.
+
+4. CROSS-DOCKING — never measured. This is the case every real project is in:
+   a new ligand into someone else's structure of the protein. Self-docking at
+   52.6 % tells a lab almost nothing about it, and the gap is typically large.
+   A cross-docking set can be built from systems already in casf2013_pose_v1
+   that have more than one PDB entry — cost it out and say whether the frozen
+   split survives it.
+
+5. POCKET-DETECTION ACCURACY — never measured. Every run that places the box on
+   an fpocket/p2rank prediction is flagged "guessed": true in its manifest, and
+   a wrong box makes every downstream number meaningless while still looking
+   confident. Measure how often the predicted box contains the true site on a
+   set where the answer is known — the pose set already knows every true site.
+
+6. GNINA / CNN RESCORING — never measured on anything. The CPU image cannot
+   start it (upstream binary wants CUDA/cuDNN). IF the axis-1 hypothesis
+   survives re-measurement — ranking, not generation, as the headroom — a CNN
+   rescorer is the single most
+   plausible fix for both axes 1 and 2, and it is the one thing this product
+   ships that has NO accuracy number at all. Rank the cost of a measured GNINA
+   arm against everything else honestly; if it needs a GPU box, say so as a
+   price, not as a blocker.
+
+7. VINA vs VINARDO vs CONSENSUS — a 14-ligand single-target PROBE, not a
+   benchmark: latest.json marks it kind: probe, is_benchmark: false, decoys not
+   property-matched, raw results not committed. Consensus did not beat Vina
+   alone on it. Treat it as a hypothesis with n=14, never as a result, and say
+   what it would cost to make it one on pdb_ccd_screen_v1.
+
+RULES THAT KEEP THE PLAN HONEST
+- Tuning split only. assert_tuning_only() exists; the 58 held-out complexes are
+  spent once and must stay unseen until a lever is chosen. Any number you quote
+  says which split it came from.
+- Re-measure under CalcRMS before believing any lever. Every pose number this
+  project has ever published or probed, PR 155's included, was computed under
+  GetBestRMS except the 2026-12-30 headline. A gain measured under the old
+  metric may be a gain in shape agreement rather than in placement.
+- Know your noise floor before crediting a lever. The published run now
+  reproduces to three decimals on two clean runs, so the pipeline is
+  bit-reproducible at fixed settings; that is NOT the same as knowing how much
+  a figure moves across settings a lever would change. Establish the relevant
+  floor, then require a lever to clear it.
+- Per target and per complex, never a pooled average that hides a target at
+  chance. Report the bad numbers; that is this project's whole voice.
+- An unmeasured axis is unmeasured, not zero and not pending. If you cannot
+  measure something, ship the exact command that would.
+- Cite n and set with every number. No CASF-2016 figure exists for this app.
+
+DONE WHEN
+docs/decisions/ACCURACY_PLAN.md exists and a professor can read it end to end:
+a table of all seven axes (measured value / n / set / protocol / verdict), the
+noise floor measured on the tuning split with the commands that produced it,
+and a ranked plan where every item carries its machine-hour cost, the metric it
+moves, and how you would know it worked. docs/VALIDATION.md gains a link to it
+and nothing else — the published numbers are NOT edited by this chat. Each plan
+item that is worth doing leaves behind a ready-to-run prompt in docs/reviews/
+in this file's own format, so the work can start without re-deriving the case
+for it.
+
+DON'T
+- Don't change a shipped default, a scoring weight, a protocol, or any number in
+  docs/VALIDATION.md, latest.json or release_floors.json. This chat measures and
+  plans; it does not tune. A floor is never lowered here.
+- Don't touch the pipeline science, the engine licence terms, CLAUDE.md, or any
+  other chat's open PR or branch.
+- Don't re-run the published 20-complex or 3-target benchmarks to "confirm"
+  them, and don't restate their numbers as newly derived. They are published.
+- Don't look at the held-out split. Don't vendor data with an unclear licence.
+- Don't compare anything here with published DUD-E or LIT-PCBA figures.
+
+CHECK IT
+  run /verify-change            full gate before merge; --quick only mid-work
+It wraps scripts/merge-check.sh and ends in the three-line report the owner
+reads. Nothing merges until it prints PASS. CI is off until 2027-01-01:
+verify locally and in the container, and never try to read or re-run CI.
+House rules: worktree, merge commits only, no stash, no force-push. End with a PR.
+Commit trailer: Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+ASK ME ONLY FOR
+- A registered CASF-2016 / PDBbind download (account + licence) — needed for
+  axis 3 and for nothing else.
+- GPU machine-hours for a measured GNINA arm (axis 6), with your estimate of how
+  many and what it buys.
+- Whether a poor number may be published before it is improved, if you find one
+  worse than what docs/VALIDATION.md already admits.
+Everything else — set construction, metric choice, how to order the plan, which
+experiment distinguishes two causes — is yours to decide. Decide it and say why.

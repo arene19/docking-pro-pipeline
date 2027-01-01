@@ -1,0 +1,30 @@
+######## green x / ent-empty-settings
+HTTP 200 tier=enterprise state=valid severity=ok effective_tier=enterprise licensed_tier=enterprise production=True provenance=vendor
+== green-ent-empty-settings http://127.0.0.1:8204
+tier=enterprise state=valid
+GET /admin/identity/scim           -> 200 | {"enabled": false, "base_path": "/scim/v2", "note": "SCIM token is never returned via this endpoint."}
+GET /scim/v2/Users (right token)   -> 404 | {"detail": "Not Found"}
+GET /scim/v2/Users (wrong token)   -> 404 | {"detail": "Not Found"}
+GET /admin/retention/config        -> 200 | {"retention_days": null, "default_days": 90}
+GET /admin/eln/connectors          -> 200 | {"connectors": [{"key": "benchling", "display_name": "Benchling", "enabled": false, "registered": true, "configured": false, "required_env_vars": ["DOCKING_PRO_BENCHLING_BASE_URL", "DOCKING_PRO_BE
+POST /admin/audit/esign (no token) -> 400 | {"detail": "DOCKING_PRO_ESIGN_REAUTH_SECRET must be set for electronic signatures in production deployments. Generate a PIN with `openssl rand -hex 16`, add it to `.env`, restart."}
+######## green x / ent-odd-values
+HTTP 200 tier=enterprise state=valid severity=ok effective_tier=enterprise licensed_tier=enterprise production=True provenance=vendor
+== green-ent-odd-values http://127.0.0.1:8204
+tier=enterprise state=valid
+GET /admin/identity/scim           -> 200 | {"enabled": false, "base_path": "/scim/v2", "note": "SCIM token is never returned via this endpoint."}
+GET /scim/v2/Users (right token)   -> 404 | {"detail": "Not Found"}
+GET /scim/v2/Users (wrong token)   -> 404 | {"detail": "Not Found"}
+GET /admin/retention/config        -> 200 | {"retention_days": null, "default_days": 90}
+GET /admin/eln/connectors          -> 200 | {"connectors": [{"key": "benchling", "display_name": "Benchling", "enabled": true, "registered": true, "configured": false, "required_env_vars": ["DOCKING_PRO_BENCHLING_BASE_URL", "DOCKING_PRO_BEN
+POST /admin/audit/esign (no token) -> 400 | {"detail": "DOCKING_PRO_ESIGN_REAUTH_SECRET must be set for electronic signatures in production deployments. Generate a PIN with `openssl rand -hex 16`, add it to `.env`, restart."}
+######## green x / ent-force-downgrade
+HTTP 200 tier=academic state=downgraded severity=info effective_tier=academic licensed_tier=enterprise production=True provenance=vendor
+== green-ent-force-downgrade http://127.0.0.1:8204
+tier=academic state=downgraded
+GET /admin/identity/scim           -> 403 | {"detail": "SCIM status requires Enterprise tier"}
+GET /scim/v2/Users (right token)   -> 404 | {"detail": "Not Found"}
+GET /scim/v2/Users (wrong token)   -> 404 | {"detail": "Not Found"}
+GET /admin/retention/config        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+GET /admin/eln/connectors          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+POST /admin/audit/esign (no token) -> 403 | {"detail": "E-sign requires Enterprise tier"}

@@ -257,3 +257,51 @@ reason the predicate should be different, say so and say why; that is useful. A
 root-based version was considered and rejected, because in arm A above the root
 and the tests agree while the suite still runs in production mode, so a root
 assertion would report health during exactly the fault it exists to catch.
+
+=== SECOND APPROVED FOLLOW-UP — ALSO NOT YOURS, ALSO DO NOT PROPOSE IT ===
+
+The owner has approved work on screening throughput, to be sequenced after this
+audit for the same reason as the guard above: it edits
+`src/docking_pro/pipeline/`, which you are auditing, and two writers on the same
+files is not allowed. Per CLAUDE.md anything editing that package runs on Opus 5.
+
+Do not implement it, do not fold it into your PR, and do not list it as a
+recommendation. It is decided and scheduled. The measurements below are recorded
+so that whoever picks it up does not repeat them, and so that you do not mistake
+the symptom for a regression if you happen to see it.
+
+Measured 2026-12-26 on q2's live benchmark container, 16-core host:
+
+  host cores            16
+  container CPU cap     none (NanoCpus=0, CpuShares=0, CpusetCpus empty)
+  memory in use         848 MB of 11.68 GB
+  observed CPU          281% .. 799%, i.e. 2.8 to 8 cores of 16
+
+Process table inside the container showed exactly one Vina worker at a time:
+
+  pid=23989  threads=16  python /app/scripts/run_screening_benchmark.py
+  pid=72784  threads=17  python -c ... _DOCKING_PRO_VINA_WORKER=1
+
+`resolve_cpu_count(None)` (pipeline_utils.py:156) returns `max(1, cpu_count())`,
+so Vina is handed all 16 threads and parallelises the Monte Carlo search *within
+a single docking*. The MC search is not where the wall time goes: RDKit conformer
+generation, ligand parsing, pdbqt writing and map setup are serial, and they
+dominate. So the threads idle through the serial stretch, saturate briefly, and
+idle again. Screening is embarrassingly parallel ACROSS compounds and this
+pipeline parallelises WITHIN one. That is the mismatch; the fix is concurrent
+workers at a lower per-worker thread count, not a flag.
+
+Two cautions for whoever does it.
+
+First, it is a throughput change, not a scoring change, and it must be shown not
+to be a scoring change. Vina is seeded (`seed=seed`), but re-partitioning work
+across processes can still perturb results if any shared state or map reuse is
+involved. The bar is identical scores on a fixed seed and a fixed compound set,
+before and after, not merely "the benchmark still runs".
+
+Second, do not reach for exhaustiveness as the lever. `release_floors.json` holds
+that a gate compares a run against a ceiling only when docking parameters match
+on every key, because a cut-down run is cheaper per complex "for reasons that
+have nothing to do with a regression". Lowering exhaustiveness would make every
+historical floor incomparable. The throughput win must come from using the idle
+cores, not from doing less search.

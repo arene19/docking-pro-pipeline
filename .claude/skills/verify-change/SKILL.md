@@ -13,7 +13,8 @@ reading code. A conclusion reached by reading is not a result.
 
 | When | Command | Counts as a pass? |
 |---|---|---|
-| Before any merge | `bash scripts/merge-check.sh --session <your local_… id>` | Yes, only on exit 0 |
+| Before any merge | push, open the PR, wait for CI, then `bash scripts/merge-check.sh --ci --session <your local_… id>` | Yes, only on exit 0 |
+| CI down, out of minutes, or edited by the PR | `bash scripts/merge-check.sh --session <id>` | Yes, only on exit 0 |
 | Mid-work, fast loop | `bash scripts/merge-check.sh --quick --session <id>` | Never (exits 2 on green) |
 | One step | `bash scripts/merge-check.sh --only "<step>" --session <id>` | Never |
 | What would run | `bash scripts/merge-check.sh --list` | Runs nothing |
@@ -29,9 +30,10 @@ this run will differ, because other chats judge a dead hold by it.
 
 ## 2. Before you start: the machine is shared
 
-The full run takes about three hours and the whole box: it runs the suite three times, once per tier CI tests
-(`suite` = academic, `suite-pro`, `suite-enterprise`), one after another inside one lock hold. Before the tier
-legs existed it took about an hour (59 minutes on 2026-12-29). `merge-check.sh` takes the suite lock
+With `--ci` the run holds the box for about ten minutes, or not at all for a tests-or-records-only
+change. Without it, about 40 minutes: the suite runs three times, once per tier CI tests (`suite` =
+academic, `suite-pro`, `suite-enterprise`), one after another inside one lock hold, each in four containers on
+its own copy of the tree (5m27s for one leg on 2027-01-01, against 35m05s in one). `merge-check.sh` takes the suite lock
 itself and exits **75 (NOT RUN)** if anyone holds it, so do not take the lock by hand
 first. Look before you queue:
 
@@ -57,6 +59,7 @@ do not edit `scripts/merge-check.sh` while it runs, because bash reads it lazily
 | 3 | Fake run (`MERGE_CHECK_FAKE=1`). Nothing was tested — and it overrides every other code below, so never probe exit codes with it set. |
 | 64 | Bad *flag*, or a flag without its value. A bad step name is 1, not this. |
 | 70 | The lock owner file was not written |
+| 78 | `--ci`, and CI is missing, unfinished or red on this commit: nothing was run. |
 | 75 | Machine busy: NOT RUN — **only for `suite`, `image` and `first-hour`.** `--only rules` and `--only web` never consult the lock (read from the `needs_machine` guard, not run). |
 
 On a FAIL, read the failing step's own output (the traceback, not the count line) before

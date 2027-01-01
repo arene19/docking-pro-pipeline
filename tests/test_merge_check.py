@@ -196,23 +196,50 @@ case "$verb" in
     done
     [ -n "$image" ] || { echo "Unable to find image" >&2; exit 125; }
     case "$name" in
-      *-suite|*-suite-pro|*-suite-enterprise)
-        # A tier leg of the suite. It fails only when the tier CI would have found it red at was
-        # really passed in with -e (STUB_FAIL=tier-enterprise), so a gate that named the tier in
-        # its own output but never handed it to the container cannot go red here. The legs must
-        # not overlap: one heavy run at a time.
-        tier=""
-        for a in "$@"; do case "$a" in DOCKING_PRO_TIER=*) tier="${a#DOCKING_PRO_TIER=}" ;; esac; done
-        [ -f "$MERGE_CHECK_LOCK/owner" ] && cp "$MERGE_CHECK_LOCK/owner" "$STUB_STATE/owner-seen"
-        [ -d "$MERGE_CHECK_LOCK" ] && : > "$STUB_STATE/lock-held.$name"
-        echo "$tier" > "$STUB_STATE/tier.$name"
-        if ls "$STUB_STATE"/running.* >/dev/null 2>&1; then
-          echo "$name started while another leg was still running" > "$STUB_STATE/overlap"; exit 99
-        fi
-        : > "$STUB_STATE/running.$name"; sleep 0.2; rm -f "$STUB_STATE/running.$name"
-        case ",$STUB_FAIL," in
-          *",tier-$tier,"*) echo "FAILED tests/test_tier.py::test_only_red_as_$tier - stubbed"; exit 1 ;;
-        esac ;;
+      *-suite-[0-9]|*-suite-pro-[0-9]|*-suite-enterprise-[0-9])
+        if [ -f "$STUB_STATE/suite-reports" ]; then
+          # A part that runs and reports, as the real plugin does, so the judge can pass a leg.
+          # It fails only when the tier CI would have found it red at was really handed to the
+          # container with -e (STUB_FAIL=tier-enterprise): a gate that named the tier in its own
+          # output but never passed it on cannot go red here. Parts of ONE leg run together by
+          # design; two LEGS must not overlap, because one heavy run at a time.
+          cat > /dev/null
+          tier=""; shard=""
+          for a in "$@"; do case "$a" in
+            DOCKING_PRO_TIER=*) tier="${a#DOCKING_PRO_TIER=}" ;;
+            SUITE_SHARD=*) shard="${a#SUITE_SHARD=}" ;;
+          esac; done
+          leg="${name%-[0-9]}"; part="${shard%/*}"; parts="${shard#*/}"
+          [ -f "$MERGE_CHECK_LOCK/owner" ] && cp "$MERGE_CHECK_LOCK/owner" "$STUB_STATE/owner-seen"
+          [ -d "$MERGE_CHECK_LOCK" ] && : > "$STUB_STATE/lock-held.$name"
+          echo "$tier" > "$STUB_STATE/tier.$name"
+          for f in "$STUB_STATE"/running.*; do
+            [ -e "$f" ] || continue
+            case "$f" in */running.$leg.*) ;; *)
+              echo "$name started while another leg was still running" > "$STUB_STATE/overlap"; exit 99 ;;
+            esac
+          done
+          : > "$STUB_STATE/running.$leg.$part"; sleep 0.3; rm -f "$STUB_STATE/running.$leg.$part"
+          bad=""
+          case ",$STUB_FAIL," in *",tier-$tier,"*) [ "$part" = 1 ] && bad="tests/test_tier.py::test_only_red_as_$tier" ;; esac
+          python - "$part" "$parts" $bad <<'PY'
+import hashlib, json, sys
+part, parts, bad = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3:]
+ids = [f"tests/test_stub_{n}.py::test_it" for n in range(1, parts + 1)]
+sha = hashlib.sha256("\n".join(sorted(ids)).encode()).hexdigest()
+print("SUITE-PART " + json.dumps({
+    "part": part, "parts": parts, "collected": len(ids), "collected_sha": sha,
+    "mine": [ids[part - 1]], "unfinished": [], "outcomes": {"failed" if bad else "passed": 1},
+    "bad": bad, "slowest": [], "seconds": 0}))
+PY
+          [ -z "$bad" ] || { echo "FAILED $bad - stubbed"; exit 1; }
+        else
+          case "$name" in
+            *-suite-1) [ ! -t 0 ] && tar -tf - > "$STUB_STATE/suite-tree"
+              case ",$STUB_FAIL," in *,TERM,*) kill -TERM "$PPID"; sleep 2 ;; esac ;;
+            *) cat > /dev/null ;;
+          esac
+        fi ;;
       *-mode) [ "$(cat "$STUB_STATE/$(echo "$image" | tr ':/' '__')")" = customer ] ;;
       *-pytest) case ",$STUB_FAIL," in *,smoke-pytest,*) exit 1 ;; esac ;;
       *-boot) echo cid123 ;;
@@ -243,7 +270,8 @@ class ImageRun:
         for folder in (self.tree / "scripts", self.tree / "web", self.tree / "tests",
                        self.state, stubs):
             folder.mkdir(parents=True)
-        for name in ("merge-check.sh", "smoke-test-image.sh", "write-lock-owner.sh"):
+        for name in ("merge-check.sh", "smoke-test-image.sh", "write-lock-owner.sh",
+                     "suite_split.py"):
             shutil.copy(ROOT / "scripts" / name, self.tree / "scripts" / name)
         shutil.copy(ROOT / "VERSION", self.tree / "VERSION")
         for name, body in (("npm", NPM_STUB), ("docker", DOCKER_STUB), ("ps", PS_STUB)):
@@ -265,15 +293,24 @@ class ImageRun:
             cwd=self.tree, capture_output=True, text=True, timeout=120, env=env,
         )
 
-    def have_dev_image(self) -> None:
-        """The dev image the suite legs run in exists on the scripted docker."""
+    def have_dev_image(self, reports: bool = False) -> None:
+        """The dev image the suite legs run in exists on the scripted docker. With reports the
+        scripted parts also emit the record the judge reads, so a leg can really pass."""
         (self.state / "docking-pro_1.0.4").write_text("dev\n", encoding="utf-8")
+        if reports:
+            (self.state / "suite-reports").write_text("on\n", encoding="utf-8")
+
+    @property
+    def suite_runs(self) -> list[str]:
+        """The docker run calls of the suite parts, in the order the gate started them."""
+        return [c for c in self.calls if c.startswith("docker run")
+                and re.search(r"--name \S+-suite(-pro|-enterprise)?-\d ", c)]
 
     @property
     def legs(self) -> list[str]:
-        """The tier each suite container was handed, in the order the gate started them."""
-        return [m[1] for c in self.calls if c.startswith("docker run")
-                if (m := re.search(r"-e DOCKING_PRO_TIER=(\w+)", c))]
+        """The tier each suite leg was handed, once per leg, in the order the gate ran them."""
+        tiers = [m[1] for c in self.suite_runs if (m := re.search(r"-e DOCKING_PRO_TIER=(\w+)", c))]
+        return [t for i, t in enumerate(tiers) if i == 0 or t != tiers[i - 1]]
 
     @property
     def calls(self) -> list[str]:
@@ -329,24 +366,34 @@ def test_a_failed_build_is_not_rescued_by_yesterdays_image(image_run) -> None:
     assert not [c for c in image_run.calls if c.startswith("docker run")], image_run.calls
 
 
+LEG_PREFIXES = {"academic": "mc-abcd1234-suite", "pro": "mc-abcd1234-suite-pro",
+                "enterprise": "mc-abcd1234-suite-enterprise"}
+
+
 @needs_bash
 def test_the_suite_runs_once_per_tier_one_after_another_inside_one_lock_hold(image_run) -> None:
-    """CI runs tests/ at academic, pro and enterprise; the gate must hand each its own tier."""
-    image_run.have_dev_image()
+    """CI runs tests/ at academic, pro and enterprise; the gate must hand each its own tier,
+    in four parts each, with the second leg starting only after the first has ended."""
+    image_run.have_dev_image(reports=True)
     out = image_run("--only", " ".join(step for step, _tier in TIER_LEGS))
     assert out.returncode == 2, "three green steps are a partial run, not a pass: " + out.stdout
     assert "suite tiers: academic=PASS pro=PASS enterprise=PASS" in out.stdout, out.stdout
     assert image_run.legs == [tier for _step, tier in TIER_LEGS], image_run.calls
-    assert [c.split("--name ")[1].split()[0] for c in image_run.calls] == [
-        "mc-abcd1234-suite", "mc-abcd1234-suite-pro", "mc-abcd1234-suite-enterprise"]
-    for call in image_run.calls:
-        assert "-v " in call and ":/app -w /app" in call, f"tree not mounted at /app: {call}"
-        assert "python -m pytest tests/" in call, call
+    runs = image_run.suite_runs
+    assert len(runs) == 3 * 4, runs
+    names = [c.split("--name ")[1].split()[0] for c in runs]
+    assert [n.rsplit("-", 1)[0] for n in names[::4]] == list(LEG_PREFIXES.values()), names
+    for leg_number, (tier, prefix) in enumerate(LEG_PREFIXES.items()):
+        leg_runs = runs[leg_number * 4:(leg_number + 1) * 4]
+        assert sorted(c.split("SUITE_SHARD=")[1].split()[0] for c in leg_runs) == [
+            "1/4", "2/4", "3/4", "4/4"], leg_runs
+        for call in leg_runs:
+            assert f"-e DOCKING_PRO_TIER={tier} " in call and "-p suite_split" in call, call
+        for part in range(1, 5):
+            name = f"{prefix}-{part}"
+            assert (image_run.state / f"tier.{name}").read_text().strip() == tier
+            assert (image_run.state / f"lock-held.{name}").exists(), f"{name} ran outside the lock"
     assert not (image_run.state / "overlap").exists(), "two suite legs were live at once"
-    for step, tier in TIER_LEGS:
-        name = "mc-abcd1234-" + step
-        assert (image_run.state / f"tier.{name}").read_text().strip() == tier
-        assert (image_run.state / f"lock-held.{name}").exists(), f"{name} ran outside the lock"
     assert out.stdout.count("lock taken") == 1 and out.stdout.count("lock released") == 1
     assert "[merge-check] suite tier=enterprise: PASS" in out.stdout
     assert not image_run.lock.exists()
@@ -358,11 +405,12 @@ def test_a_red_tier_fails_the_gate_names_itself_and_does_not_hide_the_others(
     image_run, step: str, tier: str,
 ) -> None:
     """The control for the new legs: a failure that exists at one tier only is seen at that tier."""
-    image_run.have_dev_image()
+    image_run.have_dev_image(reports=True)
     out = image_run("--only", " ".join(s for s, _t in TIER_LEGS), fail=f"tier-{tier}")
     assert out.returncode == 1, out.stdout + out.stderr
     assert f"FAIL {step} " in out.stdout, out.stdout
     assert f"[merge-check] suite tier={tier}: FAIL (exit 1)" in out.stdout
+    assert f"SUITE PROBLEM: FAILED tests/test_tier.py::test_only_red_as_{tier}" in out.stdout
     want = " ".join(f"{t}={'FAIL' if t == tier else 'PASS'}" for _s, t in TIER_LEGS)
     assert f"suite tiers: {want}" in out.stdout, out.stdout
     assert image_run.legs == [t for _s, t in TIER_LEGS], "a red leg stopped the ones after it"
@@ -388,6 +436,32 @@ def test_a_signal_stops_the_gate_instead_of_only_dropping_its_lock(
     assert "lock released" in out.stdout and not image_run.lock.exists()
     assert image_run.calls[-1].startswith("docker build"), (
         f"it kept working after giving up the lock: {image_run.calls}")
+
+
+@needs_bash
+def test_suite_parts_that_exit_0_without_running_the_tests_are_not_a_pass(image_run) -> None:
+    """The scripted containers all exit 0 and report nothing: only the judge can notice."""
+    (image_run.state / "docking-pro_1.0.4").write_text("dev\n", encoding="utf-8")
+    (image_run.tree / "web" / "node_modules").mkdir()
+    (image_run.tree / "web" / "node_modules" / "big.js").write_text("x", encoding="utf-8")
+    out = image_run("--only", "suite")
+    assert "FAIL suite" in out.stdout and out.returncode == 1, out.stdout + out.stderr
+    assert "expected one report from each of 4 parts" in out.stdout
+    runs = [c for c in image_run.calls if c.startswith("docker run")]
+    assert sorted(c.split("SUITE_SHARD=")[1].split()[0] for c in runs) == [
+        "1/4", "2/4", "3/4", "4/4"]
+    copied = (image_run.state / "suite-tree").read_text(encoding="utf-8")
+    assert "./scripts/merge-check.sh" in copied and "node_modules" not in copied
+
+
+@needs_bash
+def test_a_signal_during_the_suite_stops_its_containers_before_the_lock_goes(image_run) -> None:
+    (image_run.state / "docking-pro_1.0.4").write_text("dev\n", encoding="utf-8")
+    out = image_run("--only", "suite", fail="TERM")
+    assert out.returncode == 143, out.stdout + out.stderr
+    assert "docker rm -fv " + " ".join(
+        f"mc-abcd1234-suite-{i}" for i in range(1, 5)) in image_run.calls, image_run.calls
+    assert "lock released" in out.stdout and not image_run.lock.exists()
 
 
 # --------------------------------------------------------------------------
@@ -426,12 +500,13 @@ def test_the_owner_file_estimates_the_steps_this_run_will_do(image_run) -> None:
 
     image_run.have_dev_image()
     one_step = estimate("--only", "image")
-    # The slower full gate of 2026-12-29 took 59 minutes against a claim of 30. It has since
-    # grown two more suite legs, each about as long as the first, so the claim must grow with
-    # them: a full run quoting an hour would be read as a death after an hour.
+    # Too low makes a live run look dead (2026-12-29: 59 minutes against a claim of 30). The full
+    # gate now runs the suite three times, once per tier CI runs, so its claim must grow with the
+    # legs: one leg is quoted once per tier, and the whole run is never less than the three legs.
     one_leg = estimate("--only", "suite")
     assert estimate("--only", " ".join(s for s, _t in TIER_LEGS)) == 3 * one_leg
-    assert estimate("--only", " ".join(STEPS)) >= 2 * 59 + one_leg
+    full = estimate("--only", " ".join(STEPS))
+    assert 3 * one_leg + 9 <= full <= 60, (one_leg, full)
     assert one_step < 10
     assert estimate("--only", "image", "--minutes", "17") == 17
     assert not image_run.lock.exists(), "the lock outlived the run"
@@ -845,7 +920,10 @@ def test_every_host_mount_is_built_from_a_path_the_platform_understands() -> Non
     assert '-v "$(pwd)/tests:/app/tests:ro"' not in smoke
     assert 'cygpath -w "$(pwd)/tests"' in smoke
     gate = GATE.read_text(encoding="utf-8")
-    assert 'cygpath -w "$REPO"' in gate
+    # The suite used to mount the tree and needed the same conversion. It now copies the tree in
+    # through stdin, so the gate has no host path to convert, and must not grow one unnoticed.
+    assert not re.search(r"""\s-v ["$]|--volume|type=bind""", gate)
+    assert '<"$work/tree.tar"' in gate
 
 
 def test_the_walk_downloads_the_structure_before_asking_about_the_site(monkeypatch) -> None:

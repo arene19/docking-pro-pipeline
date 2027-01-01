@@ -1,0 +1,52 @@
+== red http://127.0.0.1:8301
+GET /openapi.json (X-API-Key sent) -> 500 188 bytes
+GET /openapi.json (X-API-Key not sent) -> 500 188 bytes
+GET /docs -> 200 1016 bytes
+GET /redoc -> 200 898 bytes
+GET /app -> 200 484 bytes b'<!doctype html>'
+GET /app/ -> 200 484 bytes b'<!doctype html>'
+GET /app/results -> 200 484 bytes b'<!doctype html>'
+GET /app/compounds -> 200 484 bytes b'<!doctype html>'
+GET /app/no-such-page -> 200 484 bytes b'<!doctype html>'
+== green http://127.0.0.1:8201
+GET /openapi.json (X-API-Key sent) -> 200 155234 bytes
+  openapi=3.1.0 title='Arene Docking API' version=1.0.4 paths=155 operations=166
+  $ref count=50 unresolved=none
+  path /stations                                               in schema
+  path /jobs                                                   in schema
+  path /stations/{station_id}/compounds                        in schema
+  path /stations/{station_id}/compounds/seen-before            in schema
+  path /admin/audit/esign                                      in schema
+  path /admin/identity/scim                                    in schema
+  path /app                                                    absent
+  path /app/{full_path}                                        absent
+  /app* paths in schema: none
+GET /openapi.json (X-API-Key not sent) -> 200 155234 bytes
+GET /docs -> 200 1016 bytes
+GET /redoc -> 200 898 bytes
+GET /app -> 200 484 bytes b'<!doctype html>'
+GET /app/ -> 200 484 bytes b'<!doctype html>'
+GET /app/results -> 200 484 bytes b'<!doctype html>'
+GET /app/compounds -> 200 484 bytes b'<!doctype html>'
+GET /app/no-such-page -> 200 484 bytes b'<!doctype html>'
+== green-ent http://127.0.0.1:8202
+GET /openapi.json (X-API-Key sent) -> 200 159738 bytes
+  openapi=3.1.0 title='Arene Docking API' version=1.0.4 paths=158 operations=172
+  $ref count=50 unresolved=none
+  path /stations                                               in schema
+  path /jobs                                                   in schema
+  path /stations/{station_id}/compounds                        in schema
+  path /stations/{station_id}/compounds/seen-before            in schema
+  path /admin/audit/esign                                      in schema
+  path /admin/identity/scim                                    in schema
+  path /app                                                    absent
+  path /app/{full_path}                                        absent
+  /app* paths in schema: none
+GET /openapi.json (X-API-Key not sent) -> 200 159738 bytes
+GET /docs -> 200 1016 bytes
+GET /redoc -> 200 898 bytes
+GET /app -> 200 484 bytes b'<!doctype html>'
+GET /app/ -> 200 484 bytes b'<!doctype html>'
+GET /app/results -> 200 484 bytes b'<!doctype html>'
+GET /app/compounds -> 200 484 bytes b'<!doctype html>'
+GET /app/no-such-page -> 200 484 bytes b'<!doctype html>'

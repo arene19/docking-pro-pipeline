@@ -1,0 +1,34 @@
+#### PR 357 head 4346146, DOCKING_PRO_DEPLOY=customer (the shipped pack)
+ent key + URL, NO secret (the case)            boot=starts    notices=['webhook_secret_missing/error'] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+ent key + URL, secret = 3 spaces               boot=starts    notices=['webhook_secret_missing/error'] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+ent key + URL + secret (control: signs)        boot=starts    notices=[] leak=[] _post_webhook=SENT signed run_end=handed to sender
+ent key, no URL, no secret                     boot=starts    notices=[] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+ent key + URL of 3 spaces, no secret           boot=starts    notices=[] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Pro key + URL, no secret                       boot=starts    notices=[] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Academic (no key) + URL, no secret             boot=starts    notices=[] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Ent key, no key present + URL (refused key)    boot=starts    notices=[] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Ent key, wrong signature + URL                 boot=starts    notices=[] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Ent key + FORCE_DOWNGRADE + URL                boot=starts    notices=[] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Pro key with TIER=enterprise + URL             boot=starts    notices=[] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+ent key, no AUDIT_HMAC_KEY, URL+no secret      boot=RAISES DOCKING_PRO_AUDIT_HMAC_KEY must be set for Enterprise production deplo notices=['webhook_secret_missing/error'] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+
+#### origin/main aaa6152, DOCKING_PRO_DEPLOY=customer (before)
+ent key + URL, NO secret (the case)            boot=RAISES DOCKING_PRO_WEBHOOK_SECRET must be set when DOCKING_PRO_WEBHOOK_URL is notices=NO deploy_notices MODULE leak=None _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+ent key + URL, secret = 3 spaces               boot=RAISES DOCKING_PRO_WEBHOOK_SECRET must be set when DOCKING_PRO_WEBHOOK_URL is notices=NO deploy_notices MODULE leak=None _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+ent key + URL + secret (control: signs)        boot=starts    notices=NO deploy_notices MODULE leak=None _post_webhook=SENT signed run_end=handed to sender
+ent key, no URL, no secret                     boot=starts    notices=NO deploy_notices MODULE leak=None _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+ent key + URL of 3 spaces, no secret           boot=starts    notices=NO deploy_notices MODULE leak=None _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Pro key + URL, no secret                       boot=starts    notices=NO deploy_notices MODULE leak=None _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Academic (no key) + URL, no secret             boot=starts    notices=NO deploy_notices MODULE leak=None _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Ent key, no key present + URL (refused key)    boot=starts    notices=NO deploy_notices MODULE leak=None _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Ent key, wrong signature + URL                 boot=starts    notices=NO deploy_notices MODULE leak=None _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Ent key + FORCE_DOWNGRADE + URL                boot=RAISES DOCKING_PRO_WEBHOOK_SECRET must be set when DOCKING_PRO_WEBHOOK_URL is notices=NO deploy_notices MODULE leak=None _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+Pro key with TIER=enterprise + URL             boot=RAISES DOCKING_PRO_WEBHOOK_SECRET must be set when DOCKING_PRO_WEBHOOK_URL is notices=NO deploy_notices MODULE leak=None _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+ent key, no AUDIT_HMAC_KEY, URL+no secret      boot=RAISES DOCKING_PRO_AUDIT_HMAC_KEY must be set for Enterprise production deplo notices=NO deploy_notices MODULE leak=None _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+
+#### PR 357 head, no DOCKING_PRO_DEPLOY (dev start)
+ent key + URL, NO secret (the case)            boot=starts    notices=['webhook_secret_missing/error'] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+ent key + URL, secret = 3 spaces               boot=starts    notices=['webhook_secret_missing/error'] leak=[] _post_webhook=refused (WebhookDeliveryError) run_end=skipped
+ent key + URL + secret (control: signs)        boot=starts    notices=[] leak=[] _post_webhook=SENT signed run_end=handed to sender
+ent key, no URL, no secret                     boot=starts    notices=[] leak=[] _post_webhook=SENT UNSIGNED run_end=skipped
+ent key + URL of 3 spaces, no secret           boot=starts    notices=[] leak=[] _post_webhook=SENT UNSIGNED run_end=skipped
