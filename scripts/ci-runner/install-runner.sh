@@ -53,7 +53,7 @@ fi
 
 # ---- 2. hooks: COPIES, not links, so a change to a checkout cannot change what the runner runs ------
 mkdir -p "$HOOKS" "$BASE/state"
-for f in ci-lock.sh job-started.sh job-completed.sh; do
+for f in ci-lock.sh docker-audit.sh job-started.sh job-completed.sh; do
   tr -d '\r' < "$HERE/$f" > "$HOOKS/$f.new"   # belt and braces: .gitattributes keeps *.sh LF
   chmod 755 "$HOOKS/$f.new"; mv -f "$HOOKS/$f.new" "$HOOKS/$f"
 done

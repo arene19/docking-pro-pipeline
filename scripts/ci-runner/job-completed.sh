@@ -17,6 +17,8 @@ if [ -n "$mine" ]; then
 fi
 docker network rm dpci_default >/dev/null 2>&1 && echo "[job-completed] removed network dpci_default"
 
+# Still holding the lock: what did this job change on the shared daemon? (report only)
+"$HERE/docker-audit.sh" after
 "$HERE/ci-lock.sh" release
 echo "[job-completed] docker ps after (lock released):"
 docker ps --format '   {{.Names}}  {{.Image}}  {{.Status}}' 2>&1

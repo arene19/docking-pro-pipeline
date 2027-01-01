@@ -6,12 +6,10 @@
 # It takes the suite lock like any job, so it queues behind merge-checks.
 name: CI runner self-test
 
+# Manual only: a `paths:` filter on pull_request matches the whole PR diff, so every push to a PR
+# that touched scripts/ci-runner/ would queue another run for the suite lock.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - scripts/ci-runner/**
-      - .github/workflows/ci-runner-selftest.yml
 
 jobs:
   selftest:

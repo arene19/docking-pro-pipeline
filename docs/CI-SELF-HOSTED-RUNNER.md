@@ -111,6 +111,14 @@ return, delete the variable.
 
 ## Verifying a run
 
+- **Health check:** `gh workflow run ci-runner-selftest.yml --repo arene19/docking-pro-pipeline` (manual only).
+  It fails unless the hook held the lock with a verified `Runner.Worker` pid, the isolating variables
+  reached the steps, `docker compose config` resolves to project `dpci` / image `docking-pro:ci-runner`,
+  and `setup-python` 3.11 and `setup-node` 24 work on this box. Run it after a reboot or a hook change.
+- **What a job changed on the shared daemon:** `docker-audit.sh` snapshots containers, images, networks and
+  volumes at job start (lock held) and prints the difference at job end, before the lock is released, with a
+  `WARNING` for anything that is not `dpci`, `docking-pro:ci-runner` or untagged layers. Report-only.
+
 - Lock visibly held: the job's **"Set up job" / hook step log** prints `LOCK HELD` and the owner file; while
   it runs, `cat C:/Users/Admin/AppData/Local/DockingProBuild/suite.lock/owner`.
 - Nothing of anyone else's changed: `docker ps -a`, `docker images`, `docker network ls` before and after;

@@ -44,4 +44,5 @@ if [ -n "$leftovers" ]; then
   # shellcheck disable=SC2086
   docker rm -f $leftovers
 fi
+"$HERE/docker-audit.sh" before
 exit 0
