@@ -1,0 +1,30 @@
+Owner prompt, written 2026-12-29. Paste into a NEW chat on the newest model at extra
+high effort. Step 4's diff is desktop/src-tauri/ and scripts/wsl/, so the Opus 5
+pipeline/viz exception does not apply.
+
+Context the owner does not need to repeat: Route B steps 1-3 are built (Dockerfile.wsl,
+scripts/wsl/distro-setup.sh, export-rootfs.sh, serve.sh, init-data.sh and the parity
+test). Step 5 is the installer and is NOT this task. scripts/merge-check.sh has steps
+rules/suite/web/image/first-hour -- no WSL step, and its first-hour leg runs against the
+Docker image -- so the gate cannot prove this route on its own.
+
+----------------------------------------------------------------------------------
+
+Start the next step of the Docker-free Windows route: plan step 4, the desktop app's
+LocalWsl mode. I am naming this task, so it overrides the "work only on what stops the
+first hour" freeze in CLAUDE.md. Steps 1-3 are built; the installer is step 5, not now.
+
+Goal: a professor on a Windows PC with Docker Desktop shut down opens Arene Docking
+  and docks the demo, with no terminal and no Docker.
+Done when: with docker-desktop stopped, the app starts its own WSL distro, waits for
+  health, loads the demo, docks on Run-tab defaults and exports the report -- and when
+  WSL is off, the port is taken, or the distro is stale, shows a coded error rather
+  than hanging. Show me that run, not a description of it.
+Don't: touch pipeline science, the licence, CLAUDE.md, the Docker route that works
+  today, or other chats' open PRs.
+Check it: run /verify-change (full gate before merge; --quick only mid-work). It has
+  no WSL step and its first-hour leg uses the Docker image, so the LocalWsl run above
+  is extra evidence you owe me, not something the gate covers.
+Ask me only for: money, accounts, or a product choice. The clean Windows 11 PC, the
+  locked-down corporate image and the code-signing certificate are mine to provide --
+  say when you need them rather than working around them.

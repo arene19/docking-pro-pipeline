@@ -1,0 +1,57 @@
+#### GREEN tree (origin/main 545531ac5203), in-process
+academic                       enforce=starts                                                                 tier=academic   paid_vs_academic=- state=missing/info
+academic-settings              enforce=starts                                                                 tier=academic   paid_vs_academic=- state=missing/info
+academic-with-pro-key          enforce=starts                                                                 tier=pro        paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent                            enforce=starts                                                                 tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-as-pro                     enforce=starts                                                                 tier=pro        paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-badsig                     enforce=starts                                                                 tier=academic   paid_vs_academic=- state=invalid/error
+ent-badsig-settings            enforce=starts                                                                 tier=academic   paid_vs_academic=- state=invalid/error
+ent-empty-settings             enforce=starts                                                                 tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-force-downgrade            enforce=starts                                                                 tier=academic   paid_vs_academic=- state=downgraded/info
+ent-forged-edited-expiry       enforce=starts                                                                 tier=academic   paid_vs_academic=- state=invalid/error
+ent-forged-edited-tier         enforce=starts                                                                 tier=academic   paid_vs_academic=- state=invalid/error
+ent-forged-foreign-ent         enforce=starts                                                                 tier=academic   paid_vs_academic=- state=invalid/error
+ent-forged-garbage             enforce=starts                                                                 tier=academic   paid_vs_academic=- state=invalid/error
+ent-forged-legacy-hmac         enforce=starts                                                                 tier=academic   paid_vs_academic=- state=invalid/error
+ent-nohmac                     enforce=RAISES ProductionDeployError: DOCKING_PRO_AUDIT_HMAC_KEY must be set f tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-nokey                      enforce=starts                                                                 tier=academic   paid_vs_academic=- state=missing/error
+ent-nokey-settings             enforce=starts                                                                 tier=academic   paid_vs_academic=- state=missing/error
+ent-odd-values                 enforce=starts                                                                 tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-settings                   enforce=starts                                                                 tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-tier-with-pro-key          enforce=starts                                                                 tier=pro        paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-trunc                      enforce=starts                                                                 tier=academic   paid_vs_academic=- state=invalid/error
+ent-url-nosecret               enforce=RAISES ProductionDeployError: DOCKING_PRO_WEBHOOK_SECRET must be set w tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+pro                            enforce=starts                                                                 tier=pro        paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+pro-badsig                     enforce=starts                                                                 tier=academic   paid_vs_academic=- state=invalid/error
+pro-lapsed                     enforce=starts                                                                 tier=pro        paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=maintenance_expired/warning
+pro-nokey                      enforce=starts                                                                 tier=academic   paid_vs_academic=- state=missing/error
+pro-trunc                      enforce=starts                                                                 tier=academic   paid_vs_academic=- state=invalid/error
+
+#### RED tree (54df6c4), in-process
+academic                       enforce=starts                                                                 tier=academic   paid_vs_academic=- state=missing/info
+academic-settings              enforce=starts                                                                 tier=academic   paid_vs_academic=- state=missing/info
+academic-with-pro-key          enforce=starts                                                                 tier=pro        paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent                            enforce=starts                                                                 tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-as-pro                     enforce=starts                                                                 tier=pro        paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-badsig                     enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it d tier=academic   paid_vs_academic=- state=invalid/error
+ent-badsig-settings            enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it d tier=academic   paid_vs_academic=- state=invalid/error
+ent-empty-settings             enforce=starts                                                                 tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-force-downgrade            enforce=starts                                                                 tier=academic   paid_vs_academic=- state=downgraded/info
+ent-forged-edited-expiry       enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it d tier=academic   paid_vs_academic=- state=invalid/error
+ent-forged-edited-tier         enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it d tier=academic   paid_vs_academic=- state=invalid/error
+ent-forged-foreign-ent         enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it d tier=academic   paid_vs_academic=- state=invalid/error
+ent-forged-garbage             enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it d tier=academic   paid_vs_academic=- state=invalid/error
+ent-forged-legacy-hmac         enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it d tier=academic   paid_vs_academic=- state=invalid/error
+ent-nohmac                     enforce=RAISES ProductionDeployError: DOCKING_PRO_AUDIT_HMAC_KEY must be set f tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-nokey                      enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is required for  tier=academic   paid_vs_academic=- state=missing/error
+ent-nokey-settings             enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is required for  tier=academic   paid_vs_academic=- state=missing/error
+ent-odd-values                 enforce=starts                                                                 tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-settings                   enforce=starts                                                                 tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-tier-with-pro-key          enforce=starts                                                                 tier=pro        paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+ent-trunc                      enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it d tier=academic   paid_vs_academic=- state=invalid/error
+ent-url-nosecret               enforce=RAISES ProductionDeployError: DOCKING_PRO_WEBHOOK_SECRET must be set w tier=enterprise paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+pro                            enforce=starts                                                                 tier=pro        paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=valid/ok
+pro-badsig                     enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it d tier=academic   paid_vs_academic=- state=invalid/error
+pro-lapsed                     enforce=starts                                                                 tier=pro        paid_vs_academic=['gnina', 'p2rank', 'covalent_docking'] state=maintenance_expired/warning
+pro-nokey                      enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is required for  tier=academic   paid_vs_academic=- state=missing/error
+pro-trunc                      enforce=RAISES ProductionDeployError: DOCKING_PRO_LICENSE_KEY is invalid (it d tier=academic   paid_vs_academic=- state=invalid/error

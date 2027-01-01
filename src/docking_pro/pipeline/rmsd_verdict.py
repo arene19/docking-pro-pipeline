@@ -143,8 +143,10 @@ PRE_DOCK_SKIP_REFERENCE_NOTE = (
 #:
 #: Do not read a ``pose_parsed: True`` into this. That holds on the synthetic
 #: pose and on one of the four held-out complexes; on the other three the
-#: validity reader recorded ``False``. "Carries" is therefore the whole claim,
-#: not "failed because of": which reader failed, and why, differs per pose.
+#: benchmark's stored validity record says ``False``, read before the validity
+#: reader stopped reading ``G0`` dummies as carbons. "Carries" is therefore the
+#: whole claim, not "failed because of": which reader failed, and why, differs
+#: per pose.
 #: The four are diagnosed in ``docs/validation/2026-12-31-heldout-rmsd-blank-cause/``.
 GLUE_ATOMS_CLAUSE = (
     "the docked pose carries macrocycle ring-closure pseudo-atoms ({types}), which the "
@@ -226,10 +228,11 @@ def rmsd_unavailable_reason(
         # whatever else is wrong, so it is reported as its own finding rather
         # than as an explanation of the others. Do not phrase it as the cause
         # of the validity reader's verdict either, and do not phrase it as
-        # unrelated to it: that reader maps these pseudo-atoms to carbon, which
-        # on the held-out poses is sometimes the same cause reaching it by a
-        # different route and sometimes not. Only the RMSD comparison's reader
-        # is known to choke on them by name, which is all this clause says.
+        # unrelated to it: that reader reads ``CG`` as a carbon and leaves the
+        # ``G`` dummies out, but a STORED verdict may predate that (it read
+        # them as carbons, sometimes the same cause reaching it by a different
+        # route, sometimes not). Only the RMSD comparison's reader is known to
+        # choke on them by name, which is all this clause says.
         # See ``docs/validation/2026-12-31-heldout-rmsd-blank-cause/``.
         return "; ".join([*settled, glue] if glue else settled)
 
