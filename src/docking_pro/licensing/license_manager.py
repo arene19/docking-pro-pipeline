@@ -660,9 +660,15 @@ def enforce_production_deploy() -> None:
                     "See docs/SSO_SETUP.md and docs/ENTERPRISE_SHARED_LAB_CHECKLIST.md."
                 ),
             )
-    # N-008 -- webhooks never fail open -- is kept where it cannot be bypassed:
-    # ``integrations.webhooks._post_webhook`` refuses to send an unsigned payload
-    # whenever a URL is configured. This function used to ALSO refuse the boot for
+    # N-008 -- webhooks never fail open on the customer pack -- is kept where it
+    # cannot be bypassed: ``integrations.webhooks._post_webhook`` refuses to send
+    # an unsigned payload whenever ``webhook_signing_required()`` says so, which
+    # is every production deploy (so every customer pack, signed key or not) and
+    # any install with ``DOCKING_PRO_WEBHOOK_URL`` set. A development start whose
+    # only URL is a per-station ``workflow.webhook_url`` is neither, and there an
+    # unsigned POST still goes out; that is not reachable on the pack this notice
+    # is about, and narrowing it is a separate change. This function used to ALSO
+    # refuse the boot for
     # a URL without a secret, which a lab meets as a container that will not come
     # up, with the reason only in ``docker compose logs`` -- the same dead page the
     # licence key used to give (tier test 6.05, 6.06). The owner's call, 2027-01-01:

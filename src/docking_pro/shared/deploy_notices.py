@@ -19,8 +19,9 @@ module adds a screen, not a second log line.
 **This module never decides whether a feature runs.** Each feature still refuses
 for itself, which is what keeps the control rather than the boot check: for
 webhooks, ``integrations.webhooks._post_webhook`` refuses to send an unsigned
-payload whenever a URL is configured (N-008), with or without this notice. What
-changes is that the lab can see why nothing arrived.
+payload whenever ``webhook_signing_required()`` says so -- every production
+deploy, and any install with ``DOCKING_PRO_WEBHOOK_URL`` set (N-008) -- with or
+without this notice. What changes is that the lab can see why nothing arrived.
 """
 
 from __future__ import annotations

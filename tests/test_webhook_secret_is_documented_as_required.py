@@ -9,7 +9,8 @@ the licence key used to give (tier test 6.05, 6.06). Owner's call, 2027-01-01:
 boot, send nothing, and say so on screen.
 
 N-008 is unchanged and is not what this file relaxes: ``_post_webhook`` refuses to
-send an unsigned payload whenever a URL is configured, which is pinned in
+send an unsigned payload whenever ``webhook_signing_required()`` says so -- which
+on a customer pack is always, since it is a production deploy -- and that is pinned in
 ``tests/test_webhooks.py`` and asserted here too, because it is the reason booting
 is safe. What this file pins is the three halves that can drift apart — the boot
 that must not raise, the notice that must say why, and the two documents that must
