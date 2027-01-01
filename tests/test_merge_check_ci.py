@@ -34,6 +34,7 @@ esac
 # The judge runs for real; every other python call is a step, logged and green.
 PYTHON_STUB = "#!/usr/bin/env bash\n" + r"""case "$*" in
   *ci_suite_status.py*) exec "$REAL_PYTHON" "$@" ;;
+  *test_git_guard.py*) [ -z "${STUB_KILL_RULES:-}" ] || kill -9 "$PPID" ;;
 esac
 """ + STUB_LOGGER + '[ -z "${STUB_FAIL:-}" ] || exit 1\nexit 0\n'
 
@@ -134,6 +135,17 @@ def test_a_light_run_still_fails_when_rules_fails(ci: CiGate) -> None:
     ci.change("tests/test_wording.py")
     done = ci(STUB_FAIL="1")
     assert done.rc == 1 and "FAIL rules" in done.out and "Safe to merge" not in done.out
+
+
+def test_rules_beside_the_other_steps_still_fails_the_gate_if_it_dies_without_a_word(
+    ci: CiGate,
+) -> None:
+    """It runs in the background there, so no exit status reaches the gate unless it asks."""
+    ci.change("src/app.py")
+    done = ci(STUB_KILL_RULES="1")
+    assert "PASS web (from" in done.out and "PASS first-hour (from" in done.out, done.out
+    assert "FAIL rules" in done.out and "exit unknown" in done.out, done.out
+    assert done.rc == 1 and "Safe to merge" not in done.out
 
 
 def test_ci_that_does_not_vouch_for_the_commit_refuses_the_gate(ci: CiGate) -> None:

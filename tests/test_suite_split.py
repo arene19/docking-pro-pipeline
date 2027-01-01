@@ -28,11 +28,11 @@ SUITE = {
 }
 
 
-def run_parts(folder: Path, parts: int = PARTS) -> list[str]:
+def run_parts(folder: Path, parts: int = PARTS, by: str = "file") -> list[str]:
     logs = []
     for number in range(1, parts + 1):
         env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
-        env.update(SUITE_SHARD=f"{number}/{parts}", PYTHONPATH=str(SPLIT.parent))
+        env.update(SUITE_SHARD=f"{number}/{parts}", SUITE_SPLIT_BY=by, PYTHONPATH=str(SPLIT.parent))
         done = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "suite_split",
              "--rootdir", str(folder), str(folder)],
@@ -82,6 +82,17 @@ def test_every_part_gets_work_and_no_file_is_shared(green) -> None:
                                for t in r["mine"]])
     assert all(len(v) == 1 for v in owners.values()), owners
     assert set().union(*owners.values()) == {1, 2, 3}
+
+
+def test_splitting_by_test_shares_one_long_file_out_and_still_adds_up(tmp_path) -> None:
+    (tmp_path / "test_long.py").write_text(SUITE["test_b.py"], encoding="utf-8")
+    logs = run_parts(tmp_path, by="test")
+    sizes: list[int] = []
+    for log in logs:
+        edited(log, lambda r: sizes.append(len(r["mine"])))
+    assert sorted(sizes) == [1, 2, 2]
+    rc, out = judge("".join(logs))
+    assert rc == 0 and "whole suite: 5 collected, 0 failed, 5 passed" in out, out
 
 
 def test_a_failure_or_a_broken_module_in_any_part_fails_the_suite(tmp_path) -> None:
