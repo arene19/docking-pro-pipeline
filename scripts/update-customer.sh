@@ -320,9 +320,6 @@ EOF
   if [[ -f start-windows.bat ]]; then
     cp start-windows.bat "${release_dir}/"
   fi
-  if [[ -f launch-silent.vbs ]]; then
-    cp launch-silent.vbs "${release_dir}/"
-  fi
   # One-step upgrade: update-from-pack.{bat,sh} load the new image, copy the
   # pack over an install (keeping .env), and run set-env-image so .env names
   # the new image. The launchers run set-env-image too (manual upgrades).
@@ -336,10 +333,6 @@ EOF
   if [[ -f backup-projects.sh ]]; then
     cp backup-projects.sh "${release_dir}/"
     chmod +x "${release_dir}/backup-projects.sh"
-  fi
-  if [[ -f scripts/create-desktop-shortcuts.ps1 ]]; then
-    mkdir -p "${release_dir}/scripts"
-    cp scripts/create-desktop-shortcuts.ps1 "${release_dir}/scripts/"
   fi
   chmod +x "${release_dir}/start-desktop.sh" "${release_dir}/start.sh" "${release_dir}/stop-desktop.sh"
 
@@ -540,6 +533,12 @@ EOF
     echo "[update-customer] ERROR: No desktop binary found for ${tier} bundle. Build Tauri first or pass --browser-only." >&2
     return 1
   fi
+
+  # launch-silent.vbs and the shortcut script go in only if the Windows exe
+  # landed above: a pack with the launcher and no exe is refused by
+  # scripts/assert-customer-pack.sh, which is why a clean checkout could not
+  # build a gateable pack at all. See scripts/pack-windows-launcher.sh.
+  bash scripts/pack-windows-launcher.sh "${release_dir}" . || return 1
 
   local license_note=""
   if [[ -n "${license_key_line}" ]]; then

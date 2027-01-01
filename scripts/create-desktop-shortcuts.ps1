@@ -7,7 +7,14 @@ $launcher = Join-Path $root 'launch-silent.vbs'
 $exe = Join-Path $root 'bin\Arene Docking.exe'
 
 if (-not (Test-Path -LiteralPath $launcher)) {
-    throw "Missing launcher: $launcher"
+    # A browser-mode pack ships no launch-silent.vbs, because it ships no
+    # bin/Arene Docking.exe for the shortcut to open. Nothing is wrong: say
+    # so and succeed, or open.bat logs "Desktop shortcut could not be
+    # created" over a pack that was never meant to have one. An install
+    # upgraded from such a pack can still hold this script from its
+    # predecessor, so this branch stays reachable.
+    Write-Host "This pack has no Windows desktop app, so there is no shortcut to create. Start with open.bat."
+    exit 0
 }
 
 $desktop = [Environment]::GetFolderPath('Desktop')
