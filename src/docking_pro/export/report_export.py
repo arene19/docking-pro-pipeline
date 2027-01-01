@@ -938,7 +938,14 @@ def build_export_dataframe(
         smiles = str(record.get("SMILES") or smiles_by_ligand.get(ligand_id) or "").strip()
         if smiles and not record.get("SMILES"):
             record["SMILES"] = smiles
-        stereo_summary, stereo_warning = _stereo_export_fields(smiles or None)
+        # The stereo columns describe the molecule that was DOCKED. When the row
+        # was matched to its parent's descriptors (so ``smiles`` is the parent's,
+        # often with no stereo marked), prefer the structure the station holds
+        # for the docked species itself, so an R/S stereoisomer keeps its label.
+        species_smiles = str(
+            smiles_by_ligand.get(ligand_id) or smiles_by_ligand.get(pose_ligand_id or "") or ""
+        ).strip()
+        stereo_summary, stereo_warning = _stereo_export_fields(species_smiles or smiles or None)
         record["Stereocenters"] = stereo_summary
         record["Stereo_Warning"] = stereo_warning
         kept_id = pose_ligand_id or ligand_id

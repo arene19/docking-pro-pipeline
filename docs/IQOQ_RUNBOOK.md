@@ -56,8 +56,8 @@ Use the sign-off table at the bottom of the markdown report (print/PDF).
 
 - **pass** — check succeeded in this environment.
 - **fail** — fix config/env (e.g. missing HMAC key in customer deploy) and re-run.
-- **skip** — not applicable (e.g. RDKit absent in a unit-test host, or pack
-  feature off for e-sign / legal-hold OQ). Document skips in the binder.
+- **skip** — not applicable (e.g. pack feature off for e-sign / legal-hold OQ).
+  Document skips in the binder. A missing RDKit is a **fail**, never a skip.
 
 ## Disclaimer
 

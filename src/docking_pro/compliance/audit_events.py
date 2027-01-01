@@ -294,7 +294,7 @@ def _csv_safe_cell(value: str) -> str:
 
 def _records_to_csv_bytes(records: list[dict[str, Any]]) -> bytes:
     buffer = io.StringIO()
-    fieldnames = ["recorded_at", "event_type", "user", "detail"]
+    fieldnames = ["recorded_at", "event_type", "user", "user_source", "detail"]
     writer = csv.DictWriter(buffer, fieldnames=fieldnames)
     writer.writeheader()
     for record in records:
@@ -303,6 +303,7 @@ def _records_to_csv_bytes(records: list[dict[str, Any]]) -> bytes:
                 "recorded_at": _csv_safe_cell(str(record.get("recorded_at", ""))),
                 "event_type": _csv_safe_cell(str(record.get("event_type", ""))),
                 "user": _csv_safe_cell(str(record.get("user", ""))),
+                "user_source": _csv_safe_cell(str(record.get("user_source", ""))),
                 "detail": _csv_safe_cell(_canonical_json(record.get("detail") or {})),
             }
         )

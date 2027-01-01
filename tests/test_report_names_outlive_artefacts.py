@@ -192,3 +192,28 @@ def test_the_csv_recovers_a_name_when_every_artefact_is_gone(install) -> None:
     out, name_map = _bundle(LINE.format(name=f"{LIGAND}_ref_prot_1"))
     assert f"{LIGAND}_ref_prot_1" in name_map, "the CSV records the name; it must be mapped"
     assert LIGAND not in out, f"a name recorded only in the CSV left the machine: {out!r}"
+
+
+def test_a_ligand_named_only_in_the_station_config_is_still_mapped(install, monkeypatch) -> None:
+    """KNOWN-PROBLEMS #74 F1: no artefact on disk, but the station's config names it."""
+    from docking_pro.paths import clear_paths_cache, station_root
+
+    monkeypatch.setenv("DOCKING_PRO_STATION", "Lab1")
+    clear_paths_cache()
+    root = station_root("Lab1")
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "config_master.yaml").write_text(f"ligands:\n  {LIGAND}: CCO\n", encoding="utf-8")
+    out, name_map = _bundle(LINE.format(name=LIGAND))
+    assert LIGAND in name_map
+    assert LIGAND not in out, out
+
+
+def test_the_returned_name_map_lists_only_names_that_were_replaced() -> None:
+    """KNOWN-PROBLEMS #292: other stations' folder names must not be handed back."""
+    from docking_pro.api.report_routes import build_name_map, visible_name_map
+
+    name_map = build_name_map({"station": ["MyLab", "OtherLabSecret"]})
+    payload = {"user_text": f"ran in {name_map['MyLab']}"}
+    shown = visible_name_map(name_map, payload)
+    assert shown == {"MyLab": name_map["MyLab"]}
+    assert "OtherLabSecret" not in shown

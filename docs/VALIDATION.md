@@ -120,7 +120,8 @@ is in `latest.json` under `held_out_pose_accuracy`, with the per-complex table
 and the full protocol in `docs/validation/2026-12-30-heldout-58/`. It is measured
 once and no more — a held-out set measured twice is a tuning set.
 
-**And the interval is not the run-to-run spread.** On the tuning half, changing
+**And the interval is not the run-to-run spread.** On the tuning half (numbers
+shown only to illustrate spread; they are not the product's accuracy), changing
 only the random seed moved `vina_top` from 48.6 % to 34.3 % — 14.3 points —
 while the pose-selection oracle over the same poses moved 2.8. As paired data
 that is 5 of 35 complexes going pass-to-fail and 0 the other way: exact McNemar
