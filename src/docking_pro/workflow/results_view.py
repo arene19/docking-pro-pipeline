@@ -15,19 +15,21 @@ INSPECTION_SCOPES = frozenset({"all"})
 
 
 def latest_run_id() -> str | None:
-    """Return the newest run that COMPLETED; the newest run of any kind if none did.
+    """Return the newest run that COMPLETED, or None when no run has.
 
     A run that failed, was cancelled or is still going has no results worth
     defaulting to, so a lab that cancels a run keeps seeing the previous good one
-    (owner decision, 2027-01-01, KNOWN-PROBLEMS #23b).
+    (owner decision, 2027-01-01, KNOWN-PROBLEMS #23b). With no completed run the
+    answer is None, which every caller already treats as "nothing to show yet" (a
+    first-time install gives the same answer): a failed or running run is never the
+    default. Every run stays listed in the run history. A manifest with no status
+    at all predates the field and counts as completed.
     """
-    history = list_run_history(limit=200)
-    if not history:
-        return None
-    for entry in history:
-        if str(entry.get("status") or "").startswith("completed"):
+    for entry in list_run_history(limit=200):
+        status = str(entry.get("status") or "")
+        if not status or status.startswith("completed"):
             return entry.get("run_id")
-    return history[0].get("run_id")
+    return None
 
 
 def unique_frame_run_id(df: pd.DataFrame) -> str | None:
@@ -91,6 +93,10 @@ def _fingerprint_column(df: pd.DataFrame) -> str | None:
 def _comparable_subset(df: pd.DataFrame, selected_run_id: str | None = None) -> pd.DataFrame:
     working = df
     run_id = selected_run_id or latest_run_id()
+    if not run_id and "run_id" in working.columns and list_run_history(limit=1):
+        # Runs exist but none has completed: show nothing rather than the last
+        # fingerprint across every run (KNOWN-PROBLEMS #23b, fail closed as below).
+        return working.iloc[0:0].copy()
     if run_id and "run_id" in working.columns:
         # 11#16: fail closed, as the latest/selected scopes do. Falling back to
         # the whole additive frame presented an older run's rows, under a banner

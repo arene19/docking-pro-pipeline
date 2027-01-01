@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Tip } from "../Tip";
 
-// "H-bond contact", not "H-bond": PLIP detects these by distance and geometry, so
-// they are candidate contacts, not confirmed bonds (KNOWN-PROBLEMS #3).
+// "H-bond candidate (donor–acceptor ≤ 4.1 Å)", not "H-bond": PLIP detects these by
+// distance and geometry, so they are candidates, not confirmed bonds, and 4.1 Å is the
+// donor–acceptor cutoff it applies (owner decision, KNOWN-PROBLEMS #3).
 export const CONTACT_FIELDS: Array<[string, string, string]> = [
-  ["H-bond contact", "Num_H_Bonds", "H_Bond_Residues"],
+  ["H-bond candidate (donor–acceptor ≤ 4.1 Å)", "Num_H_Bonds", "H_Bond_Residues"],
   ["Hydrophobic", "Num_Hydrophobic", "Hydrophobic_Residues"],
   ["Pi-stack", "Num_Pi_Stacking", "Pi_Stacking_Residues"],
   ["Salt", "Num_Salt_Bridges", "Salt_Bridge_Residues"],
