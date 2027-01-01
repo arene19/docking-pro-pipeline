@@ -660,19 +660,15 @@ def enforce_production_deploy() -> None:
                     "See docs/SSO_SETUP.md and docs/ENTERPRISE_SHARED_LAB_CHECKLIST.md."
                 ),
             )
-    # N-008: Enterprise webhooks in production must not fail-open without a signing secret.
-    if _is_enterprise_production_tier():
-        webhook_url = os.environ.get("DOCKING_PRO_WEBHOOK_URL", "").strip()
-        webhook_secret = os.environ.get("DOCKING_PRO_WEBHOOK_SECRET", "").strip()
-        if webhook_url and not webhook_secret:
-            raise ProductionDeployError(
-                "DOCKING_PRO_WEBHOOK_SECRET must be set when DOCKING_PRO_WEBHOOK_URL is "
-                "configured for Enterprise production deployments.",
-                fix_hint=(
-                    "Generate a unique secret with `openssl rand -hex 32`, add "
-                    "DOCKING_PRO_WEBHOOK_SECRET to .env, then restart."
-                ),
-            )
+    # N-008 -- webhooks never fail open -- is kept where it cannot be bypassed:
+    # ``integrations.webhooks._post_webhook`` refuses to send an unsigned payload
+    # whenever a URL is configured. This function used to ALSO refuse the boot for
+    # a URL without a secret, which a lab meets as a container that will not come
+    # up, with the reason only in ``docker compose logs`` -- the same dead page the
+    # licence key used to give (tier test 6.05, 6.06). The owner's call, 2027-01-01:
+    # boot, leave webhooks unsent, and say so on screen. See
+    # ``shared.deploy_notices.deploy_notices()``, which ``/ui/client-config`` serves
+    # and the app's banner shows.
 
 
 def _sign_ed25519(payload: str, private_key) -> str:
