@@ -47,6 +47,8 @@ from docking_pro.compliance.audit_trail import (
     AuditIntegrityError,
     _canonical_json,
     _sign_record,
+    audit_key_unset_error,
+    audit_signing_key_missing,
 )
 from docking_pro.db.workspace_db import insert_audit_event, query_audit_events
 from docking_pro.logging_config import get_logger
@@ -57,6 +59,21 @@ _LOGGER = get_logger(__name__)
 def is_audit_strict() -> bool:
     """True when audit write failures must propagate (``DOCKING_PRO_AUDIT_STRICT=1``)."""
     return os.environ.get("DOCKING_PRO_AUDIT_STRICT", "").strip().lower() in {"1", "true", "yes"}
+
+
+def refuse_if_audit_unsigned_under_strict() -> None:
+    """Refuse up front when strict auditing has no key to sign with.
+
+    An Enterprise customer install starts without ``DOCKING_PRO_AUDIT_HMAC_KEY``
+    and says so on screen (``shared.deploy_notices``). Under
+    ``DOCKING_PRO_AUDIT_STRICT=1`` an action that must be audited is then
+    refused, with a message naming the variable -- and *before* it starts, so a
+    docking run does not compute for an hour and fail at the last step on the
+    per-run audit record. Without strict the audit trail is off, the same notice
+    says so, and nothing else stops.
+    """
+    if is_audit_strict() and audit_signing_key_missing():
+        raise audit_key_unset_error()
 
 
 def resolve_audit_event_user_source(user: str) -> str:

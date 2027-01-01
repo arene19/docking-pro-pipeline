@@ -49,7 +49,7 @@ CLI alternatives (same checks): see [IQOQ_RUNBOOK.md](IQOQ_RUNBOOK.md).
 
 | Variable | Purpose |
 | --- | --- |
-| `DOCKING_PRO_AUDIT_HMAC_KEY` | HMAC key for audit trail + e-sign (required in production) |
+| `DOCKING_PRO_AUDIT_HMAC_KEY` | HMAC key for audit trail + e-sign (required in production; without it the app starts, a banner says the audit trail is off, and nothing is signed with a built-in key) |
 | `DOCKING_PRO_ESIGN_REAUTH_SECRET` | Install-level e-sign PIN (required in production; optional in dev for SSO-only signing) |
 | `DOCKING_PRO_AUDIT_STRICT` | Fail loudly on audit write errors (recommended `1`) |
 | `DOCKING_PRO_RETENTION_DAYS` | Default bulk-artifact retention threshold (days); Admin preview/apply |

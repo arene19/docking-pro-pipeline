@@ -207,18 +207,31 @@ def test_production_tier_downgrades_without_license(monkeypatch) -> None:
     assert TierManager.resolve_tier() == ProductTier.ACADEMIC
 
 
-def test_enforce_production_deploy_requires_audit_hmac_for_enterprise(monkeypatch) -> None:
+def test_enforce_production_deploy_no_longer_refuses_a_missing_audit_hmac_key(monkeypatch) -> None:
+    """Moved, not removed: the boot reports, the signing refuses.
+
+    This asserted ``ProductionDeployError``. Refusing the boot answered a `.env`
+    mistake with a container that restarts in a loop and a reason only in
+    ``docker logs`` (tier test 6.05, 6.06, and the webhook secret before this).
+    Owner's call, 2027-01-01: start, show the reason on screen
+    (``shared.deploy_notices``), and keep the guarantee where it always was --
+    ``audit_trail._audit_hmac_key`` will not sign on a customer deploy without the
+    key. Both halves are pinned in ``tests/test_audit_key_missing_boots_with_notice.py``;
+    the refusal half is re-asserted here so this file still proves it.
+    """
     monkeypatch.setenv("DOCKING_PRO_DEPLOY", "customer")
     monkeypatch.delenv("DOCKING_PRO_LICENSE_SECRET", raising=False)
     monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
     monkeypatch.setenv("DOCKING_PRO_LICENSE_KEY", "dummy")
     monkeypatch.delenv("DOCKING_PRO_AUDIT_HMAC_KEY", raising=False)
 
+    from docking_pro.compliance.audit_trail import _sign_record
     from docking_pro.licensing.license_manager import ProductionDeployError, enforce_production_deploy
 
     with patch("docking_pro.licensing.license_manager.verify_license", return_value=ProductTier.ENTERPRISE):
-        with pytest.raises(ProductionDeployError, match="DOCKING_PRO_AUDIT_HMAC_KEY"):
-            enforce_production_deploy()
+        enforce_production_deploy()  # boots
+    with pytest.raises(ProductionDeployError, match="DOCKING_PRO_AUDIT_HMAC_KEY"):
+        _sign_record({"x": 1})  # and still signs nothing
 
 
 def test_validate_deploy_secrets_warns_missing_audit_key_for_enterprise(monkeypatch) -> None:
