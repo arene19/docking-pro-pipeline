@@ -47,7 +47,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 
 ## Not fixed
 - **#20, #23(a), #45 (pipeline/viz): handed over.** You started the Opus 5 chat yourself (`local_a5e3527c-cda1-4f98-96f6-e9f3a3c33075`); I do not touch its branch. The #3 leftovers above (viz legend, `analysis.py` pairing) are also its. Details of each are in the audit rows.
-- **#125** (tautomer refusal not in Run Caveats; Streamlit rollback UI): API/hand-edited-config only and reaches `report_export`/pipeline code. Not started.
+- **#125** (tautomer refusal not in Run Caveats; Streamlit rollback UI): API/hand-edited-config only. The fix needs `pipeline/orchestrator.py` and `pipeline/run_defaults.py` (the manifest warning) and `ui/app.py` (Streamlit rollback), so I handed it to the Opus chat `local_a5e3527c-cda1-4f98-96f6-e9f3a3c33075` (message queued, not yet acknowledged). Not started by me.
 - **#172** stale "DOCKING_PRO_TIER grants" wording in docs/scripts: not swept.
 - **#274:** not reproduced (this git prints an absolute `--git-common-dir` from a subdirectory); no change made.
 - **#1:** the PLIP/ADMET assertion was already fixed (the script skips them on Academic); the pack-from-a-worktree `.env.customer` gap is dev-only and unchanged.
