@@ -337,8 +337,8 @@ preflight_ports() {
   local blocked=0
   reclaim_arene_ports
   if port_in_use 8000; then
-    warn "Port 8000 is still in use after stopping leftover Arene containers."
-    echo "  Quit Arene Docking and Docker Desktop, then run ./start.sh again."
+    warn "Port 8000 is in use by something other than this install (another program, or another Arene install)."
+    echo "  Quit that program or install (this script will not stop it), then run ./start.sh again."
     blocked=1
   fi
   if [[ "${DOCKING_PRO_UI}" == "streamlit" ]] && port_in_use 8501; then

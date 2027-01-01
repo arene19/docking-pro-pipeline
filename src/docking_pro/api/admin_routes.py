@@ -290,15 +290,37 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         # Unscoped history reads the install's default runs folder, which
         # belongs to no granted station: only roles that see everything get it.
         station = _checked_station_or_full_access(caller, station_id)
+        def _missing_logs() -> list[dict[str, Any]]:
+            # Runs this install recorded writing whose audit log has gone (their
+            # folder was deleted). Enterprise only (the audit trail is), and never
+            # allowed to break the history page (#54).
+            try:
+                if not get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
+                    return []
+                from docking_pro.compliance.audit_trail import audit_runs_missing_their_log
+
+                return [
+                    {"run_id": str(r.get("run_id", "")), "station_id": str(r.get("station_id", ""))}
+                    for r in audit_runs_missing_their_log(station_id=station)
+                ]
+            except Exception:  # noqa: BLE001
+                return []
+
         if station:
             with active_station_context(station):
                 clear_paths_cache()
                 history = list_run_history(limit=limit)
                 runs_dir_found = rel("runs").is_dir()
+                missing = _missing_logs()
         else:
             history = list_run_history(limit=limit)
             runs_dir_found = rel("runs").is_dir()
-        return {"history": history, "runs_dir_found": runs_dir_found}
+            missing = _missing_logs()
+        return {
+            "history": history,
+            "runs_dir_found": runs_dir_found,
+            "runs_missing_audit_log": missing,
+        }
 
     @router.get("/admin/audit/runs/{run_id}")
     def audit_trail_view(

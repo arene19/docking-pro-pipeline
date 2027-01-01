@@ -403,11 +403,17 @@ def _manifest_execution(config: dict[str, Any]) -> dict[str, Any]:
     dock_params = config.get("docking_params") or {}
     requested = dock_params.get("n_cpu")
     try:
+        # Only a positive integer is a pin; 0, -1 or nonsense fall back to all cores
+        # (resolve_cpu_count), and the manifest must say so.
+        try:
+            pinned = int(requested) > 0 if requested is not None else False
+        except (TypeError, ValueError):
+            pinned = False
         return {
             "cpu_cores": multiprocessing.cpu_count(),
             "cpu_threads": resolve_cpu_count(requested),
             "concurrent_dockings": 1,
-            "cpu_source": "docking_params.n_cpu" if requested else "all_cores",
+            "cpu_source": "docking_params.n_cpu" if pinned else "all_cores",
         }
     except Exception:  # noqa: BLE001 - never fail a run over a manifest field
         return {}

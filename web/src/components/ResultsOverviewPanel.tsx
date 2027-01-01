@@ -124,6 +124,13 @@ function TopHitsBars({
   );
 }
 
+/** Caption under the affinity histogram: direction follows the score (energy vs GNINA pK). */
+export function affinityCaption(higherIsBetter?: boolean | null): string {
+  return higherIsBetter
+    ? "How scores spread across the library (higher = stronger)."
+    : "How scores spread across the library (lower / more negative = stronger).";
+}
+
 export function ResultsOverviewPanel({
   stationId,
   viewScope,
@@ -217,7 +224,7 @@ export function ResultsOverviewPanel({
               <div>
                 <strong>Affinity distribution</strong>
                 <p className="muted" style={{ marginTop: 0 }}>
-                  How scores spread across the library (lower / more negative = stronger).
+                  {affinityCaption(scopedMeta?.higher_is_better)}
                 </p>
                 {scoped.length > 0 ? (
                   <AffinityHistogram rows={scoped} scoreLabel={scopedMeta?.score_label} />

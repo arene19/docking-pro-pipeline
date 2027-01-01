@@ -645,9 +645,7 @@ export function FirstRunPage() {
             : "Preparing your docking project…"}
         </p>
         {error && !isStationMissingError(error) && <div className="error">{error}</div>}
-        {error && !isStationMissingError(error) && (
-          <Link to="/stations">Choose or create a project</Link>
-        )}
+        {(error || savedStationUnlisted) && <Link to="/stations">Choose or create a project</Link>}
       </div>
     );
   }

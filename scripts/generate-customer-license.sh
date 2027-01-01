@@ -2,7 +2,10 @@
 # Generate a signed DOCKING_PRO_LICENSE_KEY for customer Pro/Enterprise bundles.
 # Vendor-only — do not ship this script in customer release packs.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+# Resolved BEFORE the cd: a relative $0 no longer points at this folder after it,
+# which made the +12m helper unfindable unless run from the repo root (#219).
+_HERE="$(cd "$(dirname "$0")" && pwd)"
+cd "${_HERE}/.."
 
 TIER="${1:-pro}"
 # No default. This used to be "${2:-2099-12-31}", so every key minted without a
@@ -32,8 +35,8 @@ fi
 # it with exit 1 before any of its own validation ran. A literal date therefore
 # behaves identically with or without the helper, and a relative one says so
 # rather than being reported as a malformed date.
-if [[ -r "$(dirname "$0")/lib/maintenance_window.sh" ]]; then
-  source "$(dirname "$0")/lib/maintenance_window.sh"
+if [[ -r "${_HERE}/lib/maintenance_window.sh" ]]; then
+  source "${_HERE}/lib/maintenance_window.sh"
   EXPIRY="$(resolve_maintenance_end "${EXPIRY}")" || exit 2
 elif [[ "${EXPIRY}" == +* ]]; then
   echo "[generate-customer-license] ERROR: '${EXPIRY}' is a relative window, and" >&2
