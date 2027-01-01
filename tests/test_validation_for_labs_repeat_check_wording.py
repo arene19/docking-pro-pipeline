@@ -20,3 +20,21 @@ def test_the_floors_note_says_they_are_not_currently_met() -> None:
         "These floors are targets the current build does not meet (last measured: 52.6 % "
         "success, 1.65 Å median error)"
     ) in TEXT
+
+
+def test_the_selection_levers_summary_does_not_say_neither_lever_gains() -> None:
+    """KNOWN-PROBLEMS #298 (owner-approved wording, 2027-01-01): consensus does recover 1H23."""
+    text = " ".join(
+        (
+            Path(__file__).resolve().parents[1]
+            / "docs"
+            / "validation"
+            / "2026-12-30-selection-levers"
+            / "README.md"
+        )
+        .read_text(encoding="utf-8")
+        .split()
+    )
+    assert "Neither lever gains a complex on any arm" not in text
+    assert "neither lever ever gains" not in text
+    assert "Neither lever raises the top-1 count on any arm" in text

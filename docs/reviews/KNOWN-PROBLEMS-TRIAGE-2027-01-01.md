@@ -36,6 +36,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 | #3 (owner said "H-bond contact", 2027-01-01) | Web interaction card and PDF table label read "H-bond contact". The interaction picture's legend (viz code) is unchanged. | vitest + pytest pins |
 | #54 (owner said yes, 2027-01-01) | `/admin/runs/history` returns `runs_missing_audit_log` (Enterprise only) and the Admin history page shows a warning naming the runs. | pytest red without; vitest on the wording |
 | #159 (owner approved the exact sentence, 2027-01-01, both sentences) | VALIDATION_FOR_LABS §7: repeat-check bullet reworded, and a sentence added saying the nightly floors are not currently met (52.6 % / 1.65 Å, figures as in docs/VALIDATION.md). | text pin test |
+| #298 (owner approved the exact sentence, 2027-01-01; first of two) | Selection-levers README: "Neither lever gains a complex on any arm" (and its echo "neither lever ever gains") reworded to "raises the top-1 count". The "three arms" wording is still open. | text pin test |
 | #292 | Report preview/download returns only the names actually replaced, not every station folder | pytest |
 
 ## Not fixed
