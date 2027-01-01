@@ -97,3 +97,5 @@ also run twice and identical, is `scan-58-run-1.txt` / `scan-58-run-2.txt`. `col
 made (`.gitattributes` here pins those bytes and the outputs against `core.autocrlf`): the five docked PDBQTs byte for byte (`MANIFEST.json` holds sealed and copy hashes; **these exist nowhere else
 in the repo**) and each crystal ligand cut out of the raw PDB with the shipped `native_ligand_selector`, checked to
 give the same shipped-metric result as the full PDB on every mode (0 mismatches).
+
+**Addendum, 2027-01-01 (PR #359).** The validity reader no longer reads `G0` dummies as carbons, so with that fix in the tree this command exits 1 on exactly three checks, each of which asserts the old reader: 2XYS and 3GNW `host as-is pose_parsed equals the stored one on every mode`, and 2IWX `geometry failure (bond_angles) disappears when the two G0 phantoms are removed`. That run is recorded in `../2027-01-01-validity-glue-fix/pr338-reproduce-after-fix.txt`; nothing above was re-measured or edited.
