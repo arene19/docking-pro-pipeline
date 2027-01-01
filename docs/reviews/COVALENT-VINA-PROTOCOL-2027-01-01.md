@@ -156,18 +156,53 @@ filter with a cut-off nobody here has measured.
 | **A** | Ship AutoDock-GPU or AutoDock4 for covalent runs: the documented tethered protocol, `autogrid4` maps + conjugate as `--flexres` + empty ligand | no — needs a new binary, GPF/map generation and `.dlg` parsing; AD-GPU wants a GPU, and whether AutoDock4 proper accepts an empty ligand file is **not verified** | an AutoDock4 free energy, not a Vina affinity: not comparable to the non-covalent column without a conversion nobody here has validated |
 | **B** | Redefine the feature as a flexible reactive side chain: carved rigid receptor + the side chain as `--flex` + the **plain** ligand. Vina's own documented flexres run | yes, with the carving from defect 1 | an ordinary Vina affinity, directly comparable — but **no bond is formed**, so the Pro feature, `ui/app.py`, `helpTips.ts` and `docs/TIER_COMPARISON.md` would have to stop calling it covalent, and `verify_covalent_tether` would no longer apply |
 | **C** | Conjugate as a free ligand plus a tether-distance filter | mechanically yes (table above) | a Vina affinity for a conjugate that drifts ~10 Å off its anchor unless a cut-off nobody has benchmarked rejects it. **Not recommended** |
-| **D** | Refuse covalent runs up front with the reason, until A or B is chosen | yes, small | no number at all, instead of today's `success=false, best_affinity=inf` row labelled `docking_mode="covalent"` |
+| **D** | Refuse covalent runs up front with the reason, until A or B is chosen — **chosen, owner 2027-01-01** | yes, small | no number at all, instead of today's `success=false, best_affinity=inf` row labelled `docking_mode="covalent"` |
 
 A dummy ligand parked far away would satisfy Vina's guard and let the flexres torsions sample,
 but its own contribution lands in the same total `energies()` reports, so the number could not
 be attributed. Rejected, not measured.
 
+## The decision: D, refuse (owner, 2027-01-01)
+
+Asked to choose between **B** (flexible reactive side chain) and **D** (refuse), the owner
+chose **D**. The reasoning put to them, and the reason it is the right one for a lab:
+
+Under **B** nothing holds the warhead carbon near the reactive sulfur. The lab gets a pose and
+an ordinary-looking Vina affinity, and would have to check by hand, on every run, whether the
+warhead reached the residue at all — a check this product does not perform and does not
+display. The realistic outcome is a figure captioned as a covalent pose with no bond in it,
+and the lab carries that, not us. **D** costs a lab nothing it cannot get elsewhere: it reads
+why, and keeps trusting every other number the product reports. No Pro installs are in the
+field (owner, 2026-12-29), so nothing has to be migrated or retracted.
+
+**B** is not bad science — it is mis-sold science. The honest version of it is a separate mode,
+named for what it does, reporting a warhead-to-reactive-atom distance per pose so a lab can see
+whether the pose is even compatible with the covalent step. That is a new feature, which the
+goal section of `CLAUDE.md` parks until the Academic first hour has passed twice, and it still
+needs the carving from defect 1.
+
 ## What this change does and does not do
 
 It removes `test_run_covalent_vina_docking_uses_flexres_only`, which asserted
 `set_ligand_from_file.assert_not_called()` against a `MagicMock` and so pinned a protocol no
-engine in this product can run, and puts a real-Vina test in its place. It changes no
-pipeline code: the protocol is the owner's decision.
+engine in this product can run, and puts a real-Vina test in its place.
+
+It then implements D. `covalent_unavailable_reason()` in `covalent_engine.py` is the one place
+that decides, and both the dry run and the orchestrator call it by symbol, so neither can keep
+its own copy of the rule — a second spelling of a covalent rule is how the dry run and the run
+came to disagree about the warhead in row 2.09. The refusal sits **ahead of**
+`tier_manager.require_pro("Covalent docking")`, which it replaces, so an Academic lab is not
+told to buy Pro for a mode that would refuse the moment they had it. Both UIs say the same
+sentence, character for character, checked by a test. The two tier tables stop promising the
+feature and say "not in this build" rather than dropping the row, so the capability stays
+documented and can come back.
+
+The real-Vina test `test_real_vina_covalent_run_returns_a_pose` stays `xfail(strict=True)`:
+it is the record of what is missing, and it will pass the day a protocol lands.
+
+The GNINA and Vinardo covalent refusals in the orchestrator are now unreachable behind this
+one. They are kept, annotated, because they are the right refusals for when it lifts; the dry
+run still reports both, since it collects every error rather than raising on the first.
 
 **Not run / not verified:** the station → dry run → job walk through the API (queued behind
 two older suite-lock tickets at the time of writing), so the lab-visible symptom here is the

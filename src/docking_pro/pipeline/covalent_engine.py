@@ -62,6 +62,39 @@ from docking_pro.workflow.results_policy import (
 
 logger = get_logger(__name__)
 
+#: Why a covalent run cannot start at all in this build. Raised by the
+#: orchestrator and reported by the dry run, in the same places and the same
+#: shape as the two refusals below.
+#:
+#: Meeko's tethered prep is sound -- it writes a real conjugate whose ROOT is the
+#: reactive residue's own CA -- but the protocol needs an engine that will search
+#: a flexible residue with no ligand, and vina==1.2.7 refuses every entry point
+#: in that state (dock, optimize, score, randomize). AutoDock-GPU, the engine
+#: Meeko documents for it, is not in this image. Refusing here is the owner's
+#: decision of 2027-01-01: a run that cannot form the bond must not hand a lab a
+#: number, and the alternative protocols each change what that number means.
+#: docs/reviews/COVALENT-VINA-PROTOCOL-2027-01-01.md has the measurements.
+COVALENT_UNAVAILABLE_MESSAGE = (
+    "Covalent docking is not available in this build. Its tethered protocol needs a "
+    "docking engine that can search a flexible residue with no ligand (AutoDock-GPU), "
+    "and this edition ships AutoDock Vina, which refuses that search, so a covalent "
+    "run cannot reach a pose. Standard (non-covalent) docking still runs, but it does "
+    "not model the covalent bond."
+)
+
+def covalent_unavailable_reason(docking_mode: object) -> str:
+    """Why this run cannot go ahead as a covalent run, or "" if it is not one.
+
+    One place decides, so the dry run, the orchestrator and both UIs cannot drift
+    apart about whether covalent docking runs at all. Matches the orchestrator's
+    own normalisation of ``docking_mode``: lower-cased and stripped, so a config
+    carrying ``"Covalent "`` is refused rather than quietly run as standard.
+    """
+    if str(docking_mode or "").strip().lower() != "covalent":
+        return ""
+    return COVALENT_UNAVAILABLE_MESSAGE
+
+
 #: Why a Vinardo run cannot be a covalent run. Raised by the orchestrator and
 #: reported by the dry run, mirroring GNINA's covalent rejection.
 VINARDO_COVALENT_MESSAGE = (

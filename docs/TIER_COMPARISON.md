@@ -16,7 +16,7 @@ One-page feature matrix for sales and customer onboarding. Prices are placeholde
 | Vinardo scoring + consensus scoring (rank consensus across both, CPU) | — | ✓ | ✓ |
 | GNINA CNN rescoring (GPU edition only) | — | ✓ | ✓ |
 | Standard docking | ✓ | ✓ | ✓ |
-| Covalent docking | — | ✓ | ✓ |
+| Covalent docking | — | — (not in this build) | — (not in this build) |
 | Ensemble docking (≤20 frames) | — | ✓ | ✓ |
 | Tautomer enumeration | — | ✓ | ✓ |
 
@@ -82,7 +82,7 @@ Vinardo and consensus scoring need no GPU: both run in the standard CPU edition.
 | --- | :---: | :---: | :---: |
 | Pocket detection engines | fpocket | fpocket, P2Rank | fpocket, P2Rank |
 | Scoring engines | Vina only | Vina, Vinardo (+ consensus of the two); GNINA in the GPU edition | Vina, Vinardo (+ consensus of the two); GNINA in the GPU edition |
-| Docking modes | Standard | Standard, covalent | Standard, covalent |
+| Docking modes | Standard | Standard | Standard |
 | Max ensemble receptor frames | 0 (disabled) | 20 | 20 |
 | Max PLIP-analyzed poses per ligand | 0 (disabled) | 3 | 3 |
 | Cloud batch backends | Local only | Local only | Local, Slurm, AWS |

@@ -1145,7 +1145,10 @@ def _run_pipeline_locked(
             renumber_consensus_rank,
             resolve_consensus_settings,
         )
-        from docking_pro.pipeline.covalent_engine import VINARDO_COVALENT_MESSAGE
+        from docking_pro.pipeline.covalent_engine import (
+            VINARDO_COVALENT_MESSAGE,
+            covalent_unavailable_reason,
+        )
 
         consensus_settings = resolve_consensus_settings(dock_cfg, scoring_engine=scoring_engine)
         run_engines = consensus_settings.run_engines
@@ -1357,7 +1360,16 @@ def _run_pipeline_locked(
 
         docking_mode = str(dock_cfg.get("docking_mode", "standard")).lower().strip()
         if docking_mode == "covalent":
-            tier_manager.require_pro("Covalent docking")
+            # Refused on every tier in this build, and ahead of any tier gate on
+            # purpose: telling an Academic lab to buy Pro for covalent docking
+            # would be selling something that refuses the moment they had it.
+            # The gate this replaces was `tier_manager.require_pro("Covalent
+            # docking")`; restore it beside the search when a protocol lands.
+            raise ValueError(covalent_unavailable_reason(docking_mode))
+        # The two engine refusals below cannot be reached while the refusal above
+        # stands, and are kept because they are the right refusals for when it
+        # lifts. The dry run still reports both, since it collects every error
+        # rather than raising on the first.
         if docking_mode == "covalent" and dock_cfg.get("scoring_engine", "vina") == "gnina":
             raise ValueError("GNINA rescoring is not supported for covalent docking")
         # Vinardo's weights were fitted on non-covalent complexes, and the
