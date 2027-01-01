@@ -115,6 +115,14 @@ jobs:
         env:
           # The script asserts ADMET and PLIP outputs, which are Pro features
           # (Academic runs skip ADMET, so its check always failed).
+          #
+          # DOCKING_PRO_TIER grants no tier by itself (only a vendor-signed key
+          # does), so on its own this line makes an Academic run. The docking-pro
+          # service mounts ./tests, and the script arms the test suite's
+          # in-process licence issuer from it (tests/license_test_keys.py), which
+          # is what turns "pro" here into a verified Pro licence. --require-paid-tier
+          # makes the script fail if that did not happen, instead of going green
+          # with PLIP and ADMET quietly skipped. No key is stored in CI.
           DOCKING_PRO_TIER: pro
           MPLBACKEND: Agg
         # Pre-create the bind-mount dirs (else Docker makes them root-owned) and
@@ -127,7 +135,7 @@ jobs:
             -e DOCKING_PRO_TIER="${DOCKING_PRO_TIER}" \
             -e MPLBACKEND="${MPLBACKEND}" \
             docking-pro \
-            python /app/scripts/verify_pipeline_e2e.py
+            python /app/scripts/verify_pipeline_e2e.py --require-paid-tier
 
   sdk-tests:
     runs-on: ubuntu-latest
