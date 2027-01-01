@@ -535,6 +535,10 @@ reason.
   median error at most 1.6 Å) and a cut-down screening run (floors: mean AUC at
   least 0.50, no single target below 0.40).
 
+These floors are targets the current build does not meet (last measured: 52.6 %
+success, 1.65 Å median error); the release check reports that as a failure
+rather than hiding it.
+
 **What it is good for.** Catching *regressions*: a library update or code change
 that quietly makes the app worse or less reproducible. A floor that cannot be
 evaluated is reported as *skipped*, never as *passed*.
