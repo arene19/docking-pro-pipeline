@@ -24,6 +24,7 @@ export function Layout() {
     connectionLost,
     clearConnectionLost,
     licenseStatus,
+    deployNotices,
   } = useAppState();
   const showLicenseNotice =
     !!licenseStatus?.message && licenseStatus.severity !== "ok";
@@ -301,6 +302,18 @@ export function Layout() {
             {licenseStatus.message}
           </div>
         )}
+        {deployNotices.map((notice) => (
+          <div
+            key={notice.code}
+            className={`license-banner license-${notice.severity}`}
+            role={notice.severity === "error" ? "alert" : "status"}
+            data-testid="deploy-notice"
+            data-code={notice.code}
+          >
+            <strong>Deployment problem: </strong>
+            {notice.message}
+          </div>
+        ))}
         <MissingSavedStationNotice />
         {connectionLost && (
           <div className="warn-banner" role="alert" style={{ marginBottom: "0.75rem" }}>

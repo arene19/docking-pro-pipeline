@@ -352,6 +352,17 @@ export type ClientConfig = {
   rbac_active?: boolean;
   /** Plain-language license state; the Layout shows `message` as a banner. */
   license?: LicenseStatus;
+  /** Config problems that no longer stop the boot; the Layout banners each one. */
+  deploy_notices?: DeployNotice[];
+};
+
+/** Mirrors `deploy_notices()` in src/docking_pro/shared/deploy_notices.py. */
+export type DeployNotice = {
+  /** Stable identifier, e.g. "webhook_secret_missing". */
+  code: string;
+  severity: "error" | "warning";
+  /** What is off and how to fix it, in a lab owner's words. */
+  message: string;
 };
 
 /** Mirrors `license_status()` in src/docking_pro/licensing/license_manager.py. */
