@@ -228,3 +228,103 @@ def test_backfill_route_reports_what_it_indexed(pro_client, tmp_path):
 def test_an_unknown_project_is_404(pro_client):
     client, _ = pro_client
     assert client.get("/stations/NoSuchStation/compounds").status_code == 404
+
+
+def _write_pipeline_run(tmp_path, station_id, run_id, target, rows):
+    """A run folder in the shape the pipeline leaves it: results CSV with no SMILES
+    column, SMILES only in ``config_snapshot.yaml`` (the shape PR 346 taught the
+    backfill to read). Nothing here touches the registry, exactly as a real run does
+    not."""
+    import csv as csv_module
+    import json
+
+    import yaml
+
+    run_dir = tmp_path / "workspaces" / station_id / "runs" / run_id
+    poses = run_dir / "docked_poses" / target
+    poses.mkdir(parents=True, exist_ok=True)
+    (run_dir / "manifest.json").write_text(
+        json.dumps({"run_id": run_id, "status": "completed"}), encoding="utf-8"
+    )
+    with (poses / f"{target}_screening_results.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv_module.DictWriter(
+            handle, fieldnames=["ligand_name", "target_name", "best_affinity", "success"]
+        )
+        writer.writeheader()
+        for name, score in rows.items():
+            writer.writerow(
+                {"ligand_name": name, "target_name": target, "best_affinity": score, "success": "True"}
+            )
+    (run_dir / "config_snapshot.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "project_name": "demo",
+                "ligands": {name: {"active": True, "smiles": smiles} for name, smiles in SMILES_BY_NAME.items() if name in rows},
+            }
+        ),
+        encoding="utf-8",
+    )
+    return run_dir
+
+
+SMILES_BY_NAME = {"ASP-001": ASPIRIN, "CAF-001": CAFFEINE}
+
+
+def test_academic_recognises_a_compound_it_actually_docked(academic_client, tmp_path):
+    """The Academic beta pack: dock a compound, upload it again, be told.
+
+    The tier table ticks "already docked here" for every tier and
+    ``/compounds/meta`` reports ``seen_before_enabled: True``, but on a pure
+    Academic install the answer was always no, for every compound, forever: the
+    registry is written by the catch-up, the catch-up was gated on
+    ``Feature.COMPOUND_REGISTRY``, and nothing else on Academic ever wrote a
+    registry entry (tier test 6.04, tier-fix review 2026-12-31).
+
+    The other Academic test in this file seeds an observation through
+    ``record_observation`` first, so it measured the reading half of the feature
+    while the writing half was unreachable on that tier. This one writes a run and
+    nothing else, which is all an Academic lab can do.
+    """
+    client, station_id = academic_client
+    _write_pipeline_run(tmp_path, station_id, "run-academic-1", "COX1", {"ASP-001": -8.4})
+
+    res = client.post(
+        f"/stations/{station_id}/compounds/seen-before",
+        json={"ligands": {"LIG1": ASPIRIN_SALT, "LIG2": CAFFEINE}},
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["known_count"] == 1, (
+        "Academic docked this compound and was told it had never seen it: "
+        f"{body}"
+    )
+    hit = next(entry for entry in body["checked"] if entry["known"])
+    assert hit["ligand_name"] == "LIG1"
+    assert hit["previous_best_score"] == pytest.approx(-8.4)
+
+    # The control: the compound it did NOT dock stays unknown, so the answer is
+    # the registry's and not a blanket yes.
+    unknown = next(entry for entry in body["checked"] if not entry["known"])
+    assert unknown["ligand_name"] == "LIG2"
+
+
+def test_the_catch_up_on_academic_buys_no_paid_route(academic_client, tmp_path):
+    """The registry file is now written on Academic; the paid views stay shut."""
+    client, station_id = academic_client
+    _write_pipeline_run(tmp_path, station_id, "run-academic-2", "COX1", {"ASP-001": -8.4})
+    client.post(
+        f"/stations/{station_id}/compounds/seen-before", json={"smiles": ASPIRIN}
+    )
+
+    assert client.get(f"/stations/{station_id}/compounds").status_code == 403
+    assert client.post(f"/stations/{station_id}/compounds/backfill").status_code == 403
+    assert client.get(f"/stations/{station_id}/compounds/export/csv").status_code == 403
+    assert client.get(f"/stations/{station_id}/compounds/export/xlsx").status_code == 403
+    from docking_pro.registry.identity import compound_identity
+
+    key = compound_identity(ASPIRIN, with_properties=False).inchikey
+    assert client.get(f"/stations/{station_id}/compounds/{key}").status_code == 403
+    assert client.get(f"/stations/{station_id}/compounds/{key}/decisions").status_code == 403
+    meta = client.get("/compounds/meta").json()
+    assert meta["cross_run_view_enabled"] is False
+    assert meta["seen_before_enabled"] is True
