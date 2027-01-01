@@ -934,6 +934,18 @@ def _run_pipeline_locked(
             skip_pains=bool(workflow_cfg.get("pre_dock_filter_pains", True)),
             max_sa_score=float(workflow_cfg.get("pre_dock_max_sa", 6.0)),
             skip_sa=not bool(workflow_cfg.get("pre_dock_filter_sa", True)),
+            # Owner decision, 2026-12-31: a reference ligand is not judged on
+            # PAINS or synthetic accessibility. It is a solved crystal pose of
+            # a known binder, so both gates ask a question that does not arise,
+            # and #341 showed what the old behaviour cost -- the professor's
+            # one trustworthy yardstick removed before anything was docked.
+            # The gate still refuses an unreadable SMILES, exempt or not, and
+            # #341's warning still reports that.
+            exempt={
+                name
+                for name in flat_ligands
+                if _is_reference_ligand(name, ligand_dict)
+            },
         )
         for message in pre_dock_skips:
             logger.warning("Pre-dock filter skipped ligand: %s", message)

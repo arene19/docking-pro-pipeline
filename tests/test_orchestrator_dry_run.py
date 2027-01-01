@@ -66,3 +66,57 @@ def test_dry_run_fails_without_ligands():
     result = validate_pipeline_config(config, download_missing_pdb=False)
     assert not result.ok
     assert any("ligand" in e.lower() for e in result.errors)
+
+
+# ---------------------------------------------------------------------------
+# The preview is a prediction about the run, so it must apply the run's rules
+# ---------------------------------------------------------------------------
+
+# Tetrodotoxin, SA 7.14 against the 6.0 default. Measured; the control below
+# asserts the gate really rejects it, so a scorer change cannot leave this
+# testing nothing.
+_SA_OVER_THRESHOLD = (
+    "OC[C@]12[C@@H](O)[C@H](O)[C@@]3(O)[C@@H](O)[C@H]4O[C@](O)(N=C(N)N4)"
+    "[C@@H]1[C@@H]3O2"
+)
+
+
+def _preview_messages(ligand_name: str) -> list[str]:
+    config = {
+        "ligands": {
+            "lig_one": {"smiles": "CCO", "active": True},
+            ligand_name: {"smiles": _SA_OVER_THRESHOLD, "active": True},
+        },
+        "receptors": {
+            "T1": {
+                "pdb_id": "6WV3",
+                "chain": "A",
+                "active": True,
+                "native_ligand_resname": "SWF",
+            }
+        },
+        "workflow": {},
+    }
+    return list(validate_pipeline_config(config, download_missing_pdb=False).messages)
+
+
+def test_the_preview_does_not_promise_to_skip_a_reference_ligand() -> None:
+    """"Pre-dock filter would skip N" is a promise about the run that follows.
+
+    Since the owner's decision of 2026-12-31 the run exempts reference ligands
+    from the PAINS and SA gates, so a preview that still counted them would
+    tell a professor their sanity check is about to be dropped and then dock it
+    anyway. A surface stating something untrue is the defect #336, #337 and
+    #341 each closed one route to; this is the same thing one layer up.
+    """
+    assert not [m for m in _preview_messages("probe_ref") if "would skip" in m], (
+        "the preview still counts an exempt reference ligand: "
+        + str(_preview_messages("probe_ref"))
+    )
+
+    # Control, same molecule: under a non-reference name the preview says it,
+    # so the assertion above is about the exemption and not about a preview
+    # that never mentions skipping at all.
+    plain = [m for m in _preview_messages("probe_hard") if "would skip" in m]
+    assert plain, f"precondition: the preview must count an ordinary skip: {plain}"
+    assert "1 parent ligand(s)" in plain[0], plain

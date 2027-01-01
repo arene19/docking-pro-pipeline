@@ -605,6 +605,7 @@ def validate_pipeline_config(
             from docking_pro.pipeline.ligand_prep import desalt_ligand_smiles_dict
 
             preview_ligands = desalt_ligand_smiles_dict(preview_ligands)
+        from docking_pro.pipeline.orchestrator import _is_reference_ligand
         from docking_pro.workflow.pre_dock_filter import filter_ligands_pre_dock
 
         before = len(preview_ligands)
@@ -613,6 +614,16 @@ def validate_pipeline_config(
             skip_pains=bool(workflow_cfg.get("pre_dock_filter_pains", True)),
             max_sa_score=float(workflow_cfg.get("pre_dock_max_sa", 6.0)),
             skip_sa=not bool(workflow_cfg.get("pre_dock_filter_sa", True)),
+            # The same exemption the run itself applies. This message is a
+            # PREDICTION about that run: without this it would promise to skip
+            # a reference ligand the run then docks, which is the shape of
+            # defect #336, #337 and #341 were all about -- a surface stating
+            # something that is not true.
+            exempt={
+                name
+                for name in preview_ligands
+                if _is_reference_ligand(name, ligand_dict)
+            },
         )
         if pre_dock_skips:
             result.messages.append(

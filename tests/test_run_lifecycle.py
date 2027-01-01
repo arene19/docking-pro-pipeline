@@ -67,7 +67,12 @@ def station(tmp_path, monkeypatch):
 
 
 def _seed_run_station(
-    station_id: str, tmp_path: Path, *, receptors: str, ligands: str | None = None
+    station_id: str,
+    tmp_path: Path,
+    *,
+    receptors: str,
+    ligands: str | None = None,
+    pains: bool = False,
 ) -> Path:
     """Write a config plus the receptor/ligand artifacts a run needs on disk.
 
@@ -102,7 +107,8 @@ def _seed_run_station(
     config_path = root / "config.yaml"
     config_path.write_text(
         "project_name: RunLifecycle\n"
-        "workflow:\n  physiological_protonation: false\n  pre_dock_filter_pains: false\n"
+        "workflow:\n  physiological_protonation: false\n"
+        f"  pre_dock_filter_pains: {'true' if pains else 'false'}\n"
         "docking_params:\n  exhaustiveness: 8\n  num_modes: 9\n  num_conformers: 5\n"
         f"{receptors}"
         f"{ligands_block}",
@@ -1262,7 +1268,13 @@ _HARD_TO_MAKE_SMILES = (
 )
 
 
-def _run_with_pre_dock_skip(station, *, skipped_name: str):
+def _run_with_pre_dock_skip(
+    station,
+    *,
+    skipped_name: str,
+    smiles: str = _HARD_TO_MAKE_SMILES,
+    pains: bool = False,
+):
     """Drive a run whose complex ligand the real pre-dock filter removes.
 
     ``skipped_name`` decides whether that ligand is a reference ligand, since
@@ -1280,8 +1292,9 @@ def _run_with_pre_dock_skip(station, *, skipped_name: str):
         ),
         ligands=(
             "ligands:\n  lig_one:\n    active: true\n    smiles: CCO\n"
-            f"  {skipped_name}:\n    active: true\n    smiles: {_HARD_TO_MAKE_SMILES}\n"
+            f"  {skipped_name}:\n    active: true\n    smiles: {smiles}\n"
         ),
+        pains=pains,
     )
     root = tmp_path / "workspaces" / station_id
     pose = root / "results" / "docked_poses" / "TargetA" / "lig_one_docked.pdbqt"
@@ -1334,20 +1347,27 @@ def test_a_reference_ligand_skipped_before_docking_says_so(station) -> None:
     from docking_pro.export.report_export import build_run_caveats, run_caveats_lines
     from docking_pro.pipeline import rmsd_verdict as rv
 
-    warnings, summary = _run_with_pre_dock_skip(station, skipped_name="lig_two_ref")
+    # An unreadable SMILES is the one route left: since the owner's decision of
+    # 2026-12-31 a reference ligand is exempt from the PAINS and SA gates, but
+    # nothing can dock a molecule RDKit cannot parse, so that skip still
+    # happens and still has to be said out loud.
+    warnings, summary = _run_with_pre_dock_skip(
+        station, skipped_name="lig_two_ref", smiles="not-a-smiles"
+    )
 
     # Precondition: the filter really removed it. Without this the test would
     # pass quietly on a run where the gate never fired -- and the seeded empty
     # .sdf makes ligand prep warn about this name either way, so "a warning
-    # mentions it" is not evidence of anything.
-    assert "lig_two_ref: SA score 7.14 exceeds max 6.0" in summary, (
+    # mentions it" is not evidence of anything. This precondition earned itself:
+    # it is what caught the exemption changing this test's branch.
+    assert "lig_two_ref: invalid SMILES" in summary, (
         "the pre-dock filter did not skip it, so this asserts the wrong branch:\n" + summary
     )
 
     stated = [w for w in warnings if rv.RMSD_NOT_COMPUTED_PREFIX in w and "lig_two_ref" in w]
     assert stated, f"a skipped reference ligand left no warning on the manifest: {warnings}"
-    assert "SA score 7.14" in stated[0] and "6.0" in stated[0], (
-        "the filter's own numbers must reach the reader, not a reworded summary: "
+    assert "invalid SMILES" in stated[0], (
+        "the filter's own reason must reach the reader, not a reworded summary: "
         + stated[0]
     )
 
@@ -1382,3 +1402,63 @@ def test_an_ordinary_skipped_ligand_does_not_warn(station) -> None:
         "the pre-dock filter's own [SKIP] line is still expected:\n" + summary
     )
     assert rv.PRE_DOCK_SKIP_REFERENCE_NOTE not in summary, summary
+
+
+def test_a_reference_ligand_is_not_judged_on_synthetic_accessibility(station) -> None:
+    """Owner decision, 2026-12-31: exempt the reference ligand from both gates.
+
+    PAINS and SA both ask "is this a sensible molecule to pursue". For the
+    reference ligand the question does not arise -- it exists as a solved
+    crystal structure, nobody is going to synthesise it, and it is already a
+    known binder of this very receptor. #341 made the old behaviour audible;
+    this makes it stop happening. The held-out set's 3SU3_ref, at SA 6.34
+    against 6.0, is the case that prompted it.
+    """
+    from docking_pro.pipeline import rmsd_verdict as rv
+
+    exempt, exempt_summary = _run_with_pre_dock_skip(station, skipped_name="lig_two_ref")
+
+    assert "lig_two_ref" not in exempt_summary.split("PRE-DOCK FILTER")[-1], (
+        "the reference ligand is still being filtered out:\n" + exempt_summary
+    )
+    assert not [w for w in exempt if rv.RMSD_NOT_COMPUTED_PREFIX in w and "lig_two_ref" in w], (
+        "a ligand that was never skipped must not be reported as skipped: " + str(exempt)
+    )
+
+    # Control, same molecule: under a name that is not a reference it is still
+    # skipped, so this isolates the exemption and not the SA score.
+    plain, plain_summary = _run_with_pre_dock_skip(station, skipped_name="lig_two_hard")
+    assert "lig_two_hard: SA score 7.14 exceeds max 6.0" in plain_summary, plain_summary
+    assert plain_summary != exempt_summary
+
+
+# Catechol, flagged by RDKit's PAINS catalog as catechol_A(92) and not in
+# PAINS_BYPASS_LIGAND_IDS, so it exercises the gate and not the bypass list.
+_PAINS_FLAGGED_SMILES = "Oc1ccccc1O"
+
+
+def test_a_reference_ligand_is_not_judged_on_pains_either(station) -> None:
+    """The `_ref` name has to carry the PAINS exemption through the run.
+
+    The unit test proves the filter honours `exempt`; this proves the product
+    actually puts a reference ligand in it for the PAINS gate too, which is
+    the thing a professor experiences. Owner decision, 2026-12-31.
+    """
+    from docking_pro.pipeline import rmsd_verdict as rv
+
+    exempt, exempt_summary = _run_with_pre_dock_skip(
+        station, skipped_name="lig_two_ref", smiles=_PAINS_FLAGGED_SMILES, pains=True
+    )
+    assert "lig_two_ref" not in exempt_summary.split("PRE-DOCK FILTER")[-1], (
+        "a PAINS-flagged reference ligand is still being filtered out:\n" + exempt_summary
+    )
+    assert not [w for w in exempt if rv.RMSD_NOT_COMPUTED_PREFIX in w and "lig_two_ref" in w], (
+        "a ligand that was never skipped must not be reported as skipped: " + str(exempt)
+    )
+
+    # Control, same molecule without the _ref name: still rejected, with its
+    # own alert quoted, so #341's behaviour for everyone else is unchanged.
+    _, plain_summary = _run_with_pre_dock_skip(
+        station, skipped_name="lig_two_hard", smiles=_PAINS_FLAGGED_SMILES, pains=True
+    )
+    assert "lig_two_hard: PAINS alert — catechol_A(92)" in plain_summary, plain_summary
