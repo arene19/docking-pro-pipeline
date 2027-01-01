@@ -1,0 +1,8 @@
+before 2IWX: 9 modes -> 9x pose_parsed=True failures=['bond_angles']
+before 2XYS: 4 modes -> 4x pose_parsed=False failures=['pose_parsed']
+before 3GNW: 9 modes -> 9x pose_parsed=False failures=['pose_parsed']
+before 3SU3: 9 modes -> 9x pose_parsed=False failures=['pose_parsed']
+after  2IWX: 9 modes -> 9x pose_parsed=True failures=[]
+after  2XYS: 4 modes -> 4x pose_parsed=True failures=[]
+after  3GNW: 9 modes -> 9x pose_parsed=True failures=[]
+after  3SU3: 9 modes -> 9x pose_parsed=False failures=['pose_parsed']
