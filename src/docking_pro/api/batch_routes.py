@@ -508,8 +508,11 @@ def register_batch_routes(router: APIRouter, *, auth_fn) -> None:
                 )
             _batch_workers[station_id] = worker
         try:
-            worker.launched = True
+            # Start first, then flag: while ``launched`` is False ``running``
+            # is True, so a status/cancel poll in between cannot see a dead
+            # thread and de-register a live batch.
             thread.start()
+            worker.launched = True
         except BaseException:
             with _workers_lock:
                 if _batch_workers.get(station_id) is worker:

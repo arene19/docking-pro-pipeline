@@ -1051,6 +1051,11 @@ def first_run_licence_notice() -> dict[str, str] | None:
         return None
     effective = _DISPLAY.get(str(status["effective_tier"]), str(status["effective_tier"]))
     code = str(status["reason_code"])
+    if code == "missing" and str(status.get("requested_tier") or "").lower() == "academic":
+        # An install that asks for Academic and holds no key is simply Academic:
+        # nothing is wrong, so no red banner (owner decision, KNOWN-PROBLEMS #172).
+        # A key that was refused, or Pro/Enterprise requested with no key, still warns.
+        return None
     if code == "missing":
         why = "No license key is installed."
     else:

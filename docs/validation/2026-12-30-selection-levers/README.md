@@ -4,10 +4,10 @@
 accuracy. Neither is adopted and no shipped default changes.**
 
 On the 36-complex *tuning* subset of `casf2013_pose_v1`, measured under
-`rdMolAlign.CalcRMS` on **three docking arms**, consensus rescoring nets
+`rdMolAlign.CalcRMS` on **three docking arms** (repeat is pose-for-pose identical to baseline, so two are independent), consensus rescoring nets
 **0, 0 and −2** complexes against the shipped policy, pose-validity filtering
 nets **0, 0 and 0** and never moves a single complex, and Vinardo rescoring on
-its own is **−2, −2 and −2**. **Neither lever gains a complex on any arm.** The
+its own is **−2, −2 and −2**. **Neither lever raises the top-1 count on any arm: what consensus recovers (1H23, on baseline and repeat) it gives back elsewhere.** The
 selection headroom they were meant to capture is real and is larger than it was
 thought to be — the oracle ceiling sits **eight to twelve complexes** above the
 shipped policy — but neither of these selectors reaches any of it.
@@ -271,7 +271,7 @@ one. It is not a statement about the published 19-complex figure, which has not
 been re-run across seeds here, and it is not a reason to revisit any release
 floor. What it does mean for this page is that a lever's net had to be read on
 more than one seed before it meant anything — and read that way, neither lever
-ever gains.
+ever raises the top-1 count.
 
 ## Results
 

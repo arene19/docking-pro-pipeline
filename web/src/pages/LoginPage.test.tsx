@@ -7,6 +7,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { LoginPage } from "./LoginPage";
 import type { LicenseStatus } from "../api";
+import { setSignOutNotice } from "../signOutNotice";
 
 let licenseStatus: LicenseStatus | null = null;
 
@@ -59,5 +60,17 @@ describe("LoginPage licence notice", () => {
       expect(screen.queryByTestId("login-license-notice")).toBeNull();
       unmount();
     }
+  });
+});
+
+describe("LoginPage sign-out notice", () => {
+  it("shows a notice left by sign-out once, then not again (KNOWN-PROBLEMS #15)", () => {
+    licenseStatus = null;
+    setSignOutNotice("Signed out, but the saved login could not be removed: denied");
+    const first = render(<LoginPage />);
+    expect(screen.getByTestId("login-signout-notice")).toHaveTextContent("could not be removed: denied");
+    first.unmount();
+    render(<LoginPage />);
+    expect(screen.queryByTestId("login-signout-notice")).toBeNull();
   });
 });

@@ -1460,7 +1460,11 @@ export const api = {
     const q = new URLSearchParams();
     if (stationId) q.set("station_id", stationId);
     q.set("limit", String(limit));
-    return request<{ history: Record<string, unknown>[]; runs_dir_found?: boolean }>(
+    return request<{
+      history: Record<string, unknown>[];
+      runs_dir_found?: boolean;
+      runs_missing_audit_log?: { run_id: string; station_id: string }[];
+    }>(
       `/admin/runs/history?${q}`,
     );
   },
