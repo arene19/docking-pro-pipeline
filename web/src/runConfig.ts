@@ -87,6 +87,20 @@ export const SCORE_SCALE_MESSAGE =
   "Vinardo and Vina scores are not on the same scale and must never be averaged or " +
   "mixed in one ranking table. Consensus aggregates ranks, not scores.";
 
+/**
+ * Same sentence the dry run and the orchestrator return for any covalent run.
+ * Covalent docking is refused on every tier in this build: its tethered protocol
+ * needs an engine that can search a flexible residue with no ligand, and the
+ * shipped AutoDock Vina refuses that search. See
+ * docs/reviews/COVALENT-VINA-PROTOCOL-2027-01-01.md.
+ */
+export const COVALENT_UNAVAILABLE_MESSAGE =
+  "Covalent docking is not available in this build. Its tethered protocol needs a " +
+  "docking engine that can search a flexible residue with no ligand (AutoDock-GPU), " +
+  "and this edition ships AutoDock Vina, which refuses that search, so a covalent " +
+  "run cannot reach a pose. Standard (non-covalent) docking still runs, but it does " +
+  "not model the covalent bond.";
+
 /** Same sentence the dry run returns when Vinardo is combined with covalent docking. */
 export const VINARDO_COVALENT_MESSAGE =
   "Vinardo scoring is not supported for covalent docking — its weights were fitted on " +
@@ -244,7 +258,7 @@ export const GNINA_COVALENT_MESSAGE =
 export function dockingModeHelp(scoringEngine: ScoringEngine): string {
   const engine =
     scoringEngine === "gnina" ? "GNINA" : scoringEngine === "vinardo" ? "Vinardo" : "Vina";
-  return `Standard: non-covalent ${engine} docking. Covalent (TCI): tethered Meeko prep for irreversible inhibitors — specify reactive residue and warhead per target/ligand.`;
+  return `Standard: non-covalent ${engine} docking. Covalent (TCI) is not available in this build — the shipped engine cannot search the tethered conjugate, so a covalent run is refused.`;
 }
 
 /**

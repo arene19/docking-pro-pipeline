@@ -18,7 +18,10 @@ TIER_COMPARISON_ROWS: list[tuple[str, str, str, str, Feature | None]] = [
     ("Vina docking", "✓", "✓", "✓", None),
     ("GNINA rescoring (GPU edition)", "—", "✓", "✓", Feature.GNINA),
     ("P2Rank pockets", "—", "✓", "✓", Feature.P2RANK),
-    ("Covalent docking", "—", "✓", "✓", Feature.COVALENT_DOCKING),
+    # Not in this build on any tier: the tethered protocol needs an engine this
+    # image does not ship (COVALENT_UNAVAILABLE_MESSAGE). The row stays so the
+    # capability is still documented and can come back.
+    ("Covalent docking", "—", "—", "—", Feature.COVALENT_DOCKING),
     ("Ensemble docking", "—", "✓", "✓", Feature.ENSEMBLE_DOCKING),
     ("Tautomer enumeration", "—", "✓", "✓", Feature.TAUTOMER_ENUM),
     ("Stereoisomer enumeration", "—", "✓", "✓", Feature.STEREOISOMER_ENUM),

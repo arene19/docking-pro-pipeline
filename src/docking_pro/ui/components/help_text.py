@@ -106,11 +106,12 @@ HELP = {
     "enable_flexible": "When off, all receptors dock rigidly this run (faster; enables map reuse).",
     "docking_mode": (
         "Standard: non-covalent docking with the selected scoring engine. GNINA plus standard runs "
-        "GNINA, not Vina. Covalent (TCI): tethered Meeko prep for irreversible inhibitors — specify "
-        "reactive residue and warhead per target/ligand."
+        "GNINA, not Vina. Covalent (TCI) is not available in this build — the shipped engine "
+        "cannot search the tethered conjugate, so a covalent run is refused."
     ),
     "covalent_residue": (
-        "Reactive site on the receptor for covalent docking, as chain:resnum (e.g. A:797 for EGFR Cys797)."
+        "Reactive site on the receptor for covalent docking, as chain:resnum (e.g. A:797 for EGFR Cys797). "
+        "Saved for later: covalent runs are refused in this build."
     ),
     "warhead": (
         "Reactive warhead on the ligand for covalent (TCI) docking only — e.g. acrylamide for "
