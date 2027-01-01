@@ -39,6 +39,8 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 | #298 (owner approved both exact sentences, 2027-01-01) | Selection-levers README: "three docking arms" now says repeat is identical to baseline;  "Neither lever gains a complex on any arm" (and its echo "neither lever ever gains") reworded to "raises the top-1 count". | text pin test |
 | #155 (owner approved the exact sentence, 2027-01-01) | levers-tuning README says the RMSDs in the two JSON files are unlabelled superseded values that must not be quoted. JSON files untouched. | text pin test |
 | #305 (owner approved the exact clause, 2027-01-01) | By now the held-out figure is published (58.6 %, 34/58, in VALIDATION.md). The tuning-half spread numbers in VALIDATION.md now say they are not the product's accuracy. I did not re-audit the other #305 items (50.0 % headline, evaluated-count, #308) against today's text. | text pin test |
+| #87 CDN redirect (owner said GitHub hosts only, 2027-01-01) | A manifest-named `github.com` may redirect once to `*.githubusercontent.com` over HTTPS; everything else is still refused; payload still checked against the signed SHA-256. | pytest, red without |
+| #74 F2 (owner said keep) | Names under 3 characters stay unhidden in bug-report bundles. No change. | decision |
 | #292 | Report preview/download returns only the names actually replaced, not every station folder | pytest |
 
 ## Not fixed
@@ -51,12 +53,12 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 ## Needs you (one line each, with my recommendation)
 1. ~~#3~~ answered; done (see above).
 2. ~~#23(b)~~ answered; done (see above).
-3. #74 F2 names under 3 characters are never hidden in bug reports. *Recommend:* leave as is (short names match inside ordinary words).
+3. ~~#74 F2~~ answered: keep.
 4. ~~#142~~ answered yes; done (see above).
 5. ~~#178~~ answered; done (see above).
 6. ~~#54~~ answered; done (see above).
 7. #172 Streamlit-only banner says "No verified license" on Academic. *Recommend:* leave; no professor sees it.
-8. #87 Update client refuses GitHub's CDN redirect. *Recommend:* allow only `github.com`/`githubusercontent.com` hosts over HTTPS, and only once a release exists.
+8. ~~#87~~ answered; done (see above).
 9. #306 Every pack ships VALIDATION.md (accuracy figures). *Recommend:* yes, because shipped pages point to it.
 10. #116 No release is published, so "Check for updates" says HTTP 404. Yours alone.
 

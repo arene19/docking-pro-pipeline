@@ -30,7 +30,10 @@ after**, and only a payload the manifest itself named may be fetched at all:
   and HTTP redirects are followed only while they stay inside it. Otherwise one
   redirect at the CDN would be enough to hand an install somebody else's bytes,
   and the hash check alone would not help: a manifest's own hash of its own
-  file says nothing about where the file came from.
+  file says nothing about where the file came from. One hop is added by owner
+  decision: a named ``github.com`` host may redirect to GitHub's own download
+  hosts (``*.githubusercontent.com``) over HTTPS, because that is how GitHub
+  serves every release asset.
 * **A code payload is gated on the base hash.** ``payloads.code.base_sha256``
   must equal this install's recorded base hash (``/opt/arene/base.sha256``).
   A code update carries the app layer only, so landing one on a base it was
@@ -350,6 +353,10 @@ def decide(
 # ------------------------------------------------------------------ fetching
 
 
+def _is_github_host(host: str) -> bool:
+    return host == "github.com" or host == "githubusercontent.com" or host.endswith(".githubusercontent.com")
+
+
 class _RedirectWithinHosts(urllib.request.HTTPRedirectHandler):
     """Follow redirects, but never off the hosts the manifest named.
 
@@ -366,7 +373,18 @@ class _RedirectWithinHosts(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
         target = https_url(newurl)
         host = (urllib.parse.urlsplit(target).hostname or "").lower() if target else ""
-        if not target or host not in self.allowed:
+        source = (urllib.parse.urlsplit(str(req.full_url)).hostname or "").lower() if req else ""
+        # GitHub answers a release-download URL with a redirect to its own download
+        # hosts. That one hop, GitHub to GitHub over HTTPS, is allowed when the
+        # manifest named the GitHub host it started from; the payload is still
+        # checked against the signed SHA-256 (owner decision, KNOWN-PROBLEMS #87).
+        github_hop = (
+            bool(target)
+            and source in self.allowed
+            and _is_github_host(source)
+            and _is_github_host(host)
+        )
+        if not target or (host not in self.allowed and not github_hop):
             raise UpdateRefused(
                 f"the download was redirected to {str(newurl)[:120]!r}, which the manifest "
                 "does not name over HTTPS"

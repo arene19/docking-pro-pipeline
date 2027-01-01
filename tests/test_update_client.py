@@ -498,6 +498,38 @@ def test_a_redirect_off_the_named_hosts_is_refused() -> None:
         handler.redirect_request(None, None, 302, "Found", headers, f"http://{HOST}/code.areneupdate")
 
 
+def _redirect(handler, from_url: str, to_url: str):
+    import urllib.request
+
+    req = urllib.request.Request(from_url)
+    return handler.redirect_request(req, None, 302, "Found", {}, to_url)
+
+
+def test_github_may_redirect_to_its_own_download_hosts_over_https() -> None:
+    """KNOWN-PROBLEMS #87 (owner: yes, GitHub hosts only, 2027-01-01)."""
+    handler = client._RedirectWithinHosts({"github.com"})
+    out = _redirect(
+        handler,
+        "https://github.com/x/y/releases/download/v1/code.areneupdate",
+        "https://objects.githubusercontent.com/abc/code.areneupdate",
+    )
+    assert out is not None and out.full_url.startswith("https://objects.githubusercontent.com/")
+
+
+def test_only_the_github_to_github_hop_is_new() -> None:
+    bad = "does not name"
+    github = client._RedirectWithinHosts({"github.com"})
+    with pytest.raises(client.UpdateRefused, match=bad):
+        _redirect(github, "https://github.com/x/code", "https://evil.example.net/code")
+    with pytest.raises(client.UpdateRefused, match=bad):
+        _redirect(github, "https://github.com/x/code", "http://objects.githubusercontent.com/code")
+    with pytest.raises(client.UpdateRefused, match=bad):
+        _redirect(github, "https://github.com/x/code", "https://githubusercontent.com.evil.net/code")
+    other = client._RedirectWithinHosts({"updates.example.org"})
+    with pytest.raises(client.UpdateRefused, match=bad):
+        _redirect(other, "https://updates.example.org/code", "https://objects.githubusercontent.com/code")
+
+
 # --------------------------------------------------------------- the file
 
 
