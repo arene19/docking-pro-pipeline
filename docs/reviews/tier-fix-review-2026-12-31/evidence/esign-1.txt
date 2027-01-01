@@ -1,0 +1,6 @@
+[red] POST /admin/audit/esign (right PIN) -> 400 | {"detail": "DOCKING_PRO_ESIGN_REAUTH_SECRET must be set for electronic signatures in production deployments. Generate a PIN with `openssl rand -hex 16`, add it to `.env`, restart."}
+[red] POST /admin/audit/esign (wrong PIN) -> 400 | {"detail": "DOCKING_PRO_ESIGN_REAUTH_SECRET must be set for electronic signatures in production deployments. Generate a PIN with `openssl rand -hex 16`, add it to `.env`, restart."}
+[red] POST /admin/audit/esign (empty PIN) -> 400 | {"detail": "DOCKING_PRO_ESIGN_REAUTH_SECRET must be set for electronic signatures in production deployments. Generate a PIN with `openssl rand -hex 16`, add it to `.env`, restart."}
+[green] POST /admin/audit/esign (right PIN) -> 200 | {"record": {"signer_user_id": "api", "signer_display_name": "api", "meaning": "reviewed", "signed_at": "2027-01-01T10:52:34.903124+00:00", "artifact_sha256": "01c6bf20363d8c849d4f4ef6473811a0b3917c575fbb27a6801e1011478b4ff9", "artifact_kind
+[green] POST /admin/audit/esign (wrong PIN) -> 400 | {"detail": "E-sign re-authentication failed (invalid PIN)."}
+[green] POST /admin/audit/esign (empty PIN) -> 400 | {"detail": "E-sign re-authentication PIN is required (set via Admin or pass password_or_reauth_token; matches DOCKING_PRO_ESIGN_REAUTH_SECRET)."}

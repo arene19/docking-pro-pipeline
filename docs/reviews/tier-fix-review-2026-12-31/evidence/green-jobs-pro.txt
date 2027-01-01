@@ -1,0 +1,11 @@
+[A_green] station rev-pro-green target VKORC1_Human; pocket detect (fpocket) -> HTTP 200; 5 pocket(s); 
+[A_green] dry-run HTTP 200: ok=True ""
+RESULT A_green | station=rev-pro-green job=cfa697ce-b0f7-457b-b67e-6e5a39ee0dc9 | completed | 58s | rows=2 | warfarin_S=-10.932; aspirin=-6.812 | err=""
+[B_green] station rev-pro-green target VKORC1_Human; pocket detect (fpocket) -> HTTP 200; 5 pocket(s); 
+[B_green] dry-run HTTP 200: ok=True ""
+RESULT B_green | station=rev-pro-green job=fd3a3ea2-ba36-4459-896e-1938fca6e661 | completed | 43s | rows=2 | warfarin_S=-10.932; aspirin=-6.812 | err=""
+[COV_green] station rev-cov-green target VKORC1_Human; pocket detect (fpocket) -> HTTP 200; 5 pocket(s); 
+[COV_green] covalent residue PATCH HTTP 200 
+[COV_green] ligand/warhead PUT config HTTP 200 
+[COV_green] dry-run HTTP 200: ok=True ""
+RESULT COV_green | station=rev-cov-green job=7b6400c5-0605-4ea1-8ac3-29b77b382fcc | completed | 24s | rows=1 | acrylamide_probe=inf | err=""

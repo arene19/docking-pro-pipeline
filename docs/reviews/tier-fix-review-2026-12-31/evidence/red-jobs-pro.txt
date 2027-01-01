@@ -1,0 +1,11 @@
+[A_red] station rev-pro-red target VKORC1_Human; pocket detect (fpocket) -> HTTP 200; 5 pocket(s); 
+[A_red] dry-run HTTP 200: ok=True ""
+RESULT A_red | station=rev-pro-red job=b516251a-22f0-4246-b9da-035e2edef8bc | completed | 63s | rows=2 | warfarin_S=-10.932; aspirin=-6.812 | err=""
+[B_red] station rev-pro-red target VKORC1_Human; pocket detect (fpocket) -> HTTP 200; 5 pocket(s); 
+[B_red] dry-run HTTP 200: ok=True ""
+RESULT B_red | station=rev-pro-red job=fcf0cb98-25bd-4b55-a1c6-01f4dcf54d61 | completed | 43s | rows=2 | warfarin_S=-10.932; aspirin=-6.812 | err=""
+[COV_red] station rev-cov-red target VKORC1_Human; pocket detect (fpocket) -> HTTP 200; 5 pocket(s); 
+[COV_red] covalent residue PATCH HTTP 200 
+[COV_red] ligand/warhead PUT config HTTP 200 
+[COV_red] dry-run HTTP 200: ok=False ["Ligand acrylamide_probe: warhead is (none). Choose a warhead for covalent docking."]
+RESULT COV_red | DRY-RUN-REFUSED | 3s | - | - | {"ok": false, "messages": ["1 active ligand(s) detected.", "1 active receptor(s) detected.", "VKORC1_Human: grid center=(-9.678500175476074, 26.598499298095703, 56.45949935913086), size=(19.527000427246094, 17.295000076293945, 20.320999145507812)", "VKORC1_Human: covalent site A:277 (CYS) validated.

@@ -1,0 +1,12 @@
+######## GREEN Academic, station rev-acad-green (one completed run: warfarin_S, aspirin)
+== green-acad http://127.0.0.1:8203 station=rev-acad-green
+station ligand records: 3
+GET /compounds -> 403 total=None registry_present=None sample=[]
+seen-before [station] warfarin_S               -> 200 known=False runs=None | {"input_smiles": "CC(=O)C[C@@H](c1ccccc1)C2=C(c3ccccc3OC2=O)O", "known": false, "inchikey": "PJVWKTKQMONHTI-HNNXBMFYSA-N", "skeleton": "PJVWKTKQMONHTI
+seen-before [station] aspirin                  -> 200 known=False runs=None | {"input_smiles": "CC(=O)OC1=CC=CC=C1C(=O)O", "known": false, "inchikey": "BSYNRYMUTXBXSQ-UHFFFAOYSA-N", "skeleton": "BSYNRYMUTXBXSQ", "reason": null, 
+seen-before [station] ibuprofen                -> 200 known=False runs=None | {"input_smiles": "CC(C)Cc1ccc(C(C)C(=O)O)cc1", "known": false, "inchikey": "HEFNNWSXXWATRW-UHFFFAOYSA-N", "skeleton": "HEFNNWSXXWATRW", "reason": null
+seen-before [undocked] caffeine                -> 200 known=False runs=None | {"input_smiles": "Cn1cnc2c1c(=O)n(C)c(=O)n2C", "known": false, "inchikey": "RYYVLZVUVIJVGH-UHFFFAOYSA-N", "skeleton": "RYYVLZVUVIJVGH", "reason": null
+seen-before [bad] not_smiles                   -> 200 known=False runs=None | {"input_smiles": "not_smiles", "known": false, "inchikey": null, "skeleton": null, "reason": "RDKit could not parse SMILES: 'not_smiles'"}
+seen-before [bad] empty                        -> 400 {"detail": "No ligands to check"}
+POST /compounds/backfill -> 403 {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docked here' check at ligand upload stays available on every tier."}
+GET /compounds/export/csv -> 403 first lines: {"detail":"The cross-run compound registry requires Arene Docking Pro. The 'already docked here' check at ligand upload stays available on every tier."}

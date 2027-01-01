@@ -1,0 +1,10 @@
+######## 6.08 red: Enterprise data, Pro key
+HTTP 200 tier=pro state=valid severity=ok effective_tier=pro licensed_tier=pro production=True provenance=vendor
+calls: 38  non-403: 2
+ADMIN_CAPS               | GET    /admin/capabilities                                                    -> 200 | {"tier":"pro","sso_enabled":false,"rbac_active":false,"caller":{"email":null,"role":nu
+RUN_HISTORY(admin)       | GET    /admin/runs/history                                                    -> 200 | {"history":[],"runs_dir_found":true}
+######## 6.08 green: Enterprise data, Pro key
+HTTP 200 tier=pro state=valid severity=ok effective_tier=pro licensed_tier=pro production=True provenance=vendor
+calls: 38  non-403: 2
+ADMIN_CAPS               | GET    /admin/capabilities                                                    -> 200 | {"tier":"pro","sso_enabled":false,"rbac_active":false,"caller":{"email":null,"role":nu
+RUN_HISTORY(admin)       | GET    /admin/runs/history                                                    -> 200 | {"history":[],"runs_dir_found":true}

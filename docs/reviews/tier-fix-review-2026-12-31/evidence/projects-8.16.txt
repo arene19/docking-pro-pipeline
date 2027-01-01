@@ -1,0 +1,4 @@
+[red] BEFORE IQ/OQ GET /stations: incomplete= [] unreadable= [] n_stations= 1
+[red] AFTER IQ/OQ GET /stations: incomplete= [{"id": "_compliance"}] unreadable= [] n_stations= 2
+[green] BEFORE IQ/OQ GET /stations: incomplete= [] unreadable= [] n_stations= 1
+[green] AFTER IQ/OQ GET /stations: incomplete= [] unreadable= [] n_stations= 2

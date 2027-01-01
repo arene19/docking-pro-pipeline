@@ -1,0 +1,16 @@
+### RED pro cc
+HTTP 200 tier=pro state=valid severity=ok effective_tier=pro licensed_tier=pro production=True provenance=vendor
+message: 
+health: 200 {"status": "ok", "app": "arene-docking", "install_id": "86615a6e-43ce-4816-8e91-d428d362f55e", "ui_bundle": "index-D9omdUzx.js"}
+
+### RED pro oaprobe
+== red-pro http://127.0.0.1:8301
+GET /openapi.json (X-API-Key sent) -> 500 188 bytes
+GET /openapi.json (X-API-Key not sent) -> 500 188 bytes
+GET /docs -> 200 1016 bytes
+GET /redoc -> 200 898 bytes
+GET /app -> 200 484 bytes b'<!doctype html>'
+GET /app/ -> 200 484 bytes b'<!doctype html>'
+GET /app/results -> 200 484 bytes b'<!doctype html>'
+GET /app/compounds -> 200 484 bytes b'<!doctype html>'
+GET /app/no-such-page -> 200 484 bytes b'<!doctype html>'
