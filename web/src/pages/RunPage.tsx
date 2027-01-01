@@ -12,6 +12,7 @@ import { RunNotesPanel } from "../components/RunNotesPanel";
 import {
   activeLigandNames,
   activeReceptorNames,
+  COVALENT_UNAVAILABLE_MESSAGE,
   dockingFormToParams,
   dockingModeHelp,
   formsForRun,
@@ -229,6 +230,9 @@ export function RunPage() {
   const gninaBlocked = gninaUnavailable && runForms.docking.scoring_engine === "gnina";
   const gninaCovalent =
     runForms.docking.scoring_engine === "gnina" && runForms.docking.docking_mode === "covalent";
+  // Covalent docking is refused on every tier in this build, whatever engine is
+  // chosen: the shipped Vina cannot search the tethered conjugate at all.
+  const covalentSelected = runForms.docking.docking_mode === "covalent";
   // Vinardo is Pro+ and CPU-only-friendly; consensus needs two engines, so it
   // is refused for covalent runs for the same reason Vinardo itself is.
   const consensusOn = runForms.docking.consensus_scoring;
@@ -345,6 +349,11 @@ export function RunPage() {
 
   /** The combinations the dry run refuses, refused here too rather than only shown. */
   function rejectUnsupportedScoring(): boolean {
+    if (covalentSelected) {
+      setError(COVALENT_UNAVAILABLE_MESSAGE);
+      setMsg(null);
+      return true;
+    }
     if (vinardoCovalent) {
       setError(VINARDO_COVALENT_MESSAGE);
       setMsg(null);
@@ -974,9 +983,14 @@ export function RunPage() {
               }
             >
               <option value="standard">Standard</option>
-              <option value="covalent">Covalent</option>
+              <option value="covalent">Covalent (not in this build)</option>
             </select>
           </label>
+          {covalentSelected && (
+            <p className="error" style={{ gridColumn: "1 / -1", margin: 0 }}>
+              {COVALENT_UNAVAILABLE_MESSAGE}
+            </p>
+          )}
           {gninaCovalent && (
             <p className="error" style={{ gridColumn: "1 / -1", margin: 0 }}>
               {GNINA_COVALENT_MESSAGE}

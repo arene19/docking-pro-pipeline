@@ -192,7 +192,7 @@ Full detail: **[docs/SCIENTIFIC_LIMITATIONS.md](docs/SCIENTIFIC_LIMITATIONS.md)*
 | Slurm / AWS | Require real infrastructure; `sbatch` may be absent in container |
 | Pre-built customer image | No source mount — use `docker load` + new image for updates, not `./refresh.sh` |
 | Pharmacophore H-bond filter | Requires PLIP data; optional post-dock enforcement in orchestrator |
-| Covalent (TCI) docking | Pro tier; Meeko tethered prep — GNINA not supported in covalent mode |
+| Covalent (TCI) docking | **Not available in this build.** The tethered protocol needs an engine that can search a flexible residue with no ligand (AutoDock-GPU); this edition ships AutoDock Vina, which refuses that search. Covalent runs are refused with the reason — see `docs/reviews/COVALENT-VINA-PROTOCOL-2027-01-01.md` |
 | Pose validity | Checks whether a pose is physically *possible*, not whether it is *right*; only the top-ranked pose of each row is checked; a blank verdict means unchecked, not valid |
 
 ---

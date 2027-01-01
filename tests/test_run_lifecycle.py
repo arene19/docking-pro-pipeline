@@ -20,6 +20,27 @@ from docking_pro.paths import clear_paths_cache, rel, set_active_station
 from docking_pro.pipeline import orchestrator as orch
 from docking_pro.pipeline.cancel import PipelineCancelledError
 from docking_pro.pipeline.protein_prep import ReceptorPrepResult
+
+#: Covalent runs are refused in this build (owner, 2027-01-01): the orchestrator
+#: raises ``covalent_unavailable_reason(docking_mode)`` before the covalent prep
+#: loop these four tests drive, so each now stops on that refusal rather than on
+#: its own assertion. They are kept rather than deleted because what they pin is
+#: real and has to come back with the feature: 06#5 (one failed conjugate must not
+#: skip the whole target) and tier test 2.09 (the reactive site is resolved against
+#: the PREPARED receptor, which PDBFixer renumbers 1..N). The resolution logic
+#: itself is still covered live, at unit level, by
+#: ``tests/test_covalent_residue_numbering.py``; what is unreachable here is only
+#: its path through the orchestrator. Strict on purpose: the day a protocol lands
+#: these pass, the suite goes red, and the marker comes off with the refusal.
+covalent_refused = pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "covalent runs are refused in this build -- the shipped engine cannot "
+        "search the tethered conjugate; see "
+        "docs/reviews/COVALENT-VINA-PROTOCOL-2027-01-01.md"
+    ),
+)
+
 from docking_pro.workflow import run_manager
 from docking_pro.workflow.run_manager import (
     begin_run_tracking,
@@ -463,6 +484,7 @@ def test_a_receptor_without_a_pdb_id_does_not_fail_the_other_targets(station) ->
 # ---------------------------------------------------------------------------
 
 
+@covalent_refused
 def test_one_failed_covalent_conjugate_does_not_abort_the_target(station) -> None:
     """06#5: the per-ligand prep had no try, so one failure skipped the whole target."""
     station_id, tmp_path = station
@@ -617,6 +639,7 @@ def _covalent_run(station_id, tmp_path, *, token: str, prepared: list[tuple[str,
     return calls, mock_vs, results
 
 
+@covalent_refused
 def test_the_covalent_site_is_resolved_against_the_prepared_receptor(station) -> None:
     """Tier test 2.09: preparation renumbers, so A:8 of the lab's structure is A:2 here."""
     station_id, tmp_path = station
@@ -632,6 +655,7 @@ def test_the_covalent_site_is_resolved_against_the_prepared_receptor(station) ->
     assert "TargetA" in results
 
 
+@covalent_refused
 def test_a_prepared_receptor_that_kept_the_numbering_changes_nothing(station) -> None:
     """Control: with no renumbering the lab's own token is what reaches the prep."""
     station_id, tmp_path = station
@@ -642,6 +666,7 @@ def test_a_prepared_receptor_that_kept_the_numbering_changes_nothing(station) ->
     assert mock_vs.call_args.kwargs["covalent_residue"] == "A:8"
 
 
+@covalent_refused
 def test_an_unidentifiable_site_drops_its_ligands_with_the_reason(station) -> None:
     """06#5 still holds for a bad site: the target carries on, the warning says why."""
     station_id, tmp_path = station
