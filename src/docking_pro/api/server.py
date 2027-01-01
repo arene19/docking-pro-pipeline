@@ -208,9 +208,12 @@ try:
                 "same precedence the batch routes and the UI already use."
             ),
         )
-        enable_flexible: bool = True
-        force_reprotonation: bool = False
-        report_current_only: bool = True
+        # None = the caller did not say, and workflow.run_enable_flexible /
+        # run_force_reprotonation / run_report_current_only decide (defaults
+        # True / False / True), exactly as enable_plip does. An explicit value wins.
+        enable_flexible: bool | None = None
+        force_reprotonation: bool | None = None
+        report_current_only: bool | None = None
         project_name: str = "API docking job"
         station_id: str | None = Field(
             default=None,
@@ -676,6 +679,13 @@ def _plip_request(explicit: bool | None, workflow: dict[str, Any]) -> bool:
     return bool(workflow.get("run_enable_plip", False))
 
 
+def _run_flag(explicit: bool | None, workflow: dict[str, Any], key: str, default: bool) -> bool:
+    """An explicit request value, else the workflow key, else the documented default."""
+    if explicit is not None:
+        return bool(explicit)
+    return bool(workflow.get(key, default))
+
+
 def _run_options_from_payload(payload: DockJobRequestModel) -> PipelineRunOptions:
     workflow = _merged_workflow(payload.workflow)
     requested = _plip_request(payload.enable_plip, workflow)
@@ -689,9 +699,11 @@ def _run_options_from_payload(payload: DockJobRequestModel) -> PipelineRunOption
         # The request itself, not the gate's answer: run_pipeline cannot
         # disclose a refused PLIP request it cannot see (see PipelineRunOptions).
         plip_requested=requested,
-        enable_flexible=payload.enable_flexible,
-        force_reprotonation=payload.force_reprotonation,
-        report_all=not payload.report_current_only,
+        enable_flexible=_run_flag(payload.enable_flexible, workflow, "run_enable_flexible", True),
+        force_reprotonation=_run_flag(
+            payload.force_reprotonation, workflow, "run_force_reprotonation", False
+        ),
+        report_all=not _run_flag(payload.report_current_only, workflow, "run_report_current_only", True),
         skip_pre_dock_filter=False,
     )
 
@@ -711,9 +723,13 @@ def _run_options_from_request_dict(request: dict[str, Any]) -> PipelineRunOption
     return PipelineRunOptions(
         enable_plip=enable_plip,
         plip_requested=requested,
-        enable_flexible=bool(request.get("enable_flexible", True)),
-        force_reprotonation=bool(request.get("force_reprotonation", False)),
-        report_all=not bool(request.get("report_current_only", True)),
+        enable_flexible=_run_flag(request.get("enable_flexible"), workflow, "run_enable_flexible", True),
+        force_reprotonation=_run_flag(
+            request.get("force_reprotonation"), workflow, "run_force_reprotonation", False
+        ),
+        report_all=not _run_flag(
+            request.get("report_current_only"), workflow, "run_report_current_only", True
+        ),
         skip_pre_dock_filter=False,
     )
 
@@ -1230,7 +1246,15 @@ def _validate_job_payload(payload: DockJobRequestModel, *, station_scope: bool) 
     with active_station_context(scoped_station):
         clear_paths_cache()
         try:
-            result = validate_pipeline_config(config, enable_flexible=payload.enable_flexible)
+            result = validate_pipeline_config(
+                config,
+                enable_flexible=_run_flag(
+                    payload.enable_flexible,
+                    _merged_workflow(payload.workflow),
+                    "run_enable_flexible",
+                    True,
+                ),
+            )
         finally:
             clear_paths_cache()
 

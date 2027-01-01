@@ -244,3 +244,60 @@ def test_the_body_field_keeps_working_exactly_as_before(pro_station, asked: bool
 
     assert options.enable_plip is asked
     assert options.plip_requested is asked
+
+
+def _flag_payload(**kwargs):
+    from docking_pro.api.server import DockJobRequestModel
+
+    return DockJobRequestModel(ligands={"lig_a": "CCO"}, receptor_name="TargetA", **kwargs)
+
+
+def test_single_job_route_honours_the_other_workflow_run_keys(pro_station) -> None:
+    """KNOWN-PROBLEMS #178: flexible / re-protonation / report-scope follow workflow.run_*."""
+    from docking_pro.api.server import _run_options_from_request_dict
+
+    payload = _flag_payload(
+        workflow={
+            "run_enable_flexible": False,
+            "run_force_reprotonation": True,
+            "run_report_current_only": False,
+        }
+    )
+    options = _options(payload)
+    assert options.enable_flexible is False
+    assert options.force_reprotonation is True
+    assert options.report_all is True
+    recovered = _run_options_from_request_dict(payload.model_dump())
+    assert (recovered.enable_flexible, recovered.force_reprotonation, recovered.report_all) == (
+        False,
+        True,
+        True,
+    )
+
+
+def test_an_explicit_request_value_beats_the_workflow_key(pro_station) -> None:
+    payload = _flag_payload(
+        enable_flexible=True,
+        force_reprotonation=False,
+        report_current_only=True,
+        workflow={
+            "run_enable_flexible": False,
+            "run_force_reprotonation": True,
+            "run_report_current_only": False,
+        },
+    )
+    options = _options(payload)
+    assert (options.enable_flexible, options.force_reprotonation, options.report_all) == (
+        True,
+        False,
+        False,
+    )
+
+
+def test_with_nothing_said_the_documented_defaults_apply(pro_station) -> None:
+    options = _options(_flag_payload())
+    assert (options.enable_flexible, options.force_reprotonation, options.report_all) == (
+        True,
+        False,
+        False,
+    )

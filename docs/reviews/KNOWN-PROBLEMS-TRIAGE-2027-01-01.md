@@ -32,6 +32,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 | #74 F1 | A ligand named only in the station config is pseudonymised | pytest, red without |
 | #142 (owner said yes, 2027-01-01) | R/S labels come from the docked species when the station holds its structure; descriptors stay on the parent. If the station holds no structure for the species the parent's label still shows. | pytest, red without |
 | #23(b) (owner said newest completed, 2027-01-01) | `latest_run_id` returns the newest completed run (newest run of any kind if none completed); affects every default-to-latest panel and export. Host failures in the 6 test files that use it are the same 20 names with and without the change. | pytest, red without |
+| #178 (owner said honour them, 2027-01-01) | Single-job route and job recovery resolve flexible / re-protonation / report-scope as explicit request value, else `workflow.run_*`, else the documented default (fields are now `null` unless sent). | tests written; **host cannot import the API layer (`fcntl`), so they ran on neither side here: the container gate is the first run, and no red control was shown** |
 | #292 | Report preview/download returns only the names actually replaced, not every station folder | pytest |
 
 ## Not fixed
@@ -46,7 +47,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 2. ~~#23(b)~~ answered; done (see above).
 3. #74 F2 names under 3 characters are never hidden in bug reports. *Recommend:* leave as is (short names match inside ordinary words).
 4. ~~#142~~ answered yes; done (see above).
-5. #178 API callers' `workflow.run_enable_flexible / force_reprotonation / report_current_only` keys are ignored on the single-job route (PLIP's is honoured). *Recommend:* honour them, as documented; it changes docking for API callers who set them.
+5. ~~#178~~ answered; done (see above).
 6. #54 Nothing tells an admin that a run folder was deleted. *Recommend:* show "log missing" on the Admin run history.
 7. #172 Streamlit-only banner says "No verified license" on Academic. *Recommend:* leave; no professor sees it.
 8. #87 Update client refuses GitHub's CDN redirect. *Recommend:* allow only `github.com`/`githubusercontent.com` hosts over HTTPS, and only once a release exists.
