@@ -105,6 +105,8 @@ def test_the_notice_is_true_about_strict_mode(enterprise_pack) -> None:
     assert "DOCKING_PRO_AUDIT_STRICT=1" in strict["message"]
     assert "refused" in strict["message"]
     assert "OFF" not in strict["message"], "strict mode must not claim the trail is simply off"
+    # It must not promise more than the code does: holds and purges refuse first, other admin actions can fail after acting.
+    assert "legal holds" in strict["message"] and "already taken effect" in strict["message"]
 
     enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "0")
     (loose,) = deploy_notices()
@@ -396,6 +398,87 @@ def test_the_startup_sweep_recovers_every_orphan_under_strict_with_no_key(enterp
     )
     with pytest.raises(lm.ProductionDeployError, match=VAR):
         run_manager.mark_run_failed(runs / "run_004", "cancelled from the UI")
+
+
+# --- strict refuses BEFORE the change, where the change is not undoable -----------
+#
+# ``record_audit_event_best_effort`` runs after the action it records. Under strict
+# with no key the action would already have happened when the 503 arrived (the
+# review's F1). These sites therefore refuse first; each test also shows the
+# unguarded path (not strict) does the work, so the refusal is what stopped it.
+
+
+def _station_then_strict(pack) -> str:
+    from docking_pro.db.workspace_db import init_team_db
+    from docking_pro.workspace.manager import create_station
+
+    init_team_db()
+    station = create_station("NoKey")  # before strict: creating a station is itself audited
+    pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    return station
+
+
+def test_strict_refuses_legal_holds_before_touching_the_store(enterprise_pack) -> None:
+    from docking_pro.compliance.pack.retention_policy import clear_legal_hold, list_holds, set_legal_hold
+
+    station = _station_then_strict(enterprise_pack)
+    with pytest.raises(lm.ProductionDeployError, match=VAR):
+        set_legal_hold(station, None, reason="litigation", user_id="admin@example.com")
+    assert list_holds() == [], "the hold must not exist when the call was refused"
+
+    # Control: without strict the same call goes ahead (the audit trail is off, not the feature).
+    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "0")
+    set_legal_hold(station, None, reason="litigation", user_id="admin@example.com")
+    assert len(list_holds()) == 1
+
+    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    with pytest.raises(lm.ProductionDeployError, match=VAR):
+        clear_legal_hold(station, None, user_id="admin@example.com")
+    assert len(list_holds()) == 1, "a refused clear must leave the hold in place"
+
+
+def test_strict_refuses_an_audit_event_purge_before_archiving_or_deleting(enterprise_pack) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from docking_pro.compliance.pack.retention_policy import purge_old_audit_events
+    from docking_pro.db.workspace_db import init_team_db, query_audit_events
+
+    init_team_db()
+    enterprise_pack.mp.setenv(VAR, "a" * 64)
+    audit_events.record_audit_event("login_success", "alice@example.com", {})
+    enterprise_pack.mp.delenv(VAR)
+    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    later = datetime.now(timezone.utc) + timedelta(days=30)
+
+    with pytest.raises(lm.ProductionDeployError, match=VAR):
+        purge_old_audit_events(1, user="admin@example.com", now=later)
+    assert len(query_audit_events()) == 1, "a refused purge must delete nothing"
+    assert not list(enterprise_pack.root.rglob("audit_events_archive")), "and must write no archive"
+
+    # Control: not strict, the same purge deletes the row (and cannot sign that it did).
+    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "0")
+    result = purge_old_audit_events(1, user="admin@example.com", now=later)
+    assert result.events_deleted == 1
+
+
+def test_strict_refuses_the_retention_route_before_deleting(enterprise_pack) -> None:
+    from fastapi.testclient import TestClient
+
+    from docking_pro.api.server import create_app
+
+    enterprise_pack.mp.setenv("DOCKING_PRO_UI", "react")
+    enterprise_pack.mp.setenv("DOCKING_PRO_API_KEY", "k" * 24)
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    headers = {"X-API-Key": "k" * 24}
+    body = {"retention_days": 30}
+
+    loose = client.post("/admin/retention/apply", json=body, headers=headers)
+    assert loose.status_code == 200, loose.text  # control: the route works without strict
+
+    enterprise_pack.mp.setenv("DOCKING_PRO_AUDIT_STRICT", "1")
+    strict = client.post("/admin/retention/apply", json=body, headers=headers)
+    assert strict.status_code == 503
+    assert VAR in strict.json()["detail"]
 
 
 # --- the API says it in words --------------------------------------------------

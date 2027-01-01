@@ -39,6 +39,7 @@ from typing import Any
 
 from docking_pro.compliance.audit_events import (
     record_audit_event_best_effort,
+    refuse_if_audit_unsigned_under_strict,
     verify_audit_event,
 )
 from docking_pro.compliance.audit_trail import AuditIntegrityError
@@ -235,6 +236,9 @@ def set_legal_hold(
     station. Replaces any existing hold with the same ``(station_id, run_id)``.
     """
     _require_compliance_pack("Legal hold")
+    # Strict + no audit key: refuse before anything changes. Left to the audit call
+    # below, the change would already be on disk when the 503 arrives.
+    refuse_if_audit_unsigned_under_strict()
     sid = validate_station_id(station_id)
     rid = _normalize_run_id(run_id)
     reason_text = (reason or "").strip()
@@ -291,6 +295,9 @@ def set_legal_hold(
 def clear_legal_hold(station_id: str, run_id: str | None, *, user_id: str) -> bool:
     """Clear a legal hold. Returns True if a matching hold was removed."""
     _require_compliance_pack("Clear legal hold")
+    # Strict + no audit key: refuse before anything changes. Left to the audit call
+    # below, the change would already be on disk when the 503 arrives.
+    refuse_if_audit_unsigned_under_strict()
     sid = validate_station_id(station_id)
     rid = _normalize_run_id(run_id)
     user = (user_id or "").strip() or "system"
@@ -387,6 +394,9 @@ def purge_old_audit_events(
         )
 
     if not dry_run:
+        # Strict + no audit key: refuse before the archive is written and rows are deleted,
+        # not after, when only the audit of the deletion fails.
+        refuse_if_audit_unsigned_under_strict()
         archive_file = _write_audit_archive(rows, reference)
         archive_path = str(archive_file)
         archived_ids = _archived_row_ids(archive_file)

@@ -85,9 +85,11 @@ def _audit_hmac_key_missing() -> dict[str, str] | None:
         return None
     if is_audit_strict():
         consequence = (
-            "DOCKING_PRO_AUDIT_STRICT=1 is set, so actions that must be audited (starting "
-            "a run, SSO sign-in, e-signatures, role and station-access changes) are "
-            "refused until the key is set. Everything else works."
+            "DOCKING_PRO_AUDIT_STRICT=1 is set, so actions that must be audited fail "
+            "until the key is set. Starting a run, e-signatures, legal holds, data-retention "
+            "purges and SSO sign-in are refused. Other audited admin actions (such as SCIM "
+            "provisioning or role changes) can answer with this error after the change has "
+            "already taken effect; that change has no audit record. Everything else works."
         )
     else:
         consequence = (
