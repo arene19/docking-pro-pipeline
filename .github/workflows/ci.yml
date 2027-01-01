@@ -6,6 +6,17 @@ on:
     tags: ['v*']
   pull_request:
 
+# A new push to a pull request makes the previous run of that PR pointless, so
+# cancel it instead of paying for ~88 min of job time. PULL REQUESTS ONLY: a run
+# for main or a tag is the verdict for that merge/release and must never be
+# cancelled. Those runs also must not share a group at all: a group that is not
+# cancelling still keeps ONE pending run and cancels the older pending one when a
+# third arrives. So outside pull_request the group is the run id (unique), and
+# nothing ever queues behind, or replaces, anything.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
