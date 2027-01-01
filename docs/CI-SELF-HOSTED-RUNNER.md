@@ -98,11 +98,12 @@ runner `docking-ci-wsl` with label `docking-ci`, and starts a systemd **user** u
 
 ### Keeping WSL up
 
-A user service lives only while WSL does. Without `loginctl enable-linger` (needs no sudo for the
-user themself where polkit allows it; the installer tries) and with no open WSL session, the distro can
-stop and the runner goes offline: jobs then **wait up to 24 h for a runner and fail**. After a Windows
-reboot nothing starts WSL until something calls `wsl.exe`. Checking is one command (the `gh api` line above);
-if it says `offline`, `wsl.exe -d Ubuntu -- systemctl --user start docking-ci-runner`.
+The runner is a systemd **user** unit and the installer runs `loginctl enable-linger` (it worked without sudo
+here: `Linger=yes`), so it survives logins. It does **not** survive a Windows reboot: nothing starts the WSL
+distro until something calls `wsl.exe`, and until then the runner is `offline`. Jobs sent to an offline runner
+wait up to 24 h and then fail. Check with the `gh api .../actions/runners` line above; if it says `offline`,
+`wsl.exe -d Ubuntu -- true` starts the distro and the service comes up with it. Making that automatic at logon
+(a Windows scheduled task) is outside this repository and is the owner's call; it is **not** set up.
 
 ## Turning it on and off
 
@@ -129,9 +130,13 @@ return, delete the variable.
 - Nothing of anyone else's changed: `docker ps -a`, `docker images`, `docker network ls` before and after;
   the only new things are image `docking-pro:ci-runner` and, during a job, `dpci-*` containers.
 
-## Not established
+## Established on this box (2027-01-01) and what is not
 
-- Runner behaviour under cancellation (`cancel-in-progress` from PR #367): the job-completed hook is
-  expected to run on a cancelled job; it has not been watched doing so.
-- That `actions/setup-python@v5` finds a Python 3.11 build for Ubuntu 26.04 (the `sdk-tests` job); see the PR body.
-- Disk growth of the build cache on the shared daemon over weeks.
+Observed in a real run of `ci-runner-selftest.yml` on the runner: the hook's environment and ancestry (the
+hook's parent is `Runner.Worker`), `COMPOSE_PROJECT_NAME` / `DOCKING_PRO_IMAGE` reaching steps, `docker compose
+config` resolving to project `dpci` and image `docking-pro:ci-runner`, `actions/setup-python@v5` 3.11.18 and
+`actions/setup-node@v4` 24.24.0 on Ubuntu 26.04, and the completed hook running.
+
+Not established: runner behaviour on a **cancelled** job (`cancel-in-progress` from PR #367) - the completed hook
+is expected to run; disk growth of the shared build cache over weeks; that a job's wait in the hook counts
+against its `timeout-minutes` (assumed, hence the 720; see the PR for what was observed).
