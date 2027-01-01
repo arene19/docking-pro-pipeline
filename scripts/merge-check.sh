@@ -328,7 +328,9 @@ run_rules() {
   # copy under any other path (measured 2027-01-01, cause not found), and these tests are mostly
   # forks. So they use a copy. If it cannot be made they use the original: slower, same tests.
   mkdir -p "$work/bin"
-  [ "$OSTYPE" != msys ] || cp /usr/bin/bash.exe "$work/bin/bash.exe" || rm -f "$work/bin/bash.exe"
+  # Git Bash calls itself msys or cygwin depending on its version: ask for the file, not the name.
+  if [ -f /usr/bin/bash.exe ] && ! cp /usr/bin/bash.exe "$work/bin/bash.exe"; then rm -f "$work/bin/bash.exe"; fi
+  echo "[merge-check] rules tests use $(PATH="$work/bin:$PATH" type -P bash)"
   for ((i = 1; i <= SHARDS; i++)); do
     PATH="$work/bin:$PATH" SUITE_SHARD="$i/$SHARDS" SUITE_SPLIT_BY=test PYTHONPATH=scripts PYTHONDONTWRITEBYTECODE=1 \
       python -m pytest -q -p no:cacheprovider -p suite_split --no-header \
