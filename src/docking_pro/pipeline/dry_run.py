@@ -451,6 +451,11 @@ def validate_pipeline_config(
 
     docking_mode = str(dock_cfg.get("docking_mode", "standard")).lower().strip()
     if docking_mode == "covalent":
+        from docking_pro.pipeline.covalent_engine import covalent_unavailable_reason
+
+        # First and on every tier: the run refuses for this reason whatever else
+        # is wrong with the configuration, so it is the first thing to read.
+        result.errors.append(covalent_unavailable_reason(docking_mode))
         tier_manager = get_tier_manager()
         if not tier_manager.is_feature_enabled(Feature.COVALENT_DOCKING):
             result.errors.append(

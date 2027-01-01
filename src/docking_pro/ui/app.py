@@ -3512,10 +3512,15 @@ with st.sidebar:
                 "Docking mode",
                 options=mode_options,
                 index=mode_options.index(current_mode),
-                format_func=lambda value: "Standard (non-covalent)" if value == "standard" else "Covalent (TCI)",
+                format_func=lambda value: (
+                    "Standard (non-covalent)"
+                    if value == "standard"
+                    else "Covalent (TCI) — not in this build"
+                ),
                 help=(
-                    "Standard: non-covalent GNINA docking. Covalent (TCI): tethered Meeko prep for "
-                    "irreversible inhibitors — specify reactive residue and warhead per target/ligand."
+                    "Standard: non-covalent GNINA docking. Covalent (TCI) is not available in "
+                    "this build — the shipped engine cannot search the tethered conjugate, so a "
+                    "covalent run is refused."
                     if scoring_engine == "gnina"
                     else HELP["docking_mode"]
                 ),
@@ -3525,10 +3530,13 @@ with st.sidebar:
                 # Neither GNINA nor Vinardo is supported for covalent docking.
                 scoring_engine = "vina"
                 cnn_scoring = "rescore"
-                st.info(
-                    "Covalent mode uses Meeko tethered prep + Vina flexres. "
-                    "Set reactive residue per target (Setup) and warhead per ligand (Ligands)."
+                from docking_pro.pipeline.covalent_engine import (
+                    COVALENT_UNAVAILABLE_MESSAGE,
                 )
+
+                # Said here rather than only at the dry run, so the mode is not
+                # chosen and saved before anyone learns it cannot run.
+                st.error(COVALENT_UNAVAILABLE_MESSAGE)
         else:
             docking_mode = "standard"
             st.info(pro_feature_label("Covalent docking for targeted covalent inhibitors"))
