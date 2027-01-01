@@ -498,7 +498,7 @@ def test_the_owner_file_estimates_the_steps_this_run_will_do(image_run) -> None:
         assert span == minutes
         return minutes
 
-    image_run.have_dev_image()
+    image_run.have_dev_image(reports=True)
     one_step = estimate("--only", "image")
     # Too low makes a live run look dead (2026-12-29: 59 minutes against a claim of 30). The full
     # gate now runs the suite three times, once per tier CI runs, so its claim must grow with the
