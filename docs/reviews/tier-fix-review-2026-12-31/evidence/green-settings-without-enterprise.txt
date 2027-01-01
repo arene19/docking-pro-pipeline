@@ -1,0 +1,24 @@
+######## green x / ent-as-pro (enterprise settings present)
+HTTP 200 tier=pro state=valid severity=ok effective_tier=pro licensed_tier=pro production=True provenance=vendor
+GET /admin/identity/scim           -> 403 | {"detail": "SCIM status requires Enterprise tier"}
+GET /scim/v2/Users (right token)   -> 404 | {"detail": "Not Found"}
+GET /scim/v2/Users (wrong token)   -> 404 | {"detail": "Not Found"}
+GET /admin/retention/config        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+GET /admin/eln/connectors          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+POST /admin/audit/esign (no token) -> 403 | {"detail": "E-sign requires Enterprise tier"}
+######## green x / ent-badsig-settings (enterprise settings present)
+HTTP 200 tier=academic state=invalid severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+GET /admin/identity/scim           -> 403 | {"detail": "SCIM status requires Enterprise tier"}
+GET /scim/v2/Users (right token)   -> 404 | {"detail": "Not Found"}
+GET /scim/v2/Users (wrong token)   -> 404 | {"detail": "Not Found"}
+GET /admin/retention/config        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+GET /admin/eln/connectors          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+POST /admin/audit/esign (no token) -> 403 | {"detail": "E-sign requires Enterprise tier"}
+######## green x / ent-nokey-settings (enterprise settings present)
+HTTP 200 tier=academic state=missing severity=error effective_tier=academic licensed_tier=None production=True provenance=none
+GET /admin/identity/scim           -> 403 | {"detail": "SCIM status requires Enterprise tier"}
+GET /scim/v2/Users (right token)   -> 404 | {"detail": "Not Found"}
+GET /scim/v2/Users (wrong token)   -> 404 | {"detail": "Not Found"}
+GET /admin/retention/config        -> 403 | {"detail": "Data retention requires Enterprise tier"}
+GET /admin/eln/connectors          -> 403 | {"detail": "ELN connectors requires Enterprise tier"}
+POST /admin/audit/esign (no token) -> 403 | {"detail": "E-sign requires Enterprise tier"}

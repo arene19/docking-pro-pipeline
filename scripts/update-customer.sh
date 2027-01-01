@@ -5,7 +5,10 @@
 # (DOCKING_PRO_TIER + license key). Use --all-tiers to ship academic, pro, and
 # enterprise folders from the same image build.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+# Resolved BEFORE the cd: a relative $0 no longer points at this folder after it,
+# which made the +12m helper unfindable unless run from the repo root (#219).
+_HERE="$(cd "$(dirname "$0")" && pwd)"
+cd "${_HERE}/.."
 
 VERSION=""
 CUSTOMER_TIER="academic"
@@ -70,8 +73,8 @@ if [[ "${ALL_TIERS}" -eq 1 || "${CUSTOMER_TIER}" != "academic" ]]; then
   # it with exit 1 before any of its own validation ran. A literal date therefore
   # behaves identically with or without the helper, and a relative one says so
   # rather than being reported as a malformed date.
-  if [[ -r "$(dirname "$0")/lib/maintenance_window.sh" ]]; then
-    source "$(dirname "$0")/lib/maintenance_window.sh"
+  if [[ -r "${_HERE}/lib/maintenance_window.sh" ]]; then
+    source "${_HERE}/lib/maintenance_window.sh"
     MAINTENANCE_END="$(resolve_maintenance_end "${MAINTENANCE_END}")" || exit 2
   elif [[ "${MAINTENANCE_END}" == +* ]]; then
     echo "[update-customer] ERROR: '${MAINTENANCE_END}' is a relative window, and" >&2
@@ -320,9 +323,6 @@ EOF
   if [[ -f start-windows.bat ]]; then
     cp start-windows.bat "${release_dir}/"
   fi
-  if [[ -f launch-silent.vbs ]]; then
-    cp launch-silent.vbs "${release_dir}/"
-  fi
   # One-step upgrade: update-from-pack.{bat,sh} load the new image, copy the
   # pack over an install (keeping .env), and run set-env-image so .env names
   # the new image. The launchers run set-env-image too (manual upgrades).
@@ -336,10 +336,6 @@ EOF
   if [[ -f backup-projects.sh ]]; then
     cp backup-projects.sh "${release_dir}/"
     chmod +x "${release_dir}/backup-projects.sh"
-  fi
-  if [[ -f scripts/create-desktop-shortcuts.ps1 ]]; then
-    mkdir -p "${release_dir}/scripts"
-    cp scripts/create-desktop-shortcuts.ps1 "${release_dir}/scripts/"
   fi
   chmod +x "${release_dir}/start-desktop.sh" "${release_dir}/start.sh" "${release_dir}/stop-desktop.sh"
 
@@ -540,6 +536,12 @@ EOF
     echo "[update-customer] ERROR: No desktop binary found for ${tier} bundle. Build Tauri first or pass --browser-only." >&2
     return 1
   fi
+
+  # launch-silent.vbs and the shortcut script go in only if the Windows exe
+  # landed above: a pack with the launcher and no exe is refused by
+  # scripts/assert-customer-pack.sh, which is why a clean checkout could not
+  # build a gateable pack at all. See scripts/pack-windows-launcher.sh.
+  bash scripts/pack-windows-launcher.sh "${release_dir}" . || return 1
 
   local license_note=""
   if [[ -n "${license_key_line}" ]]; then

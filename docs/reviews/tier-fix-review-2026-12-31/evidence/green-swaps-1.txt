@@ -1,0 +1,13 @@
+######## 6.01 green Pro data, lapsed-window key
+HTTP 200 tier=pro state=maintenance_expired severity=warning effective_tier=pro licensed_tier=pro production=True provenance=vendor
+message: Your Pro licence covered updates until 2025-06-30. Pro features keep working and this install keeps them permanently — nothing has been withdrawn and nothing has been deleted. What stops is new versions: releases built after that date will not install. Ask your vendor for a renewal key to resume updates.
+27 routes in A, 27 in B; differences: none
+######## 6.02 green Pro data -> Academic (no key)
+HTTP 200 tier=academic state=missing severity=info effective_tier=academic licensed_tier=None production=True provenance=none
+message: No license key is installed, so this is the Academic edition. Pro and Enterprise features need a vendor-signed key: put it in DOCKING_PRO_LICENSE_KEY in the install folder's .env and restart.
+27 routes in A, 27 in B; differences: none
+GET /compounds -> 403 total=None registry_present=None sample=[]
+seen-before [station] warfarin_S               -> 200 known=True runs=4 | {"input_smiles": "CC(=O)C[C@@H](c1ccccc1)C2=C(c3ccccc3OC2=O)O", "known": true, "inchikey": "PJVWKTKQMONHTI-HNNXBMFYSA-N", "skeleton": "P
+seen-before [station] aspirin                  -> 200 known=True runs=3 | {"input_smiles": "CC(=O)OC1=CC=CC=C1C(=O)O", "known": true, "inchikey": "BSYNRYMUTXBXSQ-UHFFFAOYSA-N", "skeleton": "BSYNRYMUTXBXSQ", "re
+POST /compounds/backfill -> 403 {"detail": "The cross-run compound registry requires Arene Docking Pro. The 'already docked here' check at ligand upload stays available on every tier."}
+GET /compounds/export/csv -> 403 first lines: {"detail":"The cross-run compound registry requires Arene Docking Pro. The 'already docked here' check at ligand upload stays available on every tier."}

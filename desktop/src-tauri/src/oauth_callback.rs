@@ -185,6 +185,10 @@ pub fn wait_for_callback(
 /// sign-in result, because the listener's deadline was never checked again.
 const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Bound on the token exchange and OIDC discovery calls: without one, an IdP that
+/// accepts the connection and then says nothing hangs the sign-in forever (#15).
+const IDP_HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// What a single accepted connection means for the wait (12#4).
 enum ConnectionOutcome {
     /// A real callback, an IdP error, or a hard failure: stop waiting.
@@ -223,6 +227,12 @@ fn handle_connection(stream: TcpStream, expected_state: &str) -> ConnectionOutco
         // Likewise a /callback with neither code nor error: a genuine redirect
         // always carries one.
         Err(OAuthError::Http(ref message)) if message.starts_with("No code") => {
+            ConnectionOutcome::Ignored
+        }
+        // And a /callback carrying a code but no state (a stray
+        // `GET /callback?code=x`): the real redirect always echoes our state,
+        // so this is not it and must not end sign-in (#32).
+        Err(OAuthError::Http(ref message)) if message.starts_with("No state") => {
             ConnectionOutcome::Ignored
         }
         other => ConnectionOutcome::Finished(other),
@@ -387,6 +397,7 @@ pub fn exchange_code_for_id_token(params: &TokenExchangeParams<'_>) -> Result<St
     }
 
     let response = ureq::post(params.token_endpoint)
+        .timeout(IDP_HTTP_TIMEOUT)
         .set("Content-Type", "application/x-www-form-urlencoded")
         .set("Accept", "application/json")
         .send_string(&body)
@@ -459,6 +470,7 @@ pub struct OidcEndpoints {
 /// and extract the authorization + token endpoints.
 pub fn discover_oidc_endpoints(server_metadata_url: &str) -> Result<OidcEndpoints, OAuthError> {
     let resp = ureq::get(server_metadata_url)
+        .timeout(IDP_HTTP_TIMEOUT)
         .set("Accept", "application/json")
         .call()
         .map_err(|e| OAuthError::Http(e.to_string()))?;
@@ -814,6 +826,26 @@ mod tests {
             matches!(result, Err(OAuthError::StateMismatch { .. })),
             "Expected StateMismatch, got: {result:?}"
         );
+    }
+
+    #[test]
+    fn a_stray_callback_with_a_code_but_no_state_does_not_end_sign_in() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let sender = std::thread::spawn(move || {
+            let mut stream =
+                std::net::TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+            stream
+                .write_all(b"GET /callback?code=x HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                .unwrap();
+        });
+        let (stream, _) = listener.accept().unwrap();
+        let _ = sender.join();
+
+        assert!(matches!(
+            handle_connection(stream, "EXPECTED"),
+            ConnectionOutcome::Ignored
+        ));
     }
 
     #[test]

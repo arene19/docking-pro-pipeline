@@ -481,3 +481,15 @@ def test_looks_like_gnina_gpu_error_ignores_bare_device_words() -> None:
 
     assert looks_like_gnina_gpu_error("CUDA out of memory on device 0")
     assert not looks_like_gnina_gpu_error("ligand failed on this device grid")
+
+
+def test_audit_csv_export_keeps_user_source() -> None:
+    """KNOWN-PROBLEMS #52: the CSV export must carry whether the name was verified."""
+    from docking_pro.compliance.audit_events import _records_to_csv_bytes
+
+    out = _records_to_csv_bytes(
+        [{"recorded_at": "t", "event_type": "e", "user": "u", "user_source": "authenticated", "detail": {}}]
+    ).decode("utf-8")
+    header, row = out.strip().splitlines()[:2]
+    assert "user_source" in header.split(",")
+    assert "authenticated" in row

@@ -498,6 +498,38 @@ def test_a_redirect_off_the_named_hosts_is_refused() -> None:
         handler.redirect_request(None, None, 302, "Found", headers, f"http://{HOST}/code.areneupdate")
 
 
+def _redirect(handler, from_url: str, to_url: str):
+    import urllib.request
+
+    req = urllib.request.Request(from_url)
+    return handler.redirect_request(req, None, 302, "Found", {}, to_url)
+
+
+def test_github_may_redirect_to_its_own_download_hosts_over_https() -> None:
+    """KNOWN-PROBLEMS #87 (owner: yes, GitHub hosts only, 2027-01-01)."""
+    handler = client._RedirectWithinHosts({"github.com"})
+    out = _redirect(
+        handler,
+        "https://github.com/x/y/releases/download/v1/code.areneupdate",
+        "https://objects.githubusercontent.com/abc/code.areneupdate",
+    )
+    assert out is not None and out.full_url.startswith("https://objects.githubusercontent.com/")
+
+
+def test_only_the_github_to_github_hop_is_new() -> None:
+    bad = "does not name"
+    github = client._RedirectWithinHosts({"github.com"})
+    with pytest.raises(client.UpdateRefused, match=bad):
+        _redirect(github, "https://github.com/x/code", "https://evil.example.net/code")
+    with pytest.raises(client.UpdateRefused, match=bad):
+        _redirect(github, "https://github.com/x/code", "http://objects.githubusercontent.com/code")
+    with pytest.raises(client.UpdateRefused, match=bad):
+        _redirect(github, "https://github.com/x/code", "https://githubusercontent.com.evil.net/code")
+    other = client._RedirectWithinHosts({"updates.example.org"})
+    with pytest.raises(client.UpdateRefused, match=bad):
+        _redirect(other, "https://updates.example.org/code", "https://objects.githubusercontent.com/code")
+
+
 # --------------------------------------------------------------- the file
 
 
@@ -695,3 +727,61 @@ def test_older_layers_are_pruned_and_the_previous_one_is_kept(install, keypair, 
     assert result["status"] == "applied"
     kept = sorted(p.name for p in applier.layers_dir.iterdir())
     assert kept == ["1.0.5", "1.0.6"], "the previous version stays, older ones go"
+
+
+def test_a_health_check_that_raises_still_rolls_back(install, keypair, tmp_path) -> None:
+    """KNOWN-PROBLEMS #87: an exception from restart/health_check left the new layer in place."""
+    private, public = keypair()
+    payload = code_layer(tmp_path / "code.areneupdate")
+    manifest = signing.sign_manifest(manifest_for({"code": payload}), private)
+    applier = applier_in(tmp_path)
+    previous = install_layer(applier, "1.0.5")
+
+    def boom() -> bool:
+        raise RuntimeError("probe blew up")
+
+    applier.health_check = boom
+
+    result = client.update_from_manifest(
+        manifest,
+        current_version="1.0.5",
+        public_key=public,
+        base_sha256=BASE_HASH,
+        fetcher=serving(payload),
+        applier=applier,
+    )
+    assert result["status"] == "refused"
+    assert (applier.app_root / "src").resolve() == (previous / "src").resolve()
+
+
+def test_a_truncated_download_is_a_refusal_not_a_crash(install, keypair, tmp_path) -> None:
+    import http.client
+
+    private, public = keypair()
+    payload = code_layer(tmp_path / "code.areneupdate")
+    manifest = signing.sign_manifest(manifest_for({"code": payload}), private)
+
+    class Broken:
+        def read(self, *_a):
+            raise http.client.IncompleteRead(b"partial")
+
+        def close(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+    applier = applier_in(tmp_path)
+    install_layer(applier, "1.0.5")
+    result = client.update_from_manifest(
+        manifest,
+        current_version="1.0.5",
+        public_key=public,
+        base_sha256=BASE_HASH,
+        fetcher=lambda url, timeout_s: Broken(),
+        applier=applier,
+    )
+    assert result["status"] == "refused"

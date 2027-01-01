@@ -3,6 +3,7 @@ import { api, type AdminCapabilities } from "../api";
 import { useAppState } from "../state";
 import { Tip } from "../Tip";
 import { triggerDownload } from "../download";
+import { missingLogWarning } from "../adminMissingLogs";
 
 type Section =
   | "overview"
@@ -98,6 +99,7 @@ export function AdminPage() {
   const [apiKeys, setApiKeys] = useState<Record<string, unknown>[]>([]);
   const [history, setHistory] = useState<Record<string, unknown>[]>([]);
   const [historyNote, setHistoryNote] = useState<string | null>(null);
+  const [missingLogNote, setMissingLogNote] = useState<string | null>(null);
 
   const loadCaps = useCallback(async () => {
     try {
@@ -1304,6 +1306,7 @@ export function AdminPage() {
               void withBusy(async () => {
                 setHistoryNote(null);
                 const res = await api.adminRunHistory(stationId, 40);
+                setMissingLogNote(missingLogWarning(res.runs_missing_audit_log));
                 const rows = res.history || [];
                 setHistory(rows);
                 if (!rows.length) {
@@ -1318,6 +1321,11 @@ export function AdminPage() {
           >
             Load history
           </button>
+          {missingLogNote && (
+            <p className="error" style={{ marginTop: "0.75rem" }} data-testid="missing-audit-log-note">
+              {missingLogNote}
+            </p>
+          )}
           {historyNote && !history.length && (
             <p className="muted" style={{ marginTop: "0.75rem" }}>
               {historyNote}

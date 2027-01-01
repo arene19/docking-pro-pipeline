@@ -300,3 +300,21 @@ def test_concurrent_provisioning_cannot_exceed_the_seat_limit(monkeypatch, tmp_p
     )
     assert len(accepted) == 1, f"exactly one racer may take the last seat, got {accepted}"
     assert len(refused) == 7
+
+
+def test_an_unreadable_seat_quota_refuses_billable_provisioning(monkeypatch, tmp_path) -> None:
+    """KNOWN-PROBLEMS #169: a quota that could not be read is unknown, not unlimited."""
+    _isolate(monkeypatch, tmp_path)
+    monkeypatch.setenv("DOCKING_PRO_TIER", "enterprise")
+    monkeypatch.setenv("DOCKING_PRO_LICENSE_ENTITLEMENTS_JSON", "{not json")
+    from docking_pro.db.workspace_db import get_user, provision_user_checking_seats
+    from docking_pro.identity_gov import metering
+
+    monkeypatch.setattr(metering, "_metering_feature_on", lambda: True)
+    with pytest.raises(PermissionError) as caught:
+        provision_user_checking_seats(email="a@x.com", role="chemist", consumes_seat=True)
+    assert "cannot be determined" in str(caught.value)
+    assert get_user("a@x.com") is None
+    # Non-billable provisioning is untouched.
+    provision_user_checking_seats(email="p@x.com", role="pending", consumes_seat=False)
+    assert get_user("p@x.com") is not None
