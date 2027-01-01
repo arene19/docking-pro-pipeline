@@ -68,6 +68,7 @@ from __future__ import annotations
 import copy
 import math
 import os
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -380,6 +381,40 @@ def _conformer_positions(mol: Any) -> list[tuple[float, float, float]]:
 #: :func:`check_pose_from_pdbqt` branches on it rather than on its text.
 _NO_REFERENCE_SMILES = "no reference SMILES for this ligand, so bond orders are unknown"
 
+#: Meeko's macrocycle ring-closure glue comes in two kinds. ``CG0``-``CG9`` are REAL
+#: carbons of the ligand. ``G0``-``G9`` are DUMMIES: no atom of the molecule, each sitting
+#: 0.001-0.039 A from the ``CG`` atom it pairs with. The converter maps every type it does
+#: not know to carbon, which is right for the first kind and turns the second into a
+#: phantom carbon that no SMILES has, so only this kind is left out of the read.
+_GLUE_DUMMY_TYPE = re.compile(r"^G[0-9]$")
+
+
+def _without_glue_dummies(pdbqt_path: Path, into: Path) -> Path:
+    """*pdbqt_path* itself, or a copy in *into* with its ``G0``-``G9`` atoms left out.
+
+    A pose with no dummy is handed back untouched, so every such pose is read exactly as
+    before. A file that cannot be read here is handed back too: the converter reports it.
+    """
+    from docking_pro.pipeline.analysis import _extract_pdbqt_atom_type
+
+    try:
+        with open(pdbqt_path, encoding="utf-8") as handle:
+            lines = handle.readlines()
+    except (OSError, UnicodeError):
+        return pdbqt_path
+    kept = [
+        line
+        for line in lines
+        if not (
+            line.startswith(("ATOM", "HETATM"))
+            and _GLUE_DUMMY_TYPE.match(_extract_pdbqt_atom_type(line))
+        )
+    ]
+    if len(kept) == len(lines):
+        return pdbqt_path
+    into.write_text("".join(kept), encoding="utf-8")
+    return into
+
 
 def pose_mol_from_pdbqt(
     pdbqt_path: str | Path,
@@ -429,7 +464,7 @@ def pose_mol_from_pdbqt(
     try:
         pose_pdb = base / f"{pdbqt_path.stem}_model{model_index}.pdb"
         if not _pdbqt_model_to_pdb(
-            pdbqt_path,
+            _without_glue_dummies(pdbqt_path, base / f"{pdbqt_path.stem}_no_glue_dummies.pdbqt"),
             pose_pdb,
             model_index=model_index,
             drop_flexible_residues=True,

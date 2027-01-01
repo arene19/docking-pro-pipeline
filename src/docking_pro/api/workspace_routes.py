@@ -26,6 +26,7 @@ from docking_pro.api.auth import (
     visible_station_ids,
 )
 from docking_pro.licensing.license_manager import log_license_status
+from docking_pro.shared.deploy_notices import deploy_notices
 from docking_pro.licensing.rbac import Permission, has_permission
 from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
@@ -230,6 +231,9 @@ def create_workspace_router() -> APIRouter:
             # Plain-language license state (no secrets) so the UI can explain an
             # Academic fallback instead of silently showing it.
             "license": log_license_status(),
+            # Config problems that used to stop the boot: the install comes up and
+            # the banner says what is off and how to fix it (shared.deploy_notices).
+            "deploy_notices": deploy_notices(),
         }
         # Never hand out the shared env key when Enterprise SSO/RBAC is on.
         # Locality uses the loopback TCP peer only (not Host) — NEW-015.

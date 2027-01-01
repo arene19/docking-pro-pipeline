@@ -295,7 +295,8 @@ def test_a_pose_with_glue_atoms_names_them_instead_of_shrugging(tmp_path) -> Non
     ligand. ``CG0`` and ``G0`` are each fatal on their own, by different RDKit
     messages. The ``pose_parsed=True`` passed in below is this test's chosen
     input, not a general fact about glued poses — on three of the four held-out
-    complexes the validity reader recorded ``False``. The wording may not lean
+    complexes the stored validity record says ``False`` (read before the validity
+    reader stopped reading ``G0`` dummies as carbons). The wording may not lean
     on it either way. See ``docs/validation/2026-12-31-heldout-rmsd-blank-cause/``.
     """
     with_glue = rv.rmsd_unavailable_reason(
@@ -329,10 +330,11 @@ def test_glue_atoms_do_not_override_a_settled_finding(tmp_path) -> None:
 def test_glue_atoms_are_named_beside_an_unreadable_pose() -> None:
     """Two true things about one file, so both are said.
 
-    The validity reader maps these pseudo-atoms to carbon, so its verdict has
-    its own route and this clause does not claim to explain it — nor to be
-    unrelated to it; on the held-out poses it is sometimes the same underlying
-    cause arriving by that route. The clause says only what the RMSD
+    The validity reader reads ``CG`` as a carbon and leaves the ``G`` dummies
+    out, so its verdict has its own route and this clause does not claim to
+    explain it — nor to be unrelated to it; a verdict STORED before that was so
+    is sometimes the same underlying cause arriving by that route. The clause
+    says only what the RMSD
     comparison's own reader cannot take. See
     ``docs/validation/2026-12-31-heldout-rmsd-blank-cause/``. The
     setup checklist reaches exactly this combination: it re-reads the pose

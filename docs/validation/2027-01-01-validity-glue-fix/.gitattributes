@@ -1,0 +1,4 @@
+# rows-*.txt and the outputs are compared with cmp: core.autocrlf must not touch them.
+rows-*.txt -text
+decoded-validity.txt -text
+pr338-reproduce-after-fix.txt -text
