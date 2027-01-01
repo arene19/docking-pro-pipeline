@@ -35,6 +35,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 | #178 (owner said honour them, 2027-01-01) | Single-job route and job recovery resolve flexible / re-protonation / report-scope as explicit request value, else `workflow.run_*`, else the documented default (fields are now `null` unless sent). | tests written; **host cannot import the API layer (`fcntl`), so they ran on neither side here: the container gate is the first run, and no red control was shown** |
 | #3 (owner said "H-bond contact", 2027-01-01) | Web interaction card and PDF table label read "H-bond contact". The interaction picture's legend (viz code) is unchanged. | vitest + pytest pins |
 | #54 (owner said yes, 2027-01-01) | `/admin/runs/history` returns `runs_missing_audit_log` (Enterprise only) and the Admin history page shows a warning naming the runs. | pytest red without; vitest on the wording |
+| #159 (owner approved the exact sentence, 2027-01-01, first half only) | VALIDATION_FOR_LABS §7 repeat-check bullet reworded. The second half (nightly floors not currently met) is still a separate question. | text pin test |
 | #292 | Report preview/download returns only the names actually replaced, not every station folder | pytest |
 
 ## Not fixed

@@ -527,9 +527,10 @@ floor**. The floors live in one reviewed file,
 and each one states why it has its value. Loosening a floor requires a written
 reason.
 
-- **On every code change:** four redocking complexes are run twice from
-  scratch, and the build fails if any result differs at the third decimal
-  place. This guards reproducibility, the strongest claim the product makes.
+- **When automated checks run on a change:** four redocking complexes are run
+  twice from scratch and the check fails if any result differs at the third
+  decimal place. This shows a run is repeatable; it does not show it is
+  accurate.
 - **Nightly:** the full 20-complex redocking set (floors: at least 70 % success,
   median error at most 1.6 Å) and a cut-down screening run (floors: mean AUC at
   least 0.50, no single target below 0.40).
