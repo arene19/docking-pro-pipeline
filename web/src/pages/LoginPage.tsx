@@ -2,6 +2,7 @@ import { clearDesktopSession, desktopSsoLogin, isDesktopShell } from "../desktop
 import { hasStoredApiKey } from "../api";
 import { SSO_REMEMBER_KEY, useAppState } from "../state";
 import { useState } from "react";
+import { takeSignOutNotice } from "../signOutNotice";
 
 function providerLabel(provider: string): string {
   const p = provider.toLowerCase();
@@ -28,6 +29,8 @@ export function LoginPage({ optional = false }: { optional?: boolean }) {
   const desktop = isDesktopShell();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set by Layout when sign-out could not remove the saved login (#15).
+  const [signOutNotice] = useState<string | null>(() => takeSignOutNotice());
   // 13#10: in a browser, keep the key for this session unless the user opts in.
   const [remember, setRemember] = useState(desktop);
   const [apiKeyInput, setApiKeyInput] = useState("");
@@ -128,6 +131,7 @@ export function LoginPage({ optional = false }: { optional?: boolean }) {
               : "Optional sign-in: API key or SSO (when configured)."}
         </p>
         {shownError && <p className="error-text">{shownError}</p>}
+        {signOutNotice && <p className="error-text" data-testid="login-signout-notice">{signOutNotice}</p>}
         {/* A refused licence key (missing, mistyped, truncated) used to be a dead page; the
             install now starts as Academic, and the first screen a lab owner sees is this
             one, so the reason is shown here and not only inside the app (tier test 6.05, 6.06). */}

@@ -1,29 +1,58 @@
-# The 44 "live but not fixed" rows, re-checked on origin/main 286cd04 (2027-01-01)
+# The 44 "live but not fixed" rows: ledger (2027-01-01)
 
-Only these rows were re-read against current main today: #6, #26, #52 (the three fixed here),
-#142, #20, #88, #104, #126, #172, #273 (code or text read; none run). #105: the probe I tried errored,
-so the audit's wording is carried. **Every other row, and every reason given for it, is carried
-forward from the audit of 2026-12-31 unverified**; the "can wait" and "owner decision" verdicts for
-them rest on the audit's own reasons.
+Base: origin/main 286cd04. PR #364. **Only the rows marked "read" or "ran" were re-checked against
+current main by this chat; every other verdict is carried from the audit of 2026-12-31 unverified.**
+"Test" means a test that fails without the fix (shown red, then green). Host pytest cannot run the
+symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs the container suite.
 
+## Fixed in PR #364 (code, each with a test)
+| Row | What changed | Evidence |
+|---|---|---|
+| #6 | Results caption follows the score direction (GNINA pK = higher is stronger) | vitest, red without |
+| #11 | Pinned-host adapter also pins behind HTTPS_PROXY | pytest, red without |
+| #15 | "Saved login could not be removed" now shows on the login page; token/discovery calls time out at 30 s | vitest red/green; **Rust edited, not compiled here** (CI `desktop-cargo-check`) |
+| #26 | Batch worker marked launched only after its thread starts | pytest, red without |
+| #32 | A stray `/callback?code=x` (no state) no longer ends desktop sign-in | **Rust test added, not compiled here** |
+| #52 | Audit CSV carries `user_source` | pytest, red without |
+| #72 | `release.sh --pull/--promote` need no maintenance window | run on WSL with a fake `gh`, red without |
+| #76 | `--promote` sets `manifest_url` to the stable manifest before re-signing | same |
+| #75 | Report Lambda bounds gzip inflation | pytest, red without (ReservedConcurrentExecutions still needs AWS: owner) |
+| #85, #104 | build-image action pins Node 24 like ci.yml | config only, no test |
+| #87 | Update rollback when restart/health check raises; truncated download refused cleanly | run on WSL, red without (the CDN-redirect refusal is a security choice: owner) |
+| #88 | Link to Projects when the project vanishes mid-session | vitest, red without |
+| #94 | `check-ui-everywhere.ps1` native stderr no longer throws under Stop | shown in PowerShell 5.1 + text pin test |
+| #105, #252 | git guard sees `git -C x stash`, `+refspec`, `gh pr merge -s/-r/-d`; test pins the settings matcher | guard test, matcher revert shown red |
+| #126 | Manifest says all cores when n_cpu is 0/-1/nonsense | pytest, red without |
+| #165 | Runbook: missing RDKit is a fail, not a skip (the skip<=1 test on hosts without fastapi: not done) | doc only |
+| #169 | Unreadable seat quota refuses a billable SCIM user | pytest, red without |
+| #219 | `+12m` resolves from any directory (release, update-customer, generate-customer-license) | run on WSL, red without (release.sh only; the other two share the one-line change) |
+| #229, #273 | Docstring and skill text corrected | text |
+| #254 F12, #304 | F12 was already fixed (start.sh only removes its own containers); the port-8000 message no longer blames a container it never touched. #304's missing `.bat` already ships. | pytest pin |
+| #64 | Webhook test polls with the real sleep (the patch replaced the global one) | **no deterministic red**: frequency of the flake was never measured |
+| #74 F1 | A ligand named only in the station config is pseudonymised | pytest, red without |
+| #292 | Report preview/download returns only the names actually replaced, not every station folder | pytest |
 
-## Fix now (a lab can hit it, or paid tier loses data / is told the wrong direction)
-- #6 GNINA runs: the Results overview says "lower / more negative = stronger" even when the score is a pK (higher is better). Confirmed still on main (ResultsOverviewPanel.tsx). Pro+ only.
-- #26 Local batch: the worker is marked "launched" before its thread starts, so a status/cancel poll in that instant can drop a live batch from the registry. Confirmed in batch_routes.py. Pro.
-- #52 Enterprise audit CSV drops the `user_source` column (whether the user name was verified); JSONL keeps it. Confirmed in audit_events.py. Data missing from a compliance export.
+## Not fixed
+- **#20, #23(a), #45 (pipeline/viz, need an Opus 5 chat):** I tried to start one as asked; auto mode refused the session start because the request reached me from another chat, not from you. Not retried. Briefs are ready (see the PR description).
+- **#125** (tautomer refusal not in Run Caveats; Streamlit rollback UI): API/hand-edited-config only and reaches `report_export`/pipeline code. Not started.
+- **#172** stale "DOCKING_PRO_TIER grants" wording in docs/scripts: not swept.
+- **#274:** not reproduced (this git prints an absolute `--git-common-dir` from a subdirectory); no change made.
+- **#1:** the PLIP/ADMET assertion was already fixed (the script skips them on Academic); the pack-from-a-worktree `.env.customer` gap is dev-only and unchanged.
 
-## Needs the owner's decision
-- #3 H-bond wording in PLIP panels (threshold wording is the owner's). #74 F2 names under 3 chars (owner left open).
-- #23(b) which run counts as "latest". #142 descriptors on parent vs docked species (stereo R/S lost in export: confirmed still in report_export.py, would change what the numbers mean). #178 single-job flexible/reprotonation flags (science).
-- #155, #159, #298, #305 published accuracy figures / validation wording. #116 publish the first release (HTTP 404 on update check until then).
-- #169 SCIM unreadable quota treated as unlimited and #172 licence notice wording: licence area, off limits for this task.
-- #306 (ships VALIDATION.md in every pack).
+## Needs you (one line each, with my recommendation)
+1. #3 PLIP panels call contacts "H-bond" without a distance. *Recommend:* label them "H-bond candidate (≤ 3.5 Å)"; the wording is yours.
+2. #23(b) "latest run" is the newest folder even if it failed. *Recommend:* newest **completed** run.
+3. #74 F2 names under 3 characters are never hidden in bug reports. *Recommend:* leave as is (short names match inside ordinary words).
+4. #142 Docked stereoisomers lose their R/S labels in the export (descriptors come from the parent). *Recommend:* label from the docked molecule, keep descriptors on the parent.
+5. #178 API callers' `workflow.run_enable_flexible / force_reprotonation / report_current_only` keys are ignored on the single-job route (PLIP's is honoured). *Recommend:* honour them, as documented; it changes docking for API callers who set them.
+6. #54 Nothing tells an admin that a run folder was deleted. *Recommend:* show "log missing" on the Admin run history.
+7. #172 Streamlit-only banner says "No verified license" on Academic. *Recommend:* leave; no professor sees it.
+8. #87 Update client refuses GitHub's CDN redirect. *Recommend:* allow only `github.com`/`githubusercontent.com` hosts over HTTPS, and only once a release exists.
+9. #306 Every pack ships VALIDATION.md (accuracy figures). *Recommend:* yes, because shipped pages point to it.
+10. #116 No release is published, so "Check for updates" says HTTP 404. Yours alone.
 
-## Needs a separate Opus 5 chat (pipeline/viz code), can wait
-- #20 ChimeraX export KeyError for uploaded receptor (Pro figures give a 400). #23(a) PLIP backfill T1 vs T10. #45 pyplot globals in analysis plots.
-
-## Can wait (developer-only, cosmetic, or not shipped in the Academic pack)
-#1, #11, #15, #32, #54, #64, #72, #75, #76, #85, #87 (no runtime caller), #94, #104, #105, #165, #219, #229, #252, #273, #274, #292 (Enterprise only, no Academic leak), #74 F1, #88 (narrow: project vanishes mid-session), #125, #126, #254 (F12, Linux/Mac, overlaps open #304), #304 (other chat's open PR).
-
-## Already fixed
-None of the 44 is wholly fixed; the original mistakes in #72, #85, #105 (matcher), #116, #155 and #172 (gate) were fixed on main already, only the listed sibling remains.
+## Wording for you to approve (published figures: I will not edit these)
+- **#159** VALIDATION_FOR_LABS §7, replace "On every code change: … This guards reproducibility, the strongest claim the product makes." with: *"When automated checks run on a change: four redocking complexes are run twice from scratch and the check fails if any result differs at the third decimal place. This shows a run is repeatable; it does not show it is accurate."* And add after the nightly floors: *"The redocking floors (at least 70 % success, median error at most 1.6 Å) are targets the current build does not meet (last measured: 52.6 %, 1.65 Å); the gate reports that failure rather than hiding it."* (figures per the owner's 2026-12-30 decision; not re-measured by me)
+- **#298** selection-levers README: "Neither lever gains a complex on any arm" → *"Neither lever gains a complex on net on any arm; individual complexes move both ways (see the paired list)."* and "three arms" → *"two distinct arms (the repeat arm is bit-identical)"* — per the audit's recomputation; I did not recompute it.
+- **#155** add to the README beside `baseline_arm.json` / `summary.json`: *"These files hold figures from the superseded GetBestRMS metric; use the figures in this README."*
+- **#305:** I could not draft an exact sentence without reading that PR's figures again; say if you want it.
