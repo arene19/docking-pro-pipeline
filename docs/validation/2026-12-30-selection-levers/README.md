@@ -4,7 +4,7 @@
 accuracy. Neither is adopted and no shipped default changes.**
 
 On the 36-complex *tuning* subset of `casf2013_pose_v1`, measured under
-`rdMolAlign.CalcRMS` on **three docking arms**, consensus rescoring nets
+`rdMolAlign.CalcRMS` on **three docking arms** (repeat is pose-for-pose identical to baseline, so two are independent), consensus rescoring nets
 **0, 0 and −2** complexes against the shipped policy, pose-validity filtering
 nets **0, 0 and 0** and never moves a single complex, and Vinardo rescoring on
 its own is **−2, −2 and −2**. **Neither lever raises the top-1 count on any arm: what consensus recovers (1H23, on baseline and repeat) it gives back elsewhere.** The

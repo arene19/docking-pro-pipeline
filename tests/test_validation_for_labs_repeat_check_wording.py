@@ -38,3 +38,4 @@ def test_the_selection_levers_summary_does_not_say_neither_lever_gains() -> None
     assert "Neither lever gains a complex on any arm" not in text
     assert "neither lever ever gains" not in text
     assert "Neither lever raises the top-1 count on any arm" in text
+    assert "repeat is pose-for-pose identical to baseline, so two are independent" in text
