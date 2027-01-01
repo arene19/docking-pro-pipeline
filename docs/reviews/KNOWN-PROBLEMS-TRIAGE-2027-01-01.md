@@ -41,6 +41,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 | #305 (owner approved the exact clause, 2027-01-01) | By now the held-out figure is published (58.6 %, 34/58, in VALIDATION.md). The tuning-half spread numbers in VALIDATION.md now say they are not the product's accuracy. I did not re-audit the other #305 items (50.0 % headline, evaluated-count, #308) against today's text. | text pin test |
 | #87 CDN redirect (owner said GitHub hosts only, 2027-01-01) | A manifest-named `github.com` may redirect once to `*.githubusercontent.com` over HTTPS; everything else is still refused; payload still checked against the signed SHA-256. | pytest, red without |
 | #74 F2 (owner said keep) | Names under 3 characters stay unhidden in bug-report bundles. No change. | decision |
+| #172 banner (owner said hide for plain Academic, 2027-01-01) | `first_run_licence_notice()` returns None when Academic is requested and no key exists; refused keys and Pro/Enterprise-without-key still warn. (Stale "DOCKING_PRO_TIER grants" wording in docs/scripts still unswept.) | pytest, red without (the one failing test in that file is the host `fcntl` baseline) |
 | #292 | Report preview/download returns only the names actually replaced, not every station folder | pytest |
 
 ## Not fixed
@@ -57,7 +58,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 4. ~~#142~~ answered yes; done (see above).
 5. ~~#178~~ answered; done (see above).
 6. ~~#54~~ answered; done (see above).
-7. #172 Streamlit-only banner says "No verified license" on Academic. *Recommend:* leave; no professor sees it.
+7. ~~#172 banner~~ answered; done.
 8. ~~#87~~ answered; done (see above).
 9. #306 Every pack ships VALIDATION.md (accuracy figures). *Recommend:* yes, because shipped pages point to it.
 10. #116 No release is published, so "Check for updates" says HTTP 404. Yours alone.
