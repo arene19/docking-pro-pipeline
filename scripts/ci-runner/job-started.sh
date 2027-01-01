@@ -29,7 +29,14 @@ if [ "${DOCKING_CI_DEBUG:-}" = 1 ]; then
 fi
 
 # ---- 2. the lock -------------------------------------------------------------------
-"$HERE/ci-lock.sh" acquire || { echo "[job-started] the suite lock was not taken; failing the job before any step runs" >&2; exit 1; }
+# Run the waiter as a child and forward INT/TERM to it: the runner cancels a job by signalling THIS
+# process, and a waiter that does not hear it keeps its ticket and later takes a lock for a dead job.
+"$HERE/ci-lock.sh" acquire & waiter=$!
+on_signal() { kill -TERM "$waiter" 2>/dev/null; wait "$waiter" 2>/dev/null; echo "[job-started] cancelled while waiting for the suite lock" >&2; exit 143; }
+trap on_signal INT TERM
+wait "$waiter"; rc=$?
+trap - INT TERM
+[ "$rc" = 0 ] || { echo "[job-started] the suite lock was not taken; failing the job before any step runs" >&2; exit 1; }
 
 # ---- 3. lock held: look first, then clear only what is provably ours ---------------------
 echo "[job-started] docker ps at job start (lock held):"

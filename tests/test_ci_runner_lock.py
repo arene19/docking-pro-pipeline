@@ -145,16 +145,16 @@ def test_acquire_waits_behind_an_older_ready_ticket(tmp_path, live_pid) -> None:
 
 @posix_only
 @pytest.mark.parametrize(
-    "age_s, body, why",
+    "age_s, body, suffix, why",
     [
-        (60, "READY: NOT YET\n", "a ticket that says it is not ready holds no place"),
-        (60, "ready:   not yet\n", "the NOT YET test ignores case and spacing"),
-        (4 * 3600, "READY: YES\n", "a ticket over 3 hours old no longer blocks"),
-        (-60, "READY: YES\n", "a NEWER ticket is behind us, not ahead"),
+        (60, "READY: NOT YET\n", "other", "a ticket that says it is not ready holds no place"),
+        (60, "ready:   not yet\n", "other", "the NOT YET test ignores case and spacing"),
+        (4 * 3600, "READY: YES\n", "other", "a ticket over 3 hours old no longer blocks"),
+        (-60, "READY: YES\n", "ci-99-test-1", "a NEWER ci ticket is behind us, not ahead"),
     ],
 )
-def test_acquire_is_not_blocked_by(tmp_path, live_pid, age_s, body, why) -> None:
-    _ticket(tmp_path, age_s, body)
+def test_acquire_is_not_blocked_by(tmp_path, live_pid, age_s, body, suffix, why) -> None:
+    _ticket(tmp_path, age_s, body, suffix)
     r = _run("acquire", _env(tmp_path, live_pid))
     assert r.returncode == 0, why + "\n" + r.stdout + r.stderr
     assert (tmp_path / "suite.lock" / "owner").is_file()
@@ -193,8 +193,10 @@ def test_release_stale_own_clears_only_our_own_dead_hold(tmp_path, live_pid, dea
     assert lock.is_dir(), "removed a hold whose holder is alive"
     # ours, holder dead -> removed
     shutil.rmtree(lock)
-    assert _run("acquire", _env(tmp_path, dead_pid)).returncode == 0
-    assert _run("release-stale-own", _env(tmp_path, dead_pid)).returncode == 0
+    holder = subprocess.Popen(["sleep", "300"])
+    assert _run("acquire", _env(tmp_path, holder.pid)).returncode == 0
+    holder.kill(); holder.wait()              # the Runner.Worker dies with the lock still held
+    assert _run("release-stale-own", _env(tmp_path, holder.pid)).returncode == 0
     assert not lock.exists(), "left our own dead hold to strand the box"
     # not ours (owner file of another holder), holder pid dead -> kept
     lock.mkdir()
@@ -271,4 +273,76 @@ def test_runner_jobs_allow_for_the_lock_wait_but_still_bound_the_hold() -> None:
         assert "vars.CI_RUNS_ON" in t and "720" in t, f"{name}: {t}"
         timed = [s for s in job["steps"] if "timeout-minutes" in s]
         assert timed, f"{name}: no step has its own timeout, so a hung step would hold the lock for 12 hours"
+
+
+@posix_only
+def test_a_ci_ticket_yields_to_a_local_ticket_even_a_newer_one(tmp_path, live_pid) -> None:
+    """CI is generated work: by epoch alone it would outrank a merge-check a person is waiting on,
+    because local waiters yield to any older ticket. So it waits behind every local READY ticket."""
+    _ticket(tmp_path, -60, "READY: YES\njob: a fix waiting for its gate\n", "5d11044b")
+    r = _run("acquire", _env(tmp_path, live_pid))
+    assert r.returncode == 1, "a CI job took the lock ahead of a waiting local gate: " + r.stdout
+    assert not (tmp_path / "suite.lock").exists()
+    assert "older ticket" in r.stdout and "5d11044b" in r.stdout
+
+
+@posix_only
+def test_a_ci_ticket_waits_behind_an_older_ci_ticket(tmp_path, live_pid) -> None:
+    _ticket(tmp_path, 60, "READY: YES\n", "ci-1-test-1")
+    assert _run("acquire", _env(tmp_path, live_pid)).returncode == 1
+
+
+@posix_only
+def test_a_waiter_leaves_the_queue_when_its_job_is_gone(tmp_path) -> None:
+    """A cancelled job kills the Runner.Worker; a waiter that kept waiting would later take the lock
+    for a job that no longer exists, and nothing would release it."""
+    (tmp_path / "suite.lock").mkdir()
+    (tmp_path / "suite.lock" / "owner").write_text("merge-check x\nsession: local_abc\n", encoding="utf-8")
+    holder = subprocess.Popen(["sleep", "300"])
+    env = _env(tmp_path, holder.pid, DOCKING_CI_MAX_WAIT_SECS="120")
+    waiter = subprocess.Popen([BASH, str(LOCK_SH), "acquire"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    time.sleep(2)
+    holder.kill(); holder.wait()
+    out, _ = waiter.communicate(timeout=15)   # red = it keeps waiting for the full 120 s
+    assert waiter.returncode == 1, out
+    assert "is gone" in out
+    assert list((tmp_path / "suite.queue").iterdir()) == []
+
+
+@posix_only
+def test_a_terminated_waiter_removes_its_ticket_at_once(tmp_path, live_pid) -> None:
+    (tmp_path / "suite.lock").mkdir()
+    (tmp_path / "suite.lock" / "owner").write_text("merge-check x\nsession: local_abc\n", encoding="utf-8")
+    env = _env(tmp_path, live_pid, DOCKING_CI_POLL_SECS="30", DOCKING_CI_MAX_WAIT_SECS="120")
+    waiter = subprocess.Popen([BASH, str(LOCK_SH), "acquire"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    time.sleep(2)
+    assert len(list((tmp_path / "suite.queue").iterdir())) == 1
+    waiter.terminate()
+    waiter.communicate(timeout=8)             # red = the TERM trap waits out the 30 s poll sleep
+    assert list((tmp_path / "suite.queue").iterdir()) == []
+    assert (tmp_path / "suite.lock" / "owner").read_text(encoding="utf-8").startswith("merge-check x")
+
+
+@posix_only
+def test_cancelling_the_hook_reaches_the_waiter(tmp_path, live_pid) -> None:
+    """The runner cancels a job by signalling job-started.sh, not its child. If the signal is not
+    forwarded, the waiter survives with its ticket (what happened to the first smoke run)."""
+    (tmp_path / "suite.lock").mkdir()
+    (tmp_path / "suite.lock" / "owner").write_text("merge-check x\nsession: local_abc\n", encoding="utf-8")
+    fakebin = tmp_path / "bin"
+    fakebin.mkdir()
+    (fakebin / "docker").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (fakebin / "docker").chmod(0o755)
+    env = _env(
+        tmp_path, live_pid, DOCKING_CI_POLL_SECS="30", DOCKING_CI_MAX_WAIT_SECS="120",
+        COMPOSE_PROJECT_NAME="dpci", DOCKING_PRO_IMAGE="docking-pro:ci-runner",
+        PATH=f"{fakebin}{os.pathsep}{os.environ['PATH']}",
+    )
+    hook = subprocess.Popen([BASH, str(RUNNER_DIR / "job-started.sh")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    time.sleep(2)
+    assert len(list((tmp_path / "suite.queue").iterdir())) == 1
+    hook.terminate()
+    hook.communicate(timeout=8)
+    time.sleep(1)
+    assert list((tmp_path / "suite.queue").iterdir()) == [], "an orphaned waiter kept its ticket"
 

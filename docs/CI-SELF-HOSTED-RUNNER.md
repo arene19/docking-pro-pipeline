@@ -64,6 +64,18 @@ if the owner file carries the token this runner wrote. The hook waits up to 8 h,
 `timeout-minutes: 720`, and their long steps carry their own `timeout-minutes` (the old job limits), which
 bound the *hold*: a hung test step releases the lock after at most its step limit, not after 12 hours.
 
+**CI yields to people.** A CI ticket is named `<epoch>-ci-<run>-<job>-<pid>` and is behind **every READY
+non-CI ticket under 3 h, whatever its epoch**; among CI tickets epoch order applies. Without that rule a CI
+job, which queues with a fresh epoch on every push, would outrank a merge-check a person is waiting on, because
+local waiters yield to any older ticket. A CI job that waits costs minutes; a fix that waits costs the beta.
+The runner declares its hold in the owner file and ticket (`expect ~N min`: test 45, e2e 30, sdk-tests 10,
+web-build 15, otherwise 60), so it changes every other chat's queue arithmetic by that much per job.
+
+**Cancelled jobs leave the queue.** The waiter stops when its `Runner.Worker` dies, its sleep is interruptible,
+and `job-started.sh` forwards INT/TERM to it. (The first smoke run showed why: after `gh run cancel` the waiter
+kept its ticket until it was ended by hand, and an orphaned waiter could later have taken the lock for a job
+that no longer existed.)
+
 Consequences: a CI job queues behind merge-checks (its ticket is always the newest), and the six jobs of
 one run (three test legs, e2e, sdk-tests, web-build) each queue separately, so a PR's CI can take hours.
 The lock is released between jobs, so another chat's gate can run in the gaps.

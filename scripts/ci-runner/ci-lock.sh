@@ -69,10 +69,15 @@ find_holder_pid() {
 # --------------------------------------------------------------------- the queue ---
 ticket_is_not_ready() { tr -d '\r' < "$1" 2>/dev/null | grep -qiE '^READY:[[:space:]]*NOT YET'; }
 
-# Print the name of an OLDER, READY, under-3-hours ticket other than ours, if any.
-# Order is the numeric epoch prefix, never the filename (CLAUDE.md, "Queue").
+# Print the name of a ticket that is AHEAD of ours, if any: READY, under 3 hours old, not ours.
+# Order is the numeric epoch prefix, never the filename (CLAUDE.md, "Queue") -- EXCEPT that a CI
+# ticket (`<epoch>-ci-...`, ours) is behind every non-CI ticket whatever its epoch. CI is generated
+# work (every push makes more of it) and it queues with a fresh epoch each time, so by epoch alone it
+# would outrank a merge-check a person is waiting on, because local waiters yield to any OLDER ticket.
+# A CI job that waits costs minutes; a fix that waits costs the beta (asked for by the fix queue, 2027-01-01).
 older_ticket() {
-  local mine_epoch="$1" mine_name="$2" f name epoch t
+  local mine_epoch="$1" mine_name="$2" mine_ci=0 theirs_ci ahead f name epoch t
+  case "$mine_name" in [0-9]*-ci-*) mine_ci=1 ;; esac
   t=$(now)
   [ -d "$QUEUE_DIR" ] || return 1
   for f in "$QUEUE_DIR"/*; do
@@ -81,10 +86,14 @@ older_ticket() {
     [ "$name" = "$mine_name" ] && continue
     case "$epoch" in ''|*[!0-9]*) continue ;; esac
     [ $((t - epoch)) -ge "$TICKET_MAX_AGE" ] && continue
-    if [ "$epoch" -lt "$mine_epoch" ] || { [ "$epoch" -eq "$mine_epoch" ] && [[ "$name" < "$mine_name" ]]; }; then
-      ticket_is_not_ready "$f" && continue
-      echo "$name"; return 0
+    theirs_ci=0; case "$name" in [0-9]*-ci-*) theirs_ci=1 ;; esac
+    ahead=0
+    if [ "$mine_ci" = 1 ] && [ "$theirs_ci" = 0 ]; then ahead=1
+    elif [ "$epoch" -lt "$mine_epoch" ] || { [ "$epoch" -eq "$mine_epoch" ] && [[ "$name" < "$mine_name" ]]; }; then ahead=1
     fi
+    [ "$ahead" = 1 ] || continue
+    ticket_is_not_ready "$f" && continue
+    echo "$name"; return 0
   done
   return 1
 }
@@ -116,8 +125,9 @@ write_owner() {  # write_owner <token> <pid> <pid-status>
 owner_field() { tr -d '\r' < "$LOCK_DIR/owner" 2>/dev/null | sed -n "s/^$1: //p" | head -n 1; }
 
 # ------------------------------------------------------------------------ acquire ---
-HELD=0; TICKET=""
+HELD=0; TICKET=""; SLEEP_PID=""
 cleanup_acquire() {
+  [ -n "$SLEEP_PID" ] && kill "$SLEEP_PID" 2>/dev/null
   [ -n "$TICKET" ] && rm -f "$TICKET"
   # The flag is set only on OUR successful mkdir, so a dying waiter never clears someone else's lock.
   if [ "$HELD" = 1 ] && [ "${ACQUIRED_OK:-0}" != 1 ]; then rm -rf "$LOCK_DIR"; fi
@@ -125,7 +135,8 @@ cleanup_acquire() {
 
 cmd_acquire() {
   cmd_release_stale_own
-  local epoch name first_wait=1 waited=0 blocker holder_line
+  local epoch name first_wait=1 waited=0 blocker holder_line found hpid hstatus
+  found=$(find_holder_pid); hpid="${found%% *}"; hstatus="${found#* }"
   epoch=$(now)
   name="${epoch}-ci-${GITHUB_RUN_ID:-0}-${GITHUB_JOB:-job}-$$"
   TICKET="$QUEUE_DIR/$name"
@@ -145,6 +156,12 @@ cmd_acquire() {
   } > "$TICKET"
   log "queued as $name; waiting for older tickets and the lock (poll ${POLL_SECS}s, give up after ${MAX_WAIT_SECS}s)"
   while :; do
+    # A cancelled job, a stopped runner: the Runner.Worker is gone and nobody is waiting any more. An
+    # orphaned waiter that later took the lock would strand it, so stop waiting the moment it dies.
+    if [ "$hstatus" != UNVERIFIED ] && ! proc_alive "$hpid"; then
+      log "holder process $hpid is gone (job cancelled or runner stopped); leaving the queue without the lock"
+      return 1
+    fi
     blocker=$(older_ticket "$epoch" "$name")
     if [ -z "$blocker" ]; then
       if mkdir "$LOCK_DIR" 2>/dev/null; then HELD=1; break; fi
@@ -160,11 +177,18 @@ cmd_acquire() {
       log "waiting ${waited}s: ${blocker:+older ticket $blocker; }lock holder: ${holder_line:-none (lock free, an older ticket is ahead)}"
       first_wait=0
     fi
-    sleep "$POLL_SECS"; waited=$((waited + POLL_SECS))
+    # interruptible: a plain `sleep` would defer the TERM trap for up to POLL_SECS
+    sleep "$POLL_SECS" & SLEEP_PID=$!
+    wait "$SLEEP_PID" 2>/dev/null; SLEEP_PID=""
+    waited=$((waited + POLL_SECS))
   done
 
-  local found pid status token
-  found=$(find_holder_pid); pid="${found%% *}"; status="${found#* }"
+  local pid status token
+  pid="$hpid"; status="$hstatus"
+  if [ "$status" != UNVERIFIED ] && ! proc_alive "$pid"; then
+    log "holder process $pid died while the lock was being taken; releasing it"
+    return 1
+  fi
   token="$(date +%s)-$$-$RANDOM"
   if ! write_owner "$token" "$pid" "$status"; then
     log "LOCK DIR TAKEN BUT THE OWNER FILE COULD NOT BE WRITTEN -- releasing it rather than leave a hold nobody can trace."
