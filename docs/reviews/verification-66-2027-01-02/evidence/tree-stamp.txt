@@ -1,0 +1,1 @@
+TREE-STAMP path=C:/Users/Admin/AppData/Local/DockingProBuild/repo/.claude/worktrees/verify-66 head=205dff24d12b branch=DETACHED origin_main=205dff24d12b behind=0 ahead=0 dirty=0 fetched=2027-01-01T22:04:45Z
