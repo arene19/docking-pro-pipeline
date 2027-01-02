@@ -115,11 +115,19 @@ is a check of the tree, not of either document.
 | Not reproducible; the row reads as wrong | **1** — #274 |
 | Total | 44 |
 
-Of the 4 live in full, **three are PR #365's work and #365 is still open** (#20, #45, #125); so is
-#23(a), counted above under part-fixed because #23(b) is closed. The fourth, **#116, is the
+Of the 4 live in full, **three are PR #365's work, and #365 was still open when this was
+written** (#20, #45, #125); so is #23(a), counted above under part-fixed because #23(b) is
+closed. The fourth, **#116, is the
 owner's to close and nobody else's** — no release exists for an update check to find. So the
-honest reading is: **the code side of the 44 is one unmerged PR away from done, and that PR is not
+honest reading was: **the code side of the 44 is one unmerged PR away from done, and that PR is not
 mine to merge.**
+
+**Update, 2027-01-02:** PR #365 merged inside batch PR #378 (`origin/main` `125eb20`), so #20,
+#23(a), #45 and the tautomer half of #125 are closed on main. The counts above stand as what was
+found earlier that day, before the merge. #116 is unchanged and still the owner's. What #365 was
+and was not verified on is in the run status line that names it, in
+`UNCHECKED-PR-AUDIT-2026-12-31.md`: no `merge-check.sh` run of its own ever printed PASS on its
+head, and the gate's `image` and `first-hour` steps boot the Academic pack only.
 
 ### Negative results worth keeping
 
