@@ -41,18 +41,41 @@ class AuditIntegrityError(Exception):
     """Raised when an audit record fails HMAC verification."""
 
 
+AUDIT_HMAC_KEY_ENV = "DOCKING_PRO_AUDIT_HMAC_KEY"
+
+
+def audit_signing_key_missing() -> bool:
+    """True when this is a customer deploy and no audit signing key is set.
+
+    That is the one state in which nothing may be signed: a customer install
+    never falls back to the built-in development key, because a record signed
+    with a key that ships in the source proves nothing to an auditor. The
+    install still *starts* in this state (``enforce_production_deploy`` no
+    longer refuses it); it is the audit writers that refuse, through
+    :func:`_audit_hmac_key`.
+    """
+    return is_production_deploy() and not os.environ.get(AUDIT_HMAC_KEY_ENV, "").strip()
+
+
+def audit_key_unset_error() -> ProductionDeployError:
+    """The one refusal every audit writer gives when the key is missing."""
+    return ProductionDeployError(
+        f"{AUDIT_HMAC_KEY_ENV} must be set for production deployments. Generate a "
+        f"unique key with `openssl rand -hex 32`, add {AUDIT_HMAC_KEY_ENV} to the "
+        "install folder's .env, then restart.",
+        fix_hint=(
+            "Generate a unique key with `openssl rand -hex 32`, add "
+            "DOCKING_PRO_AUDIT_HMAC_KEY to .env, then restart."
+        ),
+    )
+
+
 def _audit_hmac_key() -> bytes:
-    raw = os.environ.get("DOCKING_PRO_AUDIT_HMAC_KEY", "").strip()
+    raw = os.environ.get(AUDIT_HMAC_KEY_ENV, "").strip()
     if raw:
         return raw.encode("utf-8")
-    if is_production_deploy():
-        raise ProductionDeployError(
-            "DOCKING_PRO_AUDIT_HMAC_KEY must be set for production deployments.",
-            fix_hint=(
-                "Generate a unique key with `openssl rand -hex 32`, add "
-                "DOCKING_PRO_AUDIT_HMAC_KEY to .env, then restart."
-            ),
-        )
+    if audit_signing_key_missing():
+        raise audit_key_unset_error()
     return _DEV_AUDIT_HMAC_KEY
 
 

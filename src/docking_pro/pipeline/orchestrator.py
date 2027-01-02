@@ -41,10 +41,13 @@ from docking_pro.chemistry.ensemble_tools import (
     ensemble_aggregation_caption,
     normalize_ensemble_aggregation,
 )
-from docking_pro.compliance.audit_events import record_audit_event_best_effort
+from docking_pro.compliance.audit_events import (
+    record_audit_event_best_effort,
+    refuse_if_audit_unsigned_under_strict,
+)
 from docking_pro.integrations.eln.dispatch import maybe_push_eln_hits
 from docking_pro.integrations.webhooks import maybe_notify_run_webhook
-from docking_pro.compliance.audit_trail import write_audit_trail
+from docking_pro.compliance.audit_trail import audit_signing_key_missing, write_audit_trail
 from docking_pro.db.workspace_db import upsert_run_record
 from docking_pro.identity import authenticated_user_from_env, resolve_run_user
 from docking_pro.pipeline.analysis import (
@@ -132,6 +135,7 @@ from docking_pro.workflow.run_manager import (
 )
 from docking_pro.pipeline.prep_policy import (
     STEREOISOMER_ENUM_TIER_MESSAGE,
+    TAUTOMER_ENUM_TIER_MESSAGE,
     LigandPrepPolicy,
     LigandPrepRecord,
     ReceptorPrepPolicy,
@@ -522,6 +526,39 @@ def _append_manifest_warning(manifest_path: str, warning: str) -> None:
             logger.warning("Could not write manifest warning to %s: %s", manifest_path, exc)
 
 
+_NO_AUDIT_RECORD_WARNING = (
+    "No audit record was written for this run: DOCKING_PRO_AUDIT_HMAC_KEY "
+    "is not set. Add it to the install folder's .env and restart."
+)
+
+
+def _write_run_audit_or_note_why_not(
+    run_dir: Path,
+    config: dict[str, Any],
+    *,
+    receptor_paths: list[Any],
+    manifest_path: str | Path,
+) -> bool:
+    """Write the per-run audit record, or say on the run why there is none.
+
+    Without the audit signing key on a customer deploy nothing is signed with a
+    built-in key: the run says its audit record was not written and why. This is
+    only reachable without ``DOCKING_PRO_AUDIT_STRICT`` (strict refused at the
+    start of the run). Returns whether a record was written.
+    """
+    if audit_signing_key_missing():
+        logger.warning(_NO_AUDIT_RECORD_WARNING)
+        _append_manifest_warning(str(manifest_path), _NO_AUDIT_RECORD_WARNING)
+        return False
+    write_audit_trail(
+        run_dir,
+        config,
+        receptor_paths=receptor_paths,
+        authenticated_user=authenticated_user_from_env(),
+    )
+    return True
+
+
 def _upsert_run_status(
     *,
     run_id: str,
@@ -842,6 +879,13 @@ def _run_pipeline_locked(
     from docking_pro.licensing.license_manager import enforce_production_deploy
 
     enforce_production_deploy()
+    if not dry_run and get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
+        # Strict + no audit key: refuse now, naming the variable, rather than
+        # after the compute when the per-run record cannot be signed. Without
+        # strict the run goes ahead and the audit trail is off (see below).
+        # A dry run validates the configuration and writes no audit record,
+        # so it is not refused.
+        refuse_if_audit_unsigned_under_strict()
 
     config_file = Path(config_path) if config_path else rel("config", "default.yaml")
     if not config_file.exists():
@@ -1030,6 +1074,23 @@ def _run_pipeline_locked(
             max_states=int(workflow_cfg.get("max_protonation_states", 2)),
             dominant_only=bool(workflow_cfg.get("protonation_dominant_only", False)),
         )
+
+    # A tautomer request the tier refuses is dropped by the gate below, and until
+    # now nothing on a real run said so. ``manifest.ligand_prep.policy`` records
+    # ``tautomers_requested`` / ``tautomer_note`` and the methods paragraph reads
+    # them, but Run Caveats -- the one surface whose whole job is telling a lab
+    # what did NOT run -- never heard about it. Same disclosure as the
+    # stereoisomer downgrade above, and ``add_run_warning`` de-duplicates, so a
+    # second route to the same line cannot double it up.
+    #
+    # Gated on the policy record, not on the config switch: ``from_config``
+    # resolves ``tautomers = tautomers_requested and tautomers_licensed``, which
+    # is the same pair the branch below re-derives, so this cannot disagree with
+    # the gate or with ``dry_run``'s validator.
+    if ligand_policy.tautomers_requested and not ligand_policy.tautomers:
+        tautomer_downgrade = ligand_policy.tautomer_note or TAUTOMER_ENUM_TIER_MESSAGE
+        logger.warning(tautomer_downgrade)
+        add_run_warning(tautomer_downgrade)
 
     tier_manager = get_tier_manager()
     if tier_manager.is_feature_enabled(Feature.TAUTOMER_ENUM) and workflow_cfg.get("tautomer_enum", False):
@@ -2199,11 +2260,11 @@ def _run_pipeline_locked(
             if raw.is_file():
                 receptor_paths.append(raw)
         if tier_manager.is_feature_enabled(Feature.AUDIT_TRAIL):
-            write_audit_trail(
+            _write_run_audit_or_note_why_not(
                 run_dir,
                 config,
                 receptor_paths=receptor_paths,
-                authenticated_user=authenticated_user_from_env(),
+                manifest_path=manifest_path,
             )
         _upsert_run_status(
             run_id=run_id,

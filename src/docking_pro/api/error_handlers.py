@@ -34,6 +34,20 @@ def register_error_handlers(app: Any, *, logger: logging.Logger | None = None) -
 
     log = logger or logging.getLogger(__name__)
 
+    from docking_pro.licensing.license_manager import ProductionDeployError
+
+    @app.exception_handler(ProductionDeployError)
+    async def production_deploy_error_handler(_request, exc: ProductionDeployError):
+        """A customer install that is missing a setting says which, not "E9000".
+
+        The install boots without the audit signing key (see
+        ``shared.deploy_notices``), so an action that needs it can now reach here
+        at request time. The message already names the variable and the fix; the
+        catch-all below would replace it with a reference to the log.
+        """
+        log.warning("Refused: %s", exc)
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+
     @app.exception_handler(AreneError)
     async def arene_error_handler(_request, exc: AreneError):
         """Turn a coded failure into the one body the UI knows how to show.

@@ -544,7 +544,12 @@ def validate_deploy_secrets() -> list[str]:
     if _is_enterprise_production_tier() and not os.environ.get("DOCKING_PRO_AUDIT_HMAC_KEY", "").strip():
         warnings.append(
             "DOCKING_PRO_AUDIT_HMAC_KEY is unset — required for Enterprise audit "
-            "signing in production; generate with `openssl rand -hex 32`."
+            "signing in production, so the audit trail is OFF (nothing is signed with a "
+            "built-in key). With DOCKING_PRO_AUDIT_STRICT=1, which the customer pack "
+            "ships, audited actions fail until it is set: runs, e-signatures, legal holds, "
+            "retention purges and SSO sign-in are refused, and other audited admin actions "
+            "can answer with an error after the change has taken effect; "
+            "generate with `openssl rand -hex 32`."
         )
     sso_enabled = os.environ.get("DOCKING_PRO_SSO_ENABLED", "").strip().lower() in {
         "1",
@@ -632,14 +637,18 @@ def enforce_production_deploy() -> None:
         # the log. The Enterprise checks below need a verified key, so they are
         # skipped for an install that is not running Enterprise.
         return
-    if _is_enterprise_production_tier() and not os.environ.get("DOCKING_PRO_AUDIT_HMAC_KEY", "").strip():
-        raise ProductionDeployError(
-            "DOCKING_PRO_AUDIT_HMAC_KEY must be set for Enterprise production deployments.",
-            fix_hint=(
-                "Generate a unique key with `openssl rand -hex 32`, add "
-                "DOCKING_PRO_AUDIT_HMAC_KEY to .env, then restart."
-            ),
-        )
+    # A missing DOCKING_PRO_AUDIT_HMAC_KEY no longer refuses the boot. It used to
+    # raise here, which a lab owner meets as a container that restarts in a loop
+    # with the reason only in ``docker logs`` (the same dead page as the licence
+    # key, tier test 6.05/6.06 and the webhook secret). What protects the audit
+    # trail was never this check: ``audit_trail._audit_hmac_key`` refuses to sign
+    # anything on a customer deploy without the key and never falls back to the
+    # built-in development key. So the install starts, everything that does not
+    # need the key works, ``shared.deploy_notices`` puts the reason on the first
+    # screen and in ``/ui/client-config``, and the startup log carries it via
+    # ``validate_deploy_secrets``. Under ``DOCKING_PRO_AUDIT_STRICT=1`` the audited
+    # actions refuse (``audit_events.refuse_if_audit_unsigned_under_strict``, and
+    # the writers themselves); without it the audit trail is off and says so.
     sso_enabled = os.environ.get("DOCKING_PRO_SSO_ENABLED", "").strip().lower() in {
         "1",
         "true",

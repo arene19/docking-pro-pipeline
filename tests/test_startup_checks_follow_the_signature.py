@@ -17,8 +17,8 @@ dead code.
 **What the lab got instead of a startup failure:** an Enterprise install with the
 audit trail on and no ``DOCKING_PRO_AUDIT_HMAC_KEY`` validated at boot, and then
 ``write_audit_trail`` raising ``ProductionDeployError`` at the end of a completed
-run, after the compute had been spent. Failing at startup is this function's
-entire purpose.
+run, after the compute had been spent. The install now boots and says so on screen
+instead of refusing (2027-01-01); strict mode refuses the run at its start.
 
 **What must NOT change**, and is why the fix is a disjunction and not a swap:
 P4-003 says Academic startup must never be blocked by a missing, stale or
@@ -120,7 +120,15 @@ def customer_pack(monkeypatch, tmp_path):
     ],
 )
 def test_an_enterprise_key_is_checked_however_the_tier_variable_reads(customer_pack, tier_value):
-    """The startup check must fire for an install that RUNS as Enterprise."""
+    """The startup check must reach an install that RUNS as Enterprise.
+
+    The check used to be a refusal to start; it is now a notice on the first
+    screen (``shared.deploy_notices``) and the install boots. What this pins is
+    unchanged: it is keyed on the signature, so it fires for all three spellings
+    of the tier variable, not on the variable.
+    """
+    from docking_pro.shared.deploy_notices import deploy_notices
+
     if tier_value is not None:
         customer_pack.setenv("DOCKING_PRO_TIER", tier_value)
     customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", customer_pack.enterprise)
@@ -128,9 +136,10 @@ def test_an_enterprise_key_is_checked_however_the_tier_variable_reads(customer_p
     # Precondition, so a pass cannot come from the key failing to verify.
     assert lm.verify_license(lm._installed_license_key()) is ProductTier.ENTERPRISE
 
-    with pytest.raises(lm.ProductionDeployError) as excinfo:
-        lm.enforce_production_deploy()
-    assert "DOCKING_PRO_AUDIT_HMAC_KEY" in str(excinfo.value)
+    lm.enforce_production_deploy()  # boots: it used to raise for the missing audit key
+    notices = deploy_notices()
+    assert [n["code"] for n in notices] == ["audit_hmac_key_missing"]
+    assert "DOCKING_PRO_AUDIT_HMAC_KEY" in notices[0]["message"]
 
 
 def test_the_same_install_starts_once_the_hmac_key_is_set(customer_pack):
@@ -156,6 +165,9 @@ def test_a_pro_key_does_not_pick_up_the_enterprise_requirements(customer_pack):
     customer_pack.setenv("DOCKING_PRO_LICENSE_KEY", customer_pack.pro)
     assert lm.verify_license(lm._installed_license_key()) is ProductTier.PRO
     lm.enforce_production_deploy()
+    from docking_pro.shared.deploy_notices import deploy_notices
+
+    assert deploy_notices() == [], "Pro has no audit trail, so the audit-key notice is not its business"
 
 
 # --- P4-003, which must survive the fix ----------------------------------------
