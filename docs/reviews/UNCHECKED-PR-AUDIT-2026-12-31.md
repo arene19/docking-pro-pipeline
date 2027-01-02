@@ -16,8 +16,10 @@ suite; what was RUN on the fixes is in the run status line. PRs after #307 are o
 - **Since then (2027-01-01):** the owner asked for all 44 to be fixed. Rows #20, #23(a) and #45 --
   the three that sit in `src/docking_pro/pipeline/` or `src/docking_pro/viz/`, which CLAUDE.md puts
   on an Opus 5 chat -- are fixed in PR #365, each reproduced first and each carrying a test that
-  goes red without the fix. #45 was recorded as "Not reproduced"; it reproduces. #23(b) is an owner
-  decision and is untouched. The count in the bullet above is the audit's own, as of 2026-12-31;
+  goes red without the fix. #45 was recorded as "Not reproduced"; it reproduces. The tautomer
+  half of #125 was written onto the same branch and merged with it. #23(b) is an owner
+  decision and is untouched. **PR #365 merged on 2027-01-02**, inside batch PR #378;
+  `origin/main` is `125eb20`. The count in the bullet above is the audit's own, as of 2026-12-31;
   the status column on each row is what is current.
 - **What a professor on the Academic pack could have hit (per checkers):** upload errors showing raw
   JSON with no Report button (#81); the wizard snapping back to "Docking finished" on every revisit
@@ -31,7 +33,8 @@ suite; what was RUN on the fixes is in the run status line. PRs after #307 are o
   one tree holding all of them: the RUN STATUS line below says what was run and what was not.
 - **Not fixed:** items that need the owner (published validation figures, a security default, a schema
   change); and units never started in this pass (#52/#54 Enterprise
-  audit CSV, #125 tautomer caveat, the #76 promote fix). Small dev-only or cosmetic items carry their reason in the row.
+  audit CSV, the #76 promote fix). #125's tautomer caveat was started after this pass and merged
+  in PR #365; its Streamlit half is still live. Small dev-only or cosmetic items carry their reason in the row.
 - **Other chats' PRs** (#304, #305, #306, open at the time): listed with their mistakes, never edited.
 
 RUN STATUS: **PASS, and merged.** `bash scripts/merge-check.sh --no-lock --session local_499d1121-a383-40b8-8121-617d769f8941` (under this session's own suite lock) on one integration tree, head `6c291fd855e8` (parents `3fef4c7`, `c80eb3e` = `origin/main` after #336), started 13:04:43 UTC on 2026-12-31, exit 0: rules PASS (4m21s), suite PASS (the whole container suite, 31m29s), web PASS, image PASS (customer image and its release gate), first-hour PASS (the professor's walk on the shipped image); tree stamp `behind=0 dirty=0`. After that, 27 PRs (#309-#335) were merged with merge commits, and `origin/main` (`eedded7`) differs from the tested tree by nothing (`git diff` empty).
@@ -39,16 +42,41 @@ RUN STATUS: **PASS, and merged.** `bash scripts/merge-check.sh --no-lock --sessi
   - **Also run:** container with/without legs on the 52 changed test files (WITH 956 passed, 12 skipped; WITHOUT red as expected, 104 failed in the fix tests); host legs of the merge-check and tree-stamp tests with MSYS path conversion off (142 passed); web legs (183 passed); the #332 test file WITH 28 passed / WITHOUT 13 failed; the tier-disclosure tests WITH 25 passed / WITHOUT 1 failed; a mutation harness that breaks each fix on a scratch tree: 42 mutations that had to turn their tests red all did (39 on the first tree, 3 for #332), the one row that had to stay green (a patch that must not break unrelated tests) did, and 4 no-op controls stayed green.
   - **Not checked:** CI (off until 2027-01-01; every PR merged with no CI); a pack built from this main and a licence key a real customer holds; Windows-native installs; an Enterprise container run with `AUDIT_STRICT=1`; the checked PRs themselves (not re-run); the Rust PRs (#15, #32, read only); the owner's own walk through the app. The host legs cannot see the API layer (`import fcntl`), so API behaviour was checked in the container only.
 
+RUN STATUS for PR #365 (rows #20, #23(a), #45, and the tautomer half of #125): **merged
+2027-01-02, and no `merge-check.sh` run of its own ever printed PASS on its head.** What it rests
+on instead:
+
+  - **GitHub CI, green on the batch that carried it.** Run 53292994569 (`event=pull_request`) on
+    batch head `825eb88f42e8`: every job `success` on a real runner, `desktop-build` skipped.
+    `test (academic)`, `test (pro)` and `test (enterprise)` all passed, so these four Pro-tier
+    fixes were exercised at their own tiers and not only at Academic. `825eb88f42e8` and
+    `origin/main` `125eb20` differ by nothing (`git diff` empty).
+  - **`bash scripts/merge-check.sh --ci` printed PASS on `825eb88f42e8`** -- per the batch chat,
+    not run or re-run by the chat that wrote these fixes. Under `--ci` the suite step *is* that CI
+    matrix; the `image` and `first-hour` steps build and walk the **Academic** customer pack only,
+    so no gate step booted a Pro image.
+  - **The one full gate #365 ran of its own FAILED** (exit 1) on `a22d4058`: two tests in
+    `tests/test_pose_validity.py` still read `plt.gcf()` after #45 moved the figures off pyplot's
+    globals -- the same defect class as #45 itself, in a third test file. Repaired in `3c8fb8f`,
+    which is the commit that merged; `rules`, `web`, `image` and `first-hour` had passed on
+    `a22d4058`, and the delta from there to `3c8fb8f` is that one test file.
+  - **Not checked:** main's own push run (53297444793) was still in progress when this was
+    written, so `125eb20` is not yet known green; a pack built from this main; a licence key a
+    real customer holds; any Windows-native install; the owner's own walk through the app. The
+    two repaired pose-validity tests **skip** on this Windows host for want of PoseBusters -- they
+    were run green in a scratch copy with the file-level skip lifted, and in CI, whose image
+    installs `posebusters==0.6.5`.
+
 ## How to use this page
 
 1. A PR in the table below or in the excluded lists is done: do not re-check it (a `couldn't tell` row names what would settle it).
 2. Re-check one only if a file it changed was touched after 408283e (`git log 408283e..origin/main -- <file>`).
-3. A `fixed` row means a branch exists, not that it is merged: read the run status line first.
+3. A `fixed` row means a branch exists, not that it is merged: read the run status line that names its PR first.
 
 ## Verdict key
 
 `good` = no live problem at 408283e (a mistake already fixed on main by a later PR is named in the note).
-`fixed` = real mistake with a fix on a branch that has a PR (merged only if the run status line says so; a residual live sibling is named).
+`fixed` = real mistake with a fix on a branch that has a PR (merged only if a run status line says so; a residual live sibling is named).
 `live but not fixed` = real problem, reason in the brackets. `couldn't tell` = why in the brackets.
 
 ## The 178 checked PRs
