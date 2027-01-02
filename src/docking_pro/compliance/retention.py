@@ -23,6 +23,7 @@ from typing import Any
 
 from docking_pro.compliance.audit_trail import _AUDIT_HEAD, _AUDIT_JSONL
 from docking_pro.compliance.pack.esign import _ESIGN_JSONL
+from docking_pro.licensing.tier_manager import Feature, get_tier_manager
 from docking_pro.logging_config import get_logger
 from docking_pro.paths import active_station_context, rel
 from docking_pro.workflow.run_manager import write_run_manifest
@@ -297,7 +298,15 @@ def apply_retention_policy(
     Candidates on legal hold are omitted from the preview and never purged.
     When ``run_ids`` is provided, held ids appear in ``skipped_legal_hold``
     (and also in ``skipped_run_ids`` when they were requested but ineligible).
+
+    On an audited tier under ``DOCKING_PRO_AUDIT_STRICT=1`` with no audit signing key a
+    real purge is refused before anything is deleted: every caller audits the purge
+    afterwards, and that record cannot be signed. A dry run deletes nothing, so it is not refused.
     """
+    if not dry_run and get_tier_manager().is_feature_enabled(Feature.AUDIT_TRAIL):
+        from docking_pro.compliance.audit_events import refuse_if_audit_unsigned_under_strict
+
+        refuse_if_audit_unsigned_under_strict()
     preview = preview_retention(retention_days, station_id=station_id, now=now)
     selected = preview.candidates
     skipped_hold: list[str] = []

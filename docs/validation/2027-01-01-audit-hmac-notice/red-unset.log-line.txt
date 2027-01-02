@@ -1,0 +1,1 @@
+docking_pro.licensing.license_manager.ProductionDeployError: DOCKING_PRO_AUDIT_HMAC_KEY must be set for Enterprise production deployments.

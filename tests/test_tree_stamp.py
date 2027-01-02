@@ -18,9 +18,14 @@ there: ``needs_git_and_bash`` is the sole reason to skip), which is why merge-ch
 ``rules`` step runs this file on the host, where it can go red. A missing script is never a
 skip: ``Scratch`` asserts the scripts exist, so an absent ``tree-stamp.sh`` is a failure.
 
-**The rulebook tests read CLAUDE.md and are VACUOUS until the stamp bullet is in it**
-(that bullet lands after the rulebook shortening). ``test_the_rulebook_check_*`` feed the
-same checker a doctored text, so the checker is shown able to go red and able to pass.
+**The rulebook tests read CLAUDE.md, and one of them fails if the stamp rule is not in
+it.** ``rulebook_problems`` judges a snippet and stays quiet about a snippet that does not
+mention the script, which is right for a fragment; ``rulebook_verdict`` judges a whole
+rulebook, where saying nothing about the stamp means the rule has been deleted. Before
+that split the guard was pinned against the bullet being corrupted and not against its
+being removed: deleting it left this file green.
+``test_the_rulebook_check_*`` feed the same checker a doctored text, so the checker is
+shown able to go red and able to pass.
 """
 
 from __future__ import annotations
@@ -728,6 +733,21 @@ def rulebook_problems(text: str, run) -> tuple[int, list[str]]:
     return count, problems
 
 
+def rulebook_verdict(text: str, run) -> list[str]:
+    """What is wrong with a WHOLE rulebook's account of the stamp, silence included.
+
+    ``rulebook_problems`` returns ``(0, [])`` for a text that never names the script, because
+    a fragment that is not about the stamp has nothing wrong with it. A whole ``CLAUDE.md``
+    that never names it has lost the rule, which is the one change most worth catching and
+    the one a count nobody asserts cannot catch.
+    """
+    count, problems = rulebook_problems(text, run)
+    if count < 1:
+        return ["the rulebook quotes no `bash scripts/tree-stamp.sh` command at all: "
+                "the stamp rule has been deleted", *problems]
+    return problems
+
+
 # What main adds to CLAUDE.md once the shortening has landed: the test's own sample of the
 # bullet, and the text the controls doctor. It must stay in step with the real bullet only
 # in the three things the checker reads: the quoted command, the flags, the exit code.
@@ -779,14 +799,37 @@ def test_the_rulebook_check_goes_red_on_a_wrong_exit_an_invented_flag_and_no_com
 
 
 def test_the_rulebook_agrees_with_the_script(stale_and_current) -> None:
-    """Reads the real CLAUDE.md. VACUOUS until the stamp bullet is in it (count 0); once it is,
-    the command it quotes is run in a stale temp repo and must exit 3 with a STALE: line, and
-    every flag the bullet names must exist in tree-stamp.sh or merge-check.sh."""
+    """Reads the real CLAUDE.md. It must quote at least one stamp command; the command is run
+    in a stale temp repo and must exit 3 with a STALE: line, and every flag the bullet names
+    must exist in tree-stamp.sh or merge-check.sh."""
     stale, _current = stale_and_current
     text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8", errors="replace")
     count, problems = rulebook_problems(text, stale)
+    assert rulebook_verdict(text, stale) == [], rulebook_verdict(text, stale)
     assert problems == [], problems
+    assert count >= 1, "CLAUDE.md quotes no tree-stamp command"
     print(f"rulebook stamp commands checked: {count}")
+
+
+def test_a_rulebook_that_no_longer_names_the_stamp_is_caught(stale_and_current) -> None:
+    """The deletion case, run as the mutation that used to leave this file green.
+
+    Takes the real CLAUDE.md and stops it naming the script, which is what removing the rule
+    does. ``rulebook_problems`` is silent about that by design, so the first assertion pins
+    the mutation as the right one rather than as a broken instrument; the control is the
+    unmutated file, which must still come back clean.
+    """
+    stale, _current = stale_and_current
+    text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8", errors="replace")
+    deleted = text.replace("scripts/tree-stamp.sh", "scripts/no-such-stamp.sh")
+    assert "scripts/tree-stamp.sh" not in deleted, "the mutation did not apply"
+
+    assert rulebook_problems(deleted, stale) == (0, []), (
+        "rulebook_problems is expected to stay quiet here; if it has something to say, this "
+        "test is no longer measuring the deletion case")
+    assert rulebook_verdict(text, stale) == [], "CONTROL: the real rulebook passes"
+    assert any("has been deleted" in p for p in rulebook_verdict(deleted, stale)), (
+        "a rulebook that quotes no stamp command must be a problem, not a count of zero")
 
 
 # ------------------------------------------------------------- merge-check's refusal ---

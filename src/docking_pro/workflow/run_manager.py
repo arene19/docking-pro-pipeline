@@ -744,7 +744,13 @@ def update_receptor_prep_sidecar(receptor_prep: dict[str, Any] | None) -> Path |
     return path
 
 
-def mark_run_failed(run_dir: Path | str, error: str, *, clean_vina_maps: bool = True) -> None:
+def mark_run_failed(
+    run_dir: Path | str,
+    error: str,
+    *,
+    clean_vina_maps: bool = True,
+    audit_may_raise: bool = True,
+) -> None:
     """Mark an in-progress run as failed (e.g. after UI-level exception).
 
     Used by the UI "Cancel running pipeline" button and by
@@ -752,9 +758,18 @@ def mark_run_failed(run_dir: Path | str, error: str, *, clean_vina_maps: bool = 
     ``orchestrator._upsert_run_status`` entirely, so this is the second (and
     only other) audit-event hook point needed to cover every way a run can
     end up "failed".
+
+    ``audit_may_raise=False`` is for the startup sweep: under
+    ``DOCKING_PRO_AUDIT_STRICT=1`` with no audit key an audit failure would
+    otherwise stop the sweep at the first orphan, leaving the rest
+    ``in_progress`` and skipping that run's webhook.
     """
     _finalize_run_terminal(
-        run_dir, status="failed", error=error, clean_vina_maps=clean_vina_maps
+        run_dir,
+        status="failed",
+        error=error,
+        clean_vina_maps=clean_vina_maps,
+        audit_may_raise=audit_may_raise,
     )
 
 
@@ -773,6 +788,7 @@ def _finalize_run_terminal(
     status: str,
     error: str,
     clean_vina_maps: bool = True,
+    audit_may_raise: bool = True,
 ) -> None:
     """Write a terminal status for a run that is still in progress.
 
@@ -783,6 +799,10 @@ def _finalize_run_terminal(
     ``clean_vina_maps`` is false for the startup/shutdown sweeps, which may be
     looking at another process's station while its Vina batch is still reading
     those maps.
+
+    ``audit_may_raise`` is passed through to ``record_audit_event_best_effort``;
+    the startup sweep sets it false so one unrecordable audit event (strict, no
+    audit key) does not stop the sweep at the first orphan.
     """
     path = Path(run_dir)
     manifest_path = path / "manifest.json"
@@ -825,6 +845,7 @@ def _finalize_run_terminal(
             },
             context=f"for {status} run {path.name}",
             logger=logger,
+            may_raise=audit_may_raise,
         )
 
     try:
@@ -925,7 +946,7 @@ def sweep_stale_in_progress_runs(
 
         if not should_fail:
             continue
-        mark_run_failed(run_dir, reason, clean_vina_maps=False)
+        mark_run_failed(run_dir, reason, clean_vina_maps=False, audit_may_raise=False)
         recovered.append(run_dir.name)
 
     return recovered

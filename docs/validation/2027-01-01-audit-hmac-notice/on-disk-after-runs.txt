@@ -1,0 +1,3 @@
+green-unset-strict: audit.jsonl=0 audit.head.json=0 manifests_with_no_audit_warning=0 audit_events_rows=0
+green-unset-loose: audit.jsonl=0 audit.head.json=0 manifests_with_no_audit_warning=1 audit_events_rows=0
+green-set: audit.jsonl=1 audit.head.json=1 manifests_with_no_audit_warning=0 audit_events_rows=2

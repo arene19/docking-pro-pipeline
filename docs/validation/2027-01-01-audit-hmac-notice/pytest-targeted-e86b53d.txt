@@ -1,0 +1,2 @@
+# targeted leg on the branch head e86b53d, tree mounted at /app:
+306 passed, 1 skipped, 4 xfailed, 1 warning in 739.43s (0:12:19)
