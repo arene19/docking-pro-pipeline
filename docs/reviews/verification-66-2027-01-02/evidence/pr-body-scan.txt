@@ -1,0 +1,51 @@
+total merged: 359
+bodies with NO positive verification evidence: 47
+  #354  len=1749  neg_declared=True  Review of the six tier-test fixes: all but covalent do what they claim
+  #347  len=3652  neg_declared=False Covalent docking: the warhead and the residue reach the run (tier test
+  #296  len=3626  neg_declared=True  Add the accuracy audit prompt, and restore two uncommitted review note
+  #287  len=2789  neg_declared=True  Correct the pose-tree and results-CSV measurements in #285 and #286
+  #286  len=2842  neg_declared=True  Retract the J8 justification for F2 and sharpen F1's severity
+  #285  len=2067  neg_declared=True  Correct F1's severity against the live install
+  #264  len=1494  neg_declared=True  Prompting review: count the owner messages the first version missed
+  #263  len=1648  neg_declared=True  Review: how the work is prompted and structured
+  #260  len=1748  neg_declared=True  Record that the signing keys must be backed up
+  #257  len=1585  neg_declared=True  Review: correct the rulebook finding and judge the cut
+  #253  len=2686  neg_declared=True  Halve CLAUDE.md without losing a command
+  #249  len=2873  neg_declared=True  Owner: paid-tier packs are the release box's job, not this machine's
+  #248  len=3123  neg_declared=True  Committing the example put a second copy of its search term in its own
+  #247  len=2764  neg_declared=True  A bounded-window probe needs a control that overruns the bound
+  #246  len=3557  neg_declared=True  Owner: no Pro installs in the field; and my timing claim does not repr
+  #242  len=4381  neg_declared=True  The rule guarantees the false negative, and I credited the wrong probe
+  #241  len=4469  neg_declared=True  The main checkout is a provisioned enterprise install, and no worktree
+  #234  len=2228  neg_declared=True  The reporting discarded the signal, and the pairing is the rule
+  #224  len=2193  neg_declared=False Name the coincidence: a number appearing twice is not a second reading
+  #222  len=3007  neg_declared=False hash-object normalises; count CR bytes, not CR-bearing lines
+  #220  len=3673  neg_declared=False The untracked rule was never true, and nobody broke it
+  #213  len=3030  neg_declared=True  A2 record: correct the helper's owner, and the half of it that was nev
+  #210  len=3273  neg_declared=True  A transcript grep is not a second source: the evidence contaminates th
+  #204  len=3237  neg_declared=True  Commit the findings tracker, which was never in the repo, and correct 
+  #199  len=1     neg_declared=False The wsl stage, in a file of its own so it cannot become the Docker rou
+  #197  len=1     neg_declared=False Record the screening fan-out branch as abandoned, and disarm its one t
+  #196  len=1     neg_declared=False A1's decision, and the two gaps, which #192 merged one commit too earl
+  #195  len=3512  neg_declared=True  Retract the stand-off mechanism; a commit message is not the code
+  #181  len=2184  neg_declared=True  CLAUDE.md: document LOCK_DIR, DRY_RUN and the exit-3 refusal for the o
+  #179  len=1586  neg_declared=True  Hand the master role to MASTER 3
+  #177  len=2665  neg_declared=True  Three guards: the base behind a count, the owner file, the absent file
+  #158  len=3993  neg_declared=False Type the licence state the server actually sends
+  #153  len=1906  neg_declared=True  Retiring a test requires the reasoning stated
+  #149  len=953   neg_declared=True  Require detaching chats before archiving a master
+  #148  len=784   neg_declared=True  Point the master-chat rule at MASTER 2
+  #133  len=1473  neg_declared=True  The no-CI gap is 95 PRs, not 25
+  #130  len=1116  neg_declared=True  Take a PR's branch from the PR, and report content as counts
+  #128  len=1327  neg_declared=True  Fresh chats when context fills; how the master hands its role on
+  #124  len=961   neg_declared=True  Write the machine lock into the rules, not just into briefs
+  #120  len=869   neg_declared=True  Opus 5 runs at extra high effort; auto-switch when 5.5 is flagged
+  #119  len=735   neg_declared=False CLAUDE.md: CI is off until 2027-01-01
+  #118  len=1776  neg_declared=True  Plain-language validation guide for lab heads (docs only)
+  #95   len=573   neg_declared=False Shortcuts: a new icon file name per icon version (Windows icon cache)
+  #93   len=1066  neg_declared=False Desktop builds: always re-embed the icon and shell pages; update every
+  #70   len=2722  neg_declared=False Desktop: track the bundled shell pages so a clean clone builds
+  #53   len=2478  neg_declared=True  Review 08#8: record the fix and settle its scope on merged main
+  #37   len=1185  neg_declared=True  Revert #35 and #36 (07#6, 10#4 stale-import)
+
+CONTROL - bodies WITH positive evidence: 312
