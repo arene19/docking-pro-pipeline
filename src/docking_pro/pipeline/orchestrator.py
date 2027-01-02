@@ -135,6 +135,7 @@ from docking_pro.workflow.run_manager import (
 )
 from docking_pro.pipeline.prep_policy import (
     STEREOISOMER_ENUM_TIER_MESSAGE,
+    TAUTOMER_ENUM_TIER_MESSAGE,
     LigandPrepPolicy,
     LigandPrepRecord,
     ReceptorPrepPolicy,
@@ -1073,6 +1074,23 @@ def _run_pipeline_locked(
             max_states=int(workflow_cfg.get("max_protonation_states", 2)),
             dominant_only=bool(workflow_cfg.get("protonation_dominant_only", False)),
         )
+
+    # A tautomer request the tier refuses is dropped by the gate below, and until
+    # now nothing on a real run said so. ``manifest.ligand_prep.policy`` records
+    # ``tautomers_requested`` / ``tautomer_note`` and the methods paragraph reads
+    # them, but Run Caveats -- the one surface whose whole job is telling a lab
+    # what did NOT run -- never heard about it. Same disclosure as the
+    # stereoisomer downgrade above, and ``add_run_warning`` de-duplicates, so a
+    # second route to the same line cannot double it up.
+    #
+    # Gated on the policy record, not on the config switch: ``from_config``
+    # resolves ``tautomers = tautomers_requested and tautomers_licensed``, which
+    # is the same pair the branch below re-derives, so this cannot disagree with
+    # the gate or with ``dry_run``'s validator.
+    if ligand_policy.tautomers_requested and not ligand_policy.tautomers:
+        tautomer_downgrade = ligand_policy.tautomer_note or TAUTOMER_ENUM_TIER_MESSAGE
+        logger.warning(tautomer_downgrade)
+        add_run_warning(tautomer_downgrade)
 
     tier_manager = get_tier_manager()
     if tier_manager.is_feature_enabled(Feature.TAUTOMER_ENUM) and workflow_cfg.get("tautomer_enum", False):

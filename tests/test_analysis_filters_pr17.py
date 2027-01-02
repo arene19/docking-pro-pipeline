@@ -60,6 +60,35 @@ def test_default_receptor_pdb_never_guesses_another_protein(station) -> None:
     assert plip_backfill._default_receptor_pdb("VKORC1_Human") == str(wanted)
 
 
+def test_default_receptor_pdb_respects_the_name_boundary(station) -> None:
+    """Audit #23(a): target "T1" must not claim "T10_A_protonated".
+
+    The match stripped underscores from both names before comparing, so the
+    separator that ends the target's own name disappeared and ``T1`` matched
+    ``T10...`` by prefix -- PLIP then profiled T1's poses against T10's protein
+    and wrote the result under T1's name with ``PLIP_Status=ok``. Worse, "0"
+    sorts before "_", so T10's file won even when T1's own receptor was on disk.
+    """
+    from docking_pro.pipeline import plip_backfill
+
+    protonated = rel("proteins", "protonated")
+    protonated.mkdir(parents=True, exist_ok=True)
+    (protonated / "T10_A_protonated.pdb").write_text("ATOM\n", encoding="utf-8")
+
+    assert plip_backfill._default_receptor_pdb("T1") == "", (
+        "T1 borrowed T10's receptor"
+    )
+    # T10 itself still finds its own file: the probe can return a match.
+    assert plip_backfill._default_receptor_pdb("T10") == str(
+        protonated / "T10_A_protonated.pdb"
+    )
+
+    # And T1's own receptor wins over the longer neighbour that sorts first.
+    t1 = protonated / "T1_A_protonated.pdb"
+    t1.write_text("ATOM\n", encoding="utf-8")
+    assert plip_backfill._default_receptor_pdb("T1") == str(t1)
+
+
 # --------------------------------------------------------------------------- 08#4
 
 

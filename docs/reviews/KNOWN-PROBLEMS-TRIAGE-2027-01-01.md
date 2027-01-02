@@ -23,7 +23,7 @@ symlink tests on this Windows box, so #87 was run on WSL; the merge gate runs th
 | #94 | `check-ui-everywhere.ps1` native stderr no longer throws under Stop | shown in PowerShell 5.1 + text pin test |
 | #105, #252 | git guard sees `git -C x stash`, `+refspec`, `gh pr merge -s/-r/-d`; test pins the settings matcher | guard test, matcher revert shown red |
 | #126 | Manifest says all cores when n_cpu is 0/-1/nonsense | pytest, red without |
-| #165 | Runbook: missing RDKit is a fail, not a skip (the skip<=1 test on hosts without fastapi: not done) | doc only |
+| #165 | Runbook: missing RDKit is a fail, not a skip. Second half, in PR #373: the `skip <= 1` IQ summary test counted the host (a venv without FastAPI and PoseBusters reports skip=2) and now asserts what it meant | doc; test red on the bare-venv case without the change |
 | #169 | Unreadable seat quota refuses a billable SCIM user | pytest, red without |
 | #219 | `+12m` resolves from any directory (release, update-customer, generate-customer-license) | run on WSL, red without (release.sh only; the other two share the one-line change) |
 | #229, #273 | Docstring and skill text corrected | text |
