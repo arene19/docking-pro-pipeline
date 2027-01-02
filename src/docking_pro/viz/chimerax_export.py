@@ -482,7 +482,14 @@ def export_chimerax_visualizations(
             logger.info("No protonated receptor PDB found for %s; skipping", target_name)
             continue
 
-        raw_crystal_pdb = raw_dir / f"{target_info['pdb_id']}.pdb"
+        # An uploaded receptor has no pdb_id: the upload route pops it with the
+        # other fetch-only keys. Subscripting it raised KeyError('pdb_id'), and
+        # the chimerax-export route turns any exception into HTTP 400 -- so one
+        # uploaded receptor took down the export for the whole station, the
+        # fetched targets included. No pdb_id just means there is no deposited
+        # crystal structure to overlay, which generate_universal_cxc handles.
+        pdb_code = str(target_info.get("pdb_id") or "").strip()
+        raw_crystal_pdb = raw_dir / f"{pdb_code}.pdb" if pdb_code else None
         native_resname = target_info.get("native_ligand_resname")
         target_vis_dir = output_dir / target_name
         target_vis_dir.mkdir(parents=True, exist_ok=True)
@@ -528,7 +535,7 @@ def export_chimerax_visualizations(
             ligand_rel = _relative_path(target_vis_dir, Path(active_pose_path))
             raw_crystal_rel = (
                 _relative_path(target_vis_dir, raw_crystal_pdb)
-                if raw_crystal_pdb.exists()
+                if raw_crystal_pdb is not None and raw_crystal_pdb.exists()
                 else None
             )
 

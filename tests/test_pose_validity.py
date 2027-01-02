@@ -897,7 +897,7 @@ def test_the_rendered_affinity_figure_carries_the_marker(tmp_path: Path, monkeyp
     crop of the caption), the bar must be hatched (it survives a greyscale
     print), and the caption must be a text artist on the figure.
     """
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
 
     from docking_pro.pipeline.analysis import plot_binding_affinities
 
@@ -917,19 +917,22 @@ def test_the_rendered_affinity_figure_carries_the_marker(tmp_path: Path, monkeyp
     )
 
     captured: dict[str, object] = {}
-    real_savefig = plt.savefig
+    # Hooks Figure.savefig and reads the figure that is saving itself, not
+    # plt.gcf(). plot_binding_affinities builds an unregistered Figure so that a
+    # concurrent job cannot save into its axes, which means pyplot has no current
+    # figure to hand back here and the old hook never fired at all.
+    real_savefig = Figure.savefig
 
-    def capture(*args, **kwargs):
-        figure = plt.gcf()
+    def capture(figure, *args, **kwargs):
         axes = figure.axes[0]
         captured["labels"] = [label.get_text() for label in axes.get_xticklabels()]
         captured["texts"] = [text.get_text() for text in figure.texts]
         captured["hatches"] = {
             patch.get_x(): patch.get_hatch() for patch in axes.patches
         }
-        return real_savefig(*args, **kwargs)
+        return real_savefig(figure, *args, **kwargs)
 
-    monkeypatch.setattr(plt, "savefig", capture)
+    monkeypatch.setattr(Figure, "savefig", capture)
     out = tmp_path / "affinity.png"
     plot_binding_affinities(frame, target_name="T1", output_path=out)
 
@@ -954,7 +957,7 @@ def test_a_clean_affinity_figure_is_not_marked(tmp_path: Path, monkeypatch) -> N
 
     Without this, a figure that marked every compound would pass the test above.
     """
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
 
     from docking_pro.pipeline.analysis import plot_binding_affinities
 
@@ -974,18 +977,18 @@ def test_a_clean_affinity_figure_is_not_marked(tmp_path: Path, monkeypatch) -> N
     )
 
     captured: dict[str, object] = {}
-    real_savefig = plt.savefig
+    # See the sibling above: the figure is unregistered, so plt.gcf() is not it.
+    real_savefig = Figure.savefig
 
-    def capture(*args, **kwargs):
-        figure = plt.gcf()
+    def capture(figure, *args, **kwargs):
         captured["labels"] = [
             label.get_text() for label in figure.axes[0].get_xticklabels()
         ]
         captured["texts"] = [text.get_text() for text in figure.texts]
         captured["hatches"] = [patch.get_hatch() for patch in figure.axes[0].patches]
-        return real_savefig(*args, **kwargs)
+        return real_savefig(figure, *args, **kwargs)
 
-    monkeypatch.setattr(plt, "savefig", capture)
+    monkeypatch.setattr(Figure, "savefig", capture)
     plot_binding_affinities(frame, target_name="T1", output_path=tmp_path / "clean.png")
 
     assert captured["labels"] == ["GoodPose", "AlsoGood"]
