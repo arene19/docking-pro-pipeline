@@ -1,0 +1,34 @@
+Copyright (c) 2026-2027 the Arene Docking authors. All rights reserved.
+
+This repository contains the source code of Arene Docking (the "Software").
+It is published for reference only. No licence to the Software is granted by
+its being publicly readable.
+
+You may view this repository and the forks that GitHub's own terms of service
+permit. You may NOT, without the copyright holder's prior written permission:
+
+  - use, run or deploy the Software, in whole or in part, for any purpose;
+  - copy, modify, translate or create derivative works of it;
+  - distribute, publish, sell, rent, lease, sublicense or host it, including
+    as a service;
+  - remove or alter its licence-key checks, copyright notices or other
+    proprietary markings.
+
+Permission to use the Software is granted only by a licence key issued by the
+copyright holder, on the terms of the End User License Agreement distributed
+with the product (src/docking_pro/legal/eula.md). Where that agreement and
+this notice differ about use of the product, that agreement governs; this
+notice governs the source code in this repository.
+
+Third-party components are not covered by this notice. Each keeps the licence
+its own authors granted, and those licences are listed in
+docs/THIRD_PARTY_LICENSES.md. Nothing here restricts any right you hold under
+one of them, or any right that applicable law grants you despite a term above.
+
+Nothing in this repository is a warranty. The Software is scientific software
+provided "as is", without warranty of any kind, express or implied, and its
+published accuracy figures are measurements of specific benchmark sets, not
+promises about any other molecule, target or run. See docs/VALIDATION.md.
+
+This notice has not been reviewed by a lawyer. It states the copyright holder's
+position; it is not legal advice and may be replaced by counsel's wording.
