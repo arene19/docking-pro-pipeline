@@ -132,7 +132,9 @@ step_minutes() {
 }
 if [ -z "$MINUTES" ]; then
   MINUTES=0
-  for s in "${STEPS[@]}"; do MINUTES=$((MINUTES + $(step_minutes "$s"))); done
+  for s in "${STEPS[@]}"; do [ "$s" = rules ] || MINUTES=$((MINUTES + $(step_minutes "$s"))); done
+  # rules runs beside the other steps, so it only counts when it is the longer of the two.
+  case " ${STEPS[*]} " in *" rules "*) m="$(step_minutes rules)"; [ "$MINUTES" -ge "$m" ] || MINUTES="$m" ;; esac
 fi
 
 if [ "$LIST" = 1 ]; then
@@ -274,12 +276,15 @@ fi
 
 # ---------------------------------------------------------------- the lock ---
 HELD=0
-SUITE_CONTAINERS=""
+SUITE_CONTAINERS=""; RULES_PID=""; RULES_DIR=""
 # The suite's containers run in the background, so a signal no longer waits for them: stop them
 # first, or the lock would be given up while they still load the machine.
 release() {
   [ -z "$SUITE_CONTAINERS" ] || docker rm -fv $SUITE_CONTAINERS >/dev/null 2>&1
   SUITE_CONTAINERS=""
+  [ -z "$RULES_PID" ] || kill "$RULES_PID" 2>/dev/null
+  RULES_PID=""
+  [ -z "$RULES_DIR" ] || rm -rf "$RULES_DIR"
   if [ "$HELD" = 1 ]; then rm -rf "$LOCK"; HELD=0; echo "[merge-check] lock released"; fi
 }
 # A handler that returns RESUMES the script: `trap release TERM` gave up the lock and then
@@ -314,11 +319,43 @@ run_rules() {
   python -I .claude/hooks/test_git_guard.py || return 1
   # tests/test_tree_stamp.py and tests/test_merge_check_ci.py need git and bash. The runtime image has no git, so inside the
   # suite step its tests skip and could never go red there: they run here, on the host.
-  docker_or_host_pytest tests/test_rulebook_stays_small.py tests/test_documented_flags_exist.py \
-    tests/test_tree_stamp.py tests/test_merge_check_ci.py
+  # Most of their time is Windows starting git and bash, so they run in parts, judged like the suite's.
+  # No bytecode: the suite step may be copying this tree at the same moment.
+  local work i pids=()
+  work="$(mktemp -d)" || return 1
+  trap 'kill "${pids[@]}" 2>/dev/null; rm -rf "$work"; exit 143' TERM
+  # On the build PC, Git's own usr/bin/bash.exe forks about 14 times slower than a byte-identical
+  # copy under any other path (measured 2027-01-01, cause not found), and these tests are mostly
+  # forks. So they use a copy. If it cannot be made they use the original: slower, same tests.
+  mkdir -p "$work/bin"
+  # Git Bash calls itself msys or cygwin depending on its version: ask for the file, not the name.
+  if [ -f /usr/bin/bash.exe ] && ! cp /usr/bin/bash.exe "$work/bin/bash.exe"; then rm -f "$work/bin/bash.exe"; fi
+  echo "[merge-check] rules tests use $(PATH="$work/bin:$PATH" type -P bash)"
+  for ((i = 1; i <= SHARDS; i++)); do
+    PATH="$work/bin:$PATH" SUITE_SHARD="$i/$SHARDS" SUITE_SPLIT_BY=test PYTHONPATH=scripts PYTHONDONTWRITEBYTECODE=1 \
+      python -m pytest -q -p no:cacheprovider -p suite_split --no-header \
+      tests/test_rulebook_stays_small.py tests/test_documented_flags_exist.py \
+      tests/test_tree_stamp.py tests/test_merge_check_ci.py </dev/null >"$work/part-$i.log" 2>&1 &
+    pids+=($!)
+  done
+  collect_parts rules "$work" "${pids[@]}"
 }
-docker_or_host_pytest() {
-  python -m pytest -q -p no:cacheprovider --no-header "$@"
+# Wait for every part, show the log of any that failed, and let the judge decide.
+collect_parts() {
+  local what="$1" work="$2" i rc; shift 2
+  for ((i = 1; i <= SHARDS; i++)); do
+    wait "${!i}"
+    rc=$?
+    printf '\nSUITE-EXIT %s %s\n' "$i" "$rc" >>"$work/part-$i.log"
+    echo "[merge-check] $what part $i of $SHARDS exited $rc"
+    [ "$rc" = 0 ] || grep -v '^SUITE-PART ' "$work/part-$i.log" | tail -n 150
+  done
+  [ -z "${MERGE_CHECK_SUITE_LOGS:-}" ] || for ((i = 1; i <= SHARDS; i++)); do
+    cp "$work/part-$i.log" "$MERGE_CHECK_SUITE_LOGS/$what-$i.log"; done
+  cat "$work"/part-*.log | python -I scripts/suite_split.py judge "$SHARDS"
+  rc=$?
+  rm -rf "$work"
+  return "$rc"
 }
 # The tree is COPIED onto Linux disk, not mounted: through the Windows mount a source file took
 # about 7 ms to read and the suite sat idle for 50 minutes. Each part gets its own copy, so the
@@ -331,7 +368,7 @@ docker_or_host_pytest() {
 run_suite_tier() {
   local tier="$1" cname="$2" work i pids=() ids=()
   work="$(mktemp -d)" || return 1
-  tar -C "$REPO" --mode=a+rwx --exclude=./.git --exclude=node_modules --exclude=./.claude/worktrees \
+  tar -C "$REPO" --mode=a+rwx --exclude=./.git --exclude=node_modules --exclude=__pycache__ --exclude=./.claude/worktrees \
     --exclude=./desktop/src-tauri/target -cf "$work/tree.tar" . || { rm -rf "$work"; return 1; }
   for ((i = 1; i <= SHARDS; i++)); do ids+=("${cname}-$i"); done
   SUITE_CONTAINERS="${ids[*]}"
@@ -343,18 +380,9 @@ run_suite_tier() {
       <"$work/tree.tar" >"$work/part-$i.log" 2>&1 &
     pids+=($!)
   done
-  for ((i = 1; i <= SHARDS; i++)); do
-    wait "${pids[i - 1]}"
-    rc=$?
-    printf '\nSUITE-EXIT %s %s\n' "$i" "$rc" >>"$work/part-$i.log"
-    echo "[merge-check] suite part $i of $SHARDS exited $rc"
-    [ "$rc" = 0 ] || grep -v '^SUITE-PART ' "$work/part-$i.log" | tail -n 150
-  done
-  SUITE_CONTAINERS=""
-  [ -z "${MERGE_CHECK_SUITE_LOGS:-}" ] || cp "$work"/part-*.log "$MERGE_CHECK_SUITE_LOGS/"
-  cat "$work"/part-*.log | python -I scripts/suite_split.py judge "$SHARDS"
+  collect_parts "suite-$tier" "$work" "${pids[@]}"
   rc=$?
-  rm -rf "$work"
+  SUITE_CONTAINERS=""
   if [ "$rc" = 0 ]; then echo "[merge-check] suite tier=${tier}: PASS"
   else echo "[merge-check] suite tier=${tier}: FAIL (exit ${rc})"; fi
   return "$rc"
@@ -378,6 +406,16 @@ run_first_hour() {
 
 declare -a TIER_RESULTS=()
 FAILED=0
+# rules needs the host and every other step needs the containers or npm, so it runs beside them.
+# Its output and its verdict are collected after the last of them.
+if [ "${MERGE_CHECK_FAKE:-0}" != 1 ] && [ "${#STEPS[@]}" -gt 1 ] && [ "${STEPS[0]}" = rules ]; then
+  RULES_DIR="$(mktemp -d)" || { echo "merge-check: no temporary folder" >&2; exit 1; }
+  echo; echo "======== rules: started beside the other steps, reported at the end ========"
+  rules_started="$(date -u +%H:%M:%S)"
+  ( t0=$SECONDS; run_rules; echo "$? $((SECONDS - t0))" >"$RULES_DIR/rc" ) >"$RULES_DIR/log" 2>&1 &
+  RULES_PID=$!
+  STEPS=("${STEPS[@]:1}")
+fi
 for s in "${STEPS[@]}"; do
   echo; echo "======== ${s}: $(describe "$s") ========"
   started="$(date -u +%H:%M:%S)"; t0=$SECONDS
@@ -405,6 +443,19 @@ for s in "${STEPS[@]}"; do
     if [ "$rc" = 0 ]; then TIER_RESULTS+=("${tier}=PASS"); else TIER_RESULTS+=("${tier}=FAIL"); fi
   fi
 done
+if [ -n "$RULES_PID" ]; then
+  wait "$RULES_PID"
+  echo; echo "======== rules: $(describe rules) ========"
+  cat "$RULES_DIR/log"
+  rc=""; secs=0
+  read -r rc secs <"$RULES_DIR/rc"
+  took="$((secs / 60))m$((secs % 60))s"
+  # No status on file means rules never finished: that is a failure, not a pass.
+  if [ "$rc" = 0 ]; then RESULTS+=("PASS rules (from $rules_started, took $took, beside the steps above)")
+  else RESULTS+=("FAIL rules (from $rules_started, took $took, exit ${rc:-unknown})"); FAILED=1; fi
+  rm -rf "$RULES_DIR"; RULES_PID=""; RULES_DIR=""
+  STEPS=(rules "${STEPS[@]}")
+fi
 
 echo; echo "======== merge-check ========"
 printf '%s\n' "${RESULTS[@]}"

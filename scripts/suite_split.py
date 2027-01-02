@@ -1,7 +1,9 @@
 """Split the pytest suite across containers, and prove that the parts add up to the whole.
 
 Inside each container it is a pytest plugin (``-p suite_split``, ``SUITE_SHARD=2/4``): every
-part collects the WHOLE suite, then keeps its own files. On the host it is the judge:
+part collects the WHOLE suite, then keeps its own files (its own tests with
+``SUITE_SPLIT_BY=test``, for a few files that are long and share nothing). On the host it is
+the judge:
 
     cat part-*.log | python -I scripts/suite_split.py judge 4
 
@@ -48,7 +50,7 @@ SECONDS_PER_TEST = 0.05
 
 
 def assign(tests_per_file: dict[str, int], parts: int) -> dict[str, int]:
-    """File -> part (1-based): heaviest file first, each to the lightest part so far."""
+    """File (or test) -> part (1-based): heaviest file first, each to the lightest part so far."""
     def weight(name: str) -> float:
         return max(SLOW_FILES.get(name, 0), tests_per_file[name] * SECONDS_PER_TEST)
 
@@ -75,6 +77,8 @@ class Part:
     def __init__(self, spec: str) -> None:
         number, _, parts = spec.partition("/")
         self.number, self.parts = int(number), int(parts)
+        by = os.environ.get("SUITE_SPLIT_BY", "file")
+        self.unit = {"file": file_of, "test": str}[by]
         if not 1 <= self.number <= self.parts:
             raise ValueError(f"SUITE_SHARD={spec!r} is not a part of anything")
         self.collected: list[str] = []
@@ -86,9 +90,9 @@ class Part:
 
     def pytest_collection_modifyitems(self, config, items) -> None:
         self.collected = [i.nodeid for i in items]
-        home = assign(Counter(map(file_of, self.collected)), self.parts)
-        keep = [i for i in items if home[file_of(i.nodeid)] == self.number]
-        drop = [i for i in items if home[file_of(i.nodeid)] != self.number]
+        home = assign(Counter(map(self.unit, self.collected)), self.parts)
+        keep = [i for i in items if home[self.unit(i.nodeid)] == self.number]
+        drop = [i for i in items if home[self.unit(i.nodeid)] != self.number]
         config.hook.pytest_deselected(items=drop)
         items[:] = keep
         self.mine = [i.nodeid for i in keep]
