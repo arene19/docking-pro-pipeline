@@ -1,0 +1,10 @@
+{
+ "tier": "enterprise",
+ "deploy_notices": [
+  {
+   "code": "audit_hmac_key_missing",
+   "severity": "error",
+   "message": "DOCKING_PRO_AUDIT_HMAC_KEY is empty, and audit records are never signed with a built-in key. The audit trail is OFF: no audit record is written, and e-signatures are unavailable. Runs and results are otherwise unaffected. Add DOCKING_PRO_AUDIT_HMAC_KEY to the install folder's .env (openssl rand -hex 32) and restart. Keep the value: records can only be verified with the key that signed them."
+  }
+ ]
+}

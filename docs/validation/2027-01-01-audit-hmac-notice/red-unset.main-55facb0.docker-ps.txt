@@ -1,0 +1,2 @@
+ahk-c3a8501e-red-main-unset | Restarting (1) 38 seconds ago | restarts=
+RestartCount=10

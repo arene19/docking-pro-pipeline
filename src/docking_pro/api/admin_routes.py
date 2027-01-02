@@ -548,6 +548,9 @@ def register_admin_routes(router: APIRouter, *, auth_fn) -> None:
         from docking_pro.compliance.audit_events import record_audit_event_best_effort
         from docking_pro.compliance.retention import apply_retention_policy
 
+        # Under strict with no audit key apply_retention_policy refuses before it
+        # deletes anything (the guard lives in the function, so the legacy Streamlit
+        # screen is covered too).
         result = apply_retention_policy(
             body.retention_days,
             station_id=body.station_id,

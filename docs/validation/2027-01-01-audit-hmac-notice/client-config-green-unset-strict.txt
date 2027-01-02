@@ -1,0 +1,10 @@
+{
+ "tier": "enterprise",
+ "deploy_notices": [
+  {
+   "code": "audit_hmac_key_missing",
+   "severity": "error",
+   "message": "DOCKING_PRO_AUDIT_HMAC_KEY is empty, and audit records are never signed with a built-in key. DOCKING_PRO_AUDIT_STRICT=1 is set, so actions that must be audited (starting a run, SSO sign-in, e-signatures, role and station-access changes) are refused until the key is set. Everything else works. Add DOCKING_PRO_AUDIT_HMAC_KEY to the install folder's .env (openssl rand -hex 32) and restart. Keep the value: records can only be verified with the key that signed them."
+  }
+ ]
+}
